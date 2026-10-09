@@ -11,9 +11,10 @@ interface Props {
   stage: Stage;
   search: string;
   onOpenLead: (lead: Lead) => void;
+  onAddLead: () => void;
 }
 
-export function PipelineColumn({ stage, search, onOpenLead }: Props) {
+export function PipelineColumn({ stage, search, onOpenLead, onAddLead }: Props) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.id });
 
   const filtered = stage.leads.filter(
@@ -71,6 +72,7 @@ export function PipelineColumn({ stage, search, onOpenLead }: Props) {
           variant="ghost"
           size="sm"
           className="w-full justify-start gap-1.5 text-xs text-muted-foreground hover:text-foreground h-7 mt-auto"
+          onClick={onAddLead}
         >
           <Plus className="w-3.5 h-3.5" />
           Add lead
