@@ -48,13 +48,13 @@ export function PipelineColumn({ stage, search }: Props) {
 
       <div
         ref={setNodeRef}
-        className={`flex-1 flex flex-col gap-2 p-2 rounded-xl min-h-32 transition-colors ${
+        className={`flex-1 flex flex-col gap-2 p-2 rounded-xl min-h-48 transition-colors ${
           isOver
             ? "bg-indigo-50 dark:bg-indigo-950/30 ring-2 ring-indigo-300 dark:ring-indigo-700"
             : "bg-muted/50"
         }`}
       >
-        <SortableContext items={filtered.map((l) => l.id)} strategy={verticalListSortingStrategy}>
+        <SortableContext items={stage.leads.map((l) => l.id)} strategy={verticalListSortingStrategy}>
           {filtered.map((lead) => (
             <LeadCard key={lead.id} lead={lead} />
           ))}
