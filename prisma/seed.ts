@@ -13,7 +13,7 @@ async function main() {
       { id: "won", name: "Won", color: "#10b981", position: 4 },
       { id: "lost", name: "Lost", color: "#ef4444", position: 5 },
     ],
-    skipDuplicates: true,
+    skipDuplicates: true as true,
   });
 
   // Sample leads
