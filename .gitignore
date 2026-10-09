@@ -43,3 +43,7 @@ prisma/dev.db-journal
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# SQLite WAL files
+prisma/dev.db-shm
+prisma/dev.db-wal
