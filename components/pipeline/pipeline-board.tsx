@@ -1,12 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, closestCorners } from "@dnd-kit/core";
-import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { Plus, Search, Bell, Settings, Users, Kanban, MessageSquare, ChevronDown } from "lucide-react";
+import { Plus, Search, Bell, Settings, Users, Kanban, MessageSquare, ChevronDown, X, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
 import { PipelineColumn } from "./pipeline-column";
 import { LeadCard } from "./lead-card";
 
@@ -30,75 +29,39 @@ export type Stage = {
   leads: Lead[];
 };
 
-const INITIAL_STAGES: Stage[] = [
-  {
-    id: "new",
-    name: "New",
-    color: "#6366f1",
-    leads: [
-      { id: "1", name: "Ravi Sharma", company: "Sharma Traders", value: 45000, phone: "+919876543210", email: "ravi@sharmatraders.com", source: "meta", stageId: "new", createdAt: "2026-10-08" },
-      { id: "2", name: "Priya Mehta", company: "Mehta Jewels", value: 120000, phone: "+919812345678", email: "priya@mehtajewels.com", source: "google", stageId: "new", createdAt: "2026-10-07" },
-    ],
-  },
-  {
-    id: "contacted",
-    name: "Contacted",
-    color: "#f59e0b",
-    leads: [
-      { id: "3", name: "Arjun Patel", company: "Patel Auto Parts", value: 85000, phone: "+919823456789", email: "arjun@patelauto.com", source: "whatsapp", stageId: "contacted", createdAt: "2026-10-06" },
-    ],
-  },
-  {
-    id: "qualified",
-    name: "Qualified",
-    color: "#3b82f6",
-    leads: [
-      { id: "4", name: "Sunita Reddy", company: "Reddy Pharma", value: 250000, phone: "+919834567890", email: "sunita@reddypharma.com", source: "form", stageId: "qualified", createdAt: "2026-10-05" },
-    ],
-  },
-  {
-    id: "proposal",
-    name: "Proposal",
-    color: "#8b5cf6",
-    leads: [],
-  },
-  {
-    id: "won",
-    name: "Won",
-    color: "#10b981",
-    leads: [
-      { id: "5", name: "Kiran Kumar", company: "Kumar Textiles", value: 175000, phone: "+919845678901", email: "kiran@kumartextiles.com", source: "meta", stageId: "won", createdAt: "2026-10-03" },
-    ],
-  },
-  {
-    id: "lost",
-    name: "Lost",
-    color: "#ef4444",
-    leads: [],
-  },
-];
-
 export function PipelineBoard() {
-  const [stages, setStages] = useState<Stage[]>(INITIAL_STAGES);
+  const [stages, setStages] = useState<Stage[]>([]);
+  const [loading, setLoading] = useState(true);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [showAddLead, setShowAddLead] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({ name: "", company: "", phone: "", email: "", value: "", source: "manual", stageId: "new" });
 
-  const activeLead = activeId
-    ? stages.flatMap((s) => s.leads).find((l) => l.id === activeId)
-    : null;
+  const fetchPipeline = useCallback(async () => {
+    try {
+      const res = await fetch("/api/pipeline");
+      const data = await res.json();
+      setStages(data);
+    } catch (e) {
+      console.error("Failed to load pipeline", e);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  const totalValue = stages
-    .filter((s) => s.id !== "lost")
-    .flatMap((s) => s.leads)
-    .reduce((sum, l) => sum + l.value, 0);
+  useEffect(() => { fetchPipeline(); }, [fetchPipeline]);
 
+  const activeLead = activeId ? stages.flatMap((s) => s.leads).find((l) => l.id === activeId) : null;
+
+  const totalValue = stages.filter((s) => s.id !== "lost").flatMap((s) => s.leads).reduce((sum, l) => sum + l.value, 0);
   const totalLeads = stages.flatMap((s) => s.leads).length;
 
   function handleDragStart(event: DragStartEvent) {
     setActiveId(event.active.id as string);
   }
 
-  function handleDragEnd(event: DragEndEvent) {
+  async function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event;
     setActiveId(null);
     if (!over) return;
@@ -106,16 +69,15 @@ export function PipelineBoard() {
     const activeLeadId = active.id as string;
     const overId = over.id as string;
 
-    // Find source stage
     const sourceStage = stages.find((s) => s.leads.some((l) => l.id === activeLeadId));
     if (!sourceStage) return;
 
-    // Determine target stage
     const targetStage = stages.find((s) => s.id === overId) || stages.find((s) => s.leads.some((l) => l.id === overId));
     if (!targetStage || sourceStage.id === targetStage.id) return;
 
     const lead = sourceStage.leads.find((l) => l.id === activeLeadId)!;
 
+    // Optimistic update
     setStages((prev) =>
       prev.map((s) => {
         if (s.id === sourceStage.id) return { ...s, leads: s.leads.filter((l) => l.id !== activeLeadId) };
@@ -123,6 +85,37 @@ export function PipelineBoard() {
         return s;
       })
     );
+
+    // Persist to DB
+    try {
+      await fetch(`/api/leads/${activeLeadId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stageId: targetStage.id }),
+      });
+    } catch (e) {
+      console.error("Failed to move lead", e);
+      fetchPipeline(); // revert on failure
+    }
+  }
+
+  async function handleAddLead(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await fetch("/api/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...form, value: parseFloat(form.value) || 0 }),
+      });
+      setShowAddLead(false);
+      setForm({ name: "", company: "", phone: "", email: "", value: "", source: "manual", stageId: "new" });
+      fetchPipeline();
+    } catch (e) {
+      console.error("Failed to add lead", e);
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -176,11 +169,13 @@ export function PipelineBoard() {
         <header className="h-14 border-b bg-card px-6 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-4">
             <h1 className="text-base font-semibold">Pipeline</h1>
-            <div className="flex items-center gap-2 text-xs text-muted-foreground bg-muted px-3 py-1.5 rounded-full">
-              <span className="font-medium text-foreground">{totalLeads} leads</span>
-              <span>·</span>
-              <span>₹{(totalValue / 100000).toFixed(1)}L pipeline</span>
-            </div>
+            {!loading && (
+              <div className="flex items-center gap-2 text-xs text-muted-foreground bg-muted px-3 py-1.5 rounded-full">
+                <span className="font-medium text-foreground">{totalLeads} leads</span>
+                <span>·</span>
+                <span>₹{(totalValue / 100000).toFixed(1)}L pipeline</span>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -197,7 +192,7 @@ export function PipelineBoard() {
               <Bell className="w-4 h-4" />
               <span className="absolute top-1 right-1 w-2 h-2 bg-indigo-600 rounded-full" />
             </Button>
-            <Button size="sm" className="h-8 gap-1.5 bg-indigo-600 hover:bg-indigo-700">
+            <Button size="sm" className="h-8 gap-1.5 bg-indigo-600 hover:bg-indigo-700" onClick={() => setShowAddLead(true)}>
               <Plus className="w-3.5 h-3.5" />
               Add Lead
             </Button>
@@ -206,23 +201,98 @@ export function PipelineBoard() {
 
         {/* Kanban */}
         <div className="flex-1 overflow-x-auto p-4">
-          <DndContext
-            collisionDetection={closestCorners}
-            onDragStart={handleDragStart}
-            onDragEnd={handleDragEnd}
-          >
-            <div className="flex gap-3 h-full min-w-max">
-              {stages.map((stage) => (
-                <PipelineColumn key={stage.id} stage={stage} search={search} />
-              ))}
+          {loading ? (
+            <div className="flex items-center justify-center h-full">
+              <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
             </div>
-
-            <DragOverlay>
-              {activeLead && <LeadCard lead={activeLead} isDragging />}
-            </DragOverlay>
-          </DndContext>
+          ) : (
+            <DndContext collisionDetection={closestCorners} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+              <div className="flex gap-3 h-full min-w-max">
+                {stages.map((stage) => (
+                  <PipelineColumn key={stage.id} stage={stage} search={search} />
+                ))}
+              </div>
+              <DragOverlay>
+                {activeLead && <LeadCard lead={activeLead} isDragging />}
+              </DragOverlay>
+            </DndContext>
+          )}
         </div>
       </main>
+
+      {/* Add Lead Modal */}
+      {showAddLead && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setShowAddLead(false)}>
+          <div className="bg-card rounded-xl shadow-xl w-full max-w-md p-6 mx-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-5">
+              <h2 className="text-base font-semibold">Add New Lead</h2>
+              <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setShowAddLead(false)}>
+                <X className="w-4 h-4" />
+              </Button>
+            </div>
+
+            <form onSubmit={handleAddLead} className="space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="col-span-2 space-y-1.5">
+                  <Label htmlFor="name">Name *</Label>
+                  <Input id="name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Ravi Sharma" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="company">Company</Label>
+                  <Input id="company" value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} placeholder="Sharma Traders" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="value">Deal Value (₹)</Label>
+                  <Input id="value" type="number" value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} placeholder="50000" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="phone">Phone</Label>
+                  <Input id="phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+919876543210" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="email">Email</Label>
+                  <Input id="email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="ravi@example.com" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="source">Source</Label>
+                  <select
+                    id="source"
+                    value={form.source}
+                    onChange={(e) => setForm({ ...form, source: e.target.value })}
+                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                  >
+                    <option value="manual">Manual</option>
+                    <option value="meta">Meta Ads</option>
+                    <option value="google">Google Ads</option>
+                    <option value="whatsapp">WhatsApp</option>
+                    <option value="form">Website Form</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="stageId">Stage</Label>
+                  <select
+                    id="stageId"
+                    value={form.stageId}
+                    onChange={(e) => setForm({ ...form, stageId: e.target.value })}
+                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                  >
+                    {stages.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex gap-2 pt-1">
+                <Button type="button" variant="outline" className="flex-1" onClick={() => setShowAddLead(false)}>Cancel</Button>
+                <Button type="submit" className="flex-1 bg-indigo-600 hover:bg-indigo-700" disabled={saving}>
+                  {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : "Add Lead"}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
