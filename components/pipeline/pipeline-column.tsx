@@ -4,15 +4,16 @@ import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { Plus, MoreHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Stage } from "./pipeline-board";
+import { Stage, Lead } from "./pipeline-board";
 import { LeadCard } from "./lead-card";
 
 interface Props {
   stage: Stage;
   search: string;
+  onOpenLead: (lead: Lead) => void;
 }
 
-export function PipelineColumn({ stage, search }: Props) {
+export function PipelineColumn({ stage, search, onOpenLead }: Props) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.id });
 
   const filtered = stage.leads.filter(
@@ -56,7 +57,7 @@ export function PipelineColumn({ stage, search }: Props) {
       >
         <SortableContext items={stage.leads.map((l) => l.id)} strategy={verticalListSortingStrategy}>
           {filtered.map((lead) => (
-            <LeadCard key={lead.id} lead={lead} />
+            <LeadCard key={lead.id} lead={lead} onOpen={onOpenLead} />
           ))}
         </SortableContext>
 

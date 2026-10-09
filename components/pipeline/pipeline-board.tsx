@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, pointerWithin, rectIntersection } from "@dnd-kit/core";
-import { Plus, Search, Bell, Settings, Users, Kanban, MessageSquare, ChevronDown, X, Loader2 } from "lucide-react";
+import { Plus, Search, Bell, Settings, Users, Kanban, MessageSquare, ChevronDown, X, Loader2, Phone, Mail, Building2, IndianRupee, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -35,6 +35,7 @@ export function PipelineBoard() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [showAddLead, setShowAddLead] = useState(false);
+  const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ name: "", company: "", phone: "", email: "", value: "", source: "manual", stageId: "new" });
 
@@ -219,7 +220,7 @@ export function PipelineBoard() {
           >
               <div className="flex gap-3 h-full min-w-max">
                 {stages.map((stage) => (
-                  <PipelineColumn key={stage.id} stage={stage} search={search} />
+                  <PipelineColumn key={stage.id} stage={stage} search={search} onOpenLead={setSelectedLead} />
                 ))}
               </div>
               <DragOverlay>
@@ -229,6 +230,129 @@ export function PipelineBoard() {
           )}
         </div>
       </main>
+
+      {/* Lead Detail Panel */}
+      {selectedLead && (
+        <div className="fixed inset-0 bg-black/40 z-50 flex justify-end" onClick={() => setSelectedLead(null)}>
+          <div className="w-full max-w-sm bg-card h-full shadow-2xl flex flex-col overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between p-5 border-b">
+              <h2 className="font-semibold text-base">Lead Details</h2>
+              <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setSelectedLead(null)}>
+                <X className="w-4 h-4" />
+              </Button>
+            </div>
+
+            <div className="p-5 space-y-5">
+              {/* Avatar + name */}
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-full bg-indigo-100 dark:bg-indigo-900 flex items-center justify-center shrink-0">
+                  <span className="text-indigo-700 dark:text-indigo-300 text-lg font-bold">
+                    {selectedLead.name.charAt(0)}
+                  </span>
+                </div>
+                <div>
+                  <p className="font-semibold text-base">{selectedLead.name}</p>
+                  <p className="text-sm text-muted-foreground">{selectedLead.company}</p>
+                </div>
+              </div>
+
+              {/* Stage badge */}
+              <div className="flex items-center gap-2">
+                {(() => {
+                  const stage = stages.find(s => s.id === selectedLead.stageId);
+                  return stage ? (
+                    <span className="text-xs font-medium px-2.5 py-1 rounded-full text-white" style={{ backgroundColor: stage.color }}>
+                      {stage.name}
+                    </span>
+                  ) : null;
+                })()}
+                <span className="text-xs text-muted-foreground">
+                  Added {new Date(selectedLead.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}
+                </span>
+              </div>
+
+              {/* Details */}
+              <div className="space-y-3">
+                <div className="flex items-center gap-3 text-sm">
+                  <IndianRupee className="w-4 h-4 text-muted-foreground shrink-0" />
+                  <span className="font-semibold">₹{selectedLead.value.toLocaleString("en-IN")}</span>
+                </div>
+                {selectedLead.phone && (
+                  <div className="flex items-center gap-3 text-sm">
+                    <Phone className="w-4 h-4 text-muted-foreground shrink-0" />
+                    <a href={`tel:${selectedLead.phone}`} className="hover:underline">{selectedLead.phone}</a>
+                  </div>
+                )}
+                {selectedLead.email && (
+                  <div className="flex items-center gap-3 text-sm">
+                    <Mail className="w-4 h-4 text-muted-foreground shrink-0" />
+                    <span className="truncate">{selectedLead.email}</span>
+                  </div>
+                )}
+                {selectedLead.company && (
+                  <div className="flex items-center gap-3 text-sm">
+                    <Building2 className="w-4 h-4 text-muted-foreground shrink-0" />
+                    <span>{selectedLead.company}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Actions */}
+              <div className="flex gap-2 pt-2">
+                {selectedLead.phone && (
+                  <a href={`https://wa.me/${selectedLead.phone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer" className="flex-1">
+                    <Button variant="outline" size="sm" className="w-full gap-1.5 text-green-600 border-green-200 hover:bg-green-50">
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      WhatsApp
+                    </Button>
+                  </a>
+                )}
+                {selectedLead.phone && (
+                  <a href={`tel:${selectedLead.phone}`} className="flex-1">
+                    <Button variant="outline" size="sm" className="w-full gap-1.5">
+                      <Phone className="w-3.5 h-3.5" />
+                      Call
+                    </Button>
+                  </a>
+                )}
+              </div>
+
+              {/* Move stage */}
+              <div className="space-y-2 pt-2 border-t">
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Move to stage</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {stages.map(s => (
+                    <button
+                      key={s.id}
+                      disabled={s.id === selectedLead.stageId}
+                      onClick={async () => {
+                        setSelectedLead({ ...selectedLead, stageId: s.id });
+                        setStages(prev => prev.map(stage => ({
+                          ...stage,
+                          leads: stage.id === selectedLead.stageId
+                            ? stage.leads.filter(l => l.id !== selectedLead.id)
+                            : stage.id === s.id
+                            ? [...stage.leads, { ...selectedLead, stageId: s.id }]
+                            : stage.leads,
+                        })));
+                        await fetch(`/api/leads/${selectedLead.id}`, {
+                          method: "PATCH",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ stageId: s.id }),
+                        });
+                      }}
+                      className="text-xs px-2.5 py-1 rounded-full text-white disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
+                      style={{ backgroundColor: s.color }}
+                    >
+                      {s.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Add Lead Modal */}
       {showAddLead && (
