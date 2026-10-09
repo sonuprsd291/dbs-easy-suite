@@ -33,6 +33,14 @@ export interface Lead {
   email: string | null;
   source: string;
   stageId: string;
+  notes: string | null;
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+  utmContent: string | null;
+  utmTerm: string | null;
+  fbclid: string | null;
+  gclid: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -93,13 +101,21 @@ export const lead = {
     email?: string | null;
     source?: string;
     stageId?: string;
+    notes?: string | null;
+    utmSource?: string | null;
+    utmMedium?: string | null;
+    utmCampaign?: string | null;
+    utmContent?: string | null;
+    utmTerm?: string | null;
+    fbclid?: string | null;
+    gclid?: string | null;
   }): Lead {
     const db = getDb();
     const id = createId();
     const now = new Date().toISOString();
     db.prepare(
-      `INSERT INTO Lead (id, name, company, value, phone, email, source, stageId, createdAt, updatedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO Lead (id, name, company, value, phone, email, source, stageId, notes, utmSource, utmMedium, utmCampaign, utmContent, utmTerm, fbclid, gclid, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       data.name,
@@ -109,6 +125,14 @@ export const lead = {
       data.email ?? null,
       data.source ?? "manual",
       data.stageId ?? "new",
+      data.notes ?? null,
+      data.utmSource ?? null,
+      data.utmMedium ?? null,
+      data.utmCampaign ?? null,
+      data.utmContent ?? null,
+      data.utmTerm ?? null,
+      data.fbclid ?? null,
+      data.gclid ?? null,
       now,
       now
     );

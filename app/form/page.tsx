@@ -1,0 +1,170 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+export default function LeadFormPage() {
+  const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
+  const [error, setError] = useState("");
+  const utmRef = useRef<Record<string, string>>({});
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const keys = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "fbclid", "gclid"];
+    const captured: Record<string, string> = {};
+    for (const k of keys) {
+      const v = params.get(k);
+      if (v) captured[k] = v;
+    }
+    utmRef.current = captured;
+  }, []);
+
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setStatus("loading");
+    setError("");
+
+    const fd = new FormData(e.currentTarget);
+    const utm = utmRef.current;
+
+    const payload = {
+      name: fd.get("name") as string,
+      phone: fd.get("phone") as string,
+      email: fd.get("email") as string,
+      company: fd.get("company") as string,
+      notes: fd.get("notes") as string,
+      source: "form",
+      utmSource: utm["utm_source"] ?? null,
+      utmMedium: utm["utm_medium"] ?? null,
+      utmCampaign: utm["utm_campaign"] ?? null,
+      utmContent: utm["utm_content"] ?? null,
+      utmTerm: utm["utm_term"] ?? null,
+      fbclid: utm["fbclid"] ?? null,
+      gclid: utm["gclid"] ?? null,
+    };
+
+    try {
+      const res = await fetch("/api/form", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Submission failed");
+      }
+      setStatus("success");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Something went wrong");
+      setStatus("error");
+    }
+  }
+
+  return (
+    <div style={{
+      minHeight: "100vh",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      padding: "24px 16px",
+      fontFamily: "system-ui, -apple-system, sans-serif",
+      background: "var(--bg, #f9fafb)",
+      color: "var(--fg, #111827)",
+    }}>
+      <div style={{
+        width: "100%",
+        maxWidth: 480,
+        background: "var(--card, #ffffff)",
+        borderRadius: 12,
+        boxShadow: "0 1px 3px rgba(0,0,0,.1), 0 4px 12px rgba(0,0,0,.06)",
+        padding: "32px 28px",
+      }}>
+        {status === "success" ? (
+          <div style={{ textAlign: "center", padding: "16px 0" }}>
+            <div style={{ fontSize: 48, marginBottom: 12 }}>✅</div>
+            <h2 style={{ margin: "0 0 8px", fontSize: 20, fontWeight: 700 }}>Got it!</h2>
+            <p style={{ margin: 0, color: "#6b7280" }}>We&apos;ll be in touch soon.</p>
+          </div>
+        ) : (
+          <>
+            <h1 style={{ margin: "0 0 4px", fontSize: 22, fontWeight: 700 }}>Get in touch</h1>
+            <p style={{ margin: "0 0 24px", color: "#6b7280", fontSize: 14 }}>
+              Fill in your details and we&apos;ll reach out shortly.
+            </p>
+
+            <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              <Field label="Full name *" name="name" type="text" placeholder="Ravi Sharma" required />
+              <Field label="Phone" name="phone" type="tel" placeholder="+91 98765 43210" />
+              <Field label="Email" name="email" type="email" placeholder="you@example.com" />
+              <Field label="Company" name="company" type="text" placeholder="Sharma Traders" />
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <label style={{ fontSize: 13, fontWeight: 600, color: "#374151" }}>Message</label>
+                <textarea
+                  name="notes"
+                  placeholder="Anything you'd like us to know…"
+                  rows={3}
+                  style={inputStyle}
+                />
+              </div>
+
+              {status === "error" && (
+                <p style={{ margin: 0, color: "#ef4444", fontSize: 13 }}>{error}</p>
+              )}
+
+              <button
+                type="submit"
+                disabled={status === "loading"}
+                style={{
+                  marginTop: 4,
+                  padding: "11px 0",
+                  background: status === "loading" ? "#a5b4fc" : "#6366f1",
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: 8,
+                  fontSize: 15,
+                  fontWeight: 600,
+                  cursor: status === "loading" ? "not-allowed" : "pointer",
+                  transition: "background .15s",
+                }}
+              >
+                {status === "loading" ? "Submitting…" : "Submit"}
+              </button>
+            </form>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const inputStyle: React.CSSProperties = {
+  padding: "9px 12px",
+  border: "1px solid #d1d5db",
+  borderRadius: 8,
+  fontSize: 14,
+  outline: "none",
+  width: "100%",
+  boxSizing: "border-box",
+  fontFamily: "inherit",
+  background: "transparent",
+  color: "inherit",
+};
+
+function Field({
+  label, name, type, placeholder, required,
+}: {
+  label: string; name: string; type: string; placeholder?: string; required?: boolean;
+}) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <label style={{ fontSize: 13, fontWeight: 600, color: "#374151" }}>{label}</label>
+      <input
+        name={name}
+        type={type}
+        placeholder={placeholder}
+        required={required}
+        style={inputStyle}
+      />
+    </div>
+  );
+}

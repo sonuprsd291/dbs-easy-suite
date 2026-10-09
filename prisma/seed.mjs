@@ -28,6 +28,14 @@ db.exec(`
     email TEXT,
     source TEXT,
     stageId TEXT NOT NULL REFERENCES Stage(id),
+    notes TEXT,
+    utmSource TEXT,
+    utmMedium TEXT,
+    utmCampaign TEXT,
+    utmContent TEXT,
+    utmTerm TEXT,
+    fbclid TEXT,
+    gclid TEXT,
     createdAt TEXT NOT NULL DEFAULT (datetime('now')),
     updatedAt TEXT NOT NULL DEFAULT (datetime('now'))
   );
@@ -57,6 +65,15 @@ db.exec(`
   );
 `);
 
+// Migrate existing DBs — add columns if missing
+const existingCols = db.prepare("PRAGMA table_info(Lead)").all().map((c) => c.name);
+const newCols = ["notes", "utmSource", "utmMedium", "utmCampaign", "utmContent", "utmTerm", "fbclid", "gclid"];
+for (const col of newCols) {
+  if (!existingCols.includes(col)) {
+    db.prepare(`ALTER TABLE Lead ADD COLUMN ${col} TEXT`).run();
+  }
+}
+
 // Seed stages
 const stages = [
   { id: "new", name: "New", color: "#6366f1", position: 0 },
@@ -82,8 +99,8 @@ const leads = [
 ];
 
 const insertLead = db.prepare(
-  `INSERT OR IGNORE INTO Lead (id, name, company, value, phone, email, source, stageId, createdAt, updatedAt)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`
+  `INSERT OR IGNORE INTO Lead (id, name, company, value, phone, email, source, stageId, notes, utmSource, utmMedium, utmCampaign, utmContent, utmTerm, fbclid, gclid, createdAt, updatedAt)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, null, null, null, null, null, null, null, null, datetime('now'), datetime('now'))`
 );
 // Use deterministic IDs so re-running doesn't duplicate
 const leadIds = ["lead1", "lead2", "lead3", "lead4", "lead5"];
