@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, closestCorners } from "@dnd-kit/core";
+import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, pointerWithin, rectIntersection } from "@dnd-kit/core";
 import { Plus, Search, Bell, Settings, Users, Kanban, MessageSquare, ChevronDown, X, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -206,7 +206,17 @@ export function PipelineBoard() {
               <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
             </div>
           ) : (
-            <DndContext collisionDetection={closestCorners} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+            <DndContext
+            collisionDetection={(args) => {
+              // First check if pointer is directly over a droppable (catches empty columns)
+              const pointerCollisions = pointerWithin(args);
+              if (pointerCollisions.length > 0) return pointerCollisions;
+              // Fall back to rect intersection for overlapping items
+              return rectIntersection(args);
+            }}
+            onDragStart={handleDragStart}
+            onDragEnd={handleDragEnd}
+          >
               <div className="flex gap-3 h-full min-w-max">
                 {stages.map((stage) => (
                   <PipelineColumn key={stage.id} stage={stage} search={search} />
