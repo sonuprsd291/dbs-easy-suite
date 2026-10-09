@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, pointerWithin, rectIntersection } from "@dnd-kit/core";
-import { Plus, Search, Bell, Settings, Users, Kanban, MessageSquare, ChevronDown, X, Loader2, Phone, Mail, Building2, IndianRupee, Pencil, Trash2, Check } from "lucide-react";
+import { Plus, Search, Bell, X, Loader2, Phone, Mail, Building2, IndianRupee, Pencil, Trash2, Check, MessageSquare } from "lucide-react";
+import { Sidebar } from "@/components/layout/sidebar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -216,48 +217,7 @@ export function PipelineBoard() {
 
   return (
     <div className="flex w-full h-full">
-      {/* Sidebar */}
-      <aside className="w-60 bg-card border-r flex flex-col shrink-0">
-        <div className="p-4 border-b">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center">
-              <span className="text-white font-bold text-sm">C</span>
-            </div>
-            <span className="font-semibold text-sm">CRM Pro</span>
-          </div>
-        </div>
-
-        <nav className="flex-1 p-3 space-y-1">
-          {[
-            { icon: Kanban, label: "Pipeline", active: true },
-            { icon: Users, label: "Leads" },
-            { icon: MessageSquare, label: "WhatsApp" },
-            { icon: Settings, label: "Settings" },
-          ].map(({ icon: Icon, label, active }) => (
-            <button
-              key={label}
-              className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors ${
-                active
-                  ? "bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-medium"
-                  : "text-muted-foreground hover:bg-accent hover:text-foreground"
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              {label}
-            </button>
-          ))}
-        </nav>
-
-        <div className="p-3 border-t">
-          <button className="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-accent text-sm">
-            <div className="w-7 h-7 rounded-full bg-indigo-600 flex items-center justify-center">
-              <span className="text-white text-xs font-medium">A</span>
-            </div>
-            <span className="flex-1 text-left text-sm">Admin</span>
-            <ChevronDown className="w-3 h-3 text-muted-foreground" />
-          </button>
-        </div>
-      </aside>
+      <Sidebar />
 
       {/* Main */}
       <main className="flex-1 flex flex-col min-w-0 overflow-hidden">

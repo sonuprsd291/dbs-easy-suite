@@ -1,14 +1,7 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import db from "@/lib/db";
 
 export async function GET() {
-  const stages = await prisma.stage.findMany({
-    orderBy: { position: "asc" },
-    include: {
-      leads: {
-        orderBy: { createdAt: "desc" },
-      },
-    },
-  });
+  const stages = db.stage.findManyWithLeads();
   return NextResponse.json(stages);
 }

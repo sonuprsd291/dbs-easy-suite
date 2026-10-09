@@ -1,0 +1,275 @@
+import Database from "better-sqlite3";
+import path from "path";
+import { createId } from "@paralleldrive/cuid2";
+
+const DB_PATH = path.join(process.cwd(), "prisma", "dev.db");
+
+let _db: Database.Database | null = null;
+
+function getDb(): Database.Database {
+  if (!_db || !_db.open) {
+    _db = new Database(DB_PATH);
+    _db.pragma("journal_mode = WAL");
+    _db.pragma("foreign_keys = ON");
+  }
+  return _db;
+}
+
+// --------------- Types ---------------
+
+export interface Stage {
+  id: string;
+  name: string;
+  color: string;
+  position: number;
+}
+
+export interface Lead {
+  id: string;
+  name: string;
+  company: string | null;
+  value: number;
+  phone: string | null;
+  email: string | null;
+  source: string;
+  stageId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Conversation {
+  id: string;
+  waId: string;
+  leadId: string | null;
+  name: string | null;
+  phone: string;
+  lastMsg: string | null;
+  lastMsgAt: string | null;
+  unread: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Message {
+  id: string;
+  conversationId: string;
+  waMessageId: string | null;
+  direction: "inbound" | "outbound";
+  type: string;
+  body: string | null;
+  mediaUrl: string | null;
+  status: string;
+  createdAt: string;
+}
+
+// --------------- Stage ---------------
+
+export const stage = {
+  findMany({ orderBy }: { orderBy?: { position?: "asc" | "desc" } } = {}) {
+    const db = getDb();
+    const dir = orderBy?.position === "desc" ? "DESC" : "ASC";
+    return db.prepare(`SELECT * FROM Stage ORDER BY position ${dir}`).all() as Stage[];
+  },
+
+  findManyWithLeads() {
+    const db = getDb();
+    const stages = db.prepare("SELECT * FROM Stage ORDER BY position ASC").all() as Stage[];
+    const leads = db.prepare("SELECT * FROM Lead ORDER BY createdAt DESC").all() as Lead[];
+    return stages.map((s) => ({
+      ...s,
+      leads: leads.filter((l) => l.stageId === s.id),
+    }));
+  },
+};
+
+// --------------- Lead ---------------
+
+export const lead = {
+  create(data: {
+    name: string;
+    company?: string | null;
+    value?: number;
+    phone?: string | null;
+    email?: string | null;
+    source?: string;
+    stageId?: string;
+  }): Lead {
+    const db = getDb();
+    const id = createId();
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO Lead (id, name, company, value, phone, email, source, stageId, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      id,
+      data.name,
+      data.company ?? null,
+      data.value ?? 0,
+      data.phone ?? null,
+      data.email ?? null,
+      data.source ?? "manual",
+      data.stageId ?? "new",
+      now,
+      now
+    );
+    return db.prepare("SELECT * FROM Lead WHERE id = ?").get(id) as Lead;
+  },
+
+  update(
+    id: string,
+    data: Partial<Pick<Lead, "name" | "company" | "value" | "phone" | "email" | "stageId">>
+  ): Lead {
+    const db = getDb();
+    const now = new Date().toISOString();
+    const fields = Object.entries(data)
+      .filter(([, v]) => v !== undefined)
+      .map(([k]) => `${k} = ?`);
+    if (fields.length === 0) {
+      return db.prepare("SELECT * FROM Lead WHERE id = ?").get(id) as Lead;
+    }
+    const values = Object.entries(data)
+      .filter(([, v]) => v !== undefined)
+      .map(([, v]) => v);
+    db.prepare(
+      `UPDATE Lead SET ${fields.join(", ")}, updatedAt = ? WHERE id = ?`
+    ).run(...values, now, id);
+    return db.prepare("SELECT * FROM Lead WHERE id = ?").get(id) as Lead;
+  },
+
+  delete(id: string) {
+    const db = getDb();
+    db.prepare("DELETE FROM Lead WHERE id = ?").run(id);
+  },
+};
+
+// --------------- Conversation ---------------
+
+export const conversation = {
+  findMany(): (Conversation & { lead: Lead | null })[] {
+    const db = getDb();
+    const convs = db
+      .prepare("SELECT * FROM Conversation ORDER BY lastMsgAt DESC, createdAt DESC")
+      .all() as Conversation[];
+    return convs.map((c) => ({
+      ...c,
+      lead: c.leadId
+        ? (db.prepare("SELECT * FROM Lead WHERE id = ?").get(c.leadId) as Lead)
+        : null,
+    }));
+  },
+
+  findById(id: string): (Conversation & { lead: Lead | null; messages: Message[] }) | null {
+    const db = getDb();
+    const conv = db.prepare("SELECT * FROM Conversation WHERE id = ?").get(id) as Conversation | undefined;
+    if (!conv) return null;
+    const messages = db
+      .prepare("SELECT * FROM Message WHERE conversationId = ? ORDER BY createdAt ASC")
+      .all(id) as Message[];
+    const leadRow = conv.leadId
+      ? (db.prepare("SELECT * FROM Lead WHERE id = ?").get(conv.leadId) as Lead)
+      : null;
+    return { ...conv, lead: leadRow, messages };
+  },
+
+  findByWaId(waId: string): Conversation | null {
+    const db = getDb();
+    return (db.prepare("SELECT * FROM Conversation WHERE waId = ?").get(waId) as Conversation) ?? null;
+  },
+
+  upsertByWaId(data: {
+    waId: string;
+    phone: string;
+    name?: string | null;
+  }): Conversation {
+    const db = getDb();
+    const existing = conversation.findByWaId(data.waId);
+    if (existing) {
+      if (data.name && data.name !== existing.name) {
+        const now = new Date().toISOString();
+        db.prepare("UPDATE Conversation SET name = ?, updatedAt = ? WHERE waId = ?").run(
+          data.name,
+          now,
+          data.waId
+        );
+      }
+      return db.prepare("SELECT * FROM Conversation WHERE waId = ?").get(data.waId) as Conversation;
+    }
+    const id = createId();
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO Conversation (id, waId, phone, name, unread, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, 0, ?, ?)`
+    ).run(id, data.waId, data.phone, data.name ?? null, now, now);
+    return db.prepare("SELECT * FROM Conversation WHERE id = ?").get(id) as Conversation;
+  },
+
+  markRead(id: string) {
+    const db = getDb();
+    db.prepare("UPDATE Conversation SET unread = 0, updatedAt = ? WHERE id = ?").run(
+      new Date().toISOString(),
+      id
+    );
+  },
+
+  linkLead(conversationId: string, leadId: string) {
+    const db = getDb();
+    db.prepare("UPDATE Conversation SET leadId = ?, updatedAt = ? WHERE id = ?").run(
+      leadId,
+      new Date().toISOString(),
+      conversationId
+    );
+  },
+};
+
+// --------------- Message ---------------
+
+export const message = {
+  create(data: {
+    conversationId: string;
+    waMessageId?: string | null;
+    direction: "inbound" | "outbound";
+    type?: string;
+    body?: string | null;
+    mediaUrl?: string | null;
+    status?: string;
+  }): Message {
+    const db = getDb();
+    const id = createId();
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO Message (id, conversationId, waMessageId, direction, type, body, mediaUrl, status, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      id,
+      data.conversationId,
+      data.waMessageId ?? null,
+      data.direction,
+      data.type ?? "text",
+      data.body ?? null,
+      data.mediaUrl ?? null,
+      data.status ?? (data.direction === "outbound" ? "sent" : "delivered"),
+      now
+    );
+    // Update conversation snippet + unread count
+    const incUnread = data.direction === "inbound" ? 1 : 0;
+    db.prepare(
+      `UPDATE Conversation SET lastMsg = ?, lastMsgAt = ?, unread = unread + ?, updatedAt = ? WHERE id = ?`
+    ).run(data.body ?? "(media)", now, incUnread, now, data.conversationId);
+    return db.prepare("SELECT * FROM Message WHERE id = ?").get(id) as Message;
+  },
+
+  findByConversation(conversationId: string): Message[] {
+    const db = getDb();
+    return db
+      .prepare("SELECT * FROM Message WHERE conversationId = ? ORDER BY createdAt ASC")
+      .all(conversationId) as Message[];
+  },
+
+  existsByWaId(waMessageId: string): boolean {
+    const db = getDb();
+    return !!db.prepare("SELECT 1 FROM Message WHERE waMessageId = ?").get(waMessageId);
+  },
+};
+
+export const db = { stage, lead, conversation, message };
+export default db;

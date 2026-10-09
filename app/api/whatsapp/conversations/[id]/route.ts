@@ -1,0 +1,21 @@
+import { NextRequest, NextResponse } from "next/server";
+import db from "@/lib/db";
+
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const conv = db.conversation.findById(id);
+  if (!conv) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  db.conversation.markRead(id);
+  return NextResponse.json(conv);
+}
+
+// PATCH to link a lead or update name
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const body = await req.json();
+  if (body.leadId) {
+    db.conversation.linkLead(id, body.leadId);
+  }
+  const conv = db.conversation.findById(id);
+  return NextResponse.json(conv);
+}
