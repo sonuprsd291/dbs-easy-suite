@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { fireConversions } from "@/lib/conversions";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -38,6 +39,9 @@ export async function POST(req: NextRequest) {
       fbclid: fbclid || null,
       gclid: gclid || null,
     });
+
+    // Fire conversions asynchronously — don't await so the response is instant
+    fireConversions(lead).catch((e) => console.warn("[conversions]", e));
 
     return NextResponse.json({ success: true, id: lead.id }, { status: 201, headers: CORS });
   } catch (err) {

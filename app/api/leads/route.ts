@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
+import { fireConversions } from "@/lib/conversions";
 
 export async function POST(req: NextRequest) {
   const body = await req.json();
@@ -12,5 +13,6 @@ export async function POST(req: NextRequest) {
     source: body.source ?? "manual",
     stageId: body.stageId ?? "new",
   });
+  fireConversions(lead).catch((e) => console.warn("[conversions]", e));
   return NextResponse.json(lead, { status: 201 });
 }
