@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import path from "path";
 import { createId } from "@paralleldrive/cuid2";
 
-const DB_PATH = path.join(process.cwd(), "prisma", "dev.db");
+const DB_PATH = process.env.DB_PATH || path.join(process.cwd(), "prisma", "dev.db");
 
 let _db: Database.Database | null = null;
 
@@ -295,5 +295,37 @@ export const message = {
   },
 };
 
-export const db = { stage, lead, conversation, message };
+// --------------- PushSubscription ---------------
+
+export interface PushSubscription {
+  id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  createdAt: string;
+}
+
+export const pushSubscription = {
+  upsert(data: { endpoint: string; p256dh: string; auth: string }): PushSubscription {
+    const db = getDb();
+    db.prepare(`
+      INSERT INTO PushSubscription (id, endpoint, p256dh, auth, createdAt)
+      VALUES (?, ?, ?, ?, datetime('now'))
+      ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth
+    `).run(createId(), data.endpoint, data.p256dh, data.auth);
+    return db.prepare("SELECT * FROM PushSubscription WHERE endpoint = ?").get(data.endpoint) as PushSubscription;
+  },
+
+  findAll(): PushSubscription[] {
+    const db = getDb();
+    return db.prepare("SELECT * FROM PushSubscription").all() as PushSubscription[];
+  },
+
+  delete(endpoint: string) {
+    const db = getDb();
+    db.prepare("DELETE FROM PushSubscription WHERE endpoint = ?").run(endpoint);
+  },
+};
+
+export const db = { stage, lead, conversation, message, pushSubscription };
 export default db;

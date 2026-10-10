@@ -4,7 +4,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DB_PATH = path.join(__dirname, "dev.db");
+const DB_PATH = process.env.DB_PATH || path.join(__dirname, "dev.db");
 
 const db = new Database(DB_PATH);
 db.pragma("journal_mode = WAL");
@@ -63,15 +63,28 @@ db.exec(`
     status TEXT NOT NULL DEFAULT 'sent',
     createdAt TEXT NOT NULL DEFAULT (datetime('now'))
   );
+
+  CREATE TABLE IF NOT EXISTS PushSubscription (
+    id TEXT PRIMARY KEY,
+    endpoint TEXT UNIQUE NOT NULL,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    createdAt TEXT NOT NULL DEFAULT (datetime('now'))
+  );
 `);
 
 // Migrate existing DBs — add columns if missing
-const existingCols = db.prepare("PRAGMA table_info(Lead)").all().map((c) => c.name);
-const newCols = ["notes", "utmSource", "utmMedium", "utmCampaign", "utmContent", "utmTerm", "fbclid", "gclid"];
-for (const col of newCols) {
-  if (!existingCols.includes(col)) {
+const existingLeadCols = db.prepare("PRAGMA table_info(Lead)").all().map((c) => c.name);
+const newLeadCols = ["notes", "utmSource", "utmMedium", "utmCampaign", "utmContent", "utmTerm", "fbclid", "gclid"];
+for (const col of newLeadCols) {
+  if (!existingLeadCols.includes(col)) {
     db.prepare(`ALTER TABLE Lead ADD COLUMN ${col} TEXT`).run();
   }
+}
+// Add mediaUrl to Message if missing
+const existingMsgCols = db.prepare("PRAGMA table_info(Message)").all().map((c) => c.name);
+if (!existingMsgCols.includes("mediaUrl")) {
+  db.prepare("ALTER TABLE Message ADD COLUMN mediaUrl TEXT").run();
 }
 
 // Seed stages

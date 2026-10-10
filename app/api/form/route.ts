@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { fireConversions } from "@/lib/conversions";
+import { sendPushToAll } from "@/lib/push";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -40,8 +41,9 @@ export async function POST(req: NextRequest) {
       gclid: gclid || null,
     });
 
-    // Fire conversions asynchronously — don't await so the response is instant
+    // Fire conversions + push asynchronously — don't await so the response is instant
     fireConversions(lead).catch((e) => console.warn("[conversions]", e));
+    sendPushToAll({ title: "New Lead", body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}`, url: "/" }).catch(() => {});
 
     return NextResponse.json({ success: true, id: lead.id }, { status: 201, headers: CORS });
   } catch (err) {

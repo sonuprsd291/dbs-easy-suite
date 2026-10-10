@@ -2,6 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 
+const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || "SMB CRM";
+const brandColor = process.env.NEXT_PUBLIC_BRAND_COLOR || "#6366f1";
+
 export default function LeadFormPage() {
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [error, setError] = useState("");
@@ -86,7 +89,7 @@ export default function LeadFormPage() {
           </div>
         ) : (
           <>
-            <h1 style={{ margin: "0 0 4px", fontSize: 22, fontWeight: 700 }}>Get in touch</h1>
+            <h1 style={{ margin: "0 0 4px", fontSize: 22, fontWeight: 700 }}>{brandName}</h1>
             <p style={{ margin: "0 0 24px", color: "#6b7280", fontSize: 14 }}>
               Fill in your details and we&apos;ll reach out shortly.
             </p>
@@ -117,7 +120,7 @@ export default function LeadFormPage() {
                 style={{
                   marginTop: 4,
                   padding: "11px 0",
-                  background: status === "loading" ? "#a5b4fc" : "#6366f1",
+                  background: status === "loading" ? brandColor + "99" : brandColor,
                   color: "#fff",
                   border: "none",
                   borderRadius: 8,

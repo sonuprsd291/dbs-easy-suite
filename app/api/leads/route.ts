@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { fireConversions } from "@/lib/conversions";
+import { sendPushToAll } from "@/lib/push";
 
 export async function POST(req: NextRequest) {
   const body = await req.json();
@@ -14,5 +15,6 @@ export async function POST(req: NextRequest) {
     stageId: body.stageId ?? "new",
   });
   fireConversions(lead).catch((e) => console.warn("[conversions]", e));
+  sendPushToAll({ title: "New Lead", body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}`, url: "/" }).catch(() => {});
   return NextResponse.json(lead, { status: 201 });
 }
