@@ -13,10 +13,17 @@ services:
       # Persist SQLite database outside the container
       - crm-data:/data
     environment:
+      # First admin (optional — otherwise create it at /setup on first visit)
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_NAME: ${ADMIN_NAME:-Admin}
+      # Optional: 32+ chars. If unset, a random secret is generated and kept in /data
+      SESSION_SECRET: ${SESSION_SECRET:-}
       # WhatsApp
       WA_PHONE_NUMBER_ID: ${WA_PHONE_NUMBER_ID:-}
       WA_ACCESS_TOKEN: ${WA_ACCESS_TOKEN:-}
       WA_VERIFY_TOKEN: ${WA_VERIFY_TOKEN:-}
+      WA_APP_SECRET: ${WA_APP_SECRET:-}
       # Meta CAPI
       META_PIXEL_ID: ${META_PIXEL_ID:-}
       META_ACCESS_TOKEN: ${META_ACCESS_TOKEN:-}

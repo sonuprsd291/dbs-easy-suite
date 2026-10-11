@@ -2,13 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Kanban, MessageSquare, Bell, ChevronDown, Settings } from "lucide-react";
+import { Kanban, MessageSquare, Bell, Settings, Users, LogOut, KeyRound } from "lucide-react";
 import { useState, useEffect } from "react";
+import { useCurrentUser, logout } from "@/components/auth/use-current-user";
+import { usePublicConfig } from "@/components/auth/use-public-config";
 
 const NAV = [
-  { icon: Kanban, label: "Pipeline", href: "/pipeline" },
-  { icon: MessageSquare, label: "WhatsApp", href: "/inbox" },
-  { icon: Settings, label: "Settings", href: "/settings" },
+  { icon: Kanban, label: "Pipeline", href: "/pipeline", admin: false },
+  { icon: MessageSquare, label: "WhatsApp", href: "/inbox", admin: false },
+  { icon: Users, label: "Team", href: "/users", admin: true },
+  { icon: Settings, label: "Settings", href: "/settings", admin: true },
 ];
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
@@ -21,20 +24,9 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
 export function Sidebar() {
   const pathname = usePathname();
   const [notifState, setNotifState] = useState<"default" | "granted" | "denied" | "unsupported">("default");
-  const [brandName, setBrandName] = useState(process.env.NEXT_PUBLIC_BRAND_NAME || "CRM Pro");
-  const [brandColor, setBrandColor] = useState(process.env.NEXT_PUBLIC_BRAND_COLOR || "#6366f1");
-  const [logoUrl, setLogoUrl] = useState(process.env.NEXT_PUBLIC_BRAND_LOGO_URL || "");
-
-  useEffect(() => {
-    fetch("/api/settings")
-      .then((r) => r.json())
-      .then((d) => {
-        if (d["brand.name"]) setBrandName(d["brand.name"]);
-        if (d["brand.color"]) setBrandColor(d["brand.color"]);
-        if (d["brand.logoUrl"] !== undefined) setLogoUrl(d["brand.logoUrl"]);
-      })
-      .catch(() => {});
-  }, []);
+  const { brandName, brandColor, logoUrl, vapidPublicKey } = usePublicConfig();
+  const { user, isAdmin } = useCurrentUser();
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     if (!("Notification" in window)) { setNotifState("unsupported"); return; }
@@ -48,7 +40,7 @@ export function Sidebar() {
     if (perm !== "granted") return;
     try {
       const reg = await navigator.serviceWorker.ready;
-      const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "";
+      const vapidKey = vapidPublicKey;
       if (!vapidKey) return;
       const sub = await reg.pushManager.subscribe({
         userVisibleOnly: true,
@@ -83,7 +75,7 @@ export function Sidebar() {
       </div>
 
       <nav className="flex-1 p-3 space-y-1">
-        {NAV.map(({ icon: Icon, label, href }) => {
+        {NAV.filter((n) => !n.admin || isAdmin).map(({ icon: Icon, label, href }) => {
           const active = pathname.startsWith(href);
           return (
             <Link
@@ -120,16 +112,38 @@ export function Sidebar() {
         )}
       </nav>
 
-      <div className="p-3 border-t">
-        <button className="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-accent text-sm">
+      <div className="p-3 border-t relative">
+        {menuOpen && (
+          <div className="absolute bottom-full left-3 right-3 mb-2 rounded-lg border bg-popover shadow-lg p-1 text-sm z-20">
+            <Link
+              href="/account"
+              className="flex items-center gap-2 px-3 py-2 rounded-md hover:bg-accent"
+              onClick={() => setMenuOpen(false)}
+            >
+              <KeyRound className="w-4 h-4" /> Change password
+            </Link>
+            <button
+              onClick={logout}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-md hover:bg-accent text-red-600 dark:text-red-400"
+            >
+              <LogOut className="w-4 h-4" /> Sign out
+            </button>
+          </div>
+        )}
+        <button
+          onClick={() => setMenuOpen((o) => !o)}
+          className="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-accent text-sm"
+        >
           <div
-            className="w-7 h-7 rounded-full flex items-center justify-center"
+            className="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
             style={{ backgroundColor: brandColor }}
           >
-            <span className="text-white text-xs font-medium">A</span>
+            <span className="text-white text-xs font-medium">{(user?.name?.[0] || "?").toUpperCase()}</span>
           </div>
-          <span className="flex-1 text-left text-sm">Admin</span>
-          <ChevronDown className="w-3 h-3 text-muted-foreground" />
+          <div className="flex-1 min-w-0 text-left">
+            <div className="text-sm truncate">{user?.name ?? "…"}</div>
+            <div className="text-[11px] text-muted-foreground capitalize">{user?.role ?? ""}</div>
+          </div>
         </button>
       </div>
     </aside>

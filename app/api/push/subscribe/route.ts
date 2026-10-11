@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
+import { requireUser } from "@/lib/auth";
 
 export async function POST(req: NextRequest) {
+  const auth = requireUser(req);
+  if ("error" in auth) return auth.error;
   try {
     const { endpoint, keys } = await req.json();
     if (!endpoint || !keys?.p256dh || !keys?.auth) {
@@ -16,6 +19,8 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const auth = requireUser(req);
+  if ("error" in auth) return auth.error;
   try {
     const { endpoint } = await req.json();
     if (endpoint) db.pushSubscription.delete(endpoint);

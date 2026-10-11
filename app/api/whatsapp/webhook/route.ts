@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import crypto from "crypto";
 import db from "@/lib/db";
-
-// Verify token for webhook setup
-const VERIFY_TOKEN = process.env.WA_VERIFY_TOKEN ?? "smb_crm_verify";
+import { getWAConfig } from "@/lib/config";
 
 // GET – Meta webhook verification challenge
 export async function GET(req: NextRequest) {
@@ -11,7 +10,8 @@ export async function GET(req: NextRequest) {
   const token = searchParams.get("hub.verify_token");
   const challenge = searchParams.get("hub.challenge");
 
-  if (mode === "subscribe" && token === VERIFY_TOKEN) {
+  const { verifyToken } = getWAConfig();
+  if (mode === "subscribe" && verifyToken && token === verifyToken) {
     return new Response(challenge ?? "", { status: 200 });
   }
   return new Response("Forbidden", { status: 403 });
@@ -19,8 +19,21 @@ export async function GET(req: NextRequest) {
 
 // POST – Incoming messages from Meta
 export async function POST(req: NextRequest) {
+  // Verify Meta's signature when an App Secret is configured
+  const raw = await req.text();
+  const { appSecret } = getWAConfig();
+  if (appSecret) {
+    const sig = req.headers.get("x-hub-signature-256") ?? "";
+    const expected = "sha256=" + crypto.createHmac("sha256", appSecret).update(raw).digest("hex");
+    const a = Buffer.from(sig);
+    const b = Buffer.from(expected);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return new Response("Invalid signature", { status: 401 });
+    }
+  }
+
   try {
-    const body = await req.json();
+    const body = JSON.parse(raw);
     const entry = body?.entry?.[0];
     const changes = entry?.changes?.[0];
     const value = changes?.value;
@@ -73,12 +86,8 @@ export async function POST(req: NextRequest) {
     }
 
     // Process status updates (delivered/read)
-    for (const status of statuses) {
-      if (status.status === "read" || status.status === "delivered") {
-        // Update message status in DB
-        const dbInstance = (db as any);
-        // We'd update message status here if needed
-      }
+    for (const s of statuses) {
+      if (s.id && s.status) db.message.updateStatusByWaId(s.id, s.status);
     }
 
     return NextResponse.json({ ok: true });

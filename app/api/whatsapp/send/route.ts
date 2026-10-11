@@ -1,29 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
+import { requireUser } from "@/lib/auth";
+import { getWAConfig } from "@/lib/config";
 
 const WA_API_URL = "https://graph.facebook.com/v19.0";
-const WA_PHONE_ID = process.env.WA_PHONE_NUMBER_ID ?? "";
-const WA_TOKEN = process.env.WA_ACCESS_TOKEN ?? "";
 
 export async function POST(req: NextRequest) {
-  const { conversationId, text } = await req.json();
+  const auth = requireUser(req);
+  if ("error" in auth) return auth.error;
 
-  const conv = db.conversation.findById(conversationId);
-  if (!conv) {
-    return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
+  const { conversationId, text } = await req.json().catch(() => ({}));
+  if (typeof text !== "string" || !text.trim()) {
+    return NextResponse.json({ error: "Message is empty" }, { status: 400 });
   }
+  const conv = db.conversation.findById(conversationId);
+  if (!conv) return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
 
+  const { phoneNumberId, accessToken } = getWAConfig();
   let waMessageId: string | null = null;
+  let status = "sent";
+  let error: string | null = null;
 
-  // Send via WhatsApp Cloud API if credentials are set
-  if (WA_PHONE_ID && WA_TOKEN) {
+  if (phoneNumberId && accessToken) {
     try {
-      const res = await fetch(`${WA_API_URL}/${WA_PHONE_ID}/messages`, {
+      const res = await fetch(`${WA_API_URL}/${phoneNumberId}/messages`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${WA_TOKEN}`,
-        },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
         body: JSON.stringify({
           messaging_product: "whatsapp",
           recipient_type: "individual",
@@ -32,21 +34,24 @@ export async function POST(req: NextRequest) {
           text: { body: text },
         }),
       });
-      const data = await res.json();
-      waMessageId = data?.messages?.[0]?.id ?? null;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        status = "failed";
+        error = data?.error?.message ?? `WhatsApp API error ${res.status}`;
+        console.error("[wa send]", error);
+      } else {
+        waMessageId = data?.messages?.[0]?.id ?? null;
+      }
     } catch (err) {
-      console.error("WA send error:", err);
+      status = "failed";
+      error = "Could not reach WhatsApp";
+      console.error("[wa send]", err);
     }
+  } else {
+    status = "failed";
+    error = "WhatsApp is not configured. An admin can add it in Settings → WhatsApp.";
   }
 
-  const msg = db.message.create({
-    conversationId,
-    waMessageId,
-    direction: "outbound",
-    type: "text",
-    body: text,
-    status: "sent",
-  });
-
-  return NextResponse.json(msg, { status: 201 });
+  const msg = db.message.create({ conversationId, waMessageId, direction: "outbound", type: "text", body: text, status });
+  return NextResponse.json({ ...msg, error }, { status: error ? 502 : 201 });
 }

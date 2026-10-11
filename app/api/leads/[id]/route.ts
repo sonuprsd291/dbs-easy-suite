@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
+import { requireAdmin, requireUser } from "@/lib/auth";
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const auth = requireUser(req);
+  if ("error" in auth) return auth.error;
   const { id } = await params;
   const body = await req.json();
   const lead = db.lead.update(id, {
@@ -15,7 +18,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   return NextResponse.json(lead);
 }
 
-export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+// Deleting leads is admin-only
+export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const auth = requireAdmin(req);
+  if ("error" in auth) return auth.error;
   const { id } = await params;
   db.lead.delete(id);
   return NextResponse.json({ ok: true });

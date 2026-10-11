@@ -1,0 +1,47 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+export type PublicConfig = { brandName: string; brandColor: string; logoUrl: string; vapidPublicKey: string };
+
+const FALLBACK: PublicConfig = {
+  brandName: process.env.NEXT_PUBLIC_BRAND_NAME || "SMB CRM",
+  brandColor: process.env.NEXT_PUBLIC_BRAND_COLOR || "#6366f1",
+  logoUrl: process.env.NEXT_PUBLIC_BRAND_LOGO_URL || "",
+  vapidPublicKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "",
+};
+
+let cache: Promise<PublicConfig> | null = null;
+
+const EVENT = "public-config-changed";
+
+function fetchConfig(): Promise<PublicConfig> {
+  if (!cache) {
+    cache = fetch("/api/public-config")
+      .then((r) => (r.ok ? r.json() : FALLBACK))
+      .then((d) => ({ ...FALLBACK, ...Object.fromEntries(Object.entries(d).filter(([, v]) => v)) }))
+      .catch(() => FALLBACK);
+  }
+  return cache;
+}
+
+/** Call after saving branding so every mounted component (e.g. the sidebar) updates. */
+export function refreshPublicConfig() {
+  cache = null;
+  window.dispatchEvent(new Event(EVENT));
+}
+
+export function usePublicConfig() {
+  const [cfg, setCfg] = useState<PublicConfig>(FALLBACK);
+  useEffect(() => {
+    let alive = true;
+    const update = () => fetchConfig().then((c) => alive && setCfg(c));
+    update();
+    window.addEventListener(EVENT, update);
+    return () => {
+      alive = false;
+      window.removeEventListener(EVENT, update);
+    };
+  }, []);
+  return cfg;
+}

@@ -26,6 +26,7 @@ export function getWAConfig() {
     phoneNumberId: getSetting("wa.phoneNumberId", "WA_PHONE_NUMBER_ID"),
     accessToken: getSetting("wa.accessToken", "WA_ACCESS_TOKEN"),
     verifyToken: getSetting("wa.verifyToken", "WA_VERIFY_TOKEN"),
+    appSecret: getSetting("wa.appSecret", "WA_APP_SECRET"),
   };
 }
 

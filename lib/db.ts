@@ -1,24 +1,114 @@
 import Database from "better-sqlite3";
 import path from "path";
+import fs from "fs";
 import { createId } from "@paralleldrive/cuid2";
 
 const DB_PATH = process.env.DB_PATH || path.join(process.cwd(), "prisma", "dev.db");
 
 let _db: Database.Database | null = null;
 
+const SCHEMA = `
+  CREATE TABLE IF NOT EXISTS Stage (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    color TEXT NOT NULL DEFAULT '#6366f1',
+    position INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS Lead (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    company TEXT,
+    value REAL NOT NULL DEFAULT 0,
+    phone TEXT,
+    email TEXT,
+    source TEXT,
+    stageId TEXT NOT NULL REFERENCES Stage(id),
+    notes TEXT,
+    utmSource TEXT, utmMedium TEXT, utmCampaign TEXT, utmContent TEXT, utmTerm TEXT,
+    fbclid TEXT, gclid TEXT,
+    createdAt TEXT NOT NULL DEFAULT (datetime('now')),
+    updatedAt TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS Conversation (
+    id TEXT PRIMARY KEY,
+    waId TEXT UNIQUE NOT NULL,
+    phone TEXT NOT NULL,
+    name TEXT,
+    lastMsg TEXT,
+    lastMsgAt TEXT,
+    unread INTEGER NOT NULL DEFAULT 0,
+    leadId TEXT REFERENCES Lead(id) ON DELETE SET NULL,
+    createdAt TEXT NOT NULL DEFAULT (datetime('now')),
+    updatedAt TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS Message (
+    id TEXT PRIMARY KEY,
+    conversationId TEXT NOT NULL REFERENCES Conversation(id),
+    waMessageId TEXT UNIQUE,
+    direction TEXT NOT NULL,
+    type TEXT NOT NULL DEFAULT 'text',
+    body TEXT,
+    mediaUrl TEXT,
+    status TEXT NOT NULL DEFAULT 'sent',
+    createdAt TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS PushSubscription (
+    id TEXT PRIMARY KEY,
+    endpoint TEXT UNIQUE NOT NULL,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    createdAt TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS Settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updatedAt TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS User (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    email TEXT UNIQUE NOT NULL,
+    passwordHash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin','user')),
+    active INTEGER NOT NULL DEFAULT 1,
+    sessionVersion INTEGER NOT NULL DEFAULT 1,
+    lastLoginAt TEXT,
+    createdAt TEXT NOT NULL DEFAULT (datetime('now')),
+    updatedAt TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+`;
+
+const DEFAULT_STAGES = [
+  ["new", "New", "#6366f1", 0],
+  ["contacted", "Contacted", "#f59e0b", 1],
+  ["qualified", "Qualified", "#3b82f6", 2],
+  ["proposal", "Proposal", "#8b5cf6", 3],
+  ["won", "Won", "#10b981", 4],
+  ["lost", "Lost", "#ef4444", 5],
+] as const;
+
+function migrate(d: Database.Database) {
+  d.exec(SCHEMA);
+  // Columns added after the first release
+  const cols = (t: string) =>
+    (d.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
+  const leadCols = cols("Lead");
+  for (const c of ["notes", "utmSource", "utmMedium", "utmCampaign", "utmContent", "utmTerm", "fbclid", "gclid"]) {
+    if (!leadCols.includes(c)) d.exec(`ALTER TABLE Lead ADD COLUMN ${c} TEXT`);
+  }
+  if (!cols("Message").includes("mediaUrl")) d.exec("ALTER TABLE Message ADD COLUMN mediaUrl TEXT");
+  // Pipeline needs its stages
+  const ins = d.prepare("INSERT OR IGNORE INTO Stage (id, name, color, position) VALUES (?, ?, ?, ?)");
+  for (const s of DEFAULT_STAGES) ins.run(...s);
+}
+
 function getDb(): Database.Database {
   if (!_db || !_db.open) {
+    fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
     _db = new Database(DB_PATH);
     _db.pragma("journal_mode = WAL");
     _db.pragma("foreign_keys = ON");
-    // Ensure Settings table exists (safe to run every time)
-    _db.exec(`
-      CREATE TABLE IF NOT EXISTS Settings (
-        key TEXT PRIMARY KEY,
-        value TEXT NOT NULL,
-        updatedAt TEXT NOT NULL DEFAULT (datetime('now'))
-      );
-    `);
+    migrate(_db);
   }
   return _db;
 }
@@ -170,7 +260,11 @@ export const lead = {
 
   delete(id: string) {
     const db = getDb();
-    db.prepare("DELETE FROM Lead WHERE id = ?").run(id);
+    // Unlink WhatsApp conversations first, otherwise the FK blocks the delete
+    db.transaction(() => {
+      db.prepare("UPDATE Conversation SET leadId = NULL WHERE leadId = ?").run(id);
+      db.prepare("DELETE FROM Lead WHERE id = ?").run(id);
+    })();
   },
 };
 
@@ -297,6 +391,10 @@ export const message = {
       .all(conversationId) as Message[];
   },
 
+  updateStatusByWaId(waMessageId: string, status: string) {
+    getDb().prepare("UPDATE Message SET status = ? WHERE waMessageId = ?").run(status, waMessageId);
+  },
+
   existsByWaId(waMessageId: string): boolean {
     const db = getDb();
     return !!db.prepare("SELECT 1 FROM Message WHERE waMessageId = ?").get(waMessageId);
@@ -388,5 +486,96 @@ export const settings = {
   },
 };
 
-export const db = { stage, lead, conversation, message, pushSubscription, settings };
+// --------------- User ---------------
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  passwordHash: string;
+  role: "admin" | "user";
+  active: number;
+  sessionVersion: number;
+  lastLoginAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PublicUser = Omit<User, "passwordHash" | "sessionVersion" | "active"> & { active: boolean };
+
+export function toPublicUser(u: User): PublicUser {
+  return {
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    role: u.role,
+    active: !!u.active,
+    lastLoginAt: u.lastLoginAt,
+    createdAt: u.createdAt,
+    updatedAt: u.updatedAt,
+  };
+}
+
+export const user = {
+  count(): number {
+    return (getDb().prepare("SELECT COUNT(*) AS n FROM User").get() as { n: number }).n;
+  },
+
+  countActiveAdmins(): number {
+    return (getDb().prepare("SELECT COUNT(*) AS n FROM User WHERE role = 'admin' AND active = 1").get() as { n: number }).n;
+  },
+
+  findById(id: string): User | null {
+    return (getDb().prepare("SELECT * FROM User WHERE id = ?").get(id) as User) ?? null;
+  },
+
+  findByEmail(email: string): User | null {
+    return (getDb().prepare("SELECT * FROM User WHERE email = ?").get(email.trim().toLowerCase()) as User) ?? null;
+  },
+
+  findAll(): User[] {
+    return getDb().prepare("SELECT * FROM User ORDER BY role ASC, name ASC").all() as User[];
+  },
+
+  create(data: { name: string; email: string; passwordHash: string; role: "admin" | "user" }): User {
+    const d = getDb();
+    const id = createId();
+    const now = new Date().toISOString();
+    d.prepare(
+      `INSERT INTO User (id, name, email, passwordHash, role, active, sessionVersion, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?)`
+    ).run(id, data.name.trim(), data.email.trim().toLowerCase(), data.passwordHash, data.role, now, now);
+    return user.findById(id)!;
+  },
+
+  update(
+    id: string,
+    data: Partial<{ name: string; email: string; role: "admin" | "user"; active: boolean; passwordHash: string; bumpSession: boolean }>
+  ): User | null {
+    const sets: string[] = [];
+    const vals: unknown[] = [];
+    if (data.name !== undefined) { sets.push("name = ?"); vals.push(data.name.trim()); }
+    if (data.email !== undefined) { sets.push("email = ?"); vals.push(data.email.trim().toLowerCase()); }
+    if (data.role !== undefined) { sets.push("role = ?"); vals.push(data.role); }
+    if (data.active !== undefined) { sets.push("active = ?"); vals.push(data.active ? 1 : 0); }
+    if (data.passwordHash !== undefined) { sets.push("passwordHash = ?"); vals.push(data.passwordHash); }
+    if (data.bumpSession) sets.push("sessionVersion = sessionVersion + 1");
+    if (sets.length) {
+      sets.push("updatedAt = ?");
+      vals.push(new Date().toISOString(), id);
+      getDb().prepare(`UPDATE User SET ${sets.join(", ")} WHERE id = ?`).run(...vals);
+    }
+    return user.findById(id);
+  },
+
+  touchLogin(id: string) {
+    getDb().prepare("UPDATE User SET lastLoginAt = ? WHERE id = ?").run(new Date().toISOString(), id);
+  },
+
+  delete(id: string) {
+    getDb().prepare("DELETE FROM User WHERE id = ?").run(id);
+  },
+};
+
+export const db = { stage, lead, conversation, message, pushSubscription, settings, user };
 export default db;

@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PipelineColumn } from "./pipeline-column";
 import { LeadCard } from "./lead-card";
+import { useCurrentUser } from "@/components/auth/use-current-user";
 
 export type Lead = {
   id: string;
@@ -44,6 +45,7 @@ export function PipelineBoard() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
+  const { isAdmin } = useCurrentUser();
 
   const fetchPipeline = useCallback(async () => {
     try {
@@ -120,7 +122,12 @@ export function PipelineBoard() {
     if (!selectedLead || !confirm(`Delete ${selectedLead.name}?`)) return;
     setDeleting(true);
     try {
-      await fetch(`/api/leads/${selectedLead.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/leads/${selectedLead.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        alert(data.error || "Could not delete lead");
+        return;
+      }
       setStages((prev) =>
         prev.map((s) => ({ ...s, leads: s.leads.filter((l) => l.id !== selectedLead.id) }))
       );
@@ -303,9 +310,11 @@ export function PipelineBoard() {
                     <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={startEdit}>
                       <Pencil className="w-3.5 h-3.5" />
                     </Button>
-                    <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-red-500" onClick={deleteLead} disabled={deleting}>
-                      {deleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-                    </Button>
+                    {isAdmin && (
+                      <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-red-500" onClick={deleteLead} disabled={deleting}>
+                        {deleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                      </Button>
+                    )}
                   </>
                 )}
                 <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setSelectedLead(null)}>

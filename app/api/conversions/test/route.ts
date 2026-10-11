@@ -8,7 +8,9 @@
  * in Meta Events Manager → Test Events tab.
  */
 
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/auth";
+import { getMetaConfig, getGoogleConfig } from "@/lib/config";
 import { fireMetaCAPI, fireGoogleEnhancedConversion } from "@/lib/conversions";
 import type { Lead } from "@/lib/db";
 
@@ -33,11 +35,15 @@ const TEST_LEAD: Lead = {
   updatedAt: new Date().toISOString(),
 };
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = requireAdmin(req);
+  if ("error" in auth) return auth.error;
+  const meta = getMetaConfig();
+  const g = getGoogleConfig();
   const results: Record<string, string> = {};
 
   // Meta CAPI
-  if (process.env.META_PIXEL_ID && process.env.META_ACCESS_TOKEN) {
+  if (meta.pixelId && meta.accessToken) {
     try {
       await fireMetaCAPI(TEST_LEAD, "Lead");
       results.meta = "fired — check server logs";
@@ -45,18 +51,13 @@ export async function GET() {
       results.meta = `error: ${e}`;
     }
   } else {
-    results.meta = "skipped (META_PIXEL_ID or META_ACCESS_TOKEN not set)";
+    results.meta = "skipped (Meta Pixel ID or Access Token not set)";
   }
 
   // Google
   const googleConfigured =
-    process.env.GOOGLE_ADS_DEVELOPER_TOKEN &&
-    process.env.GOOGLE_ADS_CUSTOMER_ID &&
-    process.env.GOOGLE_ADS_CONVERSION_ACTION &&
-    (process.env.GOOGLE_ADS_ACCESS_TOKEN ||
-      (process.env.GOOGLE_ADS_CLIENT_ID &&
-        process.env.GOOGLE_ADS_CLIENT_SECRET &&
-        process.env.GOOGLE_ADS_REFRESH_TOKEN));
+    g.developerToken && g.customerId && g.conversionAction &&
+    (process.env.GOOGLE_ADS_ACCESS_TOKEN || (g.clientId && g.clientSecret && g.refreshToken));
 
   if (googleConfigured) {
     if (!TEST_LEAD.gclid) {
@@ -70,7 +71,7 @@ export async function GET() {
       }
     }
   } else {
-    results.google = "skipped (GOOGLE_ADS_* vars not set)";
+    results.google = "skipped (Google Ads settings incomplete)";
   }
 
   return NextResponse.json({ ok: true, results });

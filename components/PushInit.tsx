@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { usePublicConfig } from "@/components/auth/use-public-config";
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -9,7 +10,8 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return Uint8Array.from([...rawData].map((c) => c.charCodeAt(0)));
 }
 
-export default function PushInit({ vapidPublicKey }: { vapidPublicKey: string }) {
+export default function PushInit() {
+  const { vapidPublicKey } = usePublicConfig();
   useEffect(() => {
     if (!vapidPublicKey) return;
     if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;

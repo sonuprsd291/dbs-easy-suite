@@ -13,6 +13,7 @@ A self-hosted, white-label CRM for small businesses. Built with Next.js, SQLite,
 - **Google Enhanced Conversions** — Upload conversions to Google Ads via gclid
 - **Web Push / PWA** — Browser notifications when a new lead comes in
 - **White-label branding** — Set your business name, color, and logo from the Settings UI
+- **Login + roles** — Password-protected, with Admin and User roles and a Team page to manage access
 - **Self-contained** — SQLite database, no external services required
 
 ---
@@ -32,11 +33,14 @@ cd smb-crm
 cp .env.local.example .env.local
 ```
 
-The only required change for a basic setup:
+Nothing is required for a basic setup. Optionally set the first admin so it's created on first start:
 
 ```env
-DB_PATH=/data/crm.db
+ADMIN_EMAIL=owner@clientbusiness.com
+ADMIN_PASSWORD=a-strong-password
 ```
+
+If you leave these blank, opening the CRM for the first time shows a **Create admin account** screen. Do this right after deploying: until an admin exists, anyone who opens the URL can claim it.
 
 Everything else (WhatsApp keys, Meta Pixel, Google Ads) can be configured from the **Settings** page inside the app.
 
@@ -106,14 +110,40 @@ sudo certbot --nginx -d crm.yourdomain.com
 # Install dependencies
 npm install
 
-# Run the seed (creates DB tables and sample data)
+# Optional: load 5 demo leads
 node prisma/seed.mjs
 
-# Start dev server
+# Start dev server (tables are created automatically)
 npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000)
+
+---
+
+## Users & Roles
+
+The CRM is password-protected. Every page and API requires sign-in, except the public lead form (`/form`, `/api/form`) and the WhatsApp webhook.
+
+| | Admin | User |
+|---|:---:|:---:|
+| Pipeline: view, add, edit, move leads | ✓ | ✓ |
+| WhatsApp inbox: read and reply | ✓ | ✓ |
+| Delete leads | ✓ | |
+| Settings (branding, integrations) | ✓ | |
+| Team: add users, change roles, reset passwords, deactivate | ✓ | |
+
+- Admins add team members on the **Team** page and share the temporary password. Users change it from the account menu (bottom-left).
+- Deactivating a user, changing their role, or resetting their password signs them out everywhere immediately.
+- The last active admin can't be demoted, deactivated, or deleted.
+- After 5 failed sign-ins, that email is locked for 15 minutes from that IP.
+- Sessions last 7 days. Passwords are hashed with scrypt.
+
+**Locked out of the admin account?** On the server:
+
+```bash
+docker compose exec crm node scripts/reset-password.mjs admin@example.com 'NewPassword123' --admin
+```
 
 ---
 
@@ -129,6 +159,8 @@ All integrations are configured from the **Settings** page (`/settings`) inside 
 | Google Enhanced Conversions | Developer Token, Customer ID, Conversion Action, OAuth credentials |
 | Web Push / PWA | VAPID keys for browser push notifications |
 
+> **Generate new VAPID keys for every customer** (`npx web-push generate-vapid-keys`). Never reuse one pair across installs.
+
 Values saved in Settings override environment variables.
 
 ### WhatsApp Webhook
@@ -137,6 +169,7 @@ After setting your WhatsApp credentials, configure the webhook in Meta Developer
 
 - **URL:** `https://crm.yourdomain.com/api/wa/webhook`
 - **Verify Token:** the value you set in Settings → WhatsApp → Verify Token
+- Also set **App Secret** (Meta App → Settings → Basic) in Settings → WhatsApp. The CRM then rejects webhook calls that aren't signed by Meta.
 
 ### Lead Capture Form
 
@@ -178,4 +211,11 @@ git pull
 docker compose up -d --build
 ```
 
-Data is stored in the `/data` Docker volume and is preserved across updates.
+Data is stored in the `/data` Docker volume and is preserved across updates. Database tables are migrated automatically on start.
+
+### Back up a customer's data
+
+```bash
+docker compose exec crm node -e "require('better-sqlite3')('/data/crm.db').backup('/data/backup.db')"
+docker compose cp crm:/data/backup.db ./crm-backup-$(date +%F).db
+```

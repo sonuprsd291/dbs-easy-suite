@@ -1,9 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
+import { requireAdmin } from "@/lib/auth";
 
-// Keys that should never be returned in plain text (masked in GET)
+// Only these keys can be written from the UI
+const ALLOWED_PREFIXES = ["brand.", "wa.", "meta.", "google.", "vapid."];
+
+// Never returned in plain text (masked in GET)
 const SENSITIVE_KEYS = new Set([
   "wa.accessToken",
+  "wa.appSecret",
   "meta.accessToken",
   "google.developerToken",
   "google.clientSecret",
@@ -11,34 +16,42 @@ const SENSITIVE_KEYS = new Set([
   "vapid.privateKey",
 ]);
 
-export async function GET() {
+const MASK = "••••••••";
+
+export async function GET(req: NextRequest) {
+  const auth = requireAdmin(req);
+  if ("error" in auth) return auth.error;
   try {
-    const all = db.settings.getAll();
-    // Mask sensitive values
     const masked: Record<string, string> = {};
-    for (const [k, v] of Object.entries(all)) {
-      masked[k] = SENSITIVE_KEYS.has(k) && v ? "••••••••" : v;
+    for (const [k, v] of Object.entries(db.settings.getAll())) {
+      if (!ALLOWED_PREFIXES.some((p) => k.startsWith(p))) continue;
+      masked[k] = SENSITIVE_KEYS.has(k) && v ? MASK : v;
     }
     return NextResponse.json(masked);
   } catch (err) {
     console.error("[settings GET]", err);
-    return NextResponse.json({}, { status: 500 });
+    return NextResponse.json({ error: "Server error" }, { status: 500 });
   }
 }
 
 export async function POST(req: NextRequest) {
+  const auth = requireAdmin(req);
+  if ("error" in auth) return auth.error;
   try {
-    const body: Record<string, string> = await req.json();
-    // Only save non-empty values; skip masked placeholders
+    const body: Record<string, unknown> = await req.json();
     const toSave: Record<string, string> = {};
+    const toClear: string[] = [];
     for (const [k, v] of Object.entries(body)) {
-      if (typeof v === "string" && v.trim() !== "" && v !== "••••••••") {
+      if (!ALLOWED_PREFIXES.some((p) => k.startsWith(p)) || typeof v !== "string" || v === MASK) continue;
+      if (v.trim() === "") {
+        // Empty non-secret field = clear it (e.g. remove logo). Secrets left blank are kept.
+        if (!SENSITIVE_KEYS.has(k)) toClear.push(k);
+      } else {
         toSave[k] = v.trim();
       }
     }
-    if (Object.keys(toSave).length > 0) {
-      db.settings.setMany(toSave);
-    }
+    if (Object.keys(toSave).length) db.settings.setMany(toSave);
+    for (const k of toClear) db.settings.delete(k);
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("[settings POST]", err);

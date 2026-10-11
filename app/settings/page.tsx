@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { Sidebar } from "@/components/layout/sidebar";
+import { refreshPublicConfig } from "@/components/auth/use-public-config";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -41,6 +42,7 @@ const SECTIONS: SectionDef[] = [
       { key: "wa.phoneNumberId", label: "Phone Number ID", placeholder: "1234567890", hint: "Meta Developer → WhatsApp → API Setup" },
       { key: "wa.accessToken", label: "Access Token", sensitive: true, hint: "Permanent token from a Meta System User" },
       { key: "wa.verifyToken", label: "Verify Token", sensitive: true, hint: "Any random string — used to verify the webhook URL" },
+      { key: "wa.appSecret", label: "App Secret", sensitive: true, hint: "Meta Developer → App settings → Basic. Recommended: rejects fake webhook calls" },
     ],
   },
   {
@@ -72,7 +74,7 @@ const SECTIONS: SectionDef[] = [
     title: "Web Push / PWA",
     description: "Get browser push notifications when a new lead comes in.",
     fields: [
-      { key: "vapid.publicKey", label: "VAPID Public Key", hint: "Already pre-filled — only change if you regenerate keys" },
+      { key: "vapid.publicKey", label: "VAPID Public Key", hint: "Generate a unique pair per install: npx web-push generate-vapid-keys" },
       { key: "vapid.privateKey", label: "VAPID Private Key", sensitive: true },
       { key: "vapid.email", label: "VAPID contact email", type: "email", placeholder: "mailto:admin@example.com" },
     ],
@@ -123,6 +125,7 @@ export default function SettingsPage() {
         setSaveError(err.error || "Save failed");
         setTimeout(() => setSaveError(null), 4000);
       } else {
+        if (sectionId === "brand" || sectionId === "push") refreshPublicConfig();
         setSaved(sectionId);
         setTimeout(() => setSaved(null), 2500);
         await load();

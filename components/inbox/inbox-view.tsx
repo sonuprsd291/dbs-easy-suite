@@ -101,11 +101,15 @@ export function InboxView() {
     const body = text.trim();
     setText("");
     try {
-      await fetch("/api/whatsapp/send", {
+      const sent = await fetch("/api/whatsapp/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ conversationId: selected.id, text: body }),
       });
+      if (!sent.ok) {
+        const data = await sent.json().catch(() => ({}));
+        if (data.error) alert(`Message not delivered: ${data.error}`);
+      }
       // Refresh
       const res = await fetch(`/api/whatsapp/conversations/${selected.id}`);
       const data = await res.json();

@@ -48,15 +48,15 @@ COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/node_modules/better-sqlite3 ./node_modules/better-sqlite3
 COPY --from=builder /app/prisma ./prisma
+COPY --from=builder /app/scripts ./scripts
 
 # Seed script needs cuid2 + better-sqlite3
 COPY --from=builder /app/node_modules/@paralleldrive ./node_modules/@paralleldrive
 
-# Create DB directory and run seed on startup
+# DB directory (mounted as a volume). Schema is created automatically on first request.
+# Demo data is opt-in: docker compose exec crm node prisma/seed.mjs
 RUN mkdir -p /data
-COPY prisma/seed.mjs /app/prisma/seed.mjs
 
 EXPOSE 3000
 
-# Startup: seed DB then start server
-CMD ["sh", "-c", "node prisma/seed.mjs && node server.js"]
+CMD ["node", "server.js"]

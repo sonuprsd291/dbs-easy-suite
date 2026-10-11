@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
+import { requireUser } from "@/lib/auth";
 
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const auth = requireUser(req);
+  if ("error" in auth) return auth.error;
   const { id } = await params;
   const conv = db.conversation.findById(id);
   if (!conv) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -11,6 +14,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
 // PATCH to link a lead or update name
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const auth = requireUser(req);
+  if ("error" in auth) return auth.error;
   const { id } = await params;
   const body = await req.json();
   if (body.leadId) {
