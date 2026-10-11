@@ -201,7 +201,7 @@ Full setup with copy-paste code is in **Settings → Website lead tracking**. In
 1. **Add the script to every page** of the website: `<script src="https://crm.yourdomain.com/crm-track.js" async></script>`
    It stores UTM parameters and click IDs as first-touch and last-touch cookies for 90 days, sets Meta `_fbc` / `_fbp`, and fills hidden form fields automatically.
 2. **Send leads to the CRM**, one of:
-   - **Gravity Forms:** paste the PHP snippet from Settings into the Code Snippets plugin. It sends name, email, phone, address, all fields, IP, user agent, page URL and the tracking cookies to `/api/leads/inbound` with your API key.
+   - **Gravity Forms:** install the **CRM Lead Sync for Gravity Forms** plugin (download from Settings → Website lead tracking). Enter the CRM URL and API key under Forms → Settings → CRM Lead Sync, then add a feed on each form to map fields: name / first / last, email, phone, company, message, deal value, city, state, PIN, country, custom fields, and optional tracking overrides. Includes conditional logic, entry notes, a tracking box on each entry with a **Send to CRM again** button, and loads the tracking script for you. Source: `integrations/wordpress/crm-lead-sync/`.
    - **Any form, no code:** use `crm-track.js` with `data-capture="all"`. Every form submission is also posted to the CRM.
    - **Custom site / backend / Zapier:** `POST /api/leads/inbound` with header `X-CRM-Key`, or `CRMTrack.submit({...})` in the browser.
 

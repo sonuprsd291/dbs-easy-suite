@@ -22,7 +22,7 @@ const ALIASES: Record<LeadField, string[]> = {
   phone: ["phone", "phone_number", "mobile", "mobile_number", "tel", "telephone", "whatsapp", "contact_number", "your_phone", "ph"],
   company: ["company", "company_name", "business", "business_name", "organization", "organisation"],
   notes: ["message", "notes", "comments", "comment", "your_message", "enquiry", "inquiry", "requirement", "description"],
-  value: ["value", "deal_value", "budget", "amount"],
+  value: ["value", "deal_value", "lead_value"],
   city: ["city", "ct", "town"],
   state: ["state", "st", "region", "province"],
   zip: ["zip", "zp", "zipcode", "zip_code", "postal_code", "postcode", "pincode", "pin_code"],

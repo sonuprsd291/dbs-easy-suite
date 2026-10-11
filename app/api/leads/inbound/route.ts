@@ -7,6 +7,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { createInboundLead, keyMatches } from "@/lib/inbound";
+import { getBrand } from "@/lib/config";
 import { readBody } from "@/lib/tracking";
 
 export async function POST(req: NextRequest) {
@@ -21,4 +22,11 @@ export async function POST(req: NextRequest) {
     console.error("[leads/inbound]", err);
     return NextResponse.json({ error: "Server error" }, { status: 500 });
   }
+}
+
+/** Connection check used by the WordPress plugin: 200 with the brand name if the key is valid. */
+export async function GET(req: NextRequest) {
+  const key = req.headers.get("x-crm-key") || req.nextUrl.searchParams.get("key");
+  if (!keyMatches(key)) return NextResponse.json({ error: "Invalid or missing API key" }, { status: 401 });
+  return NextResponse.json({ ok: true, brand: getBrand().name });
 }

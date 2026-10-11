@@ -174,17 +174,45 @@ curl -X POST ${origin}/api/leads/inbound \\
 
         {tab === "gravity" && (
           <div className="space-y-3 text-sm">
-            <ol className="list-decimal pl-5 space-y-1.5 text-muted-foreground">
-              <li>Install the free <b>Code Snippets</b> plugin → Add New → paste the code below → <b>Run everywhere</b> → Save &amp; Activate.</li>
-              <li>Name your fields clearly (e.g. a Name field, an Email field, a Phone field). Address fields add city/state/PIN automatically.</li>
-              <li>
-                Optional — to also see tracking inside Gravity Forms entries, add <b>Hidden</b> fields and give each the
-                CSS class <code>crm-utm_source</code>, <code>crm-utm_campaign</code>, <code>crm-gclid</code>, <code>crm-fbclid</code>, etc.
-                (Field → Appearance → Custom CSS Class). The script fills them.
-              </li>
-              <li>Submit a test entry and check it appears in the Pipeline with its tracking data.</li>
-            </ol>
-            <CodeBlock label="PHP — Gravity Forms → CRM" code={php} />
+            <div className="rounded-lg border bg-muted/30 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="font-medium">CRM Lead Sync for Gravity Forms</div>
+                  <div className="text-xs text-muted-foreground">WordPress plugin · field mapping per form · conditional logic · tracking built in</div>
+                </div>
+                <a
+                  href="/downloads/crm-lead-sync.zip"
+                  download
+                  className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium"
+                >
+                  Download plugin (.zip)
+                </a>
+              </div>
+              <ol className="list-decimal pl-5 space-y-1.5 text-muted-foreground">
+                <li>WordPress → <b>Plugins → Add New → Upload Plugin</b> → choose the zip → Install → Activate.</li>
+                <li><b>Forms → Settings → CRM Lead Sync</b>: paste the CRM URL and API key below → Save. It should show <b>Connected</b>.</li>
+                <li>Open a form → <b>Settings → CRM Lead Sync → Add New</b> → pick which form field goes to each CRM field → Save.</li>
+                <li>Submit a test entry. Its notes show <b>Sent to CRM</b>, and the lead appears in the Pipeline.</li>
+              </ol>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <CodeBlock label="CRM URL" code={origin} />
+                <CodeBlock label="API key" code={key} />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                The plugin loads the tracking script for you (Step 1 isn&apos;t needed on that site). You don&apos;t need any hidden fields:
+                UTM, ad group, ad, click IDs, fbc, fbp, IP and browser are captured automatically.
+              </p>
+            </div>
+            <details>
+              <summary className="cursor-pointer text-muted-foreground">Can&apos;t install plugins? Use a code snippet instead</summary>
+              <div className="space-y-3 mt-3">
+                <p className="text-muted-foreground">
+                  Install the free <b>Code Snippets</b> plugin → Add New → paste this → <b>Run everywhere</b> → Save &amp; Activate. Requires the Step 1 script.
+                  Don&apos;t use it together with the plugin.
+                </p>
+                <CodeBlock label="PHP — Gravity Forms → CRM" code={php} />
+              </div>
+            </details>
           </div>
         )}
 
