@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Kanban, MessageSquare, Bell, ChevronDown } from "lucide-react";
+import { Kanban, MessageSquare, Bell, ChevronDown, Settings } from "lucide-react";
 import { useState, useEffect } from "react";
 
 const NAV = [
   { icon: Kanban, label: "Pipeline", href: "/pipeline" },
   { icon: MessageSquare, label: "WhatsApp", href: "/inbox" },
+  { icon: Settings, label: "Settings", href: "/settings" },
 ];
 
 const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || "CRM Pro";

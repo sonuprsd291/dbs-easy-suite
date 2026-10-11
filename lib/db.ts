@@ -327,5 +327,58 @@ export const pushSubscription = {
   },
 };
 
-export const db = { stage, lead, conversation, message, pushSubscription };
+// --------------- Settings ---------------
+
+export const settings = {
+  get(key: string): string | null {
+    const db = getDb();
+    const row = db.prepare("SELECT value FROM Settings WHERE key = ?").get(key) as { value: string } | undefined;
+    return row?.value ?? null;
+  },
+
+  getMany(keys: string[]): Record<string, string> {
+    const db = getDb();
+    const result: Record<string, string> = {};
+    for (const key of keys) {
+      const row = db.prepare("SELECT value FROM Settings WHERE key = ?").get(key) as { value: string } | undefined;
+      if (row) result[key] = row.value;
+    }
+    return result;
+  },
+
+  getAll(): Record<string, string> {
+    const db = getDb();
+    const rows = db.prepare("SELECT key, value FROM Settings").all() as { key: string; value: string }[];
+    return Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  },
+
+  set(key: string, value: string) {
+    const db = getDb();
+    db.prepare(`
+      INSERT INTO Settings (key, value, updatedAt)
+      VALUES (?, ?, datetime('now'))
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt
+    `).run(key, value);
+  },
+
+  setMany(data: Record<string, string>) {
+    const db = getDb();
+    const stmt = db.prepare(`
+      INSERT INTO Settings (key, value, updatedAt)
+      VALUES (?, ?, datetime('now'))
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt
+    `);
+    const tx = db.transaction((entries: [string, string][]) => {
+      for (const [key, value] of entries) stmt.run(key, value);
+    });
+    tx(Object.entries(data));
+  },
+
+  delete(key: string) {
+    const db = getDb();
+    db.prepare("DELETE FROM Settings WHERE key = ?").run(key);
+  },
+};
+
+export const db = { stage, lead, conversation, message, pushSubscription, settings };
 export default db;

@@ -1,0 +1,241 @@
+"use client";
+
+import { useEffect, useState, useCallback } from "react";
+import { Sidebar } from "@/components/layout/sidebar";
+
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+interface FieldDef {
+  key: string;
+  label: string;
+  placeholder?: string;
+  sensitive?: boolean;
+  type?: "text" | "color" | "email" | "url";
+  hint?: string;
+}
+
+interface SectionDef {
+  id: string;
+  title: string;
+  description: string;
+  fields: FieldDef[];
+}
+
+const SECTIONS: SectionDef[] = [
+  {
+    id: "brand",
+    title: "Branding",
+    description: "Customize the name, color, and logo shown throughout the CRM.",
+    fields: [
+      { key: "brand.name", label: "Business name", placeholder: "SMB CRM" },
+      { key: "brand.color", label: "Brand color", type: "color", placeholder: "#6366f1" },
+      { key: "brand.logoUrl", label: "Logo URL", type: "url", placeholder: "https://yourdomain.com/logo.png", hint: "Optional — leave blank to use initials" },
+      { key: "brand.supportEmail", label: "Support email", type: "email", placeholder: "support@yourdomain.com" },
+    ],
+  },
+  {
+    id: "whatsapp",
+    title: "WhatsApp",
+    description: "Connect the WhatsApp Cloud API to send and receive messages.",
+    fields: [
+      { key: "wa.phoneNumberId", label: "Phone Number ID", placeholder: "1234567890", hint: "Meta Developer → WhatsApp → API Setup" },
+      { key: "wa.accessToken", label: "Access Token", sensitive: true, hint: "Permanent token from a Meta System User" },
+      { key: "wa.verifyToken", label: "Verify Token", sensitive: true, hint: "Any random string — used to verify the webhook URL" },
+    ],
+  },
+  {
+    id: "meta",
+    title: "Meta Conversions API",
+    description: "Send lead events server-side to your Meta Pixel for better attribution.",
+    fields: [
+      { key: "meta.pixelId", label: "Pixel ID", placeholder: "1234567890", hint: "Meta Business → Events Manager → your Pixel → Settings" },
+      { key: "meta.accessToken", label: "Access Token", sensitive: true, hint: "System User token with ads_management + business_management" },
+      { key: "meta.testEventCode", label: "Test Event Code", placeholder: "TEST12345", hint: "Optional — shows events in Test Events tab" },
+    ],
+  },
+  {
+    id: "google",
+    title: "Google Enhanced Conversions",
+    description: "Upload conversion data to Google Ads using gclid matching.",
+    fields: [
+      { key: "google.developerToken", label: "Developer Token", sensitive: true, hint: "Google Ads → Tools → API Center" },
+      { key: "google.customerId", label: "Customer ID", placeholder: "1234567890", hint: "Digits only, no dashes" },
+      { key: "google.conversionAction", label: "Conversion Action ID", placeholder: "1234567890", hint: "Number from the URL when you open a conversion action" },
+      { key: "google.currency", label: "Currency code", placeholder: "INR" },
+      { key: "google.clientId", label: "OAuth Client ID", hint: "Google Cloud → APIs & Services → Credentials" },
+      { key: "google.clientSecret", label: "OAuth Client Secret", sensitive: true },
+      { key: "google.refreshToken", label: "OAuth Refresh Token", sensitive: true, hint: "Generate at developers.google.com/oauthplayground with adwords scope" },
+    ],
+  },
+  {
+    id: "push",
+    title: "Web Push / PWA",
+    description: "Get browser push notifications when a new lead comes in.",
+    fields: [
+      { key: "vapid.publicKey", label: "VAPID Public Key", hint: "Already pre-filled — only change if you regenerate keys" },
+      { key: "vapid.privateKey", label: "VAPID Private Key", sensitive: true },
+      { key: "vapid.email", label: "VAPID contact email", type: "email", placeholder: "mailto:admin@example.com" },
+    ],
+  },
+];
+
+// ── Component ─────────────────────────────────────────────────────────────────
+
+export default function SettingsPage() {
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/settings");
+      const data = await res.json();
+      setValues(data);
+    } catch {
+      // ignore
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  function handleChange(key: string, value: string) {
+    setValues((prev) => ({ ...prev, [key]: value }));
+  }
+
+  async function saveSection(sectionId: string, fields: FieldDef[]) {
+    setSaving(sectionId);
+    const payload: Record<string, string> = {};
+    for (const f of fields) {
+      if (values[f.key] !== undefined) payload[f.key] = values[f.key];
+    }
+    try {
+      await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      setSaved(sectionId);
+      setTimeout(() => setSaved(null), 2500);
+      await load(); // refresh to get masked values
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  const content = loading ? (
+    <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
+      Loading…
+    </div>
+  ) : (
+    <div className="flex-1 overflow-y-auto p-6 md:p-8 max-w-2xl mx-auto w-full">
+      <h1 className="text-2xl font-bold mb-1">Settings</h1>
+      <p className="text-muted-foreground text-sm mb-8">
+        Configure integrations and branding. Values saved here override environment variables.
+      </p>
+
+      <div className="space-y-8">
+        {SECTIONS.map((section) => (
+          <div key={section.id} className="rounded-xl border bg-card p-6 space-y-5">
+            <div>
+              <h2 className="text-base font-semibold">{section.title}</h2>
+              <p className="text-sm text-muted-foreground mt-0.5">{section.description}</p>
+            </div>
+
+            <div className="space-y-4">
+              {section.fields.map((field) => (
+                <Field
+                  key={field.key}
+                  def={field}
+                  value={values[field.key] ?? ""}
+                  onChange={(v) => handleChange(field.key, v)}
+                />
+              ))}
+            </div>
+
+            <div className="flex items-center gap-3 pt-1">
+              <button
+                onClick={() => saveSection(section.id, section.fields)}
+                disabled={saving === section.id}
+                className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition-colors disabled:opacity-60"
+              >
+                {saving === section.id ? "Saving…" : "Save"}
+              </button>
+              {saved === section.id && (
+                <span className="text-sm text-green-600 dark:text-green-400">✓ Saved</span>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex h-screen bg-background">
+      <Sidebar />
+      {content}
+    </div>
+  );
+}
+
+// ── Field ─────────────────────────────────────────────────────────────────────
+
+function Field({
+  def,
+  value,
+  onChange,
+}: {
+  def: FieldDef;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const [show, setShow] = useState(false);
+  const isMasked = def.sensitive && value === "••••••••";
+  const inputType = def.sensitive ? (show ? "text" : "password") : (def.type ?? "text");
+
+  return (
+    <div className="space-y-1.5">
+      <label className="text-sm font-medium">{def.label}</label>
+      <div className="relative">
+        {def.type === "color" ? (
+          <div className="flex items-center gap-3">
+            <input
+              type="color"
+              value={value || "#6366f1"}
+              onChange={(e) => onChange(e.target.value)}
+              className="w-10 h-10 rounded-lg border cursor-pointer p-0.5"
+            />
+            <input
+              type="text"
+              value={value}
+              onChange={(e) => onChange(e.target.value)}
+              placeholder={def.placeholder}
+              className="flex-1 px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+        ) : (
+          <input
+            type={inputType}
+            value={isMasked ? "" : value}
+            placeholder={isMasked ? "••••••••  (saved)" : def.placeholder}
+            onChange={(e) => onChange(e.target.value)}
+            className="w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 pr-16"
+          />
+        )}
+        {def.sensitive && value && (
+          <button
+            type="button"
+            onClick={() => setShow((s) => !s)}
+            className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground hover:text-foreground px-2 py-1"
+          >
+            {show ? "Hide" : "Show"}
+          </button>
+        )}
+      </div>
+      {def.hint && <p className="text-xs text-muted-foreground">{def.hint}</p>}
+    </div>
+  );
+}

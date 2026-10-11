@@ -5,10 +5,12 @@
  * Google Enhanced Conv  — fires if GOOGLE_ADS_* vars are set (gclid required on lead)
  *
  * Both are best-effort: a failure logs a warning but never breaks the lead save.
+ * Values are read from the Settings DB first, falling back to env vars.
  */
 
 import { createHash } from "crypto";
 import type { Lead } from "./db";
+import { getMetaConfig, getGoogleConfig } from "./config";
 
 // ---------- helpers ----------
 
@@ -17,7 +19,6 @@ function sha256(value: string): string {
 }
 
 function hashPhone(raw: string): string {
-  // Normalise to E.164-ish digits only, then hash
   const digits = raw.replace(/\D/g, "");
   return createHash("sha256").update(digits).digest("hex");
 }
@@ -28,9 +29,11 @@ export async function fireMetaCAPI(
   lead: Lead,
   eventName: "Lead" | "CompleteRegistration" = "Lead"
 ) {
-  const pixelId = process.env.META_PIXEL_ID;
-  const token   = process.env.META_ACCESS_TOKEN;
-  if (!pixelId || !token) return; // not configured
+  const { pixelId, token, testEventCode } = (() => {
+    const c = getMetaConfig();
+    return { pixelId: c.pixelId, token: c.accessToken, testEventCode: c.testEventCode };
+  })();
+  if (!pixelId || !token) return;
 
   const userData: Record<string, string> = {};
   if (lead.email) userData.em = sha256(lead.email);
@@ -44,7 +47,7 @@ export async function fireMetaCAPI(
   if (lead.utmContent)  customData.utm_content  = lead.utmContent;
   if (lead.utmTerm)     customData.utm_term     = lead.utmTerm;
 
-  const payload = {
+  const payload: Record<string, unknown> = {
     data: [
       {
         event_name: eventName,
@@ -55,8 +58,8 @@ export async function fireMetaCAPI(
         custom_data: customData,
       },
     ],
-    // test_event_code: process.env.META_TEST_EVENT_CODE,  // uncomment to verify
   };
+  if (testEventCode) payload.test_event_code = testEventCode;
 
   try {
     const res = await fetch(
@@ -81,13 +84,10 @@ export async function fireMetaCAPI(
 // ---------- Google Enhanced Conversions ----------
 
 async function getGoogleAccessToken(): Promise<string | null> {
-  // If a static access token is set, use it (short-lived; good for testing)
   if (process.env.GOOGLE_ADS_ACCESS_TOKEN) return process.env.GOOGLE_ADS_ACCESS_TOKEN;
 
-  // Otherwise exchange a refresh token for a short-lived access token
-  const clientId     = process.env.GOOGLE_ADS_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_ADS_CLIENT_SECRET;
-  const refreshToken = process.env.GOOGLE_ADS_REFRESH_TOKEN;
+  const cfg = getGoogleConfig();
+  const { clientId, clientSecret, refreshToken } = cfg;
   if (!clientId || !clientSecret || !refreshToken) return null;
 
   try {
@@ -110,12 +110,11 @@ async function getGoogleAccessToken(): Promise<string | null> {
 }
 
 export async function fireGoogleEnhancedConversion(lead: Lead) {
-  const devToken         = process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
-  const customerId       = process.env.GOOGLE_ADS_CUSTOMER_ID;       // digits only, no dashes
-  const conversionAction = process.env.GOOGLE_ADS_CONVERSION_ACTION; // resource name or just the ID
+  const cfg = getGoogleConfig();
+  const { developerToken, customerId, conversionAction, currency } = cfg;
 
-  if (!devToken || !customerId || !conversionAction) return; // not configured
-  if (!lead.gclid) return; // nothing to match without a click ID
+  if (!developerToken || !customerId || !conversionAction) return;
+  if (!lead.gclid) return;
 
   const accessToken = await getGoogleAccessToken();
   if (!accessToken) {
@@ -123,7 +122,6 @@ export async function fireGoogleEnhancedConversion(lead: Lead) {
     return;
   }
 
-  // Build the resource name if the env var is just a numeric ID
   const actionResourceName = conversionAction.startsWith("customers/")
     ? conversionAction
     : `customers/${customerId}/conversionActions/${conversionAction}`;
@@ -138,8 +136,7 @@ export async function fireGoogleEnhancedConversion(lead: Lead) {
           .replace("T", " ")
           .replace(/\.\d{3}Z$/, "+00:00"),
         conversion_value: lead.value > 0 ? lead.value : undefined,
-        currency_code: lead.value > 0 ? (process.env.GOOGLE_ADS_CURRENCY ?? "INR") : undefined,
-        // Enhanced conversion data (hashed)
+        currency_code: lead.value > 0 ? currency : undefined,
         user_identifiers: [
           ...(lead.email ? [{ hashed_email: sha256(lead.email) }] : []),
           ...(lead.phone ? [{ hashed_phone_number: hashPhone(lead.phone) }] : []),
@@ -150,6 +147,7 @@ export async function fireGoogleEnhancedConversion(lead: Lead) {
   };
 
   try {
+    const loginCustomerId = process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID;
     const res = await fetch(
       `https://googleads.googleapis.com/v16/customers/${customerId}:uploadClickConversions`,
       {
@@ -157,10 +155,8 @@ export async function fireGoogleEnhancedConversion(lead: Lead) {
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${accessToken}`,
-          "developer-token": devToken,
-          ...(process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID
-            ? { "login-customer-id": process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID }
-            : {}),
+          "developer-token": developerToken,
+          ...(loginCustomerId ? { "login-customer-id": loginCustomerId } : {}),
         },
         body: JSON.stringify(payload),
       }

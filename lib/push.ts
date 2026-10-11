@@ -1,16 +1,18 @@
 import webpush from "web-push";
 import db from "@/lib/db";
+import { getPushConfig } from "@/lib/config";
 
 let _configured = false;
+let _configuredKey = "";
 
 function ensureConfigured() {
-  if (_configured) return;
-  const pub = process.env.VAPID_PUBLIC_KEY;
-  const priv = process.env.VAPID_PRIVATE_KEY;
-  const email = process.env.VAPID_EMAIL || "mailto:admin@example.com";
-  if (!pub || !priv) return;
-  webpush.setVapidDetails(email, pub, priv);
+  const cfg = getPushConfig();
+  const cacheKey = cfg.publicKey + cfg.privateKey;
+  if (_configured && _configuredKey === cacheKey) return;
+  if (!cfg.publicKey || !cfg.privateKey) { _configured = false; return; }
+  webpush.setVapidDetails(cfg.email || "mailto:admin@example.com", cfg.publicKey, cfg.privateKey);
   _configured = true;
+  _configuredKey = cacheKey;
 }
 
 export async function sendPushToAll(payload: { title: string; body: string; url?: string }) {
