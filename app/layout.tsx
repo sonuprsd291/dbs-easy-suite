@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import React from "react";
 import "./globals.css";
 import PushInit from "@/components/PushInit";
+import { THEME_INIT_SCRIPT } from "@/components/theme/init-script";
+import { ThemeSync } from "@/components/theme/theme-sync";
 
 const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || "SMB CRM";
 
@@ -25,8 +27,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html
       lang="en"
       className="h-full antialiased"
+      suppressHydrationWarning
     >
       <head>
+        {/* Sets light/dark before first paint so there's no flash */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
@@ -38,6 +43,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-full flex flex-col">
         {children}
         <PushInit />
+        <ThemeSync />
       </body>
     </html>
   );

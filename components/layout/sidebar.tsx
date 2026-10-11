@@ -6,6 +6,7 @@ import { Kanban, MessageSquare, Bell, Settings, Users, LogOut, KeyRound } from "
 import { useState, useEffect } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
+import { ThemeToggle } from "@/components/theme/theme-toggle";
 
 const NAV = [
   { icon: Kanban, label: "Pipeline", href: "/pipeline", admin: false },
@@ -115,6 +116,11 @@ export function Sidebar() {
       <div className="p-3 border-t relative">
         {menuOpen && (
           <div className="absolute bottom-full left-3 right-3 mb-2 rounded-lg border bg-popover shadow-lg p-1 text-sm z-20">
+            <div className="px-2 pt-1.5 pb-2">
+              <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1.5">Theme</div>
+              <ThemeToggle />
+            </div>
+            <div className="my-1 border-t" />
             <Link
               href="/account"
               className="flex items-center gap-2 px-3 py-2 rounded-md hover:bg-accent"
