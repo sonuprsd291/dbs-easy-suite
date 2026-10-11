@@ -11,9 +11,6 @@ const NAV = [
   { icon: Settings, label: "Settings", href: "/settings" },
 ];
 
-const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || "CRM Pro";
-const brandColor = process.env.NEXT_PUBLIC_BRAND_COLOR || "#6366f1";
-
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
@@ -24,6 +21,20 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
 export function Sidebar() {
   const pathname = usePathname();
   const [notifState, setNotifState] = useState<"default" | "granted" | "denied" | "unsupported">("default");
+  const [brandName, setBrandName] = useState(process.env.NEXT_PUBLIC_BRAND_NAME || "CRM Pro");
+  const [brandColor, setBrandColor] = useState(process.env.NEXT_PUBLIC_BRAND_COLOR || "#6366f1");
+  const [logoUrl, setLogoUrl] = useState(process.env.NEXT_PUBLIC_BRAND_LOGO_URL || "");
+
+  useEffect(() => {
+    fetch("/api/settings")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d["brand.name"]) setBrandName(d["brand.name"]);
+        if (d["brand.color"]) setBrandColor(d["brand.color"]);
+        if (d["brand.logoUrl"] !== undefined) setLogoUrl(d["brand.logoUrl"]);
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!("Notification" in window)) { setNotifState("unsupported"); return; }
@@ -58,10 +69,14 @@ export function Sidebar() {
       <div className="p-4 border-b">
         <div className="flex items-center gap-2">
           <div
-            className="w-7 h-7 rounded-lg flex items-center justify-center"
-            style={{ backgroundColor: brandColor }}
+            className="w-7 h-7 rounded-lg flex items-center justify-center overflow-hidden shrink-0"
+            style={{ backgroundColor: logoUrl ? "transparent" : brandColor }}
           >
-            <span className="text-white text-xs font-bold">{brandName[0]?.toUpperCase()}</span>
+            {logoUrl ? (
+              <img src={logoUrl} alt={brandName} className="w-full h-full object-contain" />
+            ) : (
+              <span className="text-white text-xs font-bold">{brandName[0]?.toUpperCase()}</span>
+            )}
           </div>
           <span className="font-semibold text-sm">{brandName}</span>
         </div>
