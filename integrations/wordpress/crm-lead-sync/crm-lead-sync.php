@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       CRM Lead Sync for Gravity Forms
  * Description:       Sends Gravity Forms entries to your CRM with full ad tracking (UTM, ad group, ad, gclid, gbraid, wbraid, fbclid, fbc, fbp, IP, user agent) and per-form field mapping.
- * Version:           1.1.0
+ * Version:           1.1.1
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Marketing with DBS
@@ -12,7 +12,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'CRM_LEAD_SYNC_VERSION', '1.1.0' );
+define( 'CRM_LEAD_SYNC_VERSION', '1.1.1' );
 define( 'CRM_LEAD_SYNC_FILE', __FILE__ );
 define( 'CRM_LEAD_SYNC_DIR', plugin_dir_path( __FILE__ ) );
 

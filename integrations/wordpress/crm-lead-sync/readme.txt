@@ -1,7 +1,7 @@
 === CRM Lead Sync for Gravity Forms ===
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 1.1.0
+Stable tag: 1.1.1
 License: GPLv2 or later
 
 Send Gravity Forms entries to your CRM with field mapping and full ad tracking.
@@ -35,10 +35,14 @@ Filter the payload:
 
 == Changelog ==
 
-= 1.1.0 =
+= 1.1.1 =
+* "Sync fields from CRM" button on the settings page and in each feed.
+* Fix: custom fields didn't appear after upgrading from 1.0.x until an old cache expired.
+
+= 1.1.1 =
 * Map form fields to the CRM's custom lead fields.
 
-= 1.1.0 =
+= 1.1.1 =
 * Connection status updates immediately after saving settings.
 
 = 1.0.0 =

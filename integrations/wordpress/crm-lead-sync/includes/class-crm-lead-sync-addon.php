@@ -61,6 +61,7 @@ class CRM_Lead_Sync_AddOn extends GFFeedAddOn {
 		parent::init_admin();
 		add_filter( 'gform_entry_detail_meta_boxes', array( $this, 'register_meta_box' ), 10, 3 );
 		add_action( 'admin_post_crm_lead_sync_resend', array( $this, 'handle_resend' ) );
+		add_action( 'admin_post_crm_lead_sync_sync_fields', array( $this, 'handle_sync_fields' ) );
 	}
 
 	public function get_menu_icon() {
@@ -108,7 +109,7 @@ class CRM_Lead_Sync_AddOn extends GFFeedAddOn {
 						'name' => 'connection_status',
 						'type' => 'html',
 						// Only call the CRM while the settings page is actually open
-						'html' => $this->is_plugin_settings( $this->_slug ) ? $this->connection_status_html() : '',
+						'html' => $this->is_plugin_settings( $this->_slug ) ? $this->connection_status_html() . ( $this->crm_url() && $this->api_key() ? $this->sync_button_html() : '' ) : '',
 					),
 				),
 			),
@@ -172,10 +173,11 @@ class CRM_Lead_Sync_AddOn extends GFFeedAddOn {
 
 	/** @return array{ok:bool,brand?:string,error?:string} */
 	public function check_connection( $use_cache = false ) {
-		$cache_key = 'crm_lead_sync_conn_' . md5( $this->crm_url() . '|' . $this->api_key() );
+		$cache_key = $this->connection_cache_key();
 		if ( $use_cache ) {
 			$cached = get_transient( $cache_key );
-			if ( is_array( $cached ) ) {
+			// Ignore results cached by older versions that didn't include custom fields
+			if ( is_array( $cached ) && ( ! $cached['ok'] || array_key_exists( 'custom_fields', $cached ) ) ) {
 				return $cached;
 			}
 		}
@@ -200,8 +202,46 @@ class CRM_Lead_Sync_AddOn extends GFFeedAddOn {
 				$out = array( 'ok' => false, 'error' => sprintf( __( 'Unexpected response from the CRM (HTTP %d). Check the CRM URL.', 'crm-lead-sync' ), $code ) );
 			}
 		}
-		set_transient( $cache_key, $out, MINUTE_IN_SECONDS );
+		set_transient( $cache_key, $out, $out['ok'] ? HOUR_IN_SECONDS : MINUTE_IN_SECONDS );
+		if ( $out['ok'] ) {
+			update_option( 'crm_lead_sync_last_sync', array( 'time' => time(), 'count' => count( $out['custom_fields'] ) ), false );
+		}
 		return $out;
+	}
+
+	private function connection_cache_key() {
+		return 'crm_lead_sync_conn_v2_' . md5( $this->crm_url() . '|' . $this->api_key() );
+	}
+
+	/** "Sync fields from CRM" button: clears the cache and fetches the field list again. */
+	public function sync_button_html() {
+		$url  = wp_nonce_url( admin_url( 'admin-post.php?action=crm_lead_sync_sync_fields' ), 'crm_lead_sync_sync_fields' );
+		$last = get_option( 'crm_lead_sync_last_sync' );
+		$info = '';
+		if ( is_array( $last ) && ! empty( $last['time'] ) ) {
+			$info = sprintf(
+				/* translators: 1: number of fields, 2: time ago */
+				esc_html__( '%1$d custom field(s) · last synced %2$s ago', 'crm-lead-sync' ),
+				(int) $last['count'],
+				human_time_diff( (int) $last['time'] )
+			);
+		}
+		$synced = isset( $_GET['crm_synced'] ) ? '<span style="color:#008a20;margin-left:8px">' . esc_html__( '✓ Synced', 'crm-lead-sync' ) . '</span>' : '';
+		return '<p><a class="button" href="' . esc_url( $url ) . '"><span class="dashicons dashicons-update" style="vertical-align:text-bottom"></span> ' .
+			esc_html__( 'Sync fields from CRM', 'crm-lead-sync' ) . '</a>' . $synced .
+			( $info ? ' <span style="color:#646970;margin-left:8px">' . $info . '</span>' : '' ) . '</p>';
+	}
+
+	public function handle_sync_fields() {
+		check_admin_referer( 'crm_lead_sync_sync_fields' );
+		if ( ! GFCommon::current_user_can_any( array( $this->_capabilities_settings_page, $this->_capabilities_form_settings ) ) ) {
+			wp_die( esc_html__( 'You are not allowed to do this.', 'crm-lead-sync' ) );
+		}
+		delete_transient( $this->connection_cache_key() );
+		$this->check_connection( false );
+		$back = wp_get_referer() ? wp_get_referer() : admin_url( 'admin.php?page=gf_settings&subview=' . $this->_slug );
+		wp_safe_redirect( add_query_arg( 'crm_synced', '1', remove_query_arg( 'crm_synced', $back ) ) );
+		exit;
 	}
 
 	/** Custom fields defined in the CRM (Settings → Custom lead fields). Cached for a minute. */
@@ -341,14 +381,14 @@ class CRM_Lead_Sync_AddOn extends GFFeedAddOn {
 		if ( null === $fields ) {
 			return array(
 				'title'       => esc_html__( 'CRM custom fields', 'crm-lead-sync' ),
-				'description' => esc_html__( 'Could not load custom fields from the CRM. Check the connection in Forms → Settings → CRM Lead Sync.', 'crm-lead-sync' ),
+				'description' => esc_html__( 'Could not load custom fields from the CRM. Check the connection in Forms → Settings → CRM Lead Sync.', 'crm-lead-sync' ) . $this->sync_button_html(),
 				'fields'      => array(),
 			);
 		}
 		if ( ! $fields ) {
 			return array(
 				'title'       => esc_html__( 'CRM custom fields', 'crm-lead-sync' ),
-				'description' => sprintf( esc_html__( 'No custom fields yet. Add fields such as "Website or Instagram link" in %s, then reload this page.', 'crm-lead-sync' ), $where ),
+				'description' => sprintf( esc_html__( 'No custom fields yet. Add fields such as "Website or Instagram link" in %s, then click Sync.', 'crm-lead-sync' ), $where ) . $this->sync_button_html(),
 				'fields'      => array(),
 			);
 		}
@@ -366,7 +406,7 @@ class CRM_Lead_Sync_AddOn extends GFFeedAddOn {
 		}
 		return array(
 			'title'       => esc_html__( 'CRM custom fields', 'crm-lead-sync' ),
-			'description' => sprintf( esc_html__( 'These are the custom fields in your CRM. Pick the form field for each. To add more, use %s, then reload this page.', 'crm-lead-sync' ), $where ),
+			'description' => sprintf( esc_html__( 'These are the custom fields in your CRM. Pick the form field for each. Added or renamed a field in %s? Click Sync.', 'crm-lead-sync' ), $where ) . $this->sync_button_html(),
 			'fields'      => array(
 				array(
 					'name'      => 'crmCustomFields',

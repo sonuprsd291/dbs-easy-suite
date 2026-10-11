@@ -23,7 +23,7 @@ WordPress add-on that sends Gravity Forms entries to the CRM with field mapping 
 | Area | What it does |
 |---|---|
 | Contact fields | Map full / first / last name, email, phone, company, message, deal value, city, state, PIN/ZIP, country |
-| CRM custom fields | Every custom field defined in the CRM appears as a mapping row |
+| CRM custom fields | Every custom field defined in the CRM appears as a mapping row; **Sync fields from CRM** pulls in new or renamed fields |
 | Other fields | Map any field to a name of your choice, or send all unmapped fields by label |
 | Tracking | UTM source / medium / campaign / term / content / ID, ad group, ad, gclid, gbraid, wbraid, fbclid, fbc, fbp, landing page, first touch, IP, user agent. Captured automatically from the CRM tracking script's cookies, or from the page URL as a fallback. Optional hidden-field overrides |
 | Tracking script | Optionally loads `crm-track.js` on every page (on by default) |
@@ -50,6 +50,7 @@ The zip is built automatically by `npm run dev` / `npm run build` (`scripts/buil
 
 ## Changelog
 
+- **1.1.1**: **Sync fields from CRM** button (settings page and feed); fix for custom fields not appearing after upgrading from 1.0.x.
 - **1.1.0**: Map form fields to the CRM's custom lead fields.
 - **1.0.1**: Connection status updates immediately after saving settings.
 - **1.0.0**: First release.
