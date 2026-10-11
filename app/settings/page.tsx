@@ -85,6 +85,7 @@ export default function SettingsPage() {
   const [values, setValues] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
@@ -112,14 +113,20 @@ export default function SettingsPage() {
       if (values[f.key] !== undefined) payload[f.key] = values[f.key];
     }
     try {
-      await fetch("/api/settings", {
+      const res = await fetch("/api/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      setSaved(sectionId);
-      setTimeout(() => setSaved(null), 2500);
-      await load(); // refresh to get masked values
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setSaveError(err.error || "Save failed");
+        setTimeout(() => setSaveError(null), 4000);
+      } else {
+        setSaved(sectionId);
+        setTimeout(() => setSaved(null), 2500);
+        await load();
+      }
     } finally {
       setSaving(null);
     }
@@ -165,6 +172,9 @@ export default function SettingsPage() {
               </button>
               {saved === section.id && (
                 <span className="text-sm text-green-600 dark:text-green-400">✓ Saved</span>
+              )}
+              {saveError && saving === null && (
+                <span className="text-sm text-red-500">{saveError}</span>
               )}
             </div>
           </div>

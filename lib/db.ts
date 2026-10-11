@@ -11,6 +11,14 @@ function getDb(): Database.Database {
     _db = new Database(DB_PATH);
     _db.pragma("journal_mode = WAL");
     _db.pragma("foreign_keys = ON");
+    // Ensure Settings table exists (safe to run every time)
+    _db.exec(`
+      CREATE TABLE IF NOT EXISTS Settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updatedAt TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+    `);
   }
   return _db;
 }
