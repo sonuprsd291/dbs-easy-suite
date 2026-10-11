@@ -64,6 +64,15 @@ const SCHEMA = `
     value TEXT NOT NULL,
     updatedAt TEXT NOT NULL DEFAULT (datetime('now'))
   );
+  CREATE TABLE IF NOT EXISTS CustomField (
+    id TEXT PRIMARY KEY,
+    key TEXT UNIQUE NOT NULL,
+    label TEXT NOT NULL,
+    type TEXT NOT NULL DEFAULT 'text',  -- text | long_text | number | url | select | date
+    options TEXT,                       -- JSON array, for select
+    position INTEGER NOT NULL DEFAULT 0,
+    createdAt TEXT NOT NULL DEFAULT (datetime('now'))
+  );
   CREATE TABLE IF NOT EXISTS ConversionEvent (
     id TEXT PRIMARY KEY,
     leadId TEXT NOT NULL,
@@ -100,6 +109,8 @@ export const LEAD_TRACKING_COLUMNS = [
   "firstName", "lastName", "city", "state", "zip", "country",
   // any other submitted fields, as JSON
   "extra",
+  // values for admin-defined custom fields, as JSON { key: value }
+  "custom",
 ] as const;
 
 export type LeadTrackingColumn = (typeof LEAD_TRACKING_COLUMNS)[number];
@@ -274,6 +285,23 @@ export const lead = {
       `UPDATE Lead SET ${fields.join(", ")}, updatedAt = ? WHERE id = ?`
     ).run(...values, now, id);
     return db.prepare("SELECT * FROM Lead WHERE id = ?").get(id) as FullLead;
+  },
+
+  /** Merge custom-field values into a lead. Empty string / null removes a value. */
+  setCustom(id: string, values: Record<string, unknown>): FullLead | null {
+    const d = getDb();
+    const row = d.prepare("SELECT custom FROM Lead WHERE id = ?").get(id) as { custom: string | null } | undefined;
+    if (!row) return null;
+    let cur: Record<string, string> = {};
+    try { cur = row.custom ? JSON.parse(row.custom) : {}; } catch { cur = {}; }
+    for (const [k, v] of Object.entries(values)) {
+      if (v === null || v === undefined || String(v).trim() === "") delete cur[k];
+      else cur[k] = String(v).trim().slice(0, 5000);
+    }
+    d.prepare("UPDATE Lead SET custom = ?, updatedAt = ? WHERE id = ?").run(
+      Object.keys(cur).length ? JSON.stringify(cur) : null, new Date().toISOString(), id
+    );
+    return lead.findById(id);
   },
 
   delete(id: string) {
@@ -504,6 +532,65 @@ export const settings = {
   },
 };
 
+// --------------- CustomField ---------------
+
+export const CUSTOM_FIELD_TYPES = ["text", "long_text", "number", "url", "select", "date"] as const;
+export type CustomFieldType = (typeof CUSTOM_FIELD_TYPES)[number];
+
+export interface CustomField {
+  id: string;
+  key: string;
+  label: string;
+  type: CustomFieldType;
+  options: string[];
+  position: number;
+}
+
+type CustomFieldRow = Omit<CustomField, "options"> & { options: string | null };
+const toField = (r: CustomFieldRow): CustomField => ({ ...r, options: r.options ? JSON.parse(r.options) : [] });
+
+export const customField = {
+  findAll(): CustomField[] {
+    return (getDb().prepare("SELECT * FROM CustomField ORDER BY position ASC, createdAt ASC").all() as CustomFieldRow[]).map(toField);
+  },
+
+  findById(id: string): CustomField | null {
+    const r = getDb().prepare("SELECT * FROM CustomField WHERE id = ?").get(id) as CustomFieldRow | undefined;
+    return r ? toField(r) : null;
+  },
+
+  findByKey(key: string): CustomField | null {
+    const r = getDb().prepare("SELECT * FROM CustomField WHERE key = ?").get(key) as CustomFieldRow | undefined;
+    return r ? toField(r) : null;
+  },
+
+  create(data: { key: string; label: string; type: CustomFieldType; options?: string[] }): CustomField {
+    const d = getDb();
+    const id = createId();
+    const pos = (d.prepare("SELECT COALESCE(MAX(position), -1) + 1 AS p FROM CustomField").get() as { p: number }).p;
+    d.prepare("INSERT INTO CustomField (id, key, label, type, options, position) VALUES (?, ?, ?, ?, ?, ?)").run(
+      id, data.key, data.label.trim(), data.type, data.options?.length ? JSON.stringify(data.options) : null, pos
+    );
+    return customField.findById(id)!;
+  },
+
+  update(id: string, data: Partial<{ label: string; type: CustomFieldType; options: string[]; position: number }>): CustomField | null {
+    const sets: string[] = [];
+    const vals: unknown[] = [];
+    if (data.label !== undefined) { sets.push("label = ?"); vals.push(data.label.trim()); }
+    if (data.type !== undefined) { sets.push("type = ?"); vals.push(data.type); }
+    if (data.options !== undefined) { sets.push("options = ?"); vals.push(data.options.length ? JSON.stringify(data.options) : null); }
+    if (data.position !== undefined) { sets.push("position = ?"); vals.push(data.position); }
+    if (sets.length) getDb().prepare(`UPDATE CustomField SET ${sets.join(", ")} WHERE id = ?`).run(...vals, id);
+    return customField.findById(id);
+  },
+
+  /** Removes the definition. Values already stored on leads are kept (and show again if re-created). */
+  delete(id: string) {
+    getDb().prepare("DELETE FROM CustomField WHERE id = ?").run(id);
+  },
+};
+
 // --------------- ConversionEvent ---------------
 
 export type ConversionEventName = "lead" | "qualified" | "converted";
@@ -640,5 +727,5 @@ export const user = {
   },
 };
 
-export const db = { stage, lead, conversation, message, pushSubscription, settings, user, conversionEvent };
+export const db = { stage, lead, conversation, message, pushSubscription, settings, user, conversionEvent, customField };
 export default db;

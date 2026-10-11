@@ -194,6 +194,12 @@ After setting your WhatsApp credentials, configure the webhook in Meta Developer
 - **Verify Token:** the value you set in Settings → WhatsApp → Verify Token
 - Also set **App Secret** (Meta App → Settings → Basic) in Settings → WhatsApp. The CRM then rejects webhook calls that aren't signed by Meta.
 
+### Custom lead fields
+
+Admins add their own lead fields in **Settings → Custom lead fields**: text, long text, number, link, dropdown or date. They show on every lead under **Details**, any team member can edit them, and they can be renamed or reordered without breaking anything (each field keeps a fixed key).
+
+Website submissions fill them automatically when a form field has the same name or key (e.g. a form field "Website or Instagram Link" fills the custom field of that name). In the Gravity Forms plugin, each custom field also appears under **CRM custom fields** in the feed so you can map it explicitly. API senders can pass `"custom": { "<key>": "value" }`.
+
 ### Website lead tracking (Gravity Forms, any site, custom code)
 
 Full setup with copy-paste code is in **Settings → Website lead tracking**. In short:

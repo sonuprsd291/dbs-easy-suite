@@ -11,7 +11,7 @@ import type { LeadTrackingColumn } from "./db";
 type LeadField =
   | "name" | "company" | "phone" | "email" | "notes" | "value"
   | "utmSource" | "utmMedium" | "utmCampaign" | "utmContent" | "utmTerm" | "fbclid" | "gclid"
-  | Exclude<LeadTrackingColumn, "extra" | "firstTouch">;
+  | Exclude<LeadTrackingColumn, "extra" | "firstTouch" | "custom">;
 
 /** Canonical field → accepted (normalised) input keys. */
 const ALIASES: Record<LeadField, string[]> = {
@@ -131,9 +131,29 @@ export type NormalisedLead = ReturnType<typeof normaliseInbound>;
  */
 export function normaliseInbound(
   raw: Record<string, unknown>,
-  ctx: { ip?: string | null; userAgent?: string | null; referer?: string | null } = {}
+  ctx: { ip?: string | null; userAgent?: string | null; referer?: string | null } = {},
+  customFields: { key: string; label: string }[] = []
 ) {
-  const flat = flatten(raw);
+  // CRM custom fields match by their key or their label ("Website or Instagram Link")
+  const customByName = new Map<string, string>();
+  for (const cf of customFields) {
+    customByName.set(normKey(cf.key), cf.key);
+    customByName.set(normKey(cf.label), cf.key);
+  }
+  const custom: Record<string, string> = {};
+
+  // Explicit { custom: { key|label: value } } object (sent by the WordPress plugin)
+  const explicit = raw.custom && typeof raw.custom === "object" && !Array.isArray(raw.custom) ? (raw.custom as Record<string, unknown>) : null;
+  const { custom: _c, ...rest0 } = raw;
+  void _c;
+  if (explicit) {
+    for (const [k, v] of Object.entries(explicit)) {
+      const key = customByName.get(normKey(k));
+      if (key && v !== null && v !== undefined && String(v).trim()) custom[key] = String(v).trim().slice(0, 5000);
+    }
+  }
+
+  const flat = flatten(rest0);
   const f: Partial<Record<LeadField, string>> = {};
   const extra: Record<string, string> = {};
 
@@ -144,6 +164,9 @@ export function normaliseInbound(
       if (!f[field]) f[field] = v;
     } else if (nk === "first_touch") {
       // handled below
+    } else if (customByName.has(nk)) {
+      const key = customByName.get(nk)!;
+      if (!custom[key]) custom[key] = v;
     } else if (!IGNORE.test(nk) && !/^input_\d+(_\d+)?$/.test(nk)) {
       extra[k] = v;
     }
@@ -180,8 +203,26 @@ export function normaliseInbound(
     landingPage: f.landingPage || ctx.referer || null,
     firstTouch,
     extra: Object.keys(extra).length ? JSON.stringify(extra) : null,
+    custom: Object.keys(custom).length ? JSON.stringify(custom) : null,
     honeypot: !!(flat._hp || flat.honeypot),
   };
+}
+
+/** Turns a label into a field key: "Website or Instagram Link" → "website_or_instagram_link". */
+export function toFieldKey(label: string): string {
+  return normKey(label).replace(/[^a-z0-9_]/g, "").replace(/_+/g, "_").slice(0, 60);
+}
+
+/** Dropdown options: trimmed, unique, max 100. */
+export function cleanOptions(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  return [...new Set(v.map((o) => String(o).trim()).filter(Boolean))].slice(0, 100);
+}
+
+/** Keys a custom field can't use because a built-in field already owns them. */
+export function isReservedKey(key: string): boolean {
+  const nk = normKey(key);
+  return KEY_TO_FIELD.has(nk) || IGNORE.test(nk) || ["first_touch", "custom", "extra", "source", "id"].includes(nk);
 }
 
 /** Field reference shown in Settings so site owners know what to send. */

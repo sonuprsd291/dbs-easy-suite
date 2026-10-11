@@ -189,15 +189,28 @@ class CRM_Lead_Sync_AddOn extends GFFeedAddOn {
 			$code = wp_remote_retrieve_response_code( $res );
 			$body = json_decode( wp_remote_retrieve_body( $res ), true );
 			if ( 200 === $code && ! empty( $body['ok'] ) ) {
-				$out = array( 'ok' => true, 'brand' => isset( $body['brand'] ) ? (string) $body['brand'] : 'CRM' );
+				$out = array(
+					'ok'            => true,
+					'brand'         => isset( $body['brand'] ) ? (string) $body['brand'] : 'CRM',
+					'custom_fields' => isset( $body['customFields'] ) && is_array( $body['customFields'] ) ? $body['customFields'] : array(),
+				);
 			} elseif ( 401 === $code ) {
 				$out = array( 'ok' => false, 'error' => __( 'The CRM rejected the API key. Copy it again from the CRM settings.', 'crm-lead-sync' ) );
 			} else {
 				$out = array( 'ok' => false, 'error' => sprintf( __( 'Unexpected response from the CRM (HTTP %d). Check the CRM URL.', 'crm-lead-sync' ), $code ) );
 			}
 		}
-		set_transient( $cache_key, $out, $out['ok'] ? 10 * MINUTE_IN_SECONDS : MINUTE_IN_SECONDS );
+		set_transient( $cache_key, $out, MINUTE_IN_SECONDS );
 		return $out;
+	}
+
+	/** Custom fields defined in the CRM (Settings → Custom lead fields). Cached for a minute. */
+	public function get_crm_custom_fields() {
+		if ( ! $this->crm_url() || ! $this->api_key() ) {
+			return null;
+		}
+		$check = $this->check_connection( true );
+		return $check['ok'] ? (array) $check['custom_fields'] : null;
 	}
 
 	private function crm_url() {
@@ -260,6 +273,7 @@ class CRM_Lead_Sync_AddOn extends GFFeedAddOn {
 					),
 				),
 			),
+			$this->crm_custom_fields_section(),
 			array(
 				'title'       => esc_html__( 'Tracking fields (optional)', 'crm-lead-sync' ),
 				'description' => esc_html__( 'Not needed with the tracking script: UTM parameters, ad group, ad, click IDs, fbc and fbp are added automatically. Map these only to override them from your own hidden fields.', 'crm-lead-sync' ),
@@ -283,13 +297,7 @@ class CRM_Lead_Sync_AddOn extends GFFeedAddOn {
 						'key_field' => array(
 							'title'        => esc_html__( 'Name in CRM', 'crm-lead-sync' ),
 							'allow_custom' => true,
-							'choices'      => array(
-								array( 'label' => esc_html__( 'Enter a name…', 'crm-lead-sync' ), 'value' => '' ),
-								array( 'label' => 'Budget', 'value' => 'Budget' ),
-								array( 'label' => 'Service', 'value' => 'Service' ),
-								array( 'label' => 'Product', 'value' => 'Product' ),
-								array( 'label' => 'Preferred time', 'value' => 'Preferred time' ),
-							),
+							'choices'      => $this->generic_key_choices(),
 						),
 						'value_field' => array(
 							'title'        => esc_html__( 'Form field', 'crm-lead-sync' ),
@@ -320,6 +328,51 @@ class CRM_Lead_Sync_AddOn extends GFFeedAddOn {
 						'checkbox_label' => esc_html__( 'Only send entries that match these conditions', 'crm-lead-sync' ),
 						'instructions'   => esc_html__( 'Send to the CRM if', 'crm-lead-sync' ),
 					),
+				),
+			),
+		);
+	}
+
+	private function crm_custom_fields_section() {
+		$fields = $this->get_crm_custom_fields();
+		$crm    = untrailingslashit( $this->crm_url() );
+		$where  = '<a href="' . esc_url( $crm . '/settings' ) . '" target="_blank" rel="noopener">' . esc_html__( 'CRM → Settings → Custom lead fields', 'crm-lead-sync' ) . '</a>';
+
+		if ( null === $fields ) {
+			return array(
+				'title'       => esc_html__( 'CRM custom fields', 'crm-lead-sync' ),
+				'description' => esc_html__( 'Could not load custom fields from the CRM. Check the connection in Forms → Settings → CRM Lead Sync.', 'crm-lead-sync' ),
+				'fields'      => array(),
+			);
+		}
+		if ( ! $fields ) {
+			return array(
+				'title'       => esc_html__( 'CRM custom fields', 'crm-lead-sync' ),
+				'description' => sprintf( esc_html__( 'No custom fields yet. Add fields such as "Website or Instagram link" in %s, then reload this page.', 'crm-lead-sync' ), $where ),
+				'fields'      => array(),
+			);
+		}
+
+		$map = array();
+		foreach ( $fields as $f ) {
+			if ( empty( $f['key'] ) ) {
+				continue;
+			}
+			$map[] = array(
+				'name'     => 'cf_' . sanitize_key( $f['key'] ),
+				'label'    => esc_html( isset( $f['label'] ) ? $f['label'] : $f['key'] ),
+				'required' => false,
+			);
+		}
+		return array(
+			'title'       => esc_html__( 'CRM custom fields', 'crm-lead-sync' ),
+			'description' => sprintf( esc_html__( 'These are the custom fields in your CRM. Pick the form field for each. To add more, use %s, then reload this page.', 'crm-lead-sync' ), $where ),
+			'fields'      => array(
+				array(
+					'name'      => 'crmCustomFields',
+					'label'     => esc_html__( 'Map fields', 'crm-lead-sync' ),
+					'type'      => 'field_map',
+					'field_map' => $map,
 				),
 			),
 		);
@@ -372,6 +425,19 @@ class CRM_Lead_Sync_AddOn extends GFFeedAddOn {
 			$map[] = array( 'name' => $name, 'label' => $label, 'required' => false );
 		}
 		return $map;
+	}
+
+	private function generic_key_choices() {
+		$choices = array( array( 'label' => esc_html__( 'Enter a name…', 'crm-lead-sync' ), 'value' => '' ) );
+		foreach ( (array) $this->get_crm_custom_fields() as $f ) {
+			if ( ! empty( $f['key'] ) ) {
+				$choices[] = array( 'label' => esc_html( $f['label'] ), 'value' => $f['key'] );
+			}
+		}
+		foreach ( array( 'Budget', 'Service', 'Product', 'Preferred time' ) as $suggestion ) {
+			$choices[] = array( 'label' => $suggestion, 'value' => $suggestion );
+		}
+		return $choices;
 	}
 
 	public function feed_list_columns() {
@@ -477,7 +543,20 @@ class CRM_Lead_Sync_AddOn extends GFFeedAddOn {
 			}
 		}
 
-		// 2. Custom key → field pairs
+		// 2a. CRM custom fields → sent as { custom: { key: value } }
+		$custom = array();
+		foreach ( (array) $this->get_field_map_fields( $feed, 'crmCustomFields' ) as $name => $field_id ) {
+			if ( '' === (string) $field_id || 0 !== strpos( $name, 'cf_' ) ) {
+				continue;
+			}
+			$value = $this->get_field_value( $form, $entry, $field_id );
+			if ( '' !== (string) $value ) {
+				$custom[ substr( $name, 3 ) ] = $value;
+			}
+			$used[ (string) intval( $field_id ) ] = true;
+		}
+
+		// 2b. Custom key → field pairs
 		foreach ( (array) $this->get_generic_map_fields( $feed, 'customFields' ) as $key => $field_id ) {
 			if ( '' === (string) $key || '' === (string) $field_id ) {
 				continue;
@@ -532,6 +611,9 @@ class CRM_Lead_Sync_AddOn extends GFFeedAddOn {
 		$this->fill( $payload, 'event_id', 'gf_' . $entry['id'] );
 		$payload['gf_entry_id'] = (string) $entry['id'];
 		$payload['site']        = home_url();
+		if ( $custom ) {
+			$payload['custom'] = $custom;
+		}
 
 		/**
 		 * Filter the data sent to the CRM.

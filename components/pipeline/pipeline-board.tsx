@@ -11,6 +11,7 @@ import { PipelineColumn } from "./pipeline-column";
 import { LeadCard } from "./lead-card";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { LeadTracking } from "./lead-tracking";
+import { LeadCustomFields } from "./lead-custom-fields";
 
 export type Lead = {
   id: string;
@@ -430,6 +431,16 @@ export function PipelineBoard() {
                 </div>
               )}
 
+              {!editMode && (
+                <LeadCustomFields
+                  lead={selectedLead as unknown as { id: string; custom?: string | null }}
+                  onSaved={(u) => {
+                    const updated = u as unknown as Lead;
+                    setSelectedLead(updated);
+                    setStages((prev) => prev.map((s) => ({ ...s, leads: s.leads.map((l) => (l.id === updated.id ? { ...l, ...updated } : l)) })));
+                  }}
+                />
+              )}
               {!editMode && <LeadTracking lead={selectedLead as unknown as Record<string, unknown>} />}
 
               {/* Move stage */}

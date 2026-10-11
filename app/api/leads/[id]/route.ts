@@ -18,11 +18,18 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     ...(body.phone !== undefined && { phone: body.phone }),
     ...(body.email !== undefined && { email: body.email }),
   });
+  // Custom field values: { custom: { key: value } } — only keys defined in Settings
+  if (body.custom && typeof body.custom === "object") {
+    const allowed = new Set(db.customField.findAll().map((f) => f.key));
+    const values = Object.fromEntries(Object.entries(body.custom as Record<string, unknown>).filter(([k]) => allowed.has(k)));
+    if (Object.keys(values).length) db.lead.setCustom(id, values);
+  }
+
   // Stage moved → send Qualified / Converted to Meta + Google (in the background)
   if (lead.stageId !== before.stageId) {
     fireStageConversions(lead).catch((e) => console.warn("[conversions]", e));
   }
-  return NextResponse.json(lead);
+  return NextResponse.json(db.lead.findById(id) ?? lead);
 }
 
 // Deleting leads is admin-only

@@ -5,6 +5,7 @@ import { Sidebar } from "@/components/layout/sidebar";
 import { refreshPublicConfig } from "@/components/auth/use-public-config";
 import { ConversionTools } from "@/components/settings/conversion-tools";
 import { WebsiteTracking } from "@/components/settings/website-tracking";
+import { CustomFieldsManager } from "@/components/settings/custom-fields";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -188,6 +189,7 @@ export default function SettingsPage() {
             </div>
           </div>
         ))}
+        <CustomFieldsManager />
         <WebsiteTracking />
         <ConversionTools />
       </div>

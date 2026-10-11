@@ -8,6 +8,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createInboundLead, keyMatches } from "@/lib/inbound";
 import { getBrand } from "@/lib/config";
+import db from "@/lib/db";
 import { readBody } from "@/lib/tracking";
 
 export async function POST(req: NextRequest) {
@@ -28,5 +29,10 @@ export async function POST(req: NextRequest) {
 export async function GET(req: NextRequest) {
   const key = req.headers.get("x-crm-key") || req.nextUrl.searchParams.get("key");
   if (!keyMatches(key)) return NextResponse.json({ error: "Invalid or missing API key" }, { status: 401 });
-  return NextResponse.json({ ok: true, brand: getBrand().name });
+  return NextResponse.json({
+    ok: true,
+    brand: getBrand().name,
+    // Lets the WordPress plugin offer each CRM custom field in its mapping screen
+    customFields: db.customField.findAll().map(({ key, label, type }) => ({ key, label, type })),
+  });
 }

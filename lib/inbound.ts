@@ -58,7 +58,7 @@ export async function createInboundLead(req: NextRequest, opts: { trusted: boole
     ctx.userAgent = null;
   }
 
-  const n = normaliseInbound(raw, ctx);
+  const n = normaliseInbound(raw, ctx, db.customField.findAll());
   if (n.honeypot) return { ok: true, id: "ignored", spam: true }; // pretend success to bots
   if (!n.name.trim() && !n.email && !n.phone) {
     return { ok: false, status: 400, error: "A name, email or phone is required" };
