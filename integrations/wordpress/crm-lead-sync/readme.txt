@@ -1,7 +1,7 @@
 === CRM Lead Sync for Gravity Forms ===
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 1.0.0
+Stable tag: 1.0.1
 License: GPLv2 or later
 
 Send Gravity Forms entries to your CRM with field mapping and full ad tracking.
@@ -34,6 +34,9 @@ Filter the payload:
     }, 10, 4 );
 
 == Changelog ==
+
+= 1.0.1 =
+* Connection status updates immediately after saving settings.
 
 = 1.0.0 =
 * First release.

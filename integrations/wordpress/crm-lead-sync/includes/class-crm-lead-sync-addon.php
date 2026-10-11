@@ -201,11 +201,23 @@ class CRM_Lead_Sync_AddOn extends GFFeedAddOn {
 	}
 
 	private function crm_url() {
-		return untrailingslashit( trim( (string) $this->get_plugin_setting( 'crm_url' ) ) );
+		return untrailingslashit( trim( (string) $this->setting_or_posted( 'crm_url' ) ) );
 	}
 
 	private function api_key() {
-		return trim( (string) $this->get_plugin_setting( 'api_key' ) );
+		return trim( (string) $this->setting_or_posted( 'api_key' ) );
+	}
+
+	/**
+	 * While the settings form is being saved, the page renders before the new values
+	 * are readable via get_plugin_setting(), so prefer the just-posted value.
+	 */
+	private function setting_or_posted( $name ) {
+		$posted_key = '_gform_setting_' . $name;
+		if ( is_admin() && isset( $_POST[ $posted_key ] ) && current_user_can( $this->_capabilities_settings_page ) ) {
+			return sanitize_text_field( wp_unslash( $_POST[ $posted_key ] ) );
+		}
+		return $this->get_plugin_setting( $name );
 	}
 
 	// ─────────────────────────────────────────────────────────────────────────
