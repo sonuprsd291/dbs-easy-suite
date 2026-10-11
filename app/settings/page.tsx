@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { refreshPublicConfig } from "@/components/auth/use-public-config";
 import { ConversionTools } from "@/components/settings/conversion-tools";
+import { WebsiteTracking } from "@/components/settings/website-tracking";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -187,6 +188,7 @@ export default function SettingsPage() {
             </div>
           </div>
         ))}
+        <WebsiteTracking />
         <ConversionTools />
       </div>
     </div>

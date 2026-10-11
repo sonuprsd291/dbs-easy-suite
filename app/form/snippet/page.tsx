@@ -21,8 +21,13 @@ export default function SnippetPage() {
 <script>
   (function() {
     var iframe = document.createElement('iframe');
-    var params = window.location.search; // passes UTM params automatically
-    iframe.src = '${origin}/form' + params;
+    // Pass this page's UTM params + click IDs + Meta cookies into the form
+    var q = new URLSearchParams(window.location.search);
+    var c = function (n) { var m = document.cookie.match('(?:^|; )' + n + '=([^;]*)'); return m ? decodeURIComponent(m[1]) : ''; };
+    if (c('_fbc')) q.set('fbc', c('_fbc'));
+    if (c('_fbp')) q.set('fbp', c('_fbp'));
+    q.set('landing_page', location.href.split('?')[0]);
+    iframe.src = '${origin}/form?' + q.toString();
     iframe.width = '100%';
     iframe.height = '600';
     iframe.frameBorder = '0';

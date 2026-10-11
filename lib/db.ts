@@ -88,6 +88,22 @@ const SCHEMA = `
   );
 `;
 
+/** Attribution + customer-match columns added to Lead (all nullable TEXT). */
+export const LEAD_TRACKING_COLUMNS = [
+  // campaign structure
+  "utmId", "adGroup", "adGroupId", "ad", "adId", "placement", "network", "device", "matchType",
+  // click / browser IDs
+  "gbraid", "wbraid", "fbc", "fbp", "ttclid", "msclkid",
+  // context
+  "landingPage", "referrer", "userAgent", "clientIp", "pixelEventId", "formName", "firstTouch",
+  // customer data for ad matching
+  "firstName", "lastName", "city", "state", "zip", "country",
+  // any other submitted fields, as JSON
+  "extra",
+] as const;
+
+export type LeadTrackingColumn = (typeof LEAD_TRACKING_COLUMNS)[number];
+
 const DEFAULT_STAGES = [
   ["new", "New", "#6366f1", 0],
   ["contacted", "Contacted", "#f59e0b", 1],
@@ -103,7 +119,7 @@ function migrate(d: Database.Database) {
   const cols = (t: string) =>
     (d.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
   const leadCols = cols("Lead");
-  for (const c of ["notes", "utmSource", "utmMedium", "utmCampaign", "utmContent", "utmTerm", "fbclid", "gclid"]) {
+  for (const c of ["notes", "utmSource", "utmMedium", "utmCampaign", "utmContent", "utmTerm", "fbclid", "gclid", ...LEAD_TRACKING_COLUMNS]) {
     if (!leadCols.includes(c)) d.exec(`ALTER TABLE Lead ADD COLUMN ${c} TEXT`);
   }
   if (!cols("Message").includes("mediaUrl")) d.exec("ALTER TABLE Message ADD COLUMN mediaUrl TEXT");
@@ -153,6 +169,8 @@ export interface Lead {
   updatedAt: string;
 }
 
+export type FullLead = Lead & Partial<Record<LeadTrackingColumn, string | null>>;
+
 export interface Conversation {
   id: string;
   waId: string;
@@ -201,67 +219,53 @@ export const stage = {
 // --------------- Lead ---------------
 
 export const lead = {
-  findById(id: string): Lead | null {
-    return (getDb().prepare("SELECT * FROM Lead WHERE id = ?").get(id) as Lead) ?? null;
+  findById(id: string): FullLead | null {
+    return (getDb().prepare("SELECT * FROM Lead WHERE id = ?").get(id) as FullLead) ?? null;
   },
 
-  create(data: {
-    name: string;
-    company?: string | null;
-    value?: number;
-    phone?: string | null;
-    email?: string | null;
-    source?: string;
-    stageId?: string;
-    notes?: string | null;
-    utmSource?: string | null;
-    utmMedium?: string | null;
-    utmCampaign?: string | null;
-    utmContent?: string | null;
-    utmTerm?: string | null;
-    fbclid?: string | null;
-    gclid?: string | null;
-  }): Lead {
+  create(
+    data: { name: string; value?: number; source?: string; stageId?: string } & Partial<
+      Record<
+        | "company" | "phone" | "email" | "notes"
+        | "utmSource" | "utmMedium" | "utmCampaign" | "utmContent" | "utmTerm" | "fbclid" | "gclid"
+        | LeadTrackingColumn,
+        string | null
+      >
+    >
+  ): FullLead {
     const db = getDb();
     const id = createId();
     const now = new Date().toISOString();
-    db.prepare(
-      `INSERT INTO Lead (id, name, company, value, phone, email, source, stageId, notes, utmSource, utmMedium, utmCampaign, utmContent, utmTerm, fbclid, gclid, createdAt, updatedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
+    const row: Record<string, unknown> = {
       id,
-      data.name,
-      data.company ?? null,
-      data.value ?? 0,
-      data.phone ?? null,
-      data.email ?? null,
-      data.source ?? "manual",
-      data.stageId ?? "new",
-      data.notes ?? null,
-      data.utmSource ?? null,
-      data.utmMedium ?? null,
-      data.utmCampaign ?? null,
-      data.utmContent ?? null,
-      data.utmTerm ?? null,
-      data.fbclid ?? null,
-      data.gclid ?? null,
-      now,
-      now
-    );
-    return db.prepare("SELECT * FROM Lead WHERE id = ?").get(id) as Lead;
+      name: data.name,
+      value: data.value ?? 0,
+      source: data.source ?? "manual",
+      stageId: data.stageId ?? "new",
+      createdAt: now,
+      updatedAt: now,
+    };
+    const textCols = ["company", "phone", "email", "notes", "utmSource", "utmMedium", "utmCampaign", "utmContent", "utmTerm", "fbclid", "gclid", ...LEAD_TRACKING_COLUMNS];
+    for (const c of textCols) {
+      const v = (data as Record<string, unknown>)[c];
+      if (v !== undefined && v !== null && v !== "") row[c] = String(v);
+    }
+    const cols = Object.keys(row);
+    db.prepare(`INSERT INTO Lead (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(...cols.map((c) => row[c]));
+    return db.prepare("SELECT * FROM Lead WHERE id = ?").get(id) as FullLead;
   },
 
   update(
     id: string,
     data: Partial<Pick<Lead, "name" | "company" | "value" | "phone" | "email" | "stageId">>
-  ): Lead {
+  ): FullLead {
     const db = getDb();
     const now = new Date().toISOString();
     const fields = Object.entries(data)
       .filter(([, v]) => v !== undefined)
       .map(([k]) => `${k} = ?`);
     if (fields.length === 0) {
-      return db.prepare("SELECT * FROM Lead WHERE id = ?").get(id) as Lead;
+      return db.prepare("SELECT * FROM Lead WHERE id = ?").get(id) as FullLead;
     }
     const values = Object.entries(data)
       .filter(([, v]) => v !== undefined)
@@ -269,7 +273,7 @@ export const lead = {
     db.prepare(
       `UPDATE Lead SET ${fields.join(", ")}, updatedAt = ? WHERE id = ?`
     ).run(...values, now, id);
-    return db.prepare("SELECT * FROM Lead WHERE id = ?").get(id) as Lead;
+    return db.prepare("SELECT * FROM Lead WHERE id = ?").get(id) as FullLead;
   },
 
   delete(id: string) {

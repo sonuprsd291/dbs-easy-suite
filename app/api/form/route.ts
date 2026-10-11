@@ -1,7 +1,11 @@
+/**
+ * Public lead endpoint for browsers: the hosted /form page and the
+ * crm-track.js auto-capture on customer websites. Rate-limited per IP.
+ * Server-to-server senders should use /api/leads/inbound with the API key.
+ */
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/db";
-import { fireConversions } from "@/lib/conversions";
-import { sendPushToAll } from "@/lib/push";
+import { clientIp } from "@/lib/auth";
+import { createInboundLead, publicRateLimited } from "@/lib/inbound";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -14,38 +18,13 @@ export async function OPTIONS() {
 }
 
 export async function POST(req: NextRequest) {
+  if (publicRateLimited(clientIp(req))) {
+    return NextResponse.json({ error: "Too many submissions. Please try again later." }, { status: 429, headers: CORS });
+  }
   try {
-    const body = await req.json();
-    const { name, phone, email, company, notes, source,
-            utmSource, utmMedium, utmCampaign, utmContent, utmTerm,
-            fbclid, gclid } = body;
-
-    if (!name || typeof name !== "string" || !name.trim()) {
-      return NextResponse.json({ error: "Name is required" }, { status: 400, headers: CORS });
-    }
-
-    const lead = db.lead.create({
-      name: name.trim(),
-      phone: phone?.trim() || null,
-      email: email?.trim() || null,
-      company: company?.trim() || null,
-      notes: notes?.trim() || null,
-      source: source || "form",
-      stageId: "new",
-      utmSource: utmSource || null,
-      utmMedium: utmMedium || null,
-      utmCampaign: utmCampaign || null,
-      utmContent: utmContent || null,
-      utmTerm: utmTerm || null,
-      fbclid: fbclid || null,
-      gclid: gclid || null,
-    });
-
-    // Fire conversions + push asynchronously — don't await so the response is instant
-    fireConversions(lead).catch((e) => console.warn("[conversions]", e));
-    sendPushToAll({ title: "New Lead", body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}`, url: "/" }).catch(() => {});
-
-    return NextResponse.json({ success: true, id: lead.id }, { status: 201, headers: CORS });
+    const r = await createInboundLead(req, { trusted: false });
+    if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status, headers: CORS });
+    return NextResponse.json({ success: true, id: r.id }, { status: 201, headers: CORS });
   } catch (err) {
     console.error("[form POST]", err);
     return NextResponse.json({ error: "Server error" }, { status: 500, headers: CORS });

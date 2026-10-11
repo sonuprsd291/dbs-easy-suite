@@ -13,7 +13,9 @@
  */
 
 import { createHash } from "crypto";
-import db, { type ConversionEventName, type ConversionStatus, type Lead } from "./db";
+import db, { type ConversionEventName, type ConversionStatus, type FullLead } from "./db";
+
+type Lead = FullLead;
 import {
   DEFAULT_COUNTRY_CODE, GOOGLE_ADS_API_VERSION, META_GRAPH_VERSION,
   getBrand, getGoogleConfig, getMetaConfig,
@@ -45,6 +47,35 @@ function normPhoneDigits(raw: string): string | null {
   return d.length >= 8 ? d : null;
 }
 
+/** Lowercase, letters only (Meta/Google name + city normalisation). */
+const normText = (v: string) => v.trim().toLowerCase().replace(/[^\p{L}]/gu, "");
+
+const COUNTRY_NAMES: Record<string, string> = {
+  india: "IN", bharat: "IN", "united states": "US", usa: "US", "united states of america": "US", us: "US",
+  "united kingdom": "GB", uk: "GB", "great britain": "GB", england: "GB", uae: "AE", "united arab emirates": "AE",
+  australia: "AU", canada: "CA", singapore: "SG", germany: "DE", france: "FR", "saudi arabia": "SA",
+  nepal: "NP", bangladesh: "BD", "sri lanka": "LK", qatar: "QA", oman: "OM", kuwait: "KW", bahrain: "BH",
+};
+const DEFAULT_COUNTRY = (process.env.DEFAULT_COUNTRY || "IN").toUpperCase();
+
+/** ISO-3166 alpha-2, uppercase. Falls back to DEFAULT_COUNTRY. */
+function countryCode(raw: string | null | undefined): string {
+  if (!raw) return DEFAULT_COUNTRY;
+  const v = raw.trim();
+  if (/^[a-z]{2}$/i.test(v)) return v.toUpperCase();
+  return COUNTRY_NAMES[v.toLowerCase()] ?? DEFAULT_COUNTRY;
+}
+
+function nameParts(lead: Lead): { fn: string | null; ln: string | null } {
+  if (lead.firstName || lead.lastName) return { fn: lead.firstName ?? null, ln: lead.lastName ?? null };
+  const parts = (lead.name || "").trim().split(/\s+/);
+  if (parts.length < 2 || lead.name.includes("@")) return { fn: null, ln: null };
+  return { fn: parts[0], ln: parts.slice(1).join(" ") };
+}
+
+/** Lead came from a website visit (vs. typed in by staff). */
+const isWebLead = (lead: Lead) => !!(lead.landingPage || lead.userAgent || lead.fbp || lead.fbc || lead.gclid);
+
 // ---------- Meta Conversions API ----------
 
 export async function fireMetaCAPI(lead: Lead, event: ConversionEventName): Promise<Result> {
@@ -55,10 +86,22 @@ export async function fireMetaCAPI(lead: Lead, event: ConversionEventName): Prom
   if (lead.email) userData.em = [sha256(normEmail(lead.email))];
   const ph = lead.phone ? normPhoneDigits(lead.phone) : null;
   if (ph) userData.ph = [sha256(ph)];
-  if (lead.fbclid) userData.fbc = `fb.1.${new Date(lead.createdAt).getTime()}.${lead.fbclid}`;
+  const { fn, ln } = nameParts(lead);
+  if (fn) userData.fn = [sha256(normText(fn))];
+  if (ln) userData.ln = [sha256(normText(ln))];
+  if (lead.city) userData.ct = [sha256(normText(lead.city))];
+  if (lead.state) userData.st = [sha256(normText(lead.state))];
+  if (lead.zip) userData.zp = [sha256(lead.zip.replace(/\s/g, "").toLowerCase())];
+  if (lead.country || ph) userData.country = [sha256(countryCode(lead.country).toLowerCase())];
   userData.external_id = [sha256(lead.id)];
-  if (!lead.email && !ph && !lead.fbclid) {
-    return { status: "skipped", detail: "Lead has no email, phone or fbclid to match on" };
+  // Browser identifiers are sent as-is (not hashed)
+  const fbc = lead.fbc || (lead.fbclid ? `fb.1.${new Date(lead.createdAt).getTime()}.${lead.fbclid}` : null);
+  if (fbc) userData.fbc = fbc;
+  if (lead.fbp) userData.fbp = lead.fbp;
+  if (lead.clientIp) userData.client_ip_address = lead.clientIp;
+  if (lead.userAgent) userData.client_user_agent = lead.userAgent;
+  if (!lead.email && !ph && !fbc && !lead.fbp) {
+    return { status: "skipped", detail: "Lead has no email, phone, fbc or fbp to match on" };
   }
 
   const isCrm = event !== "lead";
@@ -69,6 +112,11 @@ export async function fireMetaCAPI(lead: Lead, event: ConversionEventName): Prom
   if (lead.utmSource) customData.utm_source = lead.utmSource;
   if (lead.utmMedium) customData.utm_medium = lead.utmMedium;
   if (lead.utmCampaign) customData.utm_campaign = lead.utmCampaign;
+  if (lead.utmContent) customData.utm_content = lead.utmContent;
+  if (lead.utmTerm) customData.utm_term = lead.utmTerm;
+  if (lead.adGroup) customData.ad_group = lead.adGroup;
+  if (lead.ad) customData.ad_name = lead.ad;
+  if (lead.formName) customData.form_name = lead.formName;
   if (isCrm) {
     // Meta's CRM / conversion-leads format
     customData.event_source = "crm";
@@ -80,18 +128,20 @@ export async function fireMetaCAPI(lead: Lead, event: ConversionEventName): Prom
     customData.currency = currency;
   }
 
-  const payload: Record<string, unknown> = {
-    data: [
-      {
-        event_name: eventName,
-        event_time: Math.floor(Date.now() / 1000),
-        event_id: `${lead.id}:${event}`, // dedupes retries and browser pixel events
-        action_source: isCrm ? "system_generated" : "website",
-        user_data: userData,
-        custom_data: customData,
-      },
-    ],
+  // Website "Lead" events need a user agent + page URL; otherwise report as a CRM/system event.
+  const web = !isCrm && isWebLead(lead) && !!lead.userAgent;
+  const ev: Record<string, unknown> = {
+    event_name: eventName,
+    // Lead = when the form was submitted; later stages = now
+    event_time: Math.floor((event === "lead" ? new Date(lead.createdAt).getTime() : Date.now()) / 1000),
+    // Same event_id as the browser Pixel (if the site sent one) so Meta dedupes the pair
+    event_id: event === "lead" && lead.pixelEventId ? lead.pixelEventId : `${lead.id}:${event}`,
+    action_source: web ? "website" : "system_generated",
+    user_data: userData,
+    custom_data: customData,
   };
+  if (web && lead.landingPage) ev.event_source_url = lead.landingPage;
+  const payload: Record<string, unknown> = { data: [ev] };
   if (c.testEventCode) payload.test_event_code = c.testEventCode;
 
   try {
@@ -147,12 +197,28 @@ export async function fireGoogleConversion(
   if (!cfg.developerToken || !cfg.customerId) return { status: "skipped", detail: "Google Ads developer token / customer ID not set" };
   if (!action) return { status: "skipped", detail: `No Google conversion action set for "${event}"` };
 
-  const identifiers: Record<string, string>[] = [];
+  const identifiers: Record<string, unknown>[] = [];
   if (lead.email) identifiers.push({ hashedEmail: sha256(normEmail(lead.email, true)) });
   const ph = lead.phone ? normPhoneDigits(lead.phone) : null;
   if (ph) identifiers.push({ hashedPhoneNumber: sha256(`+${ph}`) });
-  if (!lead.gclid && identifiers.length === 0) {
-    return { status: "skipped", detail: "Lead has no gclid, email or phone to match on" };
+  // Address match needs first + last name + country + postcode together
+  const { fn, ln } = nameParts(lead);
+  if (fn && ln && lead.zip) {
+    identifiers.push({
+      addressInfo: {
+        hashedFirstName: sha256(normText(fn)),
+        hashedLastName: sha256(normText(ln)),
+        countryCode: countryCode(lead.country),
+        postalCode: lead.zip.replace(/\s/g, ""),
+        ...(lead.city ? { city: lead.city.trim() } : {}),
+        ...(lead.state ? { state: lead.state.trim() } : {}),
+      },
+    });
+  }
+  // Google accepts exactly one click ID per conversion
+  const click = lead.gclid ? { gclid: lead.gclid } : lead.gbraid ? { gbraid: lead.gbraid } : lead.wbraid ? { wbraid: lead.wbraid } : null;
+  if (!click && identifiers.length === 0) {
+    return { status: "skipped", detail: "Lead has no gclid/gbraid/wbraid, email or phone to match on" };
   }
 
   const accessToken = await getGoogleAccessToken();
@@ -168,7 +234,7 @@ export async function fireGoogleConversion(
     conversionDateTime: googleTime(when),
     orderId: `${lead.id}-${event}`, // Google dedupes on this
   };
-  if (lead.gclid) conversion.gclid = lead.gclid;
+  if (click) Object.assign(conversion, click);
   if (identifiers.length) conversion.userIdentifiers = identifiers;
   if (event === "converted" && lead.value > 0) {
     conversion.conversionValue = lead.value;
@@ -198,7 +264,7 @@ export async function fireGoogleConversion(
     if (json.partialFailureError) {
       return { status: "failed", detail: json.partialFailureError.message ?? "Partial failure" };
     }
-    const match = lead.gclid ? "gclid" : "enhanced (email/phone)";
+    const match = click ? Object.keys(click)[0] : "enhanced (email/phone)";
     if (opts.validateOnly) return { status: "sent", detail: `${event} · validated by Google (nothing recorded)` };
     return {
       status: "sent",

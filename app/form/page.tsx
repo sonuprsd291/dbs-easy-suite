@@ -11,13 +11,10 @@ export default function LeadFormPage() {
   const utmRef = useRef<Record<string, string>>({});
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const keys = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "fbclid", "gclid"];
-    const captured: Record<string, string> = {};
-    for (const k of keys) {
-      const v = params.get(k);
-      if (v) captured[k] = v;
-    }
+    // Every URL param is passed through; the server maps utm_*, gclid, fbclid, fbc, fbp, etc.
+    const captured: Record<string, string> = Object.fromEntries(new URLSearchParams(window.location.search));
+    // Inside an iframe the parent page is the real landing page
+    if (!captured.landing_page) captured.landing_page = document.referrer || window.location.href;
     utmRef.current = captured;
   }, []);
 
@@ -30,19 +27,14 @@ export default function LeadFormPage() {
     const utm = utmRef.current;
 
     const payload = {
+      ...utm,
       name: fd.get("name") as string,
       phone: fd.get("phone") as string,
       email: fd.get("email") as string,
       company: fd.get("company") as string,
-      notes: fd.get("notes") as string,
-      source: "form",
-      utmSource: utm["utm_source"] ?? null,
-      utmMedium: utm["utm_medium"] ?? null,
-      utmCampaign: utm["utm_campaign"] ?? null,
-      utmContent: utm["utm_content"] ?? null,
-      utmTerm: utm["utm_term"] ?? null,
-      fbclid: utm["fbclid"] ?? null,
-      gclid: utm["gclid"] ?? null,
+      message: fd.get("notes") as string,
+      form_name: utm.form_name || "CRM hosted form",
+      _hp: fd.get("website") as string, // honeypot
     };
 
     try {
@@ -109,6 +101,10 @@ export default function LeadFormPage() {
                   style={inputStyle}
                 />
               </div>
+
+              {/* Honeypot: hidden from people, bots fill it in */}
+              <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true"
+                style={{ position: "absolute", left: "-9999px", width: 1, height: 1, opacity: 0 }} />
 
               {status === "error" && (
                 <p style={{ margin: 0, color: "#ef4444", fontSize: 13 }}>{error}</p>

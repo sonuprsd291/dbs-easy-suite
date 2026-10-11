@@ -8,6 +8,7 @@ A self-hosted, white-label CRM for small businesses. Built with Next.js, SQLite,
 
 - **Pipeline board** — Kanban-style lead management with drag-and-drop
 - **WhatsApp inbox** — Send and receive messages via WhatsApp Cloud API
+- **Website lead tracking** — Script + API capture leads from Gravity Forms, Elementor, CF7 or custom sites with UTM, ad group, ad, gclid/gbraid/wbraid, fbclid, fbc, fbp, landing page and visitor details
 - **Lead capture form** — Embeddable form at `/form` for your website
 - **Ad conversion tracking** — Sends Lead → Qualified → Converted (with deal value) to Meta Conversions API and Google Ads, so ads optimise for leads that close
 - **Web Push / PWA** — Browser notifications when a new lead comes in
@@ -192,6 +193,27 @@ After setting your WhatsApp credentials, configure the webhook in Meta Developer
 - **URL:** `https://crm.yourdomain.com/api/wa/webhook`
 - **Verify Token:** the value you set in Settings → WhatsApp → Verify Token
 - Also set **App Secret** (Meta App → Settings → Basic) in Settings → WhatsApp. The CRM then rejects webhook calls that aren't signed by Meta.
+
+### Website lead tracking (Gravity Forms, any site, custom code)
+
+Full setup with copy-paste code is in **Settings → Website lead tracking**. In short:
+
+1. **Add the script to every page** of the website: `<script src="https://crm.yourdomain.com/crm-track.js" async></script>`
+   It stores UTM parameters and click IDs as first-touch and last-touch cookies for 90 days, sets Meta `_fbc` / `_fbp`, and fills hidden form fields automatically.
+2. **Send leads to the CRM**, one of:
+   - **Gravity Forms:** paste the PHP snippet from Settings into the Code Snippets plugin. It sends name, email, phone, address, all fields, IP, user agent, page URL and the tracking cookies to `/api/leads/inbound` with your API key.
+   - **Any form, no code:** use `crm-track.js` with `data-capture="all"`. Every form submission is also posted to the CRM.
+   - **Custom site / backend / Zapier:** `POST /api/leads/inbound` with header `X-CRM-Key`, or `CRMTrack.submit({...})` in the browser.
+
+Captured per lead: `utm_source/medium/campaign/term/content/id`, `utm_adgroup` (or adset), `utm_ad`, ad group / ad IDs, placement, network, device, match type, `gclid`, `gbraid`, `wbraid`, `fbclid`, `fbc`, `fbp`, `ttclid`, `msclkid`, landing page, referrer, IP, user agent, Pixel event ID, form name, first-touch data, first/last name, city, state, PIN/ZIP, country, plus any other form fields. Everything shows under **Tracking** on the lead.
+
+All of it is used for ad matching: Meta gets hashed email, phone, name, city, state, ZIP and country, plus `fbc`, `fbp`, IP and user agent. Google gets `gclid` / `gbraid` / `wbraid` and hashed email, phone and address.
+
+**Meta Pixel dedupe:** if the site also fires a browser `Lead` event, pass `eventID: CRMTrack.eventId()` so Meta counts the browser and server events once.
+
+**Tip — add these to your ad URLs** so ad group and ad names come through:
+- Meta (URL parameters): `utm_source=facebook&utm_medium=paid&utm_campaign={{campaign.name}}&utm_adgroup={{adset.name}}&utm_ad={{ad.name}}&utm_id={{campaign.id}}&placement={{placement}}`
+- Google (tracking template / final URL suffix): `utm_source=google&utm_medium=cpc&utm_campaign={campaignid}&utm_adgroup={adgroupid}&utm_ad={creative}&utm_term={keyword}&matchtype={matchtype}&network={network}&device={device}` (gclid is added automatically)
 
 ### Lead Capture Form
 

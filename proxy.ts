@@ -2,13 +2,14 @@ import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/lib/session";
 
 // Reachable without signing in
-const PUBLIC_PAGES = ["/login", "/setup", "/form"];
+const PUBLIC_PAGES = ["/login", "/setup", "/form", "/crm-track.js"];
 const PUBLIC_API = [
   "/api/auth/login",
   "/api/auth/logout",
   "/api/auth/setup",
   "/api/public-config",
-  "/api/form", // website lead form
+  "/api/form", // website lead form (browser)
+  "/api/leads/inbound", // server-to-server intake (checks its own API key)
   "/api/whatsapp/webhook", // Meta webhook
 ];
 // Signed in, admin role only

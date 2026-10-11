@@ -1,0 +1,79 @@
+import crypto from "crypto";
+import type { NextRequest } from "next/server";
+import db from "./db";
+import { clientIp } from "./auth";
+import { fireConversions } from "./conversions";
+import { sendPushToAll } from "./push";
+import { normaliseInbound, readBody } from "./tracking";
+
+export type InboundResult =
+  | { ok: true; id: string; spam?: boolean }
+  | { ok: false; status: number; error: string };
+
+// ── Rate limit for public (browser) submissions ─────────────────────────────
+const hits = new Map<string, number[]>();
+export function publicRateLimited(ip: string, max = 20, windowMs = 10 * 60 * 1000): boolean {
+  const now = Date.now();
+  const recent = (hits.get(ip) ?? []).filter((t) => now - t < windowMs);
+  recent.push(now);
+  hits.set(ip, recent);
+  if (hits.size > 5000) hits.clear();
+  return recent.length > max;
+}
+
+// ── API key for server-to-server senders (Gravity Forms, Zapier, custom backends) ─
+export function getInboundKey(): string {
+  let key = db.settings.get("inbound.key");
+  if (!key) {
+    key = `crm_${crypto.randomBytes(24).toString("base64url")}`;
+    db.settings.set("inbound.key", key);
+  }
+  return key;
+}
+
+export function rotateInboundKey(): string {
+  db.settings.delete("inbound.key");
+  return getInboundKey();
+}
+
+export function keyMatches(given: string | null | undefined): boolean {
+  if (!given) return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(getInboundKey());
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+/** Parse, normalise, store, then fire conversions + push in the background. */
+export async function createInboundLead(req: NextRequest, opts: { trusted: boolean; raw?: Record<string, unknown> }): Promise<InboundResult> {
+  const raw = opts.raw ?? (await readBody(req));
+  // Browser submissions: IP/UA come from the request. Trusted senders may pass the visitor's.
+  const ctx = {
+    ip: clientIp(req) === "local" ? null : clientIp(req),
+    userAgent: req.headers.get("user-agent"),
+    referer: opts.trusted ? null : req.headers.get("referer"),
+  };
+  if (opts.trusted) {
+    // A server calling us has its own IP/UA — don't attribute those to the visitor
+    ctx.ip = null;
+    ctx.userAgent = null;
+  }
+
+  const n = normaliseInbound(raw, ctx);
+  if (n.honeypot) return { ok: true, id: "ignored", spam: true }; // pretend success to bots
+  if (!n.name.trim() && !n.email && !n.phone) {
+    return { ok: false, status: 400, error: "A name, email or phone is required" };
+  }
+
+  const { honeypot: _h, ...data } = n;
+  void _h;
+  const lead = db.lead.create({ ...data, name: data.name.trim().slice(0, 200), stageId: "new" });
+
+  fireConversions(lead).catch((e) => console.warn("[conversions]", e));
+  sendPushToAll({
+    title: "New Lead",
+    body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}${lead.utmCampaign ? ` · ${lead.utmCampaign}` : ""}`,
+    url: "/pipeline",
+  }).catch(() => {});
+
+  return { ok: true, id: lead.id };
+}
