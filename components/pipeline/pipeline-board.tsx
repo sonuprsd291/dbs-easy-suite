@@ -1,14 +1,15 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, pointerWithin, rectIntersection } from "@dnd-kit/core";
-import { Plus, Search, Bell, X, Loader2, Phone, Mail, Building2, IndianRupee, Pencil, Trash2, Check, MessageSquare } from "lucide-react";
+import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, KeyboardSensor, PointerSensor, TouchSensor, pointerWithin, rectIntersection, useSensor, useSensors } from "@dnd-kit/core";
+import { Plus, Search, Bell, X, Loader2, Phone, Mail, Building2, IndianRupee, Pencil, Trash2, Check, MessageSquare, Columns3, List } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PipelineColumn } from "./pipeline-column";
-import { LeadCard } from "./lead-card";
+import { LeadCardView } from "./lead-card";
+import { LeadList } from "./lead-list";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { LeadTracking } from "./lead-tracking";
 import { LeadCustomFields } from "./lead-custom-fields";
@@ -48,6 +49,35 @@ export function PipelineBoard() {
   const [deleting, setDeleting] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const { isAdmin } = useCurrentUser();
+  const [view, setView] = useState<"board" | "list">("board");
+
+  // Remember board/list choice per browser
+  useEffect(() => {
+    try { if (localStorage.getItem("crm-pipeline-view") === "list") setView("list"); } catch {}
+  }, []);
+  function changeView(v: "board" | "list") {
+    setView(v);
+    try { localStorage.setItem("crm-pipeline-view", v); } catch {}
+  }
+
+  /** Move any lead to a stage (used by the list view). Reverts on failure. */
+  async function moveLead(leadId: string, stageId: string) {
+    const lead = stages.flatMap((s) => s.leads).find((l) => l.id === leadId);
+    if (!lead || lead.stageId === stageId) return;
+    const snapshot = stages;
+    setStages((prev) =>
+      prev.map((s) => ({
+        ...s,
+        leads: s.id === stageId ? [{ ...lead, stageId }, ...s.leads] : s.leads.filter((l) => l.id !== leadId),
+      }))
+    );
+    const res = await fetch(`/api/leads/${leadId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ stageId }),
+    }).catch(() => null);
+    if (!res || !res.ok) setStages(snapshot);
+  }
 
   const fetchPipeline = useCallback(async () => {
     try {
@@ -62,6 +92,14 @@ export function PipelineBoard() {
   }, []);
 
   useEffect(() => { fetchPipeline(); }, [fetchPipeline]);
+
+  // Mouse: start dragging after 6px so a click still opens the lead.
+  // Touch: press and hold briefly so the board can still scroll.
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
+    useSensor(KeyboardSensor)
+  );
 
   const activeLead = activeId ? stages.flatMap((s) => s.leads).find((l) => l.id === activeId) : null;
   const totalValue = stages.filter((s) => s.id !== "lost").flatMap((s) => s.leads).reduce((sum, l) => sum + l.value, 0);
@@ -244,6 +282,22 @@ export function PipelineBoard() {
           </div>
 
           <div className="flex items-center gap-2">
+            <div role="radiogroup" aria-label="View" className="flex rounded-lg border bg-muted/50 p-0.5 gap-0.5">
+              {([["board", "Board", Columns3], ["list", "List", List]] as const).map(([v, label, Icon]) => (
+                <button
+                  key={v}
+                  role="radio"
+                  aria-checked={view === v}
+                  onClick={() => changeView(v)}
+                  className={`flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs transition-colors ${
+                    view === v ? "bg-background text-foreground shadow-sm font-medium" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {label}
+                </button>
+              ))}
+            </div>
             <div className="relative">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
               <Input
@@ -270,8 +324,11 @@ export function PipelineBoard() {
             <div className="flex items-center justify-center h-full">
               <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
             </div>
+          ) : view === "list" ? (
+            <LeadList stages={stages} search={search} onOpenLead={openDetail} onMoveLead={moveLead} />
           ) : (
             <DndContext
+              sensors={sensors}
               collisionDetection={(args) => {
                 const pointerCollisions = pointerWithin(args);
                 if (pointerCollisions.length > 0) return pointerCollisions;
@@ -279,6 +336,7 @@ export function PipelineBoard() {
               }}
               onDragStart={handleDragStart}
               onDragEnd={handleDragEnd}
+              onDragCancel={() => setActiveId(null)}
             >
               <div className="flex gap-3 h-full min-w-max">
                 {stages.map((stage) => (
@@ -292,7 +350,7 @@ export function PipelineBoard() {
                 ))}
               </div>
               <DragOverlay>
-                {activeLead && <LeadCard lead={activeLead} isDragging />}
+                {activeLead && <LeadCardView lead={activeLead} lifted />}
               </DragOverlay>
             </DndContext>
           )}

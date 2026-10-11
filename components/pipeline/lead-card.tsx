@@ -1,11 +1,12 @@
 "use client";
 
+import { useRef } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Phone, MessageSquare, GripVertical } from "lucide-react";
 import { Lead } from "./pipeline-board";
 
-const SOURCE_COLORS: Record<Lead["source"], string> = {
+export const SOURCE_COLORS: Record<Lead["source"], string> = {
   meta: "bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300",
   google: "bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300",
   whatsapp: "bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300",
@@ -13,7 +14,7 @@ const SOURCE_COLORS: Record<Lead["source"], string> = {
   manual: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300",
 };
 
-const SOURCE_LABELS: Record<Lead["source"], string> = {
+export const SOURCE_LABELS: Record<Lead["source"], string> = {
   meta: "Meta",
   google: "Google",
   whatsapp: "WhatsApp",
@@ -21,73 +22,58 @@ const SOURCE_LABELS: Record<Lead["source"], string> = {
   manual: "Manual",
 };
 
-interface Props {
-  lead: Lead;
-  isDragging?: boolean;
-  onOpen?: (lead: Lead) => void;
+export function formatValue(v: number) {
+  if (v >= 10000000) return `₹${(v / 10000000).toFixed(1)}Cr`;
+  if (v >= 100000) return `₹${(v / 100000).toFixed(1)}L`;
+  if (v >= 1000) return `₹${(v / 1000).toFixed(0)}K`;
+  return `₹${v}`;
 }
 
-export function LeadCard({ lead, isDragging, onOpen }: Props) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging: isSorting } = useSortable({
-    id: lead.id,
-  });
+/** Stops a press on a button/link inside the card from starting a drag. */
+const noDrag = {
+  onPointerDown: (e: React.PointerEvent) => e.stopPropagation(),
+  onKeyDown: (e: React.KeyboardEvent) => e.stopPropagation(),
+};
 
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-  };
-
+/** Pure card UI (no drag hooks) — used for the drag preview too. */
+export function LeadCardView({ lead, lifted }: { lead: Lead; lifted?: boolean }) {
+  const digits = (lead.phone || "").replace(/\D/g, "");
   return (
     <div
-      ref={setNodeRef}
-      style={style}
-      className={`bg-card rounded-lg border p-3 transition-shadow select-none ${
-        isDragging || isSorting ? "opacity-50 shadow-lg rotate-2" : "hover:shadow-md"
+      className={`bg-card rounded-lg border p-3 select-none ${
+        lifted ? "shadow-xl rotate-2 ring-2 ring-indigo-400/60 cursor-grabbing" : "hover:shadow-md cursor-grab active:cursor-grabbing"
       }`}
     >
       <div className="flex items-start gap-1">
-        {/* Drag handle only */}
-        <button
-          {...attributes}
-          {...listeners}
-          className="mt-0.5 p-0.5 rounded text-muted-foreground/40 hover:text-muted-foreground cursor-grab active:cursor-grabbing shrink-0"
-        >
-          <GripVertical className="w-3.5 h-3.5" />
-        </button>
-
-        {/* Clickable content */}
-        <div className="flex-1 min-w-0 cursor-pointer" onClick={() => onOpen?.(lead)}>
+        <GripVertical className="w-3.5 h-3.5 mt-0.5 shrink-0 text-muted-foreground/40" aria-hidden />
+        <div className="flex-1 min-w-0">
           <div className="flex items-start justify-between gap-2 mb-2">
             <div className="flex items-center gap-2 min-w-0">
               <div className="w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-900 flex items-center justify-center shrink-0">
-                <span className="text-indigo-700 dark:text-indigo-300 text-xs font-semibold">
-                  {lead.name.charAt(0)}
-                </span>
+                <span className="text-indigo-700 dark:text-indigo-300 text-xs font-semibold">{lead.name.charAt(0).toUpperCase()}</span>
               </div>
               <div className="min-w-0">
                 <p className="text-sm font-medium truncate">{lead.name}</p>
-                <p className="text-xs text-muted-foreground truncate">{lead.company}</p>
+                {lead.company && <p className="text-xs text-muted-foreground truncate">{lead.company}</p>}
               </div>
             </div>
-            <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full shrink-0 ${SOURCE_COLORS[lead.source]}`}>
-              {SOURCE_LABELS[lead.source]}
+            <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full shrink-0 ${SOURCE_COLORS[lead.source] ?? SOURCE_COLORS.manual}`}>
+              {SOURCE_LABELS[lead.source] ?? lead.source}
             </span>
           </div>
 
           <div className="flex items-center justify-between">
-            <span className="text-sm font-semibold">
-              ₹{lead.value >= 100000
-                ? `${(lead.value / 100000).toFixed(1)}L`
-                : `${(lead.value / 1000).toFixed(0)}K`}
-            </span>
-            <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-              <button className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors">
-                <Phone className="w-3 h-3" />
-              </button>
-              <button className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors">
-                <MessageSquare className="w-3 h-3" />
-              </button>
-            </div>
+            <span className="text-sm font-semibold">{formatValue(lead.value)}</span>
+            {digits && (
+              <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                <a {...noDrag} href={`tel:${lead.phone}`} title="Call" className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors">
+                  <Phone className="w-3 h-3" />
+                </a>
+                <a {...noDrag} href={`https://wa.me/${digits}`} target="_blank" rel="noreferrer" title="WhatsApp" className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-green-600 transition-colors">
+                  <MessageSquare className="w-3 h-3" />
+                </a>
+              </div>
+            )}
           </div>
 
           <p className="text-[10px] text-muted-foreground mt-1">
@@ -95,6 +81,40 @@ export function LeadCard({ lead, isDragging, onOpen }: Props) {
           </p>
         </div>
       </div>
+    </div>
+  );
+}
+
+interface Props {
+  lead: Lead;
+  onOpen?: (lead: Lead) => void;
+}
+
+/** Draggable card: grab anywhere to move it; a plain click opens the lead. */
+export function LeadCard({ lead, onOpen }: Props) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: lead.id });
+  const wasDragging = useRef(false);
+  if (isDragging) wasDragging.current = true;
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      {...attributes}
+      {...listeners}
+      aria-label={`${lead.name}. Press space to move, Enter to open.`}
+      onClick={() => {
+        // Ignore the click that can follow a drop
+        if (wasDragging.current) { wasDragging.current = false; return; }
+        onOpen?.(lead);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") onOpen?.(lead);
+        else listeners?.onKeyDown?.(e);
+      }}
+      className={`outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg ${isDragging ? "opacity-30" : ""}`}
+    >
+      <LeadCardView lead={lead} />
     </div>
   );
 }
