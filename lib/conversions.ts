@@ -1,184 +1,240 @@
 /**
- * Server-side conversion firing
+ * Server-side conversion tracking to Meta (Conversions API) and Google Ads
+ * (offline click conversions + enhanced conversions for leads).
  *
- * Meta Conversions API  — fires if META_PIXEL_ID + META_ACCESS_TOKEN are set
- * Google Enhanced Conv  — fires if GOOGLE_ADS_* vars are set (gclid required on lead)
+ * Three funnel events, each sent at most once per lead per platform:
+ *   lead       — lead created (website form / manual)
+ *   qualified  — lead reaches Qualified, Proposal or Won
+ *   converted  — lead reaches Won (sends the deal value)
  *
- * Both are best-effort: a failure logs a warning but never breaks the lead save.
- * Values are read from the Settings DB first, falling back to env vars.
+ * Every attempt is logged to the ConversionEvent table (visible in Settings).
+ * Failures never block the CRM; they're logged and can be retried by moving
+ * the lead again.
  */
 
 import { createHash } from "crypto";
-import type { Lead } from "./db";
-import { getMetaConfig, getGoogleConfig } from "./config";
+import db, { type ConversionEventName, type ConversionStatus, type Lead } from "./db";
+import {
+  DEFAULT_COUNTRY_CODE, GOOGLE_ADS_API_VERSION, META_GRAPH_VERSION,
+  getBrand, getGoogleConfig, getMetaConfig,
+} from "./config";
 
-// ---------- helpers ----------
+type Result = { status: ConversionStatus; detail: string };
 
-function sha256(value: string): string {
-  return createHash("sha256").update(value.trim().toLowerCase()).digest("hex");
+export const QUALIFIED_STAGES = new Set(["qualified", "proposal", "won"]);
+export const CONVERTED_STAGE = "won";
+
+// ---------- normalisation + hashing ----------
+
+const sha256 = (v: string) => createHash("sha256").update(v).digest("hex");
+
+/** Lowercase + trim. Google also wants dots removed from gmail local parts. */
+function normEmail(raw: string, forGoogle = false): string {
+  let e = raw.trim().toLowerCase();
+  if (forGoogle) {
+    const [local, domain] = e.split("@");
+    if (domain === "gmail.com" || domain === "googlemail.com") e = `${local.replace(/\./g, "")}@${domain}`;
+  }
+  return e;
 }
 
-function hashPhone(raw: string): string {
-  const digits = raw.replace(/\D/g, "");
-  return createHash("sha256").update(digits).digest("hex");
+/** Digits with country code, e.g. 919876543210. 10-digit numbers get DEFAULT_COUNTRY_CODE. */
+function normPhoneDigits(raw: string): string | null {
+  let d = raw.replace(/\D/g, "").replace(/^0+/, "");
+  if (d.length === 10) d = DEFAULT_COUNTRY_CODE + d;
+  return d.length >= 8 ? d : null;
 }
 
-// ---------- Meta CAPI ----------
+// ---------- Meta Conversions API ----------
 
-export async function fireMetaCAPI(
-  lead: Lead,
-  eventName: "Lead" | "CompleteRegistration" = "Lead"
-) {
-  const { pixelId, token, testEventCode } = (() => {
-    const c = getMetaConfig();
-    return { pixelId: c.pixelId, token: c.accessToken, testEventCode: c.testEventCode };
-  })();
-  if (!pixelId || !token) return;
+export async function fireMetaCAPI(lead: Lead, event: ConversionEventName): Promise<Result> {
+  const c = getMetaConfig();
+  if (!c.pixelId || !c.accessToken) return { status: "skipped", detail: "Meta Pixel ID / Access Token not set" };
 
-  const userData: Record<string, string> = {};
-  if (lead.email) userData.em = sha256(lead.email);
-  if (lead.phone) userData.ph = hashPhone(lead.phone);
-  if (lead.fbclid) userData.fbc = `fb.1.${Date.now()}.${lead.fbclid}`;
+  const userData: Record<string, unknown> = {};
+  if (lead.email) userData.em = [sha256(normEmail(lead.email))];
+  const ph = lead.phone ? normPhoneDigits(lead.phone) : null;
+  if (ph) userData.ph = [sha256(ph)];
+  if (lead.fbclid) userData.fbc = `fb.1.${new Date(lead.createdAt).getTime()}.${lead.fbclid}`;
+  userData.external_id = [sha256(lead.id)];
+  if (!lead.email && !ph && !lead.fbclid) {
+    return { status: "skipped", detail: "Lead has no email, phone or fbclid to match on" };
+  }
 
-  const customData: Record<string, string> = {};
-  if (lead.utmSource)   customData.utm_source   = lead.utmSource;
-  if (lead.utmMedium)   customData.utm_medium   = lead.utmMedium;
+  const isCrm = event !== "lead";
+  const eventName = event === "lead" ? "Lead" : event === "qualified" ? c.qualifiedEvent : c.convertedEvent;
+  const currency = getGoogleConfig().currency || "INR";
+
+  const customData: Record<string, unknown> = {};
+  if (lead.utmSource) customData.utm_source = lead.utmSource;
+  if (lead.utmMedium) customData.utm_medium = lead.utmMedium;
   if (lead.utmCampaign) customData.utm_campaign = lead.utmCampaign;
-  if (lead.utmContent)  customData.utm_content  = lead.utmContent;
-  if (lead.utmTerm)     customData.utm_term     = lead.utmTerm;
+  if (isCrm) {
+    // Meta's CRM / conversion-leads format
+    customData.event_source = "crm";
+    customData.lead_event_source = getBrand().name || "SMB CRM";
+  }
+  if (event === "converted") {
+    // Purchase requires value + currency, even when the deal value is unknown
+    customData.value = lead.value > 0 ? lead.value : 0;
+    customData.currency = currency;
+  }
 
   const payload: Record<string, unknown> = {
     data: [
       {
         event_name: eventName,
         event_time: Math.floor(Date.now() / 1000),
-        event_id: lead.id,
-        action_source: "website",
+        event_id: `${lead.id}:${event}`, // dedupes retries and browser pixel events
+        action_source: isCrm ? "system_generated" : "website",
         user_data: userData,
         custom_data: customData,
       },
     ],
   };
-  if (testEventCode) payload.test_event_code = testEventCode;
+  if (c.testEventCode) payload.test_event_code = c.testEventCode;
 
   try {
     const res = await fetch(
-      `https://graph.facebook.com/v19.0/${pixelId}/events?access_token=${token}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      }
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/${c.pixelId}/events?access_token=${encodeURIComponent(c.accessToken)}`,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }
     );
-    const json = await res.json();
+    const json = await res.json().catch(() => ({}));
     if (!res.ok || json.error) {
-      console.warn("[Meta CAPI] error:", JSON.stringify(json));
-    } else {
-      console.log(`[Meta CAPI] ${eventName} sent — events_received: ${json.events_received}`);
+      return { status: "failed", detail: `${eventName}: ${json.error?.message ?? `HTTP ${res.status}`}` };
     }
+    return {
+      status: "sent",
+      detail: `${eventName}${event === "converted" ? ` ${currency} ${lead.value}` : ""} · received ${json.events_received ?? "?"}${c.testEventCode ? " (test)" : ""}`,
+    };
   } catch (err) {
-    console.warn("[Meta CAPI] fetch failed:", err);
+    return { status: "failed", detail: `${eventName}: ${String(err)}` };
   }
 }
 
-// ---------- Google Enhanced Conversions ----------
+// ---------- Google Ads ----------
 
 async function getGoogleAccessToken(): Promise<string | null> {
   if (process.env.GOOGLE_ADS_ACCESS_TOKEN) return process.env.GOOGLE_ADS_ACCESS_TOKEN;
-
-  const cfg = getGoogleConfig();
-  const { clientId, clientSecret, refreshToken } = cfg;
+  const { clientId, clientSecret, refreshToken } = getGoogleConfig();
   if (!clientId || !clientSecret || !refreshToken) return null;
-
   try {
     const res = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
-        client_id: clientId,
-        client_secret: clientSecret,
-        refresh_token: refreshToken,
-        grant_type: "refresh_token",
+        client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken, grant_type: "refresh_token",
       }),
     });
     const json = await res.json();
     return json.access_token ?? null;
-  } catch (err) {
-    console.warn("[Google Ads] token refresh failed:", err);
+  } catch {
     return null;
   }
 }
 
-export async function fireGoogleEnhancedConversion(lead: Lead) {
+/** Google wants "yyyy-mm-dd hh:mm:ss+00:00". */
+const googleTime = (d: Date) => d.toISOString().replace("T", " ").replace(/\.\d{3}Z$/, "+00:00");
+
+export async function fireGoogleConversion(
+  lead: Lead,
+  event: ConversionEventName,
+  opts: { validateOnly?: boolean } = {}
+): Promise<Result> {
   const cfg = getGoogleConfig();
-  const { developerToken, customerId, conversionAction, currency } = cfg;
+  const action =
+    event === "lead" ? cfg.conversionAction : event === "qualified" ? cfg.qualifiedConversionAction : cfg.convertedConversionAction;
+  if (!cfg.developerToken || !cfg.customerId) return { status: "skipped", detail: "Google Ads developer token / customer ID not set" };
+  if (!action) return { status: "skipped", detail: `No Google conversion action set for "${event}"` };
 
-  if (!developerToken || !customerId || !conversionAction) return;
-  if (!lead.gclid) return;
-
-  const accessToken = await getGoogleAccessToken();
-  if (!accessToken) {
-    console.warn("[Google Ads] no access token — skipping");
-    return;
+  const identifiers: Record<string, string>[] = [];
+  if (lead.email) identifiers.push({ hashedEmail: sha256(normEmail(lead.email, true)) });
+  const ph = lead.phone ? normPhoneDigits(lead.phone) : null;
+  if (ph) identifiers.push({ hashedPhoneNumber: sha256(`+${ph}`) });
+  if (!lead.gclid && identifiers.length === 0) {
+    return { status: "skipped", detail: "Lead has no gclid, email or phone to match on" };
   }
 
-  const actionResourceName = conversionAction.startsWith("customers/")
-    ? conversionAction
-    : `customers/${customerId}/conversionActions/${conversionAction}`;
+  const accessToken = await getGoogleAccessToken();
+  if (!accessToken) return { status: "failed", detail: "Could not get a Google access token — check OAuth settings" };
 
-  const payload = {
-    conversions: [
-      {
-        gclid: lead.gclid,
-        conversion_action: actionResourceName,
-        conversion_date_time: new Date(lead.createdAt)
-          .toISOString()
-          .replace("T", " ")
-          .replace(/\.\d{3}Z$/, "+00:00"),
-        conversion_value: lead.value > 0 ? lead.value : undefined,
-        currency_code: lead.value > 0 ? currency : undefined,
-        user_identifiers: [
-          ...(lead.email ? [{ hashed_email: sha256(lead.email) }] : []),
-          ...(lead.phone ? [{ hashed_phone_number: hashPhone(lead.phone) }] : []),
-        ],
-      },
-    ],
-    partial_failure: true,
+  const customerId = cfg.customerId.replace(/\D/g, "");
+  const conversionAction = action.startsWith("customers/") ? action : `customers/${customerId}/conversionActions/${action.replace(/\D/g, "")}`;
+  // The lead event happened when the lead was created; stage events happen now
+  const when = event === "lead" ? new Date(lead.createdAt) : new Date();
+
+  const conversion: Record<string, unknown> = {
+    conversionAction,
+    conversionDateTime: googleTime(when),
+    orderId: `${lead.id}-${event}`, // Google dedupes on this
   };
+  if (lead.gclid) conversion.gclid = lead.gclid;
+  if (identifiers.length) conversion.userIdentifiers = identifiers;
+  if (event === "converted" && lead.value > 0) {
+    conversion.conversionValue = lead.value;
+    conversion.currencyCode = cfg.currency || "INR";
+  }
 
   try {
-    const loginCustomerId = process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID;
+    const loginCustomerId = process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID?.replace(/\D/g, "");
     const res = await fetch(
-      `https://googleads.googleapis.com/v16/customers/${customerId}:uploadClickConversions`,
+      `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers/${customerId}:uploadClickConversions`,
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${accessToken}`,
-          "developer-token": developerToken,
+          "developer-token": cfg.developerToken,
           ...(loginCustomerId ? { "login-customer-id": loginCustomerId } : {}),
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ conversions: [conversion], partialFailure: true, validateOnly: !!opts.validateOnly }),
       }
     );
-    const json = await res.json();
+    const json = await res.json().catch(() => ({}));
     if (!res.ok) {
-      console.warn("[Google Ads] upload failed:", JSON.stringify(json));
-    } else if (json.partialFailureError) {
-      console.warn("[Google Ads] partial failure:", JSON.stringify(json.partialFailureError));
-    } else {
-      console.log("[Google Ads] conversion uploaded:", JSON.stringify(json.results?.[0] ?? json));
+      const msg = json.error?.details?.[0]?.errors?.[0]?.message ?? json.error?.message ?? `HTTP ${res.status}`;
+      return { status: "failed", detail: msg };
     }
+    if (json.partialFailureError) {
+      return { status: "failed", detail: json.partialFailureError.message ?? "Partial failure" };
+    }
+    const match = lead.gclid ? "gclid" : "enhanced (email/phone)";
+    if (opts.validateOnly) return { status: "sent", detail: `${event} · validated by Google (nothing recorded)` };
+    return {
+      status: "sent",
+      detail: `${event}${conversion.conversionValue ? ` ${conversion.currencyCode} ${lead.value}` : ""} · matched by ${match}`,
+    };
   } catch (err) {
-    console.warn("[Google Ads] fetch failed:", err);
+    return { status: "failed", detail: String(err) };
   }
 }
 
-// ---------- Combined fire ----------
+// ---------- Orchestration ----------
 
+async function fireEvent(lead: Lead, event: ConversionEventName) {
+  const jobs: [("meta" | "google"), () => Promise<Result>][] = [
+    ["meta", () => fireMetaCAPI(lead, event)],
+    ["google", () => fireGoogleConversion(lead, event)],
+  ];
+  await Promise.all(
+    jobs.map(async ([platform, run]) => {
+      if (db.conversionEvent.wasSent(lead.id, event, platform)) return; // once per lead
+      const r = await run();
+      db.conversionEvent.record(lead.id, event, platform, r.status, r.detail);
+      const log = r.status === "failed" ? console.warn : console.log;
+      log(`[conversions] ${platform} ${event} ${r.status}: ${r.detail}`);
+    })
+  );
+}
+
+/** New lead. Also fires stage events if it was created straight into a later stage. */
 export async function fireConversions(lead: Lead) {
-  await Promise.allSettled([
-    fireMetaCAPI(lead),
-    fireGoogleEnhancedConversion(lead),
-  ]);
+  await fireEvent(lead, "lead");
+  await fireStageConversions(lead);
+}
+
+/** Call after a lead's stage changes. Qualified is always sent before converted. */
+export async function fireStageConversions(lead: Lead) {
+  if (QUALIFIED_STAGES.has(lead.stageId)) await fireEvent(lead, "qualified");
+  if (lead.stageId === CONVERTED_STAGE) await fireEvent(lead, "converted");
 }

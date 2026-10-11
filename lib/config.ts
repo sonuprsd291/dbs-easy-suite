@@ -35,6 +35,8 @@ export function getMetaConfig() {
     pixelId: getSetting("meta.pixelId", "META_PIXEL_ID"),
     accessToken: getSetting("meta.accessToken", "META_ACCESS_TOKEN"),
     testEventCode: getSetting("meta.testEventCode", "META_TEST_EVENT_CODE"),
+    qualifiedEvent: getSetting("meta.qualifiedEvent", "META_QUALIFIED_EVENT", "QualifiedLead"),
+    convertedEvent: getSetting("meta.convertedEvent", "META_CONVERTED_EVENT", "Purchase"),
   };
 }
 
@@ -43,6 +45,8 @@ export function getGoogleConfig() {
     developerToken: getSetting("google.developerToken", "GOOGLE_ADS_DEVELOPER_TOKEN"),
     customerId: getSetting("google.customerId", "GOOGLE_ADS_CUSTOMER_ID"),
     conversionAction: getSetting("google.conversionAction", "GOOGLE_ADS_CONVERSION_ACTION"),
+    qualifiedConversionAction: getSetting("google.qualifiedConversionAction", "GOOGLE_ADS_QUALIFIED_CONVERSION_ACTION"),
+    convertedConversionAction: getSetting("google.convertedConversionAction", "GOOGLE_ADS_CONVERTED_CONVERSION_ACTION"),
     currency: getSetting("google.currency", "GOOGLE_ADS_CURRENCY", "INR"),
     clientId: getSetting("google.clientId", "GOOGLE_ADS_CLIENT_ID"),
     clientSecret: getSetting("google.clientSecret", "GOOGLE_ADS_CLIENT_SECRET"),
@@ -57,3 +61,10 @@ export function getPushConfig() {
     email: getSetting("vapid.email", "VAPID_EMAIL", "mailto:admin@example.com"),
   };
 }
+
+/** Meta Graph API version used for CAPI and WhatsApp. */
+export const META_GRAPH_VERSION = process.env.META_GRAPH_VERSION || "v24.0";
+/** Google Ads API version. v24 is supported until ~May 2027. */
+export const GOOGLE_ADS_API_VERSION = process.env.GOOGLE_ADS_API_VERSION || "v24";
+/** Used to complete 10-digit local phone numbers before hashing. */
+export const DEFAULT_COUNTRY_CODE = (process.env.DEFAULT_COUNTRY_CODE || "91").replace(/\D/g, "");

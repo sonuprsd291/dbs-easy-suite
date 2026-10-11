@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { getWAConfig } from "@/lib/config";
+import { getWAConfig, META_GRAPH_VERSION } from "@/lib/config";
 
-const WA_API_URL = "https://graph.facebook.com/v19.0";
+const WA_API_URL = `https://graph.facebook.com/${META_GRAPH_VERSION}`;
 
 export async function POST(req: NextRequest) {
   const auth = requireUser(req);

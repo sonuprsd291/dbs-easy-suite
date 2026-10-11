@@ -64,6 +64,16 @@ const SCHEMA = `
     value TEXT NOT NULL,
     updatedAt TEXT NOT NULL DEFAULT (datetime('now'))
   );
+  CREATE TABLE IF NOT EXISTS ConversionEvent (
+    id TEXT PRIMARY KEY,
+    leadId TEXT NOT NULL,
+    event TEXT NOT NULL,      -- lead | qualified | converted
+    platform TEXT NOT NULL,   -- meta | google
+    status TEXT NOT NULL,     -- sent | failed | skipped
+    detail TEXT,
+    createdAt TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (leadId, event, platform)
+  );
   CREATE TABLE IF NOT EXISTS User (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -191,6 +201,10 @@ export const stage = {
 // --------------- Lead ---------------
 
 export const lead = {
+  findById(id: string): Lead | null {
+    return (getDb().prepare("SELECT * FROM Lead WHERE id = ?").get(id) as Lead) ?? null;
+  },
+
   create(data: {
     name: string;
     company?: string | null;
@@ -486,6 +500,51 @@ export const settings = {
   },
 };
 
+// --------------- ConversionEvent ---------------
+
+export type ConversionEventName = "lead" | "qualified" | "converted";
+export type ConversionPlatform = "meta" | "google";
+export type ConversionStatus = "sent" | "failed" | "skipped";
+
+export interface ConversionEvent {
+  id: string;
+  leadId: string;
+  event: ConversionEventName;
+  platform: ConversionPlatform;
+  status: ConversionStatus;
+  detail: string | null;
+  createdAt: string;
+}
+
+export const conversionEvent = {
+  wasSent(leadId: string, event: ConversionEventName, platform: ConversionPlatform): boolean {
+    return !!getDb()
+      .prepare("SELECT 1 FROM ConversionEvent WHERE leadId = ? AND event = ? AND platform = ? AND status = 'sent'")
+      .get(leadId, event, platform);
+  },
+
+  record(leadId: string, event: ConversionEventName, platform: ConversionPlatform, status: ConversionStatus, detail: string) {
+    getDb()
+      .prepare(
+        `INSERT INTO ConversionEvent (id, leadId, event, platform, status, detail, createdAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(leadId, event, platform) DO UPDATE SET
+           status = excluded.status, detail = excluded.detail, createdAt = excluded.createdAt`
+      )
+      .run(createId(), leadId, event, platform, status, detail.slice(0, 500), new Date().toISOString());
+  },
+
+  recent(limit = 50): (ConversionEvent & { leadName: string | null })[] {
+    return getDb()
+      .prepare(
+        `SELECT c.*, l.name AS leadName FROM ConversionEvent c
+         LEFT JOIN Lead l ON l.id = c.leadId
+         ORDER BY c.createdAt DESC LIMIT ?`
+      )
+      .all(limit) as (ConversionEvent & { leadName: string | null })[];
+  },
+};
+
 // --------------- User ---------------
 
 export interface User {
@@ -577,5 +636,5 @@ export const user = {
   },
 };
 
-export const db = { stage, lead, conversation, message, pushSubscription, settings, user };
+export const db = { stage, lead, conversation, message, pushSubscription, settings, user, conversionEvent };
 export default db;

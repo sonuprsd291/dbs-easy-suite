@@ -9,8 +9,7 @@ A self-hosted, white-label CRM for small businesses. Built with Next.js, SQLite,
 - **Pipeline board** — Kanban-style lead management with drag-and-drop
 - **WhatsApp inbox** — Send and receive messages via WhatsApp Cloud API
 - **Lead capture form** — Embeddable form at `/form` for your website
-- **Meta Conversions API** — Server-side lead events to your Meta Pixel
-- **Google Enhanced Conversions** — Upload conversions to Google Ads via gclid
+- **Ad conversion tracking** — Sends Lead → Qualified → Converted (with deal value) to Meta Conversions API and Google Ads, so ads optimise for leads that close
 - **Web Push / PWA** — Browser notifications when a new lead comes in
 - **White-label branding** — Set your business name, color, and logo from the Settings UI
 - **Login + roles** — Password-protected, with Admin and User roles and a Team page to manage access
@@ -162,6 +161,29 @@ All integrations are configured from the **Settings** page (`/settings`) inside 
 > **Generate new VAPID keys for every customer** (`npx web-push generate-vapid-keys`). Never reuse one pair across installs.
 
 Values saved in Settings override environment variables.
+
+### Ad conversion tracking (Meta + Google)
+
+The CRM reports three funnel events back to your ad platforms, each **once per lead**:
+
+| CRM action | Event | Meta event (default) | Google conversion action |
+|---|---|---|---|
+| Lead created | Lead | `Lead` | Lead — Conversion Action ID |
+| Moved to Qualified, Proposal or Won | Qualified | `QualifiedLead` | Qualified — Conversion Action ID |
+| Moved to Won | Converted (+ deal value) | `Purchase` | Converted — Conversion Action ID |
+
+Moving a lead straight to Won sends Qualified first, then Converted. Moving it back and forward again doesn't resend.
+
+**Matching:** Meta uses hashed email, phone and `fbclid`. Google uses `gclid`, or hashed email/phone if *enhanced conversions for leads* is turned on in Google Ads. 10-digit phone numbers are assumed to be Indian (+91); set `DEFAULT_COUNTRY_CODE` to change that.
+
+**Setup**
+
+1. **Meta:** Settings → Meta: add Pixel ID and a System User access token. Optional: rename the Qualified / Converted events.
+2. **Google:** in Google Ads → Goals → Conversions, create up to three conversions of type **Import → CRMs, files or other data sources → Track conversions from clicks**. Paste each one's ID into Settings → Google. Set *Converted* as the **Primary** action used for bidding and the others as Secondary. Leave any you don't want blank.
+3. **Test:** Settings → Ad conversion tracking → **Test** buttons. Meta only receives it if a Test Event Code is set (it then shows in Events Manager → Test Events). Google validates the request without recording anything.
+4. **Monitor:** the **Recent events** table on the same page shows every event sent, skipped or failed and why.
+
+Google only accepts click conversions up to 90 days after the click, and Meta only accepts events dated within 7 days of when they're sent, so keep the pipeline moving.
 
 ### WhatsApp Webhook
 

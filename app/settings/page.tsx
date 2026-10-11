@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { refreshPublicConfig } from "@/components/auth/use-public-config";
+import { ConversionTools } from "@/components/settings/conversion-tools";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -48,22 +49,26 @@ const SECTIONS: SectionDef[] = [
   {
     id: "meta",
     title: "Meta Conversions API",
-    description: "Send lead events server-side to your Meta Pixel for better attribution.",
+    description: "Sends Lead, Qualified and Converted events server-side to your Pixel, so Meta can optimise for leads that actually close.",
     fields: [
       { key: "meta.pixelId", label: "Pixel ID", placeholder: "1234567890", hint: "Meta Business → Events Manager → your Pixel → Settings" },
       { key: "meta.accessToken", label: "Access Token", sensitive: true, hint: "System User token with ads_management + business_management" },
-      { key: "meta.testEventCode", label: "Test Event Code", placeholder: "TEST12345", hint: "Optional — shows events in Test Events tab" },
+      { key: "meta.testEventCode", label: "Test Event Code", placeholder: "TEST12345", hint: "Optional — shows events in Test Events tab. Remove it when you go live" },
+      { key: "meta.qualifiedEvent", label: "Qualified event name", placeholder: "QualifiedLead", hint: "Sent when a lead reaches Qualified, Proposal or Won" },
+      { key: "meta.convertedEvent", label: "Converted event name", placeholder: "Purchase", hint: "Sent when a lead reaches Won, with the deal value. Purchase lets you optimise for value / ROAS" },
     ],
   },
   {
     id: "google",
-    title: "Google Enhanced Conversions",
-    description: "Upload conversion data to Google Ads using gclid matching.",
+    title: "Google Ads Conversions",
+    description: "Uploads Lead, Qualified and Converted as offline conversions. Matches by gclid, or by hashed email/phone (enhanced conversions for leads).",
     fields: [
       { key: "google.developerToken", label: "Developer Token", sensitive: true, hint: "Google Ads → Tools → API Center" },
       { key: "google.customerId", label: "Customer ID", placeholder: "1234567890", hint: "Digits only, no dashes" },
-      { key: "google.conversionAction", label: "Conversion Action ID", placeholder: "1234567890", hint: "Number from the URL when you open a conversion action" },
-      { key: "google.currency", label: "Currency code", placeholder: "INR" },
+      { key: "google.conversionAction", label: "Lead — Conversion Action ID", placeholder: "1234567890", hint: "Goals → Conversions → open the action → the ctId number in the URL. Leave blank to skip" },
+      { key: "google.qualifiedConversionAction", label: "Qualified — Conversion Action ID", placeholder: "1234567891", hint: "Create an \"Import → CRM / clicks\" conversion action for qualified leads" },
+      { key: "google.convertedConversionAction", label: "Converted — Conversion Action ID", placeholder: "1234567892", hint: "Sends the deal value. Set this one as the Primary goal for bidding" },
+      { key: "google.currency", label: "Currency code", placeholder: "INR", hint: "Used for deal values sent to both Google and Meta" },
       { key: "google.clientId", label: "OAuth Client ID", hint: "Google Cloud → APIs & Services → Credentials" },
       { key: "google.clientSecret", label: "OAuth Client Secret", sensitive: true },
       { key: "google.refreshToken", label: "OAuth Refresh Token", sensitive: true, hint: "Generate at developers.google.com/oauthplayground with adwords scope" },
@@ -182,6 +187,7 @@ export default function SettingsPage() {
             </div>
           </div>
         ))}
+        <ConversionTools />
       </div>
     </div>
   );
