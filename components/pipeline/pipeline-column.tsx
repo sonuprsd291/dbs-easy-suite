@@ -2,7 +2,8 @@
 
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { Plus, MoreHorizontal } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Plus, MoreHorizontal, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Stage, Lead } from "./pipeline-board";
 import { LeadCard } from "./lead-card";
@@ -14,14 +15,52 @@ interface Props {
   onAddLead: () => void;
 }
 
+type SortKey = "newest" | "oldest" | "value" | "name";
+
+const SORTS: { key: SortKey; label: string }[] = [
+  { key: "newest", label: "Newest first" },
+  { key: "oldest", label: "Oldest first" },
+  { key: "value", label: "Highest value" },
+  { key: "name", label: "Name A–Z" },
+];
+
+function sortLeads(leads: Lead[], key: SortKey): Lead[] {
+  const out = [...leads];
+  switch (key) {
+    case "newest": return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    case "oldest": return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    case "value": return out.sort((a, b) => b.value - a.value);
+    case "name": return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+}
+
 export function PipelineColumn({ stage, search, onOpenLead, onAddLead }: Props) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.id });
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [sortBy, setSortBy] = useState<SortKey>("newest");
+  const menuRef = useRef<HTMLDivElement>(null);
 
-  const filtered = stage.leads.filter(
-    (l) =>
-      !search ||
-      l.name.toLowerCase().includes(search.toLowerCase()) ||
-      l.company.toLowerCase().includes(search.toLowerCase())
+  // Close the menu on outside click or Escape
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMenuOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
+
+  const q = search.toLowerCase();
+  const filtered = sortLeads(
+    stage.leads.filter(
+      (l) => !search || l.name.toLowerCase().includes(q) || (l.company ?? "").toLowerCase().includes(q)
+    ),
+    sortBy
   );
 
   const stageValue = stage.leads.reduce((sum, l) => sum + l.value, 0);
@@ -42,9 +81,40 @@ export function PipelineColumn({ stage, search, onOpenLead, onAddLead }: Props) 
               ₹{stageValue >= 100000 ? `${(stageValue / 100000).toFixed(1)}L` : `${(stageValue / 1000).toFixed(0)}K`}
             </span>
           )}
-          <Button variant="ghost" size="icon" className="h-6 w-6">
-            <MoreHorizontal className="w-3.5 h-3.5" />
-          </Button>
+          <div className="relative" ref={menuRef}>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6"
+              aria-label={`${stage.name} options`}
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((o) => !o)}
+            >
+              <MoreHorizontal className="w-3.5 h-3.5" />
+            </Button>
+            {menuOpen && (
+              <div className="absolute right-0 top-full mt-1 w-44 rounded-lg border bg-popover shadow-lg p-1 text-sm z-30">
+                <button
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md hover:bg-accent text-left"
+                  onClick={() => { setMenuOpen(false); onAddLead(); }}
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add lead here
+                </button>
+                <div className="my-1 border-t" />
+                <div className="px-2.5 pt-1 pb-0.5 text-[11px] uppercase tracking-wide text-muted-foreground">Sort by</div>
+                {SORTS.map((o) => (
+                  <button
+                    key={o.key}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md hover:bg-accent text-left"
+                    onClick={() => { setSortBy(o.key); setMenuOpen(false); }}
+                  >
+                    {o.label}
+                    {sortBy === o.key && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -56,7 +126,7 @@ export function PipelineColumn({ stage, search, onOpenLead, onAddLead }: Props) 
             : "bg-muted/50"
         }`}
       >
-        <SortableContext items={stage.leads.map((l) => l.id)} strategy={verticalListSortingStrategy}>
+        <SortableContext items={filtered.map((l) => l.id)} strategy={verticalListSortingStrategy}>
           {filtered.map((lead) => (
             <LeadCard key={lead.id} lead={lead} onOpen={onOpenLead} />
           ))}
