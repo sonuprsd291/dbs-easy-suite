@@ -1,17 +1,19 @@
 import type { Metadata, Viewport } from "next";
 import React from "react";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Plus_Jakarta_Sans, Nunito_Sans } from "next/font/google";
 import "./globals.css";
 import PushInit from "@/components/PushInit";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const jakartaSans = Plus_Jakarta_Sans({
+  variable: "--font-jakarta",
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+const nunitoSans = Nunito_Sans({
+  variable: "--font-nunito",
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
 });
 
 const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || "SMB CRM";
@@ -35,7 +37,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${jakartaSans.variable} ${nunitoSans.variable} h-full antialiased`}
     >
       <head>
         <link rel="apple-touch-icon" href="/icon-192.png" />
