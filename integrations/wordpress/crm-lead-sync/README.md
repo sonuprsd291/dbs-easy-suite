@@ -2,7 +2,7 @@
 
 WordPress add-on that sends Gravity Forms entries to the CRM with field mapping and full ad tracking.
 
-**Download:** grab `crm-lead-sync.zip` from the latest [`wp-plugin-v*` release](../../../../releases), or from the CRM under **Settings → Website lead tracking → WordPress / Gravity Forms**.
+**Download:** [`integrations/wordpress/crm-lead-sync.zip`](../crm-lead-sync.zip) (on GitHub, open it and click **Download raw file**), or from the CRM under **Settings → Website lead tracking → WordPress / Gravity Forms**.
 
 ## Requirements
 
@@ -46,7 +46,7 @@ Requests go to `POST {CRM URL}/api/leads/inbound` with header `X-CRM-Key`. `GET`
 
 ## Build
 
-The zip is built automatically by `npm run dev` / `npm run build` (`scripts/build-wp-plugin.mjs`) into `public/downloads/crm-lead-sync.zip`.
+The zip is built automatically by `npm run dev` / `npm run build` (`scripts/build-wp-plugin.mjs`), or manually with `node scripts/build-wp-plugin.mjs`. It writes `public/downloads/crm-lead-sync.zip` (served by the CRM) and `integrations/wordpress/crm-lead-sync.zip` (committed). Bump the version in `crm-lead-sync.php` (header and `CRM_LEAD_SYNC_VERSION`) and `readme.txt` before rebuilding.
 
 ## Changelog
 

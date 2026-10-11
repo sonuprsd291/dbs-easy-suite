@@ -1,5 +1,7 @@
-// Packages integrations/wordpress/crm-lead-sync into public/downloads/crm-lead-sync.zip
-// (no dependencies: writes a plain "stored" zip). Runs before dev and build.
+// Packages integrations/wordpress/crm-lead-sync into:
+//   public/downloads/crm-lead-sync.zip        (served by the CRM, gitignored)
+//   integrations/wordpress/crm-lead-sync.zip  (committed, downloadable from GitHub)
+// No dependencies: writes a plain, reproducible "stored" zip. Runs before dev and build.
 import fs from "fs";
 import path from "path";
 
@@ -57,6 +59,10 @@ const end = Buffer.alloc(22);
 end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10);
 end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
 
+const zip = Buffer.concat([...local, cd, end]);
 fs.mkdirSync(OUT_DIR, { recursive: true });
-fs.writeFileSync(OUT, Buffer.concat([...local, cd, end]));
-console.log(`✓ WordPress plugin packaged: public/downloads/crm-lead-sync.zip (${files.length} files)`);
+fs.writeFileSync(OUT, zip);
+const REPO_COPY = path.join(process.cwd(), "integrations/wordpress/crm-lead-sync.zip");
+// Only rewrite the committed copy when the contents actually changed
+if (!fs.existsSync(REPO_COPY) || !fs.readFileSync(REPO_COPY).equals(zip)) fs.writeFileSync(REPO_COPY, zip);
+console.log(`✓ WordPress plugin packaged: crm-lead-sync.zip (${files.length} files)`);
