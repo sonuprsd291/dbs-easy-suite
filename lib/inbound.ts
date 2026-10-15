@@ -4,6 +4,7 @@ import db from "./db";
 import { clientIp } from "./auth";
 import { fireConversions } from "./conversions";
 import { sendPushToAll } from "./push";
+import { emailTeam } from "./notify";
 import { normaliseInbound, readBody } from "./tracking";
 
 export type InboundResult =
@@ -74,6 +75,11 @@ export async function createInboundLead(req: NextRequest, opts: { trusted: boole
     body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}${lead.utmCampaign ? ` · ${lead.utmCampaign}` : ""}`,
     url: "/pipeline",
   }).catch(() => {});
+  emailTeam("lead", {
+    subject: `New lead: ${lead.name}`,
+    lines: [`New lead: ${lead.name}`, ...(lead.phone ? [`Phone: ${lead.phone}`] : []), ...(lead.email ? [`Email: ${lead.email}`] : []), ...(lead.utmCampaign ? [`Campaign: ${lead.utmCampaign}`] : [])],
+    path: `/leads/${lead.id}`,
+  });
 
   return { ok: true, id: lead.id };
 }

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Menu, X } from "lucide-react";
+import { Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -30,6 +30,13 @@ export function Sidebar() {
   const { brandName, brandColor, logoUrl, vapidPublicKey } = usePublicConfig();
   const { user, isAdmin } = useCurrentUser();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [pending, setPending] = useState<string | null>(null);
+  useEffect(() => { setPending(null); }, [pathname]);
+
+  const navItems = NAV.filter((n) => !n.admin || isAdmin);
+  const isOn = (href: string) => pathname.startsWith(href) || (href === "/pipeline" && pathname.startsWith("/leads"));
+  const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
+  const activeIdx = pendingIdx >= 0 ? pendingIdx : navItems.findIndex((n) => isOn(n.href));
 
   useEffect(() => {
     if (!("Notification" in window)) { setNotifState("unsupported"); return; }
@@ -80,30 +87,42 @@ export function Sidebar() {
         </div>
       </div>
 
-      <nav className="flex-1 p-3 space-y-1">
-        {NAV.filter((n) => !n.admin || isAdmin).map(({ icon: Icon, label, href }) => {
-          const active = pathname.startsWith(href) || (href === "/pipeline" && pathname.startsWith("/leads"));
-          return (
-            <Link
-              key={label}
-              href={href}
-              className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors ${
-                active
-                  ? "bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-medium"
-                  : "text-muted-foreground hover:bg-accent hover:text-foreground"
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              {label}
-            </Link>
-          );
-        })}
+      <nav className="flex-1 p-3">
+        {/* Items are a fixed 36px + 4px gap, so one highlight can glide between them */}
+        <div className="relative">
+          {activeIdx >= 0 && (
+            <span
+              aria-hidden
+              className="absolute left-0 right-0 top-0 h-9 rounded-lg bg-indigo-50 dark:bg-indigo-950 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              style={{ transform: `translateY(${activeIdx * 40}px)` }}
+            />
+          )}
+          {navItems.map(({ icon: Icon, label, href }, idx) => {
+            const on = activeIdx === idx;
+            return (
+              <Link
+                key={label}
+                href={href}
+                onClick={() => setPending(href)}
+                aria-current={on ? "page" : undefined}
+                className={`group relative w-full h-9 mb-1 flex items-center gap-3 px-3 rounded-lg text-sm transition-all duration-200 active:scale-[0.98] ${
+                  on
+                    ? "text-indigo-700 dark:text-indigo-300 font-medium"
+                    : "text-muted-foreground hover:bg-accent/70 hover:text-foreground"
+                }`}
+              >
+                <Icon className={`w-4 h-4 transition-transform duration-200 group-hover:scale-110 ${pending === href ? "animate-pulse" : ""}`} />
+                <span className="transition-transform duration-200 group-hover:translate-x-0.5">{label}</span>
+              </Link>
+            );
+          })}
+        </div>
 
         {notifState !== "unsupported" && notifState !== "granted" && (
           <button
             onClick={enableNotifications}
             disabled={notifState === "denied"}
-            className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed"
+            className="w-full h-9 flex items-center gap-3 px-3 rounded-lg text-sm transition-all duration-200 active:scale-[0.98] text-muted-foreground hover:bg-accent/70 hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed"
             title={notifState === "denied" ? "Notifications blocked — enable in browser settings" : "Get notified on new leads"}
           >
             <Bell className="w-4 h-4" />
@@ -120,7 +139,7 @@ export function Sidebar() {
 
       <div className="p-3 border-t relative">
         {menuOpen && (
-          <div className="absolute bottom-full left-3 right-3 mb-2 rounded-lg border bg-popover shadow-lg p-1 text-sm z-20">
+          <div className="pop-in origin-bottom absolute bottom-full left-3 right-3 mb-2 rounded-lg border bg-popover shadow-lg p-1 text-sm z-20">
             <div className="px-2 pt-1.5 pb-2">
               <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1.5">Theme</div>
               <ThemeToggle />
@@ -132,6 +151,13 @@ export function Sidebar() {
               onClick={() => setMenuOpen(false)}
             >
               <KeyRound className="w-4 h-4" /> Change password
+            </Link>
+            <Link
+              href="/account"
+              className="flex items-center gap-2 px-3 py-2 rounded-md hover:bg-accent"
+              onClick={() => setMenuOpen(false)}
+            >
+              <Mail className="w-4 h-4" /> Email alerts
             </Link>
             <button
               onClick={logout}
@@ -225,6 +251,9 @@ function MobileNav({
             ))}
             <Link href="/account" className="flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent">
               <KeyRound className="w-4 h-4" /> Change password
+            </Link>
+            <Link href="/account" className="flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent">
+              <Mail className="w-4 h-4" /> Email alerts
             </Link>
             {notifState !== "unsupported" && notifState !== "granted" && (
               <button onClick={enableNotifications} disabled={notifState === "denied"}

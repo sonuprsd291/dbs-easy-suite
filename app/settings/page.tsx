@@ -78,6 +78,18 @@ const SECTIONS: SectionDef[] = [
     ],
   },
   {
+    id: "email",
+    title: "Email (SMTP)",
+    description: "Lets the CRM email your team about new leads and WhatsApp messages. Each person turns alerts on under Account. Gmail: smtp.gmail.com, port 587, and an App Password.",
+    fields: [
+      { key: "smtp.host", label: "SMTP host", placeholder: "smtp.gmail.com" },
+      { key: "smtp.port", label: "Port", placeholder: "587", hint: "587 for most providers, 465 for SSL" },
+      { key: "smtp.user", label: "Username", placeholder: "you@yourdomain.com" },
+      { key: "smtp.pass", label: "Password", sensitive: true, hint: "For Gmail use an App Password, not your normal password" },
+      { key: "smtp.from", label: "From address", placeholder: "CRM <you@yourdomain.com>", hint: "Leave blank to use the username" },
+    ],
+  },
+  {
     id: "push",
     title: "Web Push / PWA",
     description: "Get browser push notifications when a new lead comes in.",

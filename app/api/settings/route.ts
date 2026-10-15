@@ -3,7 +3,7 @@ import db from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 
 // Only these keys can be written from the UI
-const ALLOWED_PREFIXES = ["brand.", "wa.", "meta.", "google.", "vapid."];
+const ALLOWED_PREFIXES = ["brand.", "wa.", "meta.", "google.", "vapid.", "smtp."];
 
 // Never returned in plain text (masked in GET)
 const SENSITIVE_KEYS = new Set([
@@ -14,6 +14,7 @@ const SENSITIVE_KEYS = new Set([
   "google.clientSecret",
   "google.refreshToken",
   "vapid.privateKey",
+  "smtp.pass",
 ]);
 
 const MASK = "••••••••";

@@ -1,13 +1,83 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { Sidebar } from "@/components/layout/sidebar";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 
 const input = "w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500";
 
+type Prefs = { lead: boolean; message: boolean; configured: boolean; email: string };
+
+function Toggle({ on, onChange, label, hint }: { on: boolean; onChange: (v: boolean) => void; label: string; hint: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} onClick={() => onChange(!on)}
+      className="w-full flex items-center justify-between gap-4 text-left rounded-lg px-1 py-1.5 hover:bg-muted/50 transition-colors">
+      <span>
+        <span className="block text-sm font-medium">{label}</span>
+        <span className="block text-xs text-muted-foreground">{hint}</span>
+      </span>
+      <span className={`relative shrink-0 w-10 h-6 rounded-full transition-colors duration-200 ${on ? "bg-indigo-600" : "bg-muted-foreground/30"}`}>
+        <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform duration-200 ${on ? "translate-x-4" : ""}`} />
+      </span>
+    </button>
+  );
+}
+
+function EmailAlerts({ isAdmin }: { isAdmin: boolean }) {
+  const [prefs, setPrefs] = useState<Prefs | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [note, setNote] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  useEffect(() => {
+    fetch("/api/notifications/prefs", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then(setPrefs).catch(() => {});
+  }, []);
+
+  async function set(key: "lead" | "message", value: boolean) {
+    if (!prefs) return;
+    setPrefs({ ...prefs, [key]: value }); // flips instantly, saves in the background
+    const r = await fetch("/api/notifications/prefs", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [key]: value }) });
+    if (r.ok) setPrefs(await r.json()); else setPrefs({ ...prefs, [key]: !value });
+  }
+
+  async function test() {
+    setTesting(true); setNote(null);
+    const r = await fetch("/api/notifications/test", { method: "POST" });
+    const d = await r.json().catch(() => ({}));
+    setTesting(false);
+    setNote(r.ok ? { type: "ok", text: `Test email sent to ${d.to}. Check your inbox (and spam).` } : { type: "err", text: d.error || "Could not send the email" });
+  }
+
+  return (
+    <div className="rounded-xl border bg-card p-6 space-y-3 mb-6">
+      <div>
+        <h2 className="text-base font-semibold">Email alerts</h2>
+        <p className="text-xs text-muted-foreground">Sent to {prefs?.email ?? "your email"}.</p>
+      </div>
+      {!prefs ? <div className="skeleton h-14 rounded-lg" /> : (
+        <>
+          {!prefs.configured && (
+            <p className="text-xs rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 px-3 py-2">
+              Email isn&apos;t set up yet. {isAdmin ? <>Add SMTP details in <Link href="/settings" className="underline">Settings → Email</Link>.</> : "Ask an admin to set it up."}
+            </p>
+          )}
+          <Toggle on={prefs.lead} onChange={(v) => set("lead", v)} label="New leads" hint="Website forms, WhatsApp numbers and manual adds" />
+          <Toggle on={prefs.message} onChange={(v) => set("message", v)} label="WhatsApp messages" hint="At most one email per chat every 5 minutes" />
+          <div className="flex items-center gap-3 pt-1">
+            <button type="button" onClick={test} disabled={testing || !prefs.configured}
+              className="px-3 py-1.5 rounded-lg border text-sm hover:bg-muted disabled:opacity-50 transition-colors">
+              {testing ? "Sending…" : "Send test email"}
+            </button>
+            {note && <span className={`text-xs fade-in-fast ${note.type === "ok" ? "text-green-600" : "text-red-600"}`}>{note.text}</span>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function AccountPage() {
-  const { user } = useCurrentUser();
+  const { user, isAdmin } = useCurrentUser();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -39,6 +109,7 @@ export default function AccountPage() {
           <p className="text-muted-foreground text-sm mb-8">
             {user ? `${user.name} · ${user.email} · ${user.role === "admin" ? "Admin" : "User"}` : "…"}
           </p>
+          <EmailAlerts isAdmin={isAdmin} />
           <form onSubmit={submit} className="rounded-xl border bg-card p-6 space-y-4">
             <h2 className="text-base font-semibold">Change password</h2>
             <input className={input} type="password" placeholder="Current password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />

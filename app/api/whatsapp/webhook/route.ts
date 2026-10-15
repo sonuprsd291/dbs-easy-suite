@@ -5,6 +5,7 @@ import { getWAConfig } from "@/lib/config";
 import { downloadMedia, ensureLeadForConversation, type Referral } from "@/lib/whatsapp";
 import { fireConversions } from "@/lib/conversions";
 import { sendPushToAll } from "@/lib/push";
+import { emailTeam } from "@/lib/notify";
 
 // GET – Meta webhook verification challenge
 export async function GET(req: NextRequest) {
@@ -121,8 +122,10 @@ async function handleInbound(msg: WAMessage, contact?: WAContact) {
   if (result?.created) {
     fireConversions(result.lead).catch((e) => console.warn("[conversions]", e));
     sendPushToAll({ title: "New WhatsApp lead", body: `${who}: ${preview}`.slice(0, 140), url: `/leads/${result.lead.id}` }).catch(() => {});
+    emailTeam("lead", { subject: `New WhatsApp lead: ${who}`, lines: [`New WhatsApp lead: ${who}`, `Phone: +${waId}`, `Message: ${preview}`], path: `/leads/${result.lead.id}` });
   } else {
     sendPushToAll({ title: who, body: preview.slice(0, 140), url: "/inbox" }).catch(() => {});
+    emailTeam("message", { subject: `WhatsApp message from ${who}`, lines: [`${who} (+${waId}) wrote:`, preview], path: "/inbox", throttleKey: conv.id });
   }
 
   // Save the file in the background; Meta's download link only lives a few minutes
