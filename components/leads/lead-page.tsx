@@ -233,7 +233,7 @@ export function LeadPage({ id }: { id: string }) {
           <div className="p-4 md:p-5">
             {tab === "activity" && <LeadActivity leadId={id} refreshKey={activityKey} />}
             {tab === "whatsapp" && convId && (
-              <div className="h-[max(420px,min(620px,calc(100vh-240px)))] rounded-lg border overflow-hidden"><ChatPanel conversationId={convId} compact /></div>
+              <div className="flex flex-col h-[max(420px,min(620px,calc(100vh-240px)))] rounded-lg border overflow-hidden"><ChatPanel conversationId={convId} compact /></div>
             )}
             {tab === "tasks" && <LeadTasks leadId={id} onChanged={refreshCounts} />}
             {tab === "files" && <LeadFiles leadId={id} onChanged={refreshCounts} />}
