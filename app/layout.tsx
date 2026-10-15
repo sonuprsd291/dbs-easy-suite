@@ -4,6 +4,7 @@ import "./globals.css";
 import PushInit from "@/components/PushInit";
 import { THEME_INIT_SCRIPT } from "@/components/theme/init-script";
 import { ThemeSync } from "@/components/theme/theme-sync";
+import { BrandIcon } from "@/components/theme/brand-icon";
 
 const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || "SMB CRM";
 
@@ -45,6 +46,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {children}
         <PushInit />
         <ThemeSync />
+        <BrandIcon />
       </body>
     </html>
   );
