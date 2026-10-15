@@ -1,11 +1,12 @@
 import webpush from "web-push";
 import db from "@/lib/db";
-import { getPushConfig } from "@/lib/config";
+import { ensurePushKeys, getPushConfig } from "@/lib/config";
 
 let _configured = false;
 let _configuredKey = "";
 
 function ensureConfigured() {
+  ensurePushKeys();
   const cfg = getPushConfig();
   const cacheKey = cfg.publicKey + cfg.privateKey;
   if (_configured && _configuredKey === cacheKey) return;

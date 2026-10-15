@@ -2,6 +2,7 @@
  * Runtime config — reads from the Settings DB first, falls back to env vars.
  * This means values set in the Settings UI always win over .env.local.
  */
+import webpush from "web-push";
 import db from "@/lib/db";
 
 function getSetting(dbKey: string, envKey: string, fallback = ""): string {
@@ -68,3 +69,20 @@ export const META_GRAPH_VERSION = process.env.META_GRAPH_VERSION || "v24.0";
 export const GOOGLE_ADS_API_VERSION = process.env.GOOGLE_ADS_API_VERSION || "v24";
 /** Used to complete 10-digit local phone numbers before hashing. */
 export const DEFAULT_COUNTRY_CODE = (process.env.DEFAULT_COUNTRY_CODE || "91").replace(/\D/g, "");
+
+/**
+ * Push notifications work out of the box: if no VAPID keys are set (Settings or env),
+ * a unique pair is generated once and stored, so nobody has to run a command.
+ */
+export function ensurePushKeys() {
+  try {
+    if (getSetting("vapid.publicKey", "NEXT_PUBLIC_VAPID_PUBLIC_KEY") && getSetting("vapid.privateKey", "VAPID_PRIVATE_KEY")) return;
+    const keys = webpush.generateVAPIDKeys();
+    const admin = db.user.findAll().find((u) => u.role === "admin" && u.active);
+    const data: Record<string, string> = { "vapid.publicKey": keys.publicKey, "vapid.privateKey": keys.privateKey };
+    if (!getSetting("vapid.email", "VAPID_EMAIL") && admin) data["vapid.email"] = `mailto:${admin.email}`;
+    db.settings.setMany(data);
+  } catch (err) {
+    console.warn("[push] could not generate VAPID keys:", err);
+  }
+}

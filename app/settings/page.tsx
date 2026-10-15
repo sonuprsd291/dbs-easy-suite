@@ -81,9 +81,9 @@ const SECTIONS: SectionDef[] = [
     title: "Web Push / PWA",
     description: "Get browser push notifications when a new lead comes in.",
     fields: [
-      { key: "vapid.publicKey", label: "VAPID Public Key", hint: "Generate a unique pair per install: npx web-push generate-vapid-keys" },
+      { key: "vapid.publicKey", label: "VAPID Public Key", hint: "Created automatically for this install. Leave as is: changing it stops notifications on devices that already enabled them" },
       { key: "vapid.privateKey", label: "VAPID Private Key", sensitive: true },
-      { key: "vapid.email", label: "VAPID contact email", type: "email", placeholder: "mailto:admin@example.com" },
+      { key: "vapid.email", label: "VAPID contact email", type: "email", placeholder: "mailto:admin@example.com", hint: "Filled in from your admin email" },
     ],
   },
 ];

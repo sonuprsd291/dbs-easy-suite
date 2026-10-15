@@ -1,9 +1,10 @@
 import { NextResponse, connection } from "next/server";
-import { getBrand, getPushConfig } from "@/lib/config";
+import { ensurePushKeys, getBrand, getPushConfig } from "@/lib/config";
 
 /** Public, non-secret config needed before login (branding) and for push. */
 export async function GET() {
   await connection(); // read the DB on every request, never prerender
+  ensurePushKeys();
   const b = getBrand();
   return NextResponse.json({
     brandName: b.name,
