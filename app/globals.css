@@ -150,3 +150,27 @@ h1, h2, h3, h4, h5, h6 {
 :root { --mobile-nav-h: calc(3.5rem + env(safe-area-inset-bottom, 0px)); }
 html, body { overscroll-behavior-y: none; }
 body { -webkit-tap-highlight-color: transparent; }
+
+/* ---------- Motion ---------- */
+.skeleton {
+  background: linear-gradient(100deg, var(--muted) 30%, color-mix(in oklch, var(--muted), var(--foreground) 9%) 50%, var(--muted) 70%);
+  background-size: 250% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+
+@keyframes page-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.app-shell > main, .app-shell > .page { animation: page-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+@keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+.sheet-up { animation: sheet-up 0.25s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+.fade-in-fast { animation: fade 0.18s ease-out both; }
+@keyframes pop-in { from { opacity: 0; transform: scale(0.96) translateY(4px); } to { opacity: 1; transform: none; } }
+.pop-in { animation: pop-in 0.18s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes bubble-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
+.bubble-in { animation: bubble-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

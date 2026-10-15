@@ -67,8 +67,8 @@ export function StageDialog({ stage, stages, onClose, onChanged }: Props) {
   const leadCount = stage?.leads.length ?? 0;
 
   return (
-    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="w-full max-w-md bg-card rounded-xl shadow-2xl border" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4 fade-in-fast" onClick={onClose}>
+      <div className="pop-in w-full max-w-md bg-card rounded-xl shadow-2xl border" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between px-5 py-4 border-b">
           <h2 className="font-semibold">{stage ? "Edit stage" : "Add stage"}</h2>
           <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onClose}><X className="w-4 h-4" /></Button>

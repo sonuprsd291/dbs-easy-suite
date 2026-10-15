@@ -102,7 +102,7 @@ export function PipelineColumn({ stage, search, onOpenLead, onAddLead, isAdmin, 
               <MoreHorizontal className="w-3.5 h-3.5" />
             </Button>
             {menuOpen && (
-              <div className="absolute right-0 top-full mt-1 w-44 rounded-lg border bg-popover shadow-lg p-1 text-sm z-30">
+              <div className="pop-in origin-top-right absolute right-0 top-full mt-1 w-44 rounded-lg border bg-popover shadow-lg p-1 text-sm z-30">
                 <button
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md hover:bg-accent text-left"
                   onClick={() => { setMenuOpen(false); onAddLead(); }}

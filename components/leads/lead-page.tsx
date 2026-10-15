@@ -13,6 +13,7 @@ import { useCurrentUser } from "@/components/auth/use-current-user";
 import { LeadTracking } from "@/components/pipeline/lead-tracking";
 import { LeadCustomFields } from "@/components/pipeline/lead-custom-fields";
 import { SOURCE_COLORS, SOURCE_LABELS } from "@/components/pipeline/lead-card";
+import { LeadPageSkeleton } from "@/components/ui/skeletons";
 import { LeadActivity } from "./lead-activity";
 import { LeadTasks } from "./lead-tasks";
 import { LeadFiles } from "./lead-files";
@@ -118,7 +119,7 @@ export function LeadPage({ id }: { id: string }) {
     </div>
   );
 
-  if (state === "loading") return shell(<div className="flex items-center justify-center h-full"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>);
+  if (state === "loading") return shell(<LeadPageSkeleton />);
   if (state === "missing" || !lead) {
     return shell(
       <div className="flex flex-col items-center justify-center h-full gap-3 text-center p-6">
@@ -230,7 +231,7 @@ export function LeadPage({ id }: { id: string }) {
               </button>
             ))}
           </div>
-          <div className="p-4 md:p-5">
+          <div key={tab} className="p-4 md:p-5 fade-in-fast">
             {tab === "activity" && <LeadActivity leadId={id} refreshKey={activityKey} />}
             {tab === "whatsapp" && convId && (
               <div className="flex flex-col h-[max(420px,min(620px,calc(100vh-240px)))] rounded-lg border overflow-hidden"><ChatPanel conversationId={convId} compact /></div>

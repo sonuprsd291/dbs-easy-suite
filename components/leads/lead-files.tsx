@@ -1,5 +1,6 @@
 "use client";
 
+import { RowsSkeleton } from "@/components/ui/skeletons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FileText, Image as ImageIcon, Loader2, Paperclip, Trash2, Upload } from "lucide-react";
 import { useCurrentUser } from "@/components/auth/use-current-user";
@@ -73,7 +74,7 @@ export function LeadFiles({ leadId, onChanged }: { leadId: string; onChanged?: (
       {error && <p className="text-xs text-red-500">{error}</p>}
 
       {loading ? (
-        <div className="flex justify-center py-4"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
+        <RowsSkeleton rows={3} />
       ) : files.length === 0 ? (
         <p className="text-sm text-muted-foreground text-center py-2">No files yet.</p>
       ) : (

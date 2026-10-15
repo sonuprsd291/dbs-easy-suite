@@ -1,5 +1,6 @@
 "use client";
 
+import { RowsSkeleton } from "@/components/ui/skeletons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link2, Search, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -58,7 +59,7 @@ export function LinkLeadMenu({ phone, onPick }: { phone: string; onPick: (leadId
         <Link2 className="w-3.5 h-3.5" /> Link lead
       </Button>
       {open && (
-        <div className="absolute right-0 top-full mt-1 w-72 rounded-xl border bg-popover shadow-xl z-30 p-2">
+        <div className="pop-in origin-top-right absolute right-0 top-full mt-1 w-72 rounded-xl border bg-popover shadow-xl z-30 p-2">
           <div className="relative mb-2">
             <Search className="absolute left-2.5 top-2.5 w-3.5 h-3.5 text-muted-foreground" />
             <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search leads…"
@@ -66,7 +67,7 @@ export function LinkLeadMenu({ phone, onPick }: { phone: string; onPick: (leadId
           </div>
           <div className="max-h-64 overflow-y-auto">
             {leads === null ? (
-              <div className="flex justify-center py-6"><Loader2 className="w-4 h-4 animate-spin text-muted-foreground" /></div>
+              <div className="p-2"><RowsSkeleton rows={3} /></div>
             ) : suggested.length + rest.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-6">No leads found</p>
             ) : (

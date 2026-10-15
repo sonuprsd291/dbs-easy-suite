@@ -1,5 +1,6 @@
 "use client";
 
+import { RowsSkeleton } from "@/components/ui/skeletons";
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Trash2, ArrowRightLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -68,7 +69,7 @@ export function LeadActivity({ leadId, refreshKey }: { leadId: string; refreshKe
       </div>
 
       {loading ? (
-        <div className="flex justify-center py-6"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
+        <RowsSkeleton rows={3} />
       ) : notes.length === 0 ? (
         <p className="text-sm text-muted-foreground text-center py-6">No activity yet.</p>
       ) : (

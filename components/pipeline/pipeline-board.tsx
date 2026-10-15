@@ -1,5 +1,6 @@
 "use client";
 
+import { BoardSkeleton, TableSkeleton } from "@/components/ui/skeletons";
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, KeyboardSensor, MouseSensor, TouchSensor, pointerWithin, rectIntersection, useSensor, useSensors } from "@dnd-kit/core";
@@ -255,9 +256,7 @@ export function PipelineBoard() {
         {/* Kanban */}
         <div className="flex-1 overflow-x-auto p-3 md:p-4">
           {loading ? (
-            <div className="flex items-center justify-center h-full">
-              <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-            </div>
+            view === "list" ? <TableSkeleton /> : <BoardSkeleton />
           ) : view === "list" ? (
             <LeadList stages={stages} search={search} onOpenLead={openDetail} onMoveLead={moveLead} />
           ) : (
@@ -310,8 +309,8 @@ export function PipelineBoard() {
 
       {/* Add Lead Modal */}
       {showAddLead && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setShowAddLead(false)}>
-          <div className="bg-card rounded-xl shadow-xl w-full max-w-md p-6 mx-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 fade-in-fast" onClick={() => setShowAddLead(false)}>
+          <div className="pop-in bg-card rounded-xl shadow-xl w-full max-w-md p-6 mx-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-5">
               <h2 className="text-base font-semibold">Add New Lead</h2>
               <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setShowAddLead(false)}>

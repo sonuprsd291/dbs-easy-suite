@@ -1,5 +1,6 @@
 "use client";
 
+import { RowsSkeleton } from "@/components/ui/skeletons";
 import { useCallback, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
@@ -60,7 +61,7 @@ export function TasksView() {
           </div>
 
           {loading ? (
-            <div className="flex justify-center py-10"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
+            <RowsSkeleton rows={3} />
           ) : groups.length === 0 ? (
             <p className="text-center text-muted-foreground py-16">Nothing to do. 🎉</p>
           ) : (

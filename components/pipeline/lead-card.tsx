@@ -40,7 +40,7 @@ export function LeadCardView({ lead, lifted }: { lead: Lead; lifted?: boolean })
   const digits = (lead.phone || "").replace(/\D/g, "");
   return (
     <div
-      className={`bg-card rounded-lg border p-3 select-none ${
+      className={`bg-card rounded-lg border p-3 select-none fade-in-fast transition-shadow ${
         lifted ? "shadow-xl rotate-2 ring-2 ring-indigo-400/60 cursor-grabbing" : "hover:shadow-md cursor-grab active:cursor-grabbing"
       }`}
     >

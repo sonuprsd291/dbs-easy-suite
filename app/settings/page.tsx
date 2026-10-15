@@ -1,5 +1,6 @@
 "use client";
 
+import { FormSkeleton } from "@/components/ui/skeletons";
 import { useEffect, useState, useCallback } from "react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { refreshPublicConfig } from "@/components/auth/use-public-config";
@@ -143,11 +144,9 @@ export default function SettingsPage() {
   }
 
   const content = loading ? (
-    <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
-      Loading…
-    </div>
+    <FormSkeleton blocks={3} />
   ) : (
-    <div className="flex-1 overflow-y-auto p-6 md:p-8 max-w-2xl mx-auto w-full">
+    <div className="page flex-1 overflow-y-auto p-6 md:p-8 max-w-2xl mx-auto w-full">
       <h1 className="text-2xl font-bold mb-1">Settings</h1>
       <p className="text-muted-foreground text-sm mb-8">
         Configure integrations and branding. Values saved here override environment variables.

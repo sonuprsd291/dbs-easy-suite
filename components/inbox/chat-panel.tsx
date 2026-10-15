@@ -1,5 +1,6 @@
 "use client";
 
+import { ChatSkeleton } from "@/components/ui/skeletons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle, Check, CheckCheck, Clock, Download, FileText, Loader2, Paperclip, Send, X,
@@ -176,7 +177,7 @@ export function ChatPanel({
   const win = conv ? replyWindow(conv.messages, conv.lastInboundAt) : null;
 
   if (!conv) {
-    return <div className="flex-1 flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>;
+    return <div className="flex-1 flex flex-col min-h-0 bg-[#efeae2] dark:bg-[#0b141a]"><ChatSkeleton /></div>;
   }
 
   return (
@@ -339,7 +340,7 @@ function Bubble({ msg, first, onOpenImage, onMediaLoad }: { msg: InboxMessage; f
   const hasMedia = !!msg.mediaState;
   const caption = hasMedia ? msg.body : messageText(msg);
   return (
-    <div className={`flex ${out ? "justify-end" : "justify-start"} ${first ? "mt-2" : "mt-0.5"}`}>
+    <div className={`flex ${out ? "justify-end" : "justify-start"} ${first ? "mt-2" : "mt-0.5"} ${Date.now() - new Date(msg.createdAt).getTime() < 8000 ? "bubble-in" : ""}`}>
       <div
         className={`relative max-w-[85%] md:max-w-[70%] ${hasMedia ? "p-1" : "px-3 pt-1.5 pb-1"} text-sm shadow-sm rounded-lg ${
           out

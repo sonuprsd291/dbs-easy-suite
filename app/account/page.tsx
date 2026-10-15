@@ -33,7 +33,7 @@ export default function AccountPage() {
   return (
     <div className="app-shell bg-background">
       <Sidebar />
-      <div className="flex-1 overflow-y-auto">
+      <div className="page flex-1 overflow-y-auto">
         <div className="p-6 md:p-8 max-w-md mx-auto w-full">
           <h1 className="text-2xl font-bold mb-1">Your account</h1>
           <p className="text-muted-foreground text-sm mb-8">

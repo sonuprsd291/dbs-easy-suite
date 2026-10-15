@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { Search, Phone, MessageSquare, ArrowLeft, ExternalLink, Loader2 } from "lucide-react";
+import { ConversationListSkeleton } from "@/components/ui/skeletons";
 import { Sidebar } from "@/components/layout/sidebar";
 import { LinkLeadMenu } from "./link-lead-menu";
 import { ChatPanel } from "./chat-panel";
@@ -95,7 +96,7 @@ export function InboxView() {
 
         <div className="flex-1 overflow-y-auto">
           {listLoading ? (
-            <div className="flex justify-center py-10"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
+            <ConversationListSkeleton />
           ) : filtered.length === 0 ? (
             <div className="flex flex-col items-center justify-center text-center px-6 py-16">
               <MessageSquare className="w-8 h-8 text-muted-foreground mb-3 opacity-50" />

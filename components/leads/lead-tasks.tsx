@@ -1,5 +1,6 @@
 "use client";
 
+import { RowsSkeleton } from "@/components/ui/skeletons";
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Plus } from "lucide-react";
 import { Dropdown } from "@/components/ui/dropdown";
@@ -81,7 +82,7 @@ export function LeadTasks({ leadId, onChanged }: { leadId: string; onChanged?: (
       </form>
 
       {loading ? (
-        <div className="flex justify-center py-6"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
+        <RowsSkeleton rows={3} />
       ) : tasks.length === 0 ? (
         <p className="text-sm text-muted-foreground text-center py-6">No tasks yet.</p>
       ) : (

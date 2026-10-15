@@ -1,5 +1,6 @@
 "use client";
 
+import { RowsSkeleton } from "@/components/ui/skeletons";
 import { Dropdown } from "@/components/ui/dropdown";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Sidebar } from "@/components/layout/sidebar";
@@ -85,7 +86,7 @@ export default function UsersPage() {
   return (
     <div className="app-shell bg-background">
       <Sidebar />
-      <div className="flex-1 overflow-y-auto">
+      <div className="page flex-1 overflow-y-auto">
         <div className="p-6 md:p-8 max-w-4xl mx-auto w-full space-y-8">
           <div>
             <h1 className="text-2xl font-bold mb-1">Team</h1>
@@ -126,7 +127,7 @@ export default function UsersPage() {
               </thead>
               <tbody>
                 {loading && (
-                  <tr><td colSpan={5} className="px-4 py-6 text-center text-muted-foreground">Loading…</td></tr>
+                  <tr><td colSpan={5} className="px-4 py-4"><RowsSkeleton rows={3} /></td></tr>
                 )}
                 {rows.map((r) => {
                   const isMe = r.id === me?.id;

@@ -6,6 +6,7 @@ import { Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRo
 import { useState, useEffect } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 
 const NAV = [
@@ -148,12 +149,16 @@ export function Sidebar() {
             className="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
             style={{ backgroundColor: brandColor }}
           >
-            <span className="text-white text-xs font-medium">{(user?.name?.[0] || "?").toUpperCase()}</span>
+            <span className="text-white text-xs font-medium">{user ? (user.name?.[0] || "?").toUpperCase() : ""}</span>
           </div>
-          <div className="flex-1 min-w-0 text-left">
-            <div className="text-sm truncate">{user?.name ?? "…"}</div>
-            <div className="text-[11px] text-muted-foreground capitalize">{user?.role ?? ""}</div>
-          </div>
+          {user ? (
+            <div className="flex-1 min-w-0 text-left fade-in-fast">
+              <div className="text-sm truncate">{user.name}</div>
+              <div className="text-[11px] text-muted-foreground capitalize">{user.role}</div>
+            </div>
+          ) : (
+            <div className="flex-1 space-y-1.5"><Skeleton className="h-3.5 w-24" /><Skeleton className="h-2.5 w-12" /></div>
+          )}
         </button>
       </div>
     </aside>
@@ -181,11 +186,11 @@ function MobileNav({
     <div className="md:hidden">
       {open && (
         <div className="fixed inset-0 z-40" onClick={() => setOpen(false)}>
-          <div className="absolute inset-0 bg-black/40" />
+          <div className="absolute inset-0 bg-black/40 fade-in-fast" />
           <div
             role="dialog" aria-label="More"
             onClick={(e) => e.stopPropagation()}
-            className="absolute left-0 right-0 rounded-t-2xl border-t bg-popover text-popover-foreground shadow-2xl p-4 space-y-1"
+            className="sheet-up absolute left-0 right-0 rounded-t-2xl border-t bg-popover text-popover-foreground shadow-2xl p-4 space-y-1"
             style={{ bottom: "var(--mobile-nav-h)" }}
           >
             <div className="flex items-center gap-3 pb-3 mb-1 border-b">
