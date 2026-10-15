@@ -6,7 +6,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const auth = requireUser(req);
   if ("error" in auth) return auth.error;
   const { id } = await params;
-  const conv = db.conversation.findById(id);
+  const limitParam = Number(new URL(req.url).searchParams.get("limit"));
+  const limit = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(limitParam, 1000) : undefined;
+  const conv = db.conversation.findById(id, limit);
   if (!conv) return NextResponse.json({ error: "Not found" }, { status: 404 });
   db.conversation.markRead(id);
   return NextResponse.json(conv);

@@ -18,6 +18,8 @@ export interface ChatConversation {
   unread: number;
   lead: InboxLead | null;
   messages: InboxMessage[];
+  hasMore?: boolean;
+  lastInboundAt?: string | null;
 }
 
 const MAX_MB = 16;
@@ -50,6 +52,8 @@ export function ChatPanel({
   const [dragging, setDragging] = useState(false);
   const [lightbox, setLightbox] = useState<string | null>(null);
   const [, setTick] = useState(0);
+  const [, setLimit] = useState(60);
+  const limitRef = useRef(60);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const activeId = useRef(conversationId);
@@ -58,7 +62,7 @@ export function ChatPanel({
 
   const load = useCallback(async () => {
     const id = activeId.current;
-    const res = await fetch(`/api/whatsapp/conversations/${id}`, { cache: "no-store" }).catch(() => null);
+    const res = await fetch(`/api/whatsapp/conversations/${id}?limit=${limitRef.current}`, { cache: "no-store" }).catch(() => null);
     if (!res || !res.ok || activeId.current !== id) return;
     const data: ChatConversation = await res.json();
     setConv((prev) => {
@@ -72,10 +76,14 @@ export function ChatPanel({
   useEffect(() => {
     activeId.current = conversationId;
     stickRef.current = true;
+    limitRef.current = 60; setLimit(60);
     setConv(null); setText(""); setFile(null); setError("");
     load();
-    const t = setInterval(load, 3000);
-    return () => clearInterval(t);
+    // refresh quickly while the tab is visible; stay quiet in the background
+    const t = setInterval(() => { if (!document.hidden) load(); }, 4000);
+    const onVisible = () => { if (!document.hidden) load(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVisible); };
   }, [conversationId, load]);
 
   useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), 60000); return () => clearInterval(t); }, []);
@@ -93,6 +101,15 @@ export function ChatPanel({
   }, [conv?.messages?.length, conv?.id]);
 
   // media loads after the first paint and changes the height; keep the bottom in view
+  async function loadEarlier() {
+    const el = scrollRef.current;
+    const prev = el?.scrollHeight ?? 0;
+    stickRef.current = false;
+    limitRef.current += 60; setLimit(limitRef.current);
+    await load();
+    requestAnimationFrame(() => { if (el) el.scrollTop += el.scrollHeight - prev; });
+  }
+
   function onMediaLoad() {
     const el = scrollRef.current;
     if (el && stickRef.current) el.scrollTop = el.scrollHeight;
@@ -156,7 +173,7 @@ export function ChatPanel({
     return out;
   }, [conv]);
 
-  const win = conv ? replyWindow(conv.messages) : null;
+  const win = conv ? replyWindow(conv.messages, conv.lastInboundAt) : null;
 
   if (!conv) {
     return <div className="flex-1 flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>;
@@ -173,6 +190,13 @@ export function ChatPanel({
 
       <div ref={scrollRef} onScroll={onScroll}
         className="flex-1 overflow-y-auto px-3 md:px-8 py-4 bg-[#efeae2] dark:bg-[#0b141a] [background-image:radial-gradient(rgba(0,0,0,0.045)_1px,transparent_1px)] dark:[background-image:radial-gradient(rgba(255,255,255,0.04)_1px,transparent_1px)] [background-size:18px_18px]">
+        {conv.hasMore && (
+          <div className="flex justify-center pb-3">
+            <button onClick={loadEarlier} className="px-3 py-1 rounded-full bg-background/90 border text-xs text-muted-foreground hover:text-foreground shadow-sm">
+              Load earlier messages
+            </button>
+          </div>
+        )}
         {conv.messages.length === 0 && <p className="text-center text-sm text-muted-foreground py-8">No messages yet.</p>}
         <div className={`${compact ? "" : "max-w-3xl"} mx-auto flex flex-col`}>
           {thread.map((item) =>

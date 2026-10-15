@@ -28,6 +28,7 @@ interface Props {
 
 export function LeadList({ stages, search, onOpenLead, onMoveLead }: Props) {
   const [stageFilter, setStageFilter] = useState<string>("all");
+  const [limit, setLimit] = useState(50);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "createdAt", dir: -1 });
 
   const rows = useMemo<Row[]>(() => {
@@ -97,7 +98,7 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead }: Props) {
             {rows.length === 0 && (
               <tr><td colSpan={COLUMNS.length} className="px-3 py-10 text-center text-muted-foreground">No leads match.</td></tr>
             )}
-            {rows.map((r) => {
+            {rows.slice(0, limit).map((r) => {
               const digits = (r.phone || "").replace(/\D/g, "");
               return (
                 <tr key={r.id} onClick={() => onOpenLead(r)} className="border-b last:border-0 hover:bg-muted/50 cursor-pointer">
@@ -148,6 +149,13 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead }: Props) {
                 </tr>
               );
             })}
+            {rows.length > limit && (
+              <tr><td colSpan={COLUMNS.length} className="px-3 py-3 text-center">
+                <button onClick={() => setLimit((n) => n + 50)} className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline">
+                  Show 50 more · {rows.length - limit} hidden
+                </button>
+              </td></tr>
+            )}
           </tbody>
         </table>
       </div>

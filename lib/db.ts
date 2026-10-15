@@ -447,17 +447,31 @@ export const conversation = {
     }));
   },
 
-  findById(id: string): (Conversation & { lead: Lead | null; messages: Message[] }) | null {
+  /** `limit` returns only the newest N messages (oldest first); hasMore says older ones exist. */
+  findById(id: string, limit?: number): (Conversation & { lead: Lead | null; messages: Message[]; hasMore: boolean; lastInboundAt: string | null }) | null {
     const db = getDb();
     const conv = db.prepare("SELECT * FROM Conversation WHERE id = ?").get(id) as Conversation | undefined;
     if (!conv) return null;
-    const messages = db
-      .prepare("SELECT * FROM Message WHERE conversationId = ? ORDER BY createdAt ASC")
-      .all(id) as Message[];
+    let messages: Message[];
+    let hasMore = false;
+    if (limit && limit > 0) {
+      const rows = db
+        .prepare("SELECT * FROM Message WHERE conversationId = ? ORDER BY createdAt DESC, rowid DESC LIMIT ?")
+        .all(id, limit + 1) as Message[];
+      hasMore = rows.length > limit;
+      messages = rows.slice(0, limit).reverse();
+    } else {
+      messages = db
+        .prepare("SELECT * FROM Message WHERE conversationId = ? ORDER BY createdAt ASC")
+        .all(id) as Message[];
+    }
+    const lastIn = db
+      .prepare("SELECT createdAt FROM Message WHERE conversationId = ? AND direction = 'inbound' ORDER BY createdAt DESC LIMIT 1")
+      .get(id) as { createdAt: string } | undefined;
     const leadRow = conv.leadId
       ? (db.prepare("SELECT * FROM Lead WHERE id = ?").get(conv.leadId) as Lead)
       : null;
-    return { ...conv, lead: leadRow, messages };
+    return { ...conv, lead: leadRow, messages, hasMore, lastInboundAt: lastIn?.createdAt ?? null };
   },
 
   findByWaId(waId: string): Conversation | null {

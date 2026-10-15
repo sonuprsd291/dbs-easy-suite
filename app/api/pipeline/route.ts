@@ -5,6 +5,10 @@ import db from "@/lib/db";
 export async function GET(req: NextRequest) {
   const auth = requireUser(req);
   if ("error" in auth) return auth.error;
-  const stages = db.stage.findManyWithLeads();
+  // Slim payload: leave out empty fields and the long tracking blobs the board never shows
+  const DROP = new Set(["userAgent", "clientIp", "referrer", "fbc", "fbp", "pixelEventId"]);
+  const slim = (l: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(l).filter(([k, v]) => v !== null && v !== "" && !DROP.has(k)));
+  const stages = db.stage.findManyWithLeads().map((s) => ({ ...s, leads: s.leads.map((l) => slim(l as unknown as Record<string, unknown>)) }));
   return NextResponse.json(stages);
 }

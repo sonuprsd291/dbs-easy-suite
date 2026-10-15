@@ -69,10 +69,10 @@ export function dayKey(iso: string): string {
 }
 
 /** WhatsApp only allows free-form replies for 24h after the customer's last message. */
-export function replyWindow(messages: InboxMessage[]): { open: boolean; msLeft: number } {
-  const lastIn = [...messages].reverse().find((m) => m.direction === "inbound");
+export function replyWindow(messages: InboxMessage[], lastInboundAt?: string | null): { open: boolean; msLeft: number } {
+  const lastIn = lastInboundAt ?? [...messages].reverse().find((m) => m.direction === "inbound")?.createdAt;
   if (!lastIn) return { open: false, msLeft: 0 };
-  const msLeft = new Date(lastIn.createdAt).getTime() + 24 * 3600 * 1000 - Date.now();
+  const msLeft = new Date(lastIn).getTime() + 24 * 3600 * 1000 - Date.now();
   return { open: msLeft > 0, msLeft: Math.max(0, msLeft) };
 }
 

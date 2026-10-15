@@ -68,6 +68,10 @@ export function PipelineColumn({ stage, search, onOpenLead, onAddLead, isAdmin, 
     sortBy
   );
 
+  const [limit, setLimit] = useState(30);
+  const visible = filtered.slice(0, limit);
+  const hidden = filtered.length - visible.length;
+
   const stageValue = stage.leads.reduce((sum, l) => sum + l.value, 0);
 
   return (
@@ -147,11 +151,17 @@ export function PipelineColumn({ stage, search, onOpenLead, onAddLead, isAdmin, 
             : "bg-muted/50"
         }`}
       >
-        <SortableContext items={filtered.map((l) => l.id)} strategy={verticalListSortingStrategy}>
-          {filtered.map((lead) => (
+        <SortableContext items={visible.map((l) => l.id)} strategy={verticalListSortingStrategy}>
+          {visible.map((lead) => (
             <LeadCard key={lead.id} lead={lead} onOpen={onOpenLead} />
           ))}
         </SortableContext>
+        {hidden > 0 && (
+          <button onClick={() => setLimit((n) => n + 30)}
+            className="w-full py-2 rounded-lg border border-dashed text-xs text-muted-foreground hover:text-foreground hover:bg-muted/60">
+            Show {Math.min(30, hidden)} more · {hidden} hidden
+          </button>
+        )}
 
         {filtered.length === 0 && !search && (
           <div className="flex flex-col items-center justify-center flex-1 py-6">

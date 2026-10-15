@@ -46,8 +46,10 @@ export function InboxView() {
 
   useEffect(() => {
     fetchConversations();
-    const t = setInterval(fetchConversations, 5000);
-    return () => clearInterval(t);
+    const t = setInterval(() => { if (!document.hidden) fetchConversations(); }, 8000);
+    const onVisible = () => { if (!document.hidden) fetchConversations(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVisible); };
   }, [fetchConversations]);
 
   function openConversation(conv: Conversation) {
@@ -145,7 +147,7 @@ export function InboxView() {
             conversationId={selectedId}
             onActivity={fetchConversations}
             header={(conv, reload) => {
-              const win = replyWindow(conv.messages);
+              const win = replyWindow(conv.messages, conv.lastInboundAt);
               return (
                 <div className="px-3 md:px-4 py-2.5 border-b bg-card flex items-center gap-3">
                   <button onClick={() => setSelectedId(null)} className="md:hidden p-1.5 -ml-1 rounded-full hover:bg-muted" aria-label="Back to chats">
