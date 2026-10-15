@@ -176,21 +176,36 @@ function MobileNav({
   brandColor: string; brandName: string; notifState: NotifState; enableNotifications: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  useEffect(() => { setOpen(false); }, [pathname]);
+  const [closing, setClosing] = useState(false);
+  const [pending, setPending] = useState<string | null>(null);
+  useEffect(() => { setOpen(false); setClosing(false); setPending(null); }, [pathname]);
+
+  function closeSheet() {
+    setClosing(true);
+    setTimeout(() => { setOpen(false); setClosing(false); }, 180);
+  }
+  function tap(href?: string) {
+    try { navigator.vibrate?.(8); } catch { /* not supported */ }
+    if (href) setPending(href);
+  }
 
   const tabs = NAV.filter((n) => !n.admin);
   const isActive = (href: string) => pathname.startsWith(href) || (href === "/pipeline" && pathname.startsWith("/leads"));
   const moreActive = NAV.filter((n) => n.admin).some((n) => pathname.startsWith(n.href)) || pathname.startsWith("/account");
 
+  // The highlight follows the finger straight away; it doesn't wait for the page to load
+  const pendingIdx = pending ? tabs.findIndex((t) => t.href === pending) : -1;
+  const activeIdx = open && !closing ? tabs.length : pendingIdx >= 0 ? pendingIdx : tabs.findIndex((t) => isActive(t.href)) >= 0 ? tabs.findIndex((t) => isActive(t.href)) : moreActive ? tabs.length : -1;
+
   return (
     <div className="md:hidden">
       {open && (
-        <div className="fixed inset-0 z-40" onClick={() => setOpen(false)}>
-          <div className="absolute inset-0 bg-black/40 fade-in-fast" />
+        <div className="fixed inset-0 z-40" onClick={closeSheet}>
+          <div className={`absolute inset-0 bg-black/40 transition-opacity duration-200 ${closing ? "opacity-0" : "fade-in-fast"}`} />
           <div
             role="dialog" aria-label="More"
             onClick={(e) => e.stopPropagation()}
-            className="sheet-up absolute left-0 right-0 rounded-t-2xl border-t bg-popover text-popover-foreground shadow-2xl p-4 space-y-1"
+            className={`${closing ? "translate-y-full" : "sheet-up"} transition-transform duration-200 absolute left-0 right-0 rounded-t-2xl border-t bg-popover text-popover-foreground shadow-2xl p-4 space-y-1`}
             style={{ bottom: "var(--mobile-nav-h)" }}
           >
             <div className="flex items-center gap-3 pb-3 mb-1 border-b">
@@ -201,10 +216,10 @@ function MobileNav({
                 <div className="text-sm font-medium truncate">{user?.name ?? "…"}</div>
                 <div className="text-xs text-muted-foreground capitalize">{user?.role ?? ""}</div>
               </div>
-              <button onClick={() => setOpen(false)} className="p-2 rounded-full hover:bg-muted" aria-label="Close"><X className="w-4 h-4" /></button>
+              <button onClick={closeSheet} className="p-2 rounded-full hover:bg-muted" aria-label="Close"><X className="w-4 h-4" /></button>
             </div>
             {NAV.filter((n) => n.admin && isAdmin).map(({ icon: Icon, label, href }) => (
-              <Link key={href} href={href} className="flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent">
+              <Link key={href} href={href} onClick={() => tap()} className="flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent active:bg-accent">
                 <Icon className="w-4 h-4" /> {label}
               </Link>
             ))}
@@ -236,19 +251,32 @@ function MobileNav({
         className="fixed bottom-0 inset-x-0 z-50 border-t bg-background/95 backdrop-blur flex"
         style={{ height: "var(--mobile-nav-h)", paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
       >
-        {tabs.map(({ icon: Icon, label, href }) => {
-          const active = isActive(href);
+        {/* Sliding indicator: glides to whichever tab is current */}
+        {activeIdx >= 0 && (
+          <span
+            aria-hidden
+            className="absolute top-0 h-0.5 rounded-b-full bg-indigo-600 dark:bg-indigo-400 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+            style={{ width: `${100 / (tabs.length + 1)}%`, transform: `translateX(${activeIdx * 100}%)` }}
+          />
+        )}
+        {tabs.map(({ icon: Icon, label, href }, idx) => {
+          const on = activeIdx === idx;
           return (
-            <Link key={href} href={href} aria-current={active ? "page" : undefined}
-              className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[11px] ${active ? "text-indigo-600 dark:text-indigo-400 font-medium" : "text-muted-foreground"}`}>
-              <Icon className="w-5 h-5" />
+            <Link key={href} href={href} onClick={() => tap(href)} aria-current={on ? "page" : undefined}
+              className={`group flex-1 flex flex-col items-center justify-center gap-0.5 text-[11px] transition-all active:scale-90 ${on ? "text-indigo-600 dark:text-indigo-400 font-medium" : "text-muted-foreground"}`}>
+              <span className={`px-4 py-1 rounded-full transition-all duration-300 ${on ? "bg-indigo-100 dark:bg-indigo-950 -translate-y-0.5" : "group-active:bg-muted"} ${pending === href ? "animate-pulse" : ""}`}>
+                <Icon className={`w-5 h-5 transition-transform duration-300 ${on ? "scale-110" : ""}`} />
+              </span>
               {label}
             </Link>
           );
         })}
-        <button onClick={() => setOpen((o) => !o)} aria-expanded={open}
-          className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[11px] ${open || moreActive ? "text-indigo-600 dark:text-indigo-400 font-medium" : "text-muted-foreground"}`}>
-          <Menu className="w-5 h-5" />
+        <button onClick={() => { tap(); open && !closing ? closeSheet() : setOpen(true); }} aria-expanded={open}
+          className={`group flex-1 flex flex-col items-center justify-center gap-0.5 text-[11px] transition-all active:scale-90 ${activeIdx === tabs.length ? "text-indigo-600 dark:text-indigo-400 font-medium" : "text-muted-foreground"}`}>
+          <span className={`relative px-4 py-1 rounded-full transition-all duration-300 ${activeIdx === tabs.length ? "bg-indigo-100 dark:bg-indigo-950 -translate-y-0.5" : "group-active:bg-muted"}`}>
+            <Menu className={`w-5 h-5 transition-all duration-300 ${open && !closing ? "opacity-0 rotate-90 scale-50" : ""}`} />
+            <X className={`w-5 h-5 absolute left-1/2 top-1 -ml-2.5 transition-all duration-300 ${open && !closing ? "" : "opacity-0 -rotate-90 scale-50"}`} />
+          </span>
           More
         </button>
       </nav>
