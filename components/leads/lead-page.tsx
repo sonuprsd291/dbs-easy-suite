@@ -18,6 +18,7 @@ import { LeadPageSkeleton } from "@/components/ui/skeletons";
 import { LeadActivity } from "./lead-activity";
 import { LeadTasks } from "./lead-tasks";
 import { LeadFiles } from "./lead-files";
+import { LeadEmail } from "./lead-email";
 import { ChatPanel } from "@/components/inbox/chat-panel";
 
 type FullLead = Record<string, unknown> & {
@@ -26,7 +27,7 @@ type FullLead = Record<string, unknown> & {
   custom?: string | null; notes?: string | null; assignedTo?: string | null;
 };
 type StageRow = { id: string; name: string; color: string };
-type Tab = "activity" | "whatsapp" | "tasks" | "files";
+type Tab = "activity" | "whatsapp" | "email" | "tasks" | "files";
 
 export function LeadPage({ id }: { id: string }) {
   const router = useRouter();
@@ -143,6 +144,7 @@ export function LeadPage({ id }: { id: string }) {
   const tabs: { key: Tab; label: string; count?: number }[] = [
     { key: "activity", label: "Activity" },
     ...(convId ? [{ key: "whatsapp" as Tab, label: "WhatsApp" }] : []),
+    ...(lead.email ? [{ key: "email" as Tab, label: "Email" }] : []),
     { key: "tasks", label: "Tasks", count: counts.tasks },
     { key: "files", label: "Files", count: counts.files },
   ];
@@ -222,7 +224,7 @@ export function LeadPage({ id }: { id: string }) {
                     )}
                   </Row>
                 )}
-                {lead.email && <Row icon={Mail}><a href={`mailto:${lead.email}`} className="hover:underline break-all">{lead.email}</a></Row>}
+                {lead.email && <Row icon={Mail}><button type="button" onClick={() => setTab("email")} title="Send an email" className="hover:underline break-all text-left">{lead.email}</button></Row>}
                 {!lead.phone && !lead.email && <p className="text-muted-foreground">No phone or email yet.</p>}
               </div>
             )}
@@ -248,6 +250,7 @@ export function LeadPage({ id }: { id: string }) {
             {tab === "whatsapp" && convId && (
               <div className="flex flex-col h-[max(420px,min(620px,calc(100vh-240px)))] rounded-lg border overflow-hidden"><ChatPanel conversationId={convId} compact /></div>
             )}
+            {tab === "email" && lead.email && <LeadEmail leadId={id} email={lead.email} name={lead.name} onSent={() => setActivityKey((k) => k + 1)} />}
             {tab === "tasks" && <LeadTasks leadId={id} onChanged={refreshCounts} />}
             {tab === "files" && <LeadFiles leadId={id} onChanged={refreshCounts} />}
           </div>

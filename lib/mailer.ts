@@ -27,7 +27,7 @@ export const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Sends one email. Throws a readable Error when SMTP isn't set up or the server refuses. */
-export async function sendMail(opts: { to: string | string[]; subject: string; text: string; html?: string }) {
+export async function sendMail(opts: { to: string | string[]; subject: string; text: string; html?: string; replyTo?: string }) {
   const c = getSmtpConfig();
   if (!c.host || !c.from) throw new Error("Email isn't set up yet. An admin can add SMTP details in Settings → Email.");
   const transport = nodemailer.createTransport({
@@ -36,7 +36,7 @@ export async function sendMail(opts: { to: string | string[]; subject: string; t
     connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 15000,
   });
   try {
-    await transport.sendMail({ from: c.from, to: opts.to, subject: opts.subject, text: opts.text, html: opts.html });
+    await transport.sendMail({ from: c.from, to: opts.to, subject: opts.subject, text: opts.text, html: opts.html, ...(opts.replyTo ? { replyTo: opts.replyTo } : {}) });
   } finally {
     transport.close();
   }

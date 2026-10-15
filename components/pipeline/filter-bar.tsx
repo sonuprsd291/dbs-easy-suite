@@ -1,6 +1,7 @@
 "use client";
 
-import { Plus, X } from "lucide-react";
+import { useState } from "react";
+import { ListFilter, Plus, X } from "lucide-react";
 import { ConditionRow, newCond } from "@/components/ui/condition-row";
 import { useCustomFields } from "@/components/custom-fields/custom-field-input";
 import { fieldDefs, matchAll, type Cond, type FieldDef } from "@/lib/lead-fields";
@@ -64,8 +65,51 @@ export function FilterBar({ filters, onChange, showSort }: { filters: Filters; o
     { value: "none", label: "Unassigned" },
     ...team.filter((t) => t.id !== user?.id).map((t) => ({ value: t.id, label: t.name })),
   ];
+  const [open, setOpen] = useState(false);
+  const activeCount = (filters.owner !== "all" ? 1 : 0) + (filters.source !== "all" ? 1 : 0) + (filters.period !== "all" ? 1 : 0) + filters.conds.length;
+  const clear = () => onChange({ ...DEFAULT_FILTERS, sort: filters.sort });
   return (
-    <div className="border-b bg-card/60 px-3 md:px-6 py-2 shrink-0 space-y-2">
+    <>
+    {/* Phone: one compact row, full controls open in a bottom sheet */}
+    <div className="md:hidden border-b bg-card/60 px-3 py-2 shrink-0 flex items-center gap-2">
+      <button onClick={() => setOpen(true)} className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-md border text-sm font-medium ${activeCount ? "border-indigo-500 text-indigo-600 dark:text-indigo-400 bg-indigo-500/10" : "hover:bg-muted"}`}>
+        <ListFilter className="w-4 h-4" /> Filters
+        {activeCount > 0 && <span className="min-w-5 h-5 px-1 rounded-full bg-indigo-600 text-white text-xs flex items-center justify-center">{activeCount}</span>}
+      </button>
+      {showSort && <div className="flex-1 min-w-0"><Dropdown aria-label="Sort" value={filters.sort} onChange={(v) => set({ sort: v as SortKey })} options={SORTS} menuWidth="content" /></div>}
+      {activeCount > 0 && <button onClick={clear} aria-label="Clear filters" className="p-2 rounded-md text-muted-foreground hover:bg-muted"><X className="w-4 h-4" /></button>}
+    </div>
+    {open && (
+      <div className="md:hidden fixed inset-0 z-50 flex items-end" role="dialog" aria-modal="true" aria-label="Filters">
+        <div className="absolute inset-0 bg-black/50" onClick={() => setOpen(false)} />
+        <div className="sheet-up relative w-full max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t bg-popover text-popover-foreground shadow-2xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-semibold">Filters</h2>
+            <button onClick={() => setOpen(false)} aria-label="Close" className="p-1.5 rounded hover:bg-muted"><X className="w-4 h-4" /></button>
+          </div>
+          {([["Owner", "owner", owners], ["Source", "source", SOURCES], ["Added", "period", PERIODS]] as const).map(([label, key, opts]) => (
+            <div key={key} className="space-y-1.5">
+              <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{label}</div>
+              <Dropdown aria-label={label} value={filters[key]} onChange={(v) => set({ [key]: v })} options={opts} menuWidth="content" />
+            </div>
+          ))}
+          <div className="space-y-2">
+            <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Custom conditions</div>
+            {filters.conds.map((c, i) => (
+              <ConditionRow key={i} defs={defs} cond={c} onChange={(nc) => setCond(i, nc)} onRemove={() => set({ conds: filters.conds.filter((_, xi) => xi !== i) })} />
+            ))}
+            <button onClick={() => set({ conds: [...filters.conds, newCond(defs, "utmCampaign")] })} className="inline-flex items-center gap-1.5 text-sm px-3 h-9 rounded-md border hover:bg-muted">
+              <Plus className="w-4 h-4" /> Add condition
+            </button>
+          </div>
+          <div className="flex gap-2 pt-1">
+            <button onClick={clear} disabled={!activeCount} className="flex-1 h-10 rounded-md border text-sm font-medium disabled:opacity-40">Clear all</button>
+            <button onClick={() => setOpen(false)} className="flex-1 h-10 rounded-md bg-indigo-600 text-white text-sm font-medium">Done</button>
+          </div>
+        </div>
+      </div>
+    )}
+    <div className="hidden md:block border-b bg-card/60 px-6 py-2 shrink-0 space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <div className="w-36"><Dropdown size="sm" aria-label="Owner" value={filters.owner} onChange={(v) => set({ owner: v })} options={owners} menuWidth="content" /></div>
         <div className="w-36"><Dropdown size="sm" aria-label="Source" value={filters.source} onChange={(v) => set({ source: v })} options={SOURCES} menuWidth="content" /></div>
@@ -86,5 +130,6 @@ export function FilterBar({ filters, onChange, showSort }: { filters: Filters; o
         <ConditionRow key={i} defs={defs} cond={c} onChange={(nc) => setCond(i, nc)} onRemove={() => set({ conds: filters.conds.filter((_, xi) => xi !== i) })} />
       ))}
     </div>
+    </>
   );
 }
