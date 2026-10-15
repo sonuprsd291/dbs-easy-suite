@@ -11,7 +11,7 @@ export async function POST(req: NextRequest) {
   if (typeof body.name !== "string" || !body.name.trim()) {
     return NextResponse.json({ error: "Name is required" }, { status: 400 });
   }
-  const lead = db.lead.create({
+  let lead = db.lead.create({
     name: body.name,
     company: body.company,
     value: body.value ?? 0,
@@ -20,6 +20,12 @@ export async function POST(req: NextRequest) {
     source: body.source ?? "manual",
     stageId: body.stageId ?? db.stage.first()?.id ?? "new",
   });
+  // Custom-field values: keep only fields the business has defined
+  if (body.custom && typeof body.custom === "object" && !Array.isArray(body.custom)) {
+    const allowed = new Set(db.customField.findAll().map((f) => f.key));
+    const values = Object.fromEntries(Object.entries(body.custom as Record<string, unknown>).filter(([k]) => allowed.has(k)));
+    if (Object.keys(values).length) lead = db.lead.setCustom(lead.id, values) ?? lead;
+  }
   fireConversions(lead).catch((e) => console.warn("[conversions]", e));
   sendPushToAll({ title: "New Lead", body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}`, url: "/" }).catch(() => {});
   return NextResponse.json(lead, { status: 201 });

@@ -1,21 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-
-type Field = { id: string; key: string; label: string; type: string; options: string[] };
-
-let cache: Promise<Field[]> | null = null;
-function loadFields(): Promise<Field[]> {
-  if (!cache) cache = fetch("/api/custom-fields").then((r) => (r.ok ? r.json() : [])).catch(() => []);
-  return cache;
-}
+import { CustomFieldInput, useCustomFields, type CustomFieldDef as Field } from "@/components/custom-fields/custom-field-input";
 
 function parse(json: unknown): Record<string, string> {
   if (typeof json !== "string" || !json) return {};
   try { return JSON.parse(json) ?? {}; } catch { return {}; }
 }
-
-const input = "w-full px-2.5 py-1.5 rounded-md border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500";
 
 /** Shows and edits a lead's custom-field values. */
 export function LeadCustomFields({
@@ -25,13 +16,12 @@ export function LeadCustomFields({
   lead: { id: string; custom?: string | null };
   onSaved: (updated: Record<string, unknown>) => void;
 }) {
-  const [fields, setFields] = useState<Field[]>([]);
+  const fields = useCustomFields();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const values = parse(lead.custom);
 
-  useEffect(() => { loadFields().then(setFields); }, []);
   useEffect(() => { setEditing(false); }, [lead.id]);
 
   if (fields.length === 0) return null;
@@ -88,21 +78,7 @@ export function LeadCustomFields({
             return (
               <label key={f.key} className="block space-y-1">
                 <span className="text-xs text-muted-foreground">{f.label}</span>
-                {f.type === "long_text" ? (
-                  <textarea className={input} rows={3} value={v} onChange={(e) => set(e.target.value)} />
-                ) : f.type === "select" ? (
-                  <select className={input} value={v} onChange={(e) => set(e.target.value)}>
-                    <option value="">—</option>
-                    {[...new Set([...f.options, ...(v && !f.options.includes(v) ? [v] : [])])].map((o) => <option key={o} value={o}>{o}</option>)}
-                  </select>
-                ) : (
-                  <input
-                    className={input}
-                    type={f.type === "number" ? "number" : f.type === "date" ? "date" : f.type === "url" ? "url" : "text"}
-                    value={v}
-                    onChange={(e) => set(e.target.value)}
-                  />
-                )}
+                <CustomFieldInput field={f} value={v} onChange={set} />
               </label>
             );
           })}

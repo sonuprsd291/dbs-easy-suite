@@ -9,6 +9,14 @@ export default function LeadFormPage() {
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [error, setError] = useState("");
   const utmRef = useRef<Record<string, string>>({});
+  const [fields, setFields] = useState<{ key: string; label: string; type: string; options: string[] }[]>([]);
+
+  useEffect(() => {
+    fetch("/api/form/fields", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((f) => Array.isArray(f) && setFields(f))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     // Every URL param is passed through; the server maps utm_*, gclid, fbclid, fbc, fbp, etc.
@@ -34,6 +42,7 @@ export default function LeadFormPage() {
       company: fd.get("company") as string,
       message: fd.get("notes") as string,
       form_name: utm.form_name || "CRM hosted form",
+      custom: Object.fromEntries(fields.map((f) => [f.key, String(fd.get(`cf_${f.key}`) ?? "")])),
       _hp: fd.get("website") as string, // honeypot
     };
 
@@ -101,6 +110,23 @@ export default function LeadFormPage() {
                   style={inputStyle}
                 />
               </div>
+
+              {fields.map((f) => (
+                <div key={f.key} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <label style={{ fontSize: 13, fontWeight: 600, color: "#374151" }}>{f.label}</label>
+                  {f.type === "long_text" ? (
+                    <textarea name={`cf_${f.key}`} rows={3} style={inputStyle} />
+                  ) : f.type === "select" ? (
+                    <select name={`cf_${f.key}`} defaultValue="" style={inputStyle}>
+                      <option value="">Select…</option>
+                      {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
+                    </select>
+                  ) : (
+                    <input name={`cf_${f.key}`} style={inputStyle}
+                      type={f.type === "number" ? "number" : f.type === "date" ? "date" : f.type === "url" ? "url" : "text"} />
+                  )}
+                </div>
+              ))}
 
               {/* Honeypot: hidden from people, bots fill it in */}
               <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true"

@@ -14,6 +14,7 @@ import { useCurrentUser } from "@/components/auth/use-current-user";
 import { LeadTracking } from "./lead-tracking";
 import { LeadCustomFields } from "./lead-custom-fields";
 import { StageDialog } from "./stage-dialog";
+import { CustomFieldInput, useCustomFields } from "@/components/custom-fields/custom-field-input";
 
 export type Lead = {
   id: string;
@@ -52,6 +53,8 @@ export function PipelineBoard() {
   const [form, setForm] = useState(EMPTY_FORM);
   const { isAdmin } = useCurrentUser();
   const [view, setView] = useState<"board" | "list">("board");
+  const [customValues, setCustomValues] = useState<Record<string, string>>({});
+  const customFields = useCustomFields(showAddLead);
   // undefined = closed, null = adding a new stage, Stage = editing it
   const [stageDialog, setStageDialog] = useState<Stage | null | undefined>(undefined);
 
@@ -127,6 +130,7 @@ export function PipelineBoard() {
 
   function openAddLead(stageId?: string) {
     setForm({ ...EMPTY_FORM, stageId: stageId ?? stages[0]?.id ?? "" });
+    setCustomValues({});
     setShowAddLead(true);
   }
 
@@ -248,7 +252,7 @@ export function PipelineBoard() {
       await fetch("/api/leads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, value: parseFloat(form.value) || 0 }),
+        body: JSON.stringify({ ...form, value: parseFloat(form.value) || 0, custom: customValues }),
       });
       setShowAddLead(false);
       setForm(EMPTY_FORM);
@@ -565,7 +569,7 @@ export function PipelineBoard() {
       {/* Add Lead Modal */}
       {showAddLead && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setShowAddLead(false)}>
-          <div className="bg-card rounded-xl shadow-xl w-full max-w-md p-6 mx-4" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-card rounded-xl shadow-xl w-full max-w-md p-6 mx-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-5">
               <h2 className="text-base font-semibold">Add New Lead</h2>
               <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setShowAddLead(false)}>
@@ -623,6 +627,17 @@ export function PipelineBoard() {
                     ))}
                   </select>
                 </div>
+                {customFields.map((f) => (
+                  <div key={f.key} className={`space-y-1.5 ${f.type === "long_text" ? "col-span-2" : ""}`}>
+                    <Label>{f.label}</Label>
+                    <CustomFieldInput
+                      field={f}
+                      value={customValues[f.key] ?? ""}
+                      onChange={(v) => setCustomValues((c) => ({ ...c, [f.key]: v }))}
+                      className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                    />
+                  </div>
+                ))}
               </div>
 
               <div className="flex gap-2 pt-1">

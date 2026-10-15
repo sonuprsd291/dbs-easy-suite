@@ -136,6 +136,8 @@ Each stage has a type that drives ad conversions, so renaming never breaks track
 
 New leads from forms and the API land in the first stage.
 
+Custom fields (Settings → Custom fields) appear automatically in the **Add Lead** popup, the lead details editor, the hosted `/form` page, and the WordPress plugin mapping (after Sync).
+
 ## Users & Roles
 
 The CRM is password-protected. Every page and API requires sign-in, except the public lead form (`/form`, `/api/form`) and the WhatsApp webhook.
