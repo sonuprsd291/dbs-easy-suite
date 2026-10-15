@@ -167,6 +167,7 @@ function migrate(d: Database.Database) {
   for (const c of ["notes", "utmSource", "utmMedium", "utmCampaign", "utmContent", "utmTerm", "fbclid", "gclid", ...LEAD_TRACKING_COLUMNS]) {
     if (!leadCols.includes(c)) d.exec(`ALTER TABLE Lead ADD COLUMN ${c} TEXT`);
   }
+  if (!leadCols.includes("assignedTo")) d.exec("ALTER TABLE Lead ADD COLUMN assignedTo TEXT");
   if (!cols("Message").includes("mediaUrl")) d.exec("ALTER TABLE Message ADD COLUMN mediaUrl TEXT");
   // WhatsApp media (files are stored on disk, see lib/whatsapp.ts)
   const msgCols = cols("Message");
@@ -229,6 +230,8 @@ export interface Lead {
   utmTerm: string | null;
   fbclid: string | null;
   gclid: string | null;
+  /** User id of the teammate who owns this lead (null = unassigned) */
+  assignedTo: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -350,7 +353,7 @@ export const lead = {
   },
 
   create(
-    data: { name: string; value?: number; source?: string; stageId?: string } & Partial<
+    data: { name: string; value?: number; source?: string; stageId?: string; assignedTo?: string | null } & Partial<
       Record<
         | "company" | "phone" | "email" | "notes"
         | "utmSource" | "utmMedium" | "utmCampaign" | "utmContent" | "utmTerm" | "fbclid" | "gclid"
@@ -368,6 +371,7 @@ export const lead = {
       value: data.value ?? 0,
       source: data.source ?? "manual",
       stageId: data.stageId ?? "new",
+      ...(data.assignedTo ? { assignedTo: data.assignedTo } : {}),
       createdAt: now,
       updatedAt: now,
     };
@@ -383,7 +387,7 @@ export const lead = {
 
   update(
     id: string,
-    data: Partial<Pick<Lead, "name" | "company" | "value" | "phone" | "email" | "stageId">>
+    data: Partial<Pick<Lead, "name" | "company" | "value" | "phone" | "email" | "stageId" | "assignedTo">>
   ): FullLead {
     const db = getDb();
     const now = new Date().toISOString();

@@ -4,16 +4,18 @@ import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, MessageSquare, Phone } from "lucide-react";
 import { Dropdown } from "@/components/ui/dropdown";
 import type { Lead, Stage } from "./pipeline-board";
+import { useTeam } from "@/components/auth/use-team";
 import { SOURCE_COLORS, SOURCE_LABELS, formatValue } from "./lead-card";
 
 type Row = Lead & { stageName: string; stageColor: string; stagePos: number; utmCampaign?: string | null };
-type SortKey = "name" | "stage" | "value" | "source" | "campaign" | "createdAt";
+type SortKey = "name" | "stage" | "value" | "source" | "campaign" | "createdAt" | "owner";
 
 const COLUMNS: { key: SortKey | null; label: string; className?: string }[] = [
   { key: "name", label: "Lead" },
   { key: "stage", label: "Stage" },
   { key: "value", label: "Value", className: "text-right" },
   { key: "source", label: "Source" },
+  { key: "owner", label: "Owner" },
   { key: null, label: "Contact" },
   { key: "campaign", label: "Campaign" },
   { key: "createdAt", label: "Added" },
@@ -29,6 +31,8 @@ interface Props {
 export function LeadList({ stages, search, onOpenLead, onMoveLead }: Props) {
   const [stageFilter, setStageFilter] = useState<string>("all");
   const [limit, setLimit] = useState(50);
+  const team = useTeam();
+  const ownerName = (id?: string) => team.find((t) => t.id === id)?.name ?? "";
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "createdAt", dir: -1 });
 
   const rows = useMemo<Row[]>(() => {
@@ -48,12 +52,13 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead }: Props) {
         case "stage": return r.stagePos;
         case "value": return r.value;
         case "source": return r.source;
+        case "owner": return ownerName(r.assignedTo).toLowerCase() || "\uffff";
         case "campaign": return (r.utmCampaign ?? "").toLowerCase();
         case "createdAt": return r.createdAt;
       }
     };
     return filtered.sort((a, b) => (val(a) > val(b) ? 1 : val(a) < val(b) ? -1 : 0) * sort.dir);
-  }, [stages, search, stageFilter, sort]);
+  }, [stages, search, stageFilter, sort, team]);
 
   const counts = useMemo(() => Object.fromEntries(stages.map((s) => [s.id, s.leads.length])), [stages]);
   const total = stages.reduce((n, s) => n + s.leads.length, 0);
@@ -130,6 +135,9 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead }: Props) {
                     <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded-full ${SOURCE_COLORS[r.source] ?? SOURCE_COLORS.manual}`}>
                       {SOURCE_LABELS[r.source] ?? r.source}
                     </span>
+                  </td>
+                  <td className="px-3 py-2.5 text-xs whitespace-nowrap">
+                    {ownerName(r.assignedTo) || <span className="text-amber-600 dark:text-amber-400">Unassigned</span>}
                   </td>
                   <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
                     <div className="flex items-center gap-2 min-w-0">

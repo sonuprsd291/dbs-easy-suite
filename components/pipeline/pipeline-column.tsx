@@ -11,6 +11,8 @@ import { LeadCard } from "./lead-card";
 interface Props {
   stage: Stage;
   search: string;
+  /** Board-wide sort; the column menu can override it */
+  sort?: SortKey;
   onOpenLead: (lead: Lead) => void;
   onAddLead: () => void;
   isAdmin?: boolean;
@@ -39,10 +41,12 @@ function sortLeads(leads: Lead[], key: SortKey): Lead[] {
   }
 }
 
-export function PipelineColumn({ stage, search, onOpenLead, onAddLead, isAdmin, isFirst, isLast, onEdit, onMove }: Props) {
+export function PipelineColumn({ stage, search, sort, onOpenLead, onAddLead, isAdmin, isFirst, isLast, onEdit, onMove }: Props) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.id });
   const [menuOpen, setMenuOpen] = useState(false);
-  const [sortBy, setSortBy] = useState<SortKey>("newest");
+  const [localSort, setSortBy] = useState<SortKey | null>(null);
+  const sortBy = localSort ?? sort ?? "newest";
+  useEffect(() => setSortBy(null), [sort]);
   const menuRef = useRef<HTMLDivElement>(null);
 
   // Close the menu on outside click or Escape

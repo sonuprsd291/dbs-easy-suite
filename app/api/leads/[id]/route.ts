@@ -19,6 +19,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const body = await req.json();
   const before = db.lead.findById(id);
   if (!before) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+  // assignedTo: a user id, or null/"" to unassign
+  let assignee: string | null = null;
+  if (body.assignedTo) {
+    const u = db.user.findById(String(body.assignedTo));
+    if (!u || !u.active) return NextResponse.json({ error: "That teammate isn't available" }, { status: 400 });
+    assignee = u.id;
+  }
   const lead = db.lead.update(id, {
     ...(body.stageId !== undefined && { stageId: body.stageId }),
     ...(body.name !== undefined && { name: body.name }),
@@ -26,12 +33,18 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     ...(body.value !== undefined && { value: body.value }),
     ...(body.phone !== undefined && { phone: body.phone }),
     ...(body.email !== undefined && { email: body.email }),
+    ...(body.assignedTo !== undefined && { assignedTo: assignee }),
   });
   // Custom field values: { custom: { key: value } } — only keys defined in Settings
   if (body.custom && typeof body.custom === "object") {
     const allowed = new Set(db.customField.findAll().map((f) => f.key));
     const values = Object.fromEntries(Object.entries(body.custom as Record<string, unknown>).filter(([k]) => allowed.has(k)));
     if (Object.keys(values).length) db.lead.setCustom(id, values);
+  }
+
+  if (body.assignedTo !== undefined && lead.assignedTo !== before.assignedTo) {
+    const who = assignee ? db.user.findById(assignee)?.name ?? "teammate" : null;
+    db.leadNote.add(id, auth.user.id, who ? (assignee === auth.user.id ? "Took this lead" : `Assigned to ${who}`) : "Unassigned", "system");
   }
 
   // Stage moved → send Qualified / Converted to Meta + Google (in the background)

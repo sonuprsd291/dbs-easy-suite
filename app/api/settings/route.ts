@@ -3,7 +3,7 @@ import db from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 
 // Only these keys can be written from the UI
-const ALLOWED_PREFIXES = ["brand.", "wa.", "meta.", "google.", "vapid.", "smtp."];
+const ALLOWED_PREFIXES = ["brand.", "wa.", "meta.", "google.", "vapid.", "smtp.", "assign."];
 
 // Never returned in plain text (masked in GET)
 const SENSITIVE_KEYS = new Set([

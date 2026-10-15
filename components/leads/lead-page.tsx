@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, IndianRupee, Loader2, Mail, MessageSquare, Pencil, Phone, Building2, Trash2 } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Dropdown } from "@/components/ui/dropdown";
+import { useTeam } from "@/components/auth/use-team";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,7 +23,7 @@ import { ChatPanel } from "@/components/inbox/chat-panel";
 type FullLead = Record<string, unknown> & {
   id: string; name: string; company: string | null; phone: string | null; email: string | null;
   value: number; source: "meta" | "google" | "whatsapp" | "form" | "manual"; stageId: string; createdAt: string;
-  custom?: string | null; notes?: string | null;
+  custom?: string | null; notes?: string | null; assignedTo?: string | null;
 };
 type StageRow = { id: string; name: string; color: string };
 type Tab = "activity" | "whatsapp" | "tasks" | "files";
@@ -80,6 +81,13 @@ export function LeadPage({ id }: { id: string }) {
     const updated = await r.json();
     setLead(updated);
     return updated;
+  }
+
+  const team = useTeam();
+  async function changeOwner(v: string) {
+    if (!lead || (v || null) === (lead.assignedTo ?? null)) return;
+    setError("");
+    try { await patch({ assignedTo: v || null }); setActivityKey((k) => k + 1); } catch (e) { setError(e instanceof Error ? e.message : "Could not assign"); }
   }
 
   async function changeStage(stageId: string) {
@@ -157,7 +165,11 @@ export function LeadPage({ id }: { id: string }) {
             <span>Added {new Date(lead.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}</span>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="w-44">
+            <Dropdown aria-label="Owner" value={lead.assignedTo ?? ""} onChange={changeOwner} placeholder="Unassigned"
+              options={[{ value: "", label: "Unassigned" }, ...team.map((t) => ({ value: t.id, label: t.name }))]} />
+          </div>
           <div className="w-44">
             <Dropdown aria-label="Stage" value={lead.stageId} onChange={changeStage}
               options={stages.map((st) => ({ value: st.id, label: st.name, color: st.color }))} />

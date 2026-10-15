@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { autoAssign } from "./assign";
 import db, { UPLOAD_DIR, type Conversation, type FullLead } from "./db";
 import { getWAConfig, META_GRAPH_VERSION } from "./config";
 
@@ -86,7 +87,7 @@ export function ensureLeadForConversation(
   const stage = db.stage.first();
   if (!stage) return null;
   const ref = opts.referral;
-  const lead = db.lead.create({
+  const lead = autoAssign(db.lead.create({
     name: (opts.name ?? "").trim() || `+${conv.phone.replace(/\D/g, "")}`,
     phone: `+${conv.phone.replace(/\D/g, "")}`,
     source: "whatsapp",
@@ -97,7 +98,7 @@ export function ensureLeadForConversation(
       landingPage: ref.source_url ?? null,
       extra: JSON.stringify({ ctwa_clid: ref.ctwa_clid, ad_id: ref.source_id, ad_headline: ref.headline }),
     } : {}),
-  });
+  }));
   db.conversation.linkLead(conv.id, lead.id);
   db.leadNote.add(lead.id, null, ref?.headline ? `Started a WhatsApp chat from the ad “${ref.headline}”` : "Started a WhatsApp chat", "system");
   return { lead, created: true };

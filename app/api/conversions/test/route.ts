@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
     id: `test-${Date.now()}`, name: "Test Lead", company: "Test Co", value: 1000,
     phone: "+919000000000", email: "test@example.com", source: "test", stageId: "new", notes: null,
     utmSource: "test", utmMedium: "cpc", utmCampaign: "crm-test", utmContent: null, utmTerm: null,
-    fbclid: null, gclid: process.env.GOOGLE_TEST_GCLID ?? null, createdAt: now, updatedAt: now,
+    fbclid: null, gclid: process.env.GOOGLE_TEST_GCLID ?? null, assignedTo: null, createdAt: now, updatedAt: now,
   };
 
   const meta = getMetaConfig().testEventCode

@@ -6,6 +6,7 @@ import { Sidebar } from "@/components/layout/sidebar";
 import { refreshPublicConfig } from "@/components/auth/use-public-config";
 import { ConversionTools } from "@/components/settings/conversion-tools";
 import { WebsiteTracking } from "@/components/settings/website-tracking";
+import { LeadAssignment } from "@/components/settings/lead-assignment";
 import { CustomFieldsManager } from "@/components/settings/custom-fields";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -18,6 +19,20 @@ interface FieldDef {
   type?: "text" | "color" | "email" | "url";
   hint?: string;
 }
+
+type TabId = "general" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking";
+
+const TABS: { id: TabId; label: string }[] = [
+  { id: "general", label: "General" },
+  { id: "assignment", label: "Lead assignment" },
+  { id: "meta", label: "Meta Ads" },
+  { id: "google", label: "Google Ads" },
+  { id: "whatsapp", label: "WhatsApp" },
+  { id: "notifications", label: "Notifications" },
+  { id: "tracking", label: "Website & tracking" },
+];
+
+const TAB_OF: Record<string, TabId> = { brand: "general", whatsapp: "whatsapp", meta: "meta", google: "google", email: "notifications", push: "notifications" };
 
 interface SectionDef {
   id: string;
@@ -109,6 +124,16 @@ export default function SettingsPage() {
   const [saved, setSaved] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<TabId>("general");
+
+  useEffect(() => {
+    const h = window.location.hash.slice(1) as TabId;
+    if (TABS.some((t) => t.id === h)) setTab(h);
+  }, []);
+  function pickTab(t: TabId) {
+    setTab(t);
+    history.replaceState(null, "", `#${t}`);
+  }
 
   const load = useCallback(async () => {
     try {
@@ -158,14 +183,24 @@ export default function SettingsPage() {
   const content = loading ? (
     <FormSkeleton blocks={3} />
   ) : (
-    <div className="page flex-1 overflow-y-auto p-6 md:p-8 max-w-2xl mx-auto w-full">
+    <div className="page flex-1 overflow-y-auto p-6 md:p-8 max-w-3xl mx-auto w-full">
       <h1 className="text-2xl font-bold mb-1">Settings</h1>
       <p className="text-muted-foreground text-sm mb-8">
         Configure integrations and branding. Values saved here override environment variables.
       </p>
 
-      <div className="space-y-8">
-        {SECTIONS.map((section) => (
+      <div role="tablist" aria-label="Settings" className="flex gap-1 overflow-x-auto -mx-1 px-1 pb-2 mb-6 border-b">
+        {TABS.map((t) => (
+          <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => pickTab(t.id)}
+            className={`px-3 py-1.5 rounded-lg text-sm whitespace-nowrap transition-colors ${tab === t.id ? "bg-foreground text-background font-medium" : "text-muted-foreground hover:text-foreground hover:bg-muted"}`}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      <div key={tab} className="space-y-8 fade-in-fast">
+        {tab === "assignment" && <LeadAssignment />}
+        {SECTIONS.filter((s) => TAB_OF[s.id] === tab).map((section) => (
           <div key={section.id} className="rounded-xl border bg-card p-6 space-y-5">
             <div>
               <h2 className="text-base font-semibold">{section.title}</h2>
@@ -200,9 +235,8 @@ export default function SettingsPage() {
             </div>
           </div>
         ))}
-        <CustomFieldsManager />
-        <WebsiteTracking />
-        <ConversionTools />
+        {tab === "general" && <CustomFieldsManager />}
+        {tab === "tracking" && (<><WebsiteTracking /><ConversionTools /></>)}
       </div>
     </div>
   );

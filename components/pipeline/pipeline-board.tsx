@@ -1,7 +1,7 @@
 "use client";
 
 import { BoardSkeleton, TableSkeleton } from "@/components/ui/skeletons";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, KeyboardSensor, MouseSensor, TouchSensor, pointerWithin, rectIntersection, useSensor, useSensors } from "@dnd-kit/core";
 import { Plus, Search, Bell, X, Loader2, Phone, Columns3, List } from "lucide-react";
@@ -14,6 +14,7 @@ import { LeadCardView } from "./lead-card";
 import { LeadList } from "./lead-list";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { Dropdown } from "@/components/ui/dropdown";
+import { FilterBar, DEFAULT_FILTERS, matchesFilters, type Filters } from "./filter-bar";
 import { StageDialog } from "./stage-dialog";
 import { CustomFieldInput, useCustomFields } from "@/components/custom-fields/custom-field-input";
 
@@ -28,6 +29,7 @@ export type Lead = {
   stageId: string;
   createdAt: string;
   avatar?: string;
+  assignedTo?: string;
 };
 
 export type Stage = {
@@ -49,7 +51,8 @@ export function PipelineBoard() {
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const router = useRouter();
-  const { isAdmin } = useCurrentUser();
+  const { isAdmin, user: me } = useCurrentUser();
+  const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [view, setView] = useState<"board" | "list">("board");
   const [customValues, setCustomValues] = useState<Record<string, string>>({});
   const customFields = useCustomFields(showAddLead);
@@ -76,6 +79,13 @@ export function PipelineBoard() {
   useEffect(() => {
     try { if (localStorage.getItem("crm-pipeline-view") === "list") setView("list"); } catch {}
   }, []);
+  useEffect(() => {
+    try { const raw = localStorage.getItem("crm-pipeline-filters"); if (raw) setFilters({ ...DEFAULT_FILTERS, ...JSON.parse(raw) }); } catch {}
+  }, []);
+  function changeFilters(f: Filters) {
+    setFilters(f);
+    try { localStorage.setItem("crm-pipeline-filters", JSON.stringify(f)); } catch {}
+  }
   function changeView(v: "board" | "list") {
     setView(v);
     try { localStorage.setItem("crm-pipeline-view", v); } catch {}
@@ -123,8 +133,12 @@ export function PipelineBoard() {
   );
 
   const activeLead = activeId ? stages.flatMap((s) => s.leads).find((l) => l.id === activeId) : null;
-  const totalValue = stages.filter((s) => s.type !== "lost").flatMap((s) => s.leads).reduce((sum, l) => sum + l.value, 0);
-  const totalLeads = stages.flatMap((s) => s.leads).length;
+  const visibleStages = useMemo(
+    () => stages.map((s) => ({ ...s, leads: s.leads.filter((l) => matchesFilters(l, filters, me?.id)) })),
+    [stages, filters, me?.id]
+  );
+  const totalValue = visibleStages.filter((s) => s.type !== "lost").flatMap((s) => s.leads).reduce((sum, l) => sum + l.value, 0);
+  const totalLeads = visibleStages.flatMap((s) => s.leads).length;
 
   function openAddLead(stageId?: string) {
     setForm({ ...EMPTY_FORM, stageId: stageId ?? stages[0]?.id ?? "" });
@@ -253,12 +267,14 @@ export function PipelineBoard() {
           </div>
         </header>
 
+        <FilterBar filters={filters} onChange={changeFilters} showSort={view === "board"} />
+
         {/* Kanban */}
         <div className="flex-1 overflow-x-auto p-3 md:p-4">
           {loading ? (
             view === "list" ? <TableSkeleton /> : <BoardSkeleton />
           ) : view === "list" ? (
-            <LeadList stages={stages} search={search} onOpenLead={openDetail} onMoveLead={moveLead} />
+            <LeadList stages={visibleStages} search={search} onOpenLead={openDetail} onMoveLead={moveLead} />
           ) : (
             <DndContext
               sensors={sensors}
@@ -272,11 +288,12 @@ export function PipelineBoard() {
               onDragCancel={() => setActiveId(null)}
             >
               <div className="flex gap-3 h-full min-w-max">
-                {stages.map((stage) => (
+                {visibleStages.map((stage) => (
                   <PipelineColumn
                     key={stage.id}
                     stage={stage}
                     search={search}
+                    sort={filters.sort}
                     onOpenLead={openDetail}
                     onAddLead={() => openAddLead(stage.id)}
                     isAdmin={isAdmin}

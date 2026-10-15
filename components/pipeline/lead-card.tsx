@@ -5,6 +5,7 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Phone, MessageSquare, GripVertical } from "lucide-react";
 import { Lead } from "./pipeline-board";
+import { useTeam, initials } from "@/components/auth/use-team";
 
 export const SOURCE_COLORS: Record<Lead["source"], string> = {
   meta: "bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300",
@@ -38,6 +39,7 @@ const noDrag = {
 /** Pure card UI (no drag hooks) — used for the drag preview too. */
 export function LeadCardView({ lead, lifted }: { lead: Lead; lifted?: boolean }) {
   const digits = (lead.phone || "").replace(/\D/g, "");
+  const owner = useTeam().find((t) => t.id === lead.assignedTo);
   return (
     <div
       className={`bg-card rounded-lg border p-3 select-none fade-in-fast transition-shadow ${
@@ -76,9 +78,16 @@ export function LeadCardView({ lead, lifted }: { lead: Lead; lifted?: boolean })
             )}
           </div>
 
-          <p className="text-[10px] text-muted-foreground mt-1">
-            Added {new Date(lead.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
-          </p>
+          <div className="flex items-center justify-between mt-1">
+            <p className="text-[10px] text-muted-foreground">
+              Added {new Date(lead.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+            </p>
+            {owner ? (
+              <span title={`Owner: ${owner.name}`} className="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-700 text-[9px] font-semibold flex items-center justify-center">{initials(owner.name)}</span>
+            ) : (
+              <span className="text-[10px] text-amber-600 dark:text-amber-400">Unassigned</span>
+            )}
+          </div>
         </div>
       </div>
     </div>

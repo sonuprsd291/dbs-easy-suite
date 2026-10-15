@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { fireConversions } from "@/lib/conversions";
 import { sendPushToAll } from "@/lib/push";
 import { emailTeam } from "@/lib/notify";
+import { autoAssign } from "@/lib/assign";
 
 export async function POST(req: NextRequest) {
   const auth = requireUser(req);
@@ -20,7 +21,9 @@ export async function POST(req: NextRequest) {
     email: body.email,
     source: body.source ?? "manual",
     stageId: body.stageId ?? db.stage.first()?.id ?? "new",
+    assignedTo: typeof body.assignedTo === "string" && db.user.findById(body.assignedTo)?.active ? body.assignedTo : null,
   });
+  lead = autoAssign(lead, auth.user.id);
   // Custom-field values: keep only fields the business has defined
   if (body.custom && typeof body.custom === "object" && !Array.isArray(body.custom)) {
     const allowed = new Set(db.customField.findAll().map((f) => f.key));
