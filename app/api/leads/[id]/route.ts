@@ -3,6 +3,15 @@ import db from "@/lib/db";
 import { requireAdmin, requireUser } from "@/lib/auth";
 import { fireStageConversions } from "@/lib/conversions";
 
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const auth = requireUser(req);
+  if ("error" in auth) return auth.error;
+  const { id } = await params;
+  const lead = db.lead.findById(id);
+  if (!lead) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+  return NextResponse.json(lead);
+}
+
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = requireUser(req);
   if ("error" in auth) return auth.error;
@@ -27,6 +36,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   // Stage moved → send Qualified / Converted to Meta + Google (in the background)
   if (lead.stageId !== before.stageId) {
+    const from = db.stage.findById(before.stageId)?.name ?? before.stageId;
+    const to = db.stage.findById(lead.stageId)?.name ?? lead.stageId;
+    db.leadNote.add(id, auth.user.id, `Moved from ${from} to ${to}`, "system");
     fireStageConversions(lead).catch((e) => console.warn("[conversions]", e));
   }
   return NextResponse.json(db.lead.findById(id) ?? lead);

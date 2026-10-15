@@ -4,6 +4,8 @@ import fs from "fs";
 import { createId } from "@paralleldrive/cuid2";
 
 const DB_PATH = process.env.DB_PATH || path.join(process.cwd(), "prisma", "dev.db");
+/** Uploaded lead files live beside the database (in Docker: the /data volume). */
+export const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(path.dirname(DB_PATH), "uploads");
 
 let _db: Database.Database | null = null;
 
@@ -96,6 +98,37 @@ const SCHEMA = `
     createdAt TEXT NOT NULL DEFAULT (datetime('now')),
     updatedAt TEXT NOT NULL DEFAULT (datetime('now'))
   );
+  CREATE TABLE IF NOT EXISTS LeadNote (
+    id TEXT PRIMARY KEY,
+    leadId TEXT NOT NULL REFERENCES Lead(id) ON DELETE CASCADE,
+    userId TEXT,
+    kind TEXT NOT NULL DEFAULT 'comment',
+    body TEXT NOT NULL,
+    createdAt TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_note_lead ON LeadNote(leadId, createdAt);
+  CREATE TABLE IF NOT EXISTS LeadAttachment (
+    id TEXT PRIMARY KEY,
+    leadId TEXT NOT NULL REFERENCES Lead(id) ON DELETE CASCADE,
+    userId TEXT,
+    filename TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    createdAt TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_att_lead ON LeadAttachment(leadId);
+  CREATE TABLE IF NOT EXISTS Task (
+    id TEXT PRIMARY KEY,
+    leadId TEXT REFERENCES Lead(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    dueAt TEXT,
+    done INTEGER NOT NULL DEFAULT 0,
+    assigneeId TEXT,
+    createdBy TEXT,
+    createdAt TEXT NOT NULL DEFAULT (datetime('now')),
+    completedAt TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_task_lead ON Task(leadId);
 `;
 
 /** Attribution + customer-match columns added to Lead (all nullable TEXT). */
@@ -369,6 +402,8 @@ export const lead = {
 
   delete(id: string) {
     const db = getDb();
+    const files = db.prepare("SELECT id FROM LeadAttachment WHERE leadId = ?").all(id) as { id: string }[];
+    for (const f of files) { try { fs.rmSync(path.join(UPLOAD_DIR, f.id), { force: true }); } catch {} }
     // Unlink WhatsApp conversations first, otherwise the FK blocks the delete
     db.transaction(() => {
       db.prepare("UPDATE Conversation SET leadId = NULL WHERE leadId = ?").run(id);
@@ -790,5 +825,92 @@ export const user = {
   },
 };
 
-export const db = { stage, lead, conversation, message, pushSubscription, settings, user, conversionEvent, customField };
+// --------------- Notes / attachments / tasks ---------------
+
+export interface LeadNote { id: string; leadId: string; userId: string | null; userName: string | null; kind: "comment" | "system"; body: string; createdAt: string }
+export interface LeadAttachment { id: string; leadId: string; userId: string | null; userName: string | null; filename: string; mime: string; size: number; createdAt: string }
+export interface Task {
+  id: string; leadId: string | null; leadName: string | null; title: string; dueAt: string | null; done: number;
+  assigneeId: string | null; assigneeName: string | null; createdBy: string | null; createdAt: string; completedAt: string | null;
+}
+
+export const leadNote = {
+  list(leadId: string): LeadNote[] {
+    return getDb().prepare(
+      `SELECT n.*, u.name AS userName FROM LeadNote n LEFT JOIN User u ON u.id = n.userId
+       WHERE n.leadId = ? ORDER BY n.createdAt DESC, n.rowid DESC`
+    ).all(leadId) as LeadNote[];
+  },
+  findById(id: string) { return (getDb().prepare("SELECT * FROM LeadNote WHERE id = ?").get(id) as LeadNote | undefined) ?? null; },
+  add(leadId: string, userId: string | null, body: string, kind: "comment" | "system" = "comment"): LeadNote {
+    const id = createId();
+    getDb().prepare("INSERT INTO LeadNote (id, leadId, userId, kind, body, createdAt) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(id, leadId, userId, kind, body, new Date().toISOString());
+    return getDb().prepare("SELECT n.*, u.name AS userName FROM LeadNote n LEFT JOIN User u ON u.id = n.userId WHERE n.id = ?").get(id) as LeadNote;
+  },
+  remove(id: string) { getDb().prepare("DELETE FROM LeadNote WHERE id = ?").run(id); },
+};
+
+export const leadAttachment = {
+  list(leadId: string): LeadAttachment[] {
+    return getDb().prepare(
+      `SELECT a.*, u.name AS userName FROM LeadAttachment a LEFT JOIN User u ON u.id = a.userId
+       WHERE a.leadId = ? ORDER BY a.createdAt DESC, a.rowid DESC`
+    ).all(leadId) as LeadAttachment[];
+  },
+  findById(id: string) { return (getDb().prepare("SELECT * FROM LeadAttachment WHERE id = ?").get(id) as LeadAttachment | undefined) ?? null; },
+  /** Saves the row and the file bytes. */
+  add(leadId: string, userId: string | null, filename: string, mime: string, data: Buffer): LeadAttachment {
+    const id = createId();
+    fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+    fs.writeFileSync(path.join(UPLOAD_DIR, id), data);
+    getDb().prepare("INSERT INTO LeadAttachment (id, leadId, userId, filename, mime, size, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(id, leadId, userId, filename, mime, data.length, new Date().toISOString());
+    return getDb().prepare("SELECT a.*, u.name AS userName FROM LeadAttachment a LEFT JOIN User u ON u.id = a.userId WHERE a.id = ?").get(id) as LeadAttachment;
+  },
+  filePath(id: string) { return path.join(UPLOAD_DIR, id); },
+  remove(id: string) {
+    getDb().prepare("DELETE FROM LeadAttachment WHERE id = ?").run(id);
+    try { fs.rmSync(path.join(UPLOAD_DIR, id), { force: true }); } catch {}
+  },
+};
+
+const TASK_SELECT = `SELECT t.*, l.name AS leadName, u.name AS assigneeName FROM Task t
+  LEFT JOIN Lead l ON l.id = t.leadId LEFT JOIN User u ON u.id = t.assigneeId`;
+
+export const task = {
+  list(filter: { leadId?: string; assigneeId?: string; status?: "open" | "done" | "all" } = {}): Task[] {
+    const where: string[] = [];
+    const vals: unknown[] = [];
+    if (filter.leadId) { where.push("t.leadId = ?"); vals.push(filter.leadId); }
+    if (filter.assigneeId) { where.push("t.assigneeId = ?"); vals.push(filter.assigneeId); }
+    if (filter.status === "open") where.push("t.done = 0");
+    if (filter.status === "done") where.push("t.done = 1");
+    // open first, then soonest due (no due date last), then newest
+    return getDb().prepare(
+      `${TASK_SELECT} ${where.length ? "WHERE " + where.join(" AND ") : ""}
+       ORDER BY t.done ASC, t.dueAt IS NULL, t.dueAt ASC, t.createdAt DESC`
+    ).all(...vals) as Task[];
+  },
+  findById(id: string) { return (getDb().prepare(`${TASK_SELECT} WHERE t.id = ?`).get(id) as Task | undefined) ?? null; },
+  create(data: { leadId?: string | null; title: string; dueAt?: string | null; assigneeId?: string | null; createdBy?: string | null }): Task {
+    const id = createId();
+    getDb().prepare("INSERT INTO Task (id, leadId, title, dueAt, assigneeId, createdBy, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(id, data.leadId ?? null, data.title, data.dueAt ?? null, data.assigneeId ?? null, data.createdBy ?? null, new Date().toISOString());
+    return task.findById(id)!;
+  },
+  update(id: string, data: { title?: string; dueAt?: string | null; done?: boolean; assigneeId?: string | null }): Task | null {
+    const sets: string[] = [];
+    const vals: unknown[] = [];
+    if (data.title !== undefined) { sets.push("title = ?"); vals.push(data.title); }
+    if (data.dueAt !== undefined) { sets.push("dueAt = ?"); vals.push(data.dueAt); }
+    if (data.assigneeId !== undefined) { sets.push("assigneeId = ?"); vals.push(data.assigneeId); }
+    if (data.done !== undefined) { sets.push("done = ?", "completedAt = ?"); vals.push(data.done ? 1 : 0, data.done ? new Date().toISOString() : null); }
+    if (sets.length) getDb().prepare(`UPDATE Task SET ${sets.join(", ")} WHERE id = ?`).run(...vals, id);
+    return task.findById(id);
+  },
+  remove(id: string) { getDb().prepare("DELETE FROM Task WHERE id = ?").run(id); },
+};
+
+export const db = { leadNote, leadAttachment, task, stage, lead, conversation, message, pushSubscription, settings, user, conversionEvent, customField };
 export default db;

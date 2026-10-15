@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import db, { STAGE_TYPES, type StageType } from "@/lib/db";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdmin, requireUser } from "@/lib/auth";
+
+export async function GET(req: NextRequest) {
+  const auth = requireUser(req);
+  if ("error" in auth) return auth.error;
+  return NextResponse.json(db.stage.findMany());
+}
 
 export async function POST(req: NextRequest) {
   const auth = requireAdmin(req);

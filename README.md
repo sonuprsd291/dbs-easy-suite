@@ -138,6 +138,16 @@ New leads from forms and the API land in the first stage.
 
 Custom fields (Settings → Custom fields) appear automatically in the **Add Lead** popup, the lead details editor, the hosted `/form` page, and the WordPress plugin mapping (after Sync).
 
+## Lead Page: comments, files & tasks
+
+Clicking a lead opens its own page (`/leads/<id>`) with contact details, custom fields, ad tracking, and three tabs:
+
+- **Activity** — team comments plus automatic stage-change history.
+- **Tasks** — to-dos with due date and assignee. Everyone's open tasks are on the **Tasks** page (overdue → today → upcoming).
+- **Files** — drag-and-drop attachments up to 15 MB each. Files are stored next to the database (`/data/uploads` in Docker, so the `crm-data` volume backs them up too). Only images and PDFs preview in the browser; everything else downloads.
+
+Behind Nginx, allow uploads: `client_max_body_size 20m;`
+
 ## Users & Roles
 
 The CRM is password-protected. Every page and API requires sign-in, except the public lead form (`/form`, `/api/form`) and the WhatsApp webhook.

@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, KeyboardSensor, PointerSensor, TouchSensor, pointerWithin, rectIntersection, useSensor, useSensors } from "@dnd-kit/core";
-import { Plus, Search, Bell, X, Loader2, Phone, Mail, Building2, IndianRupee, Pencil, Trash2, Check, MessageSquare, Columns3, List } from "lucide-react";
+import { Plus, Search, Bell, X, Loader2, Phone, Columns3, List } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,8 +12,6 @@ import { PipelineColumn } from "./pipeline-column";
 import { LeadCardView } from "./lead-card";
 import { LeadList } from "./lead-list";
 import { useCurrentUser } from "@/components/auth/use-current-user";
-import { LeadTracking } from "./lead-tracking";
-import { LeadCustomFields } from "./lead-custom-fields";
 import { StageDialog } from "./stage-dialog";
 import { CustomFieldInput, useCustomFields } from "@/components/custom-fields/custom-field-input";
 
@@ -45,12 +44,9 @@ export function PipelineBoard() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [showAddLead, setShowAddLead] = useState(false);
-  const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
-  const [editMode, setEditMode] = useState(false);
-  const [editForm, setEditForm] = useState<Partial<Lead>>({});
   const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
+  const router = useRouter();
   const { isAdmin } = useCurrentUser();
   const [view, setView] = useState<"board" | "list">("board");
   const [customValues, setCustomValues] = useState<Record<string, string>>({});
@@ -135,72 +131,7 @@ export function PipelineBoard() {
   }
 
   function openDetail(lead: Lead) {
-    setSelectedLead(lead);
-    setEditMode(false);
-  }
-
-  function startEdit() {
-    if (!selectedLead) return;
-    setEditForm({
-      name: selectedLead.name,
-      company: selectedLead.company,
-      phone: selectedLead.phone,
-      email: selectedLead.email,
-      value: selectedLead.value,
-    });
-    setEditMode(true);
-  }
-
-  async function saveEdit() {
-    if (!selectedLead) return;
-    setSaving(true);
-    try {
-      const res = await fetch(`/api/leads/${selectedLead.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: editForm.name,
-          company: editForm.company,
-          phone: editForm.phone,
-          email: editForm.email,
-          value: typeof editForm.value === "string" ? parseFloat(editForm.value) || 0 : editForm.value,
-        }),
-      });
-      const updated = await res.json();
-      setSelectedLead(updated);
-      setStages((prev) =>
-        prev.map((s) => ({
-          ...s,
-          leads: s.leads.map((l) => (l.id === updated.id ? { ...l, ...updated } : l)),
-        }))
-      );
-      setEditMode(false);
-    } catch (e) {
-      console.error("Failed to save lead", e);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function deleteLead() {
-    if (!selectedLead || !confirm(`Delete ${selectedLead.name}?`)) return;
-    setDeleting(true);
-    try {
-      const res = await fetch(`/api/leads/${selectedLead.id}`, { method: "DELETE" });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        alert(data.error || "Could not delete lead");
-        return;
-      }
-      setStages((prev) =>
-        prev.map((s) => ({ ...s, leads: s.leads.filter((l) => l.id !== selectedLead.id) }))
-      );
-      setSelectedLead(null);
-    } catch (e) {
-      console.error("Failed to delete lead", e);
-    } finally {
-      setDeleting(false);
-    }
+    router.push(`/leads/${lead.id}`);
   }
 
   function handleDragStart(event: DragStartEvent) {
@@ -262,28 +193,6 @@ export function PipelineBoard() {
     } finally {
       setSaving(false);
     }
-  }
-
-  async function moveLeadToStage(stageId: string) {
-    if (!selectedLead || stageId === selectedLead.stageId) return;
-    const updated = { ...selectedLead, stageId };
-    setSelectedLead(updated);
-    setStages((prev) =>
-      prev.map((stage) => ({
-        ...stage,
-        leads:
-          stage.id === selectedLead.stageId
-            ? stage.leads.filter((l) => l.id !== selectedLead.id)
-            : stage.id === stageId
-            ? [...stage.leads, updated]
-            : stage.leads,
-      }))
-    );
-    await fetch(`/api/leads/${selectedLead.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ stageId }),
-    });
   }
 
   return (
@@ -396,174 +305,6 @@ export function PipelineBoard() {
 
       {stageDialog !== undefined && (
         <StageDialog stage={stageDialog} stages={stages} onClose={() => setStageDialog(undefined)} onChanged={fetchPipeline} />
-      )}
-
-      {/* Lead Detail Panel */}
-      {selectedLead && (
-        <div className="fixed inset-0 bg-black/40 z-50 flex justify-end" onClick={() => setSelectedLead(null)}>
-          <div className="w-full max-w-sm bg-card h-full shadow-2xl flex flex-col" onClick={(e) => e.stopPropagation()}>
-            {/* Header */}
-            <div className="flex items-center justify-between px-5 py-4 border-b shrink-0">
-              <h2 className="font-semibold text-base">Lead Details</h2>
-              <div className="flex items-center gap-1">
-                {!editMode && (
-                  <>
-                    <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={startEdit}>
-                      <Pencil className="w-3.5 h-3.5" />
-                    </Button>
-                    {isAdmin && (
-                      <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-red-500" onClick={deleteLead} disabled={deleting}>
-                        {deleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-                      </Button>
-                    )}
-                  </>
-                )}
-                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setSelectedLead(null)}>
-                  <X className="w-4 h-4" />
-                </Button>
-              </div>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-5 space-y-5">
-              {/* Avatar + name */}
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-full bg-indigo-100 dark:bg-indigo-900 flex items-center justify-center shrink-0">
-                  <span className="text-indigo-700 dark:text-indigo-300 text-lg font-bold">
-                    {selectedLead.name.charAt(0)}
-                  </span>
-                </div>
-                <div>
-                  <p className="font-semibold text-base">{selectedLead.name}</p>
-                  <p className="text-sm text-muted-foreground">{selectedLead.company}</p>
-                </div>
-              </div>
-
-              {/* Stage + date */}
-              <div className="flex items-center gap-2 flex-wrap">
-                {(() => {
-                  const stage = stages.find((s) => s.id === selectedLead.stageId);
-                  return stage ? (
-                    <span className="text-xs font-medium px-2.5 py-1 rounded-full text-white" style={{ backgroundColor: stage.color }}>
-                      {stage.name}
-                    </span>
-                  ) : null;
-                })()}
-                <span className="text-xs text-muted-foreground">
-                  Added {new Date(selectedLead.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}
-                </span>
-              </div>
-
-              {/* Details — view or edit */}
-              {editMode ? (
-                <div className="space-y-3">
-                  <div className="space-y-1.5">
-                    <Label>Name</Label>
-                    <Input value={editForm.name ?? ""} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>Company</Label>
-                    <Input value={editForm.company ?? ""} onChange={(e) => setEditForm({ ...editForm, company: e.target.value })} />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>Deal Value (₹)</Label>
-                    <Input type="number" value={editForm.value ?? ""} onChange={(e) => setEditForm({ ...editForm, value: e.target.value as unknown as number })} />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>Phone</Label>
-                    <Input value={editForm.phone ?? ""} onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })} />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>Email</Label>
-                    <Input type="email" value={editForm.email ?? ""} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} />
-                  </div>
-                  <div className="flex gap-2 pt-1">
-                    <Button variant="outline" className="flex-1" onClick={() => setEditMode(false)}>Cancel</Button>
-                    <Button className="flex-1 bg-indigo-600 hover:bg-indigo-700 gap-1.5" onClick={saveEdit} disabled={saving}>
-                      {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <><Check className="w-3.5 h-3.5" /> Save</>}
-                    </Button>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <div className="flex items-center gap-3 text-sm">
-                    <IndianRupee className="w-4 h-4 text-muted-foreground shrink-0" />
-                    <span className="font-semibold">₹{selectedLead.value.toLocaleString("en-IN")}</span>
-                  </div>
-                  {selectedLead.phone && (
-                    <div className="flex items-center gap-3 text-sm">
-                      <Phone className="w-4 h-4 text-muted-foreground shrink-0" />
-                      <a href={`tel:${selectedLead.phone}`} className="hover:underline">{selectedLead.phone}</a>
-                    </div>
-                  )}
-                  {selectedLead.email && (
-                    <div className="flex items-center gap-3 text-sm">
-                      <Mail className="w-4 h-4 text-muted-foreground shrink-0" />
-                      <span className="truncate">{selectedLead.email}</span>
-                    </div>
-                  )}
-                  {selectedLead.company && (
-                    <div className="flex items-center gap-3 text-sm">
-                      <Building2 className="w-4 h-4 text-muted-foreground shrink-0" />
-                      <span>{selectedLead.company}</span>
-                    </div>
-                  )}
-
-                  {/* Quick actions */}
-                  <div className="flex gap-2 pt-2">
-                    {selectedLead.phone && (
-                      <a href={`https://wa.me/${selectedLead.phone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer" className="flex-1">
-                        <Button variant="outline" size="sm" className="w-full gap-1.5 text-green-600 border-green-200 hover:bg-green-50 dark:hover:bg-green-950">
-                          <MessageSquare className="w-3.5 h-3.5" />
-                          WhatsApp
-                        </Button>
-                      </a>
-                    )}
-                    {selectedLead.phone && (
-                      <a href={`tel:${selectedLead.phone}`} className="flex-1">
-                        <Button variant="outline" size="sm" className="w-full gap-1.5">
-                          <Phone className="w-3.5 h-3.5" />
-                          Call
-                        </Button>
-                      </a>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {!editMode && (
-                <LeadCustomFields
-                  lead={selectedLead as unknown as { id: string; custom?: string | null }}
-                  onSaved={(u) => {
-                    const updated = u as unknown as Lead;
-                    setSelectedLead(updated);
-                    setStages((prev) => prev.map((s) => ({ ...s, leads: s.leads.map((l) => (l.id === updated.id ? { ...l, ...updated } : l)) })));
-                  }}
-                />
-              )}
-              {!editMode && <LeadTracking lead={selectedLead as unknown as Record<string, unknown>} />}
-
-              {/* Move stage */}
-              {!editMode && (
-                <div className="space-y-2 pt-2 border-t">
-                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Move to stage</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {stages.map((s) => (
-                      <button
-                        key={s.id}
-                        disabled={s.id === selectedLead.stageId}
-                        onClick={() => moveLeadToStage(s.id)}
-                        className="text-xs px-2.5 py-1 rounded-full text-white disabled:opacity-40 disabled:cursor-not-allowed transition-opacity hover:opacity-80"
-                        style={{ backgroundColor: s.color }}
-                      >
-                        {s.name}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
       )}
 
       {/* Add Lead Modal */}

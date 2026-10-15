@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Kanban, MessageSquare, Bell, Settings, Users, LogOut, KeyRound } from "lucide-react";
+import { Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -10,6 +10,7 @@ import { ThemeToggle } from "@/components/theme/theme-toggle";
 
 const NAV = [
   { icon: Kanban, label: "Pipeline", href: "/pipeline", admin: false },
+  { icon: ListChecks, label: "Tasks", href: "/tasks", admin: false },
   { icon: MessageSquare, label: "WhatsApp", href: "/inbox", admin: false },
   { icon: Users, label: "Team", href: "/users", admin: true },
   { icon: Settings, label: "Settings", href: "/settings", admin: true },
@@ -77,7 +78,7 @@ export function Sidebar() {
 
       <nav className="flex-1 p-3 space-y-1">
         {NAV.filter((n) => !n.admin || isAdmin).map(({ icon: Icon, label, href }) => {
-          const active = pathname.startsWith(href);
+          const active = pathname.startsWith(href) || (href === "/pipeline" && pathname.startsWith("/leads"));
           return (
             <Link
               key={label}
