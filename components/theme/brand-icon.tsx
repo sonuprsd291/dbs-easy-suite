@@ -3,22 +3,32 @@
 import { useEffect } from "react";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 
-/** Uses the branding logo (Settings → Branding) as the browser tab icon and home-screen icon. */
+/**
+ * Uses the branding logo (Settings → Branding) as the browser tab icon and home-screen icon.
+ * Never removes <head> nodes: React/Next own some of them, and deleting those breaks navigation
+ * ("Cannot read properties of null (reading 'removeChild')"). We only add our own tags and
+ * change the href of the existing apple-touch-icon.
+ */
 export function BrandIcon() {
   const { logoUrl } = usePublicConfig();
   useEffect(() => {
     if (!logoUrl) return;
-    const set = (rel: string, attrs: Record<string, string> = {}) => {
-      document.head.querySelectorAll(`link[rel="${rel}"]`).forEach((l) => l.remove());
+    const mine: HTMLLinkElement[] = [];
+    for (const rel of ["icon", "shortcut icon"]) {
       const link = document.createElement("link");
       link.rel = rel;
       link.href = logoUrl;
-      Object.entries(attrs).forEach(([k, v]) => link.setAttribute(k, v));
+      link.setAttribute("data-brand-icon", "");
       document.head.appendChild(link);
+      mine.push(link);
+    }
+    const apple = document.head.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
+    const prevApple = apple?.getAttribute("href") ?? null;
+    apple?.setAttribute("href", logoUrl);
+    return () => {
+      mine.forEach((l) => l.parentNode?.removeChild(l));
+      if (apple && prevApple) apple.setAttribute("href", prevApple);
     };
-    set("icon");
-    set("shortcut icon");
-    set("apple-touch-icon");
   }, [logoUrl]);
   return null;
 }
