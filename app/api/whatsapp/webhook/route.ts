@@ -4,7 +4,7 @@ import db from "@/lib/db";
 import { getWAConfig } from "@/lib/config";
 import { downloadMedia, ensureLeadForConversation, type Referral } from "@/lib/whatsapp";
 import { fireConversions } from "@/lib/conversions";
-import { sendPushToAll } from "@/lib/push";
+import { leadAudience, notify } from "@/lib/notifications";
 import { emailTeam } from "@/lib/notify";
 
 // GET – Meta webhook verification challenge
@@ -121,10 +121,10 @@ async function handleInbound(msg: WAMessage, contact?: WAContact) {
   const preview = text || ({ image: "📷 Photo", video: "🎥 Video", audio: "🎤 Voice message", document: "📄 Document", sticker: "Sticker" } as Record<string, string>)[type] || "New message";
   if (result?.created) {
     fireConversions(result.lead).catch((e) => console.warn("[conversions]", e));
-    sendPushToAll({ title: "New WhatsApp lead", body: `${who}: ${preview}`.slice(0, 140), url: `/leads/${result.lead.id}` }).catch(() => {});
+    notify(leadAudience(result.lead), { kind: "lead", title: "New WhatsApp lead", body: `${who}: ${preview}`.slice(0, 140), url: `/leads/${result.lead.id}` });
     emailTeam("lead", { subject: `New WhatsApp lead: ${who}`, lines: [`New WhatsApp lead: ${who}`, `Phone: +${waId}`, `Message: ${preview}`], path: `/leads/${result.lead.id}` });
   } else {
-    sendPushToAll({ title: who, body: preview.slice(0, 140), url: "/inbox" }).catch(() => {});
+    notify(result ? leadAudience(result.lead) : "all", { kind: "message", title: who, body: preview.slice(0, 140), url: "/inbox" });
     emailTeam("message", { subject: `WhatsApp message from ${who}`, lines: [`${who} (+${waId}) wrote:`, preview], path: "/inbox", throttleKey: conv.id });
   }
 

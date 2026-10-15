@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { fireConversions } from "@/lib/conversions";
-import { sendPushToAll } from "@/lib/push";
+import { leadAudience, notify } from "@/lib/notifications";
 import { emailTeam } from "@/lib/notify";
 import { autoAssign } from "@/lib/assign";
 
@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
   }
   lead = autoAssign(lead, auth.user.id);
   fireConversions(lead).catch((e) => console.warn("[conversions]", e));
-  sendPushToAll({ title: "New Lead", body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}`, url: "/" }).catch(() => {});
+  notify(leadAudience(lead), { kind: lead.assignedTo ? "assigned" : "lead", title: lead.assignedTo ? "New lead assigned to you" : "New lead", body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}`, url: `/leads/${lead.id}` }, auth.user.id);
   emailTeam("lead", { subject: `New lead: ${lead.name}`, lines: [`New lead: ${lead.name}`, ...(lead.phone ? [`Phone: ${lead.phone}`] : []), ...(lead.email ? [`Email: ${lead.email}`] : [])], path: `/leads/${lead.id}` });
   return NextResponse.json(lead, { status: 201 });
 }

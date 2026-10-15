@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
 import { Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
@@ -30,6 +31,8 @@ export function Sidebar() {
   const { brandName, brandColor, logoUrl, vapidPublicKey } = usePublicConfig();
   const { user, isAdmin } = useCurrentUser();
   const [menuOpen, setMenuOpen] = useState(false);
+  const notifs = useNotifications();
+  const [bellOpen, setBellOpen] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   useEffect(() => { setPending(null); }, [pathname]);
 
@@ -68,7 +71,7 @@ export function Sidebar() {
 
   return (
     <>
-    <MobileNav pathname={pathname} isAdmin={isAdmin} user={user} brandColor={brandColor} brandName={brandName}
+    <MobileNav notifs={notifs} pathname={pathname} isAdmin={isAdmin} user={user} brandColor={brandColor} brandName={brandName}
       notifState={notifState} enableNotifications={enableNotifications} />
     <aside className="hidden md:flex w-56 shrink-0 bg-background border-r flex-col h-full">
       <div className="p-4 border-b">
@@ -83,8 +86,10 @@ export function Sidebar() {
               <span className="text-white text-xs font-bold">{brandName[0]?.toUpperCase()}</span>
             )}
           </div>
-          <span className="font-semibold text-sm">{brandName}</span>
+          <span className="font-semibold text-sm mr-auto">{brandName}</span>
+          <BellButton unread={notifs.unread} onClick={() => setBellOpen((o) => !o)} />
         </div>
+        {bellOpen && <NotificationPanel {...notifs} onClose={() => setBellOpen(false)} />}
       </div>
 
       <nav className="flex-1 p-3">
@@ -196,13 +201,14 @@ type NotifState = "default" | "granted" | "denied" | "unsupported";
 
 /** Phone navigation: bottom tab bar + a "More" sheet. Hidden from md up, where the sidebar takes over. */
 function MobileNav({
-  pathname, isAdmin, user, brandColor, brandName, notifState, enableNotifications,
+  notifs, pathname, isAdmin, user, brandColor, brandName, notifState, enableNotifications,
 }: {
-  pathname: string; isAdmin: boolean; user: { name?: string; role?: string } | null | undefined;
+  notifs: ReturnType<typeof useNotifications>; pathname: string; isAdmin: boolean; user: { name?: string; role?: string } | null | undefined;
   brandColor: string; brandName: string; notifState: NotifState; enableNotifications: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   useEffect(() => { setOpen(false); setClosing(false); setPending(null); }, [pathname]);
 
@@ -225,6 +231,7 @@ function MobileNav({
 
   return (
     <div className="md:hidden">
+      {bellOpen && <NotificationPanel {...notifs} onClose={() => setBellOpen(false)} />}
       {open && (
         <div className="fixed inset-0 z-40" onClick={closeSheet}>
           <div className={`absolute inset-0 bg-black/40 transition-opacity duration-200 ${closing ? "opacity-0" : "fade-in-fast"}`} />
@@ -242,6 +249,7 @@ function MobileNav({
                 <div className="text-sm font-medium truncate">{user?.name ?? "…"}</div>
                 <div className="text-xs text-muted-foreground capitalize">{user?.role ?? ""}</div>
               </div>
+              <BellButton unread={notifs.unread} onClick={() => { closeSheet(); setBellOpen(true); }} className="p-2" />
               <button onClick={closeSheet} className="p-2 rounded-full hover:bg-muted" aria-label="Close"><X className="w-4 h-4" /></button>
             </div>
             {NAV.filter((n) => n.admin && isAdmin).map(({ icon: Icon, label, href }) => (
@@ -305,6 +313,7 @@ function MobileNav({
           <span className={`relative px-4 py-1 rounded-full transition-all duration-300 ${activeIdx === tabs.length ? "bg-indigo-100 dark:bg-indigo-950 -translate-y-0.5" : "group-active:bg-muted"}`}>
             <Menu className={`w-5 h-5 transition-all duration-300 ${open && !closing ? "opacity-0 rotate-90 scale-50" : ""}`} />
             <X className={`w-5 h-5 absolute left-1/2 top-1 -ml-2.5 transition-all duration-300 ${open && !closing ? "" : "opacity-0 -rotate-90 scale-50"}`} />
+            {notifs.unread > 0 && <span aria-label={`${notifs.unread} unread notifications`} className="absolute top-0.5 right-3 w-2.5 h-2.5 rounded-full bg-red-500 ring-2 ring-background" />}
           </span>
           More
         </button>

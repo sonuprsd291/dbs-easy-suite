@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { requireAdmin, requireUser } from "@/lib/auth";
 import { fireStageConversions } from "@/lib/conversions";
+import { notify } from "@/lib/notifications";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = requireUser(req);
@@ -45,6 +46,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (body.assignedTo !== undefined && lead.assignedTo !== before.assignedTo) {
     const who = assignee ? db.user.findById(assignee)?.name ?? "teammate" : null;
     db.leadNote.add(id, auth.user.id, who ? (assignee === auth.user.id ? "Took this lead" : `Assigned to ${who}`) : "Unassigned", "system");
+    if (assignee) notify([assignee], { kind: "assigned", title: "Lead assigned to you", body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}`, url: `/leads/${id}` }, auth.user.id);
   }
 
   // Stage moved → send Qualified / Converted to Meta + Google (in the background)

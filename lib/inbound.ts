@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server";
 import db from "./db";
 import { clientIp } from "./auth";
 import { fireConversions } from "./conversions";
-import { sendPushToAll } from "./push";
+import { leadAudience, notify } from "./notifications";
 import { emailTeam } from "./notify";
 import { autoAssign } from "./assign";
 import { normaliseInbound, readBody } from "./tracking";
@@ -71,11 +71,12 @@ export async function createInboundLead(req: NextRequest, opts: { trusted: boole
   const lead = autoAssign(db.lead.create({ ...data, name: data.name.trim().slice(0, 200), stageId: db.stage.first()?.id ?? "new" }));
 
   fireConversions(lead).catch((e) => console.warn("[conversions]", e));
-  sendPushToAll({
-    title: "New Lead",
+  notify(leadAudience(lead), {
+    kind: lead.assignedTo ? "assigned" : "lead",
+    title: lead.assignedTo ? "New lead assigned to you" : "New lead",
     body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}${lead.utmCampaign ? ` · ${lead.utmCampaign}` : ""}`,
-    url: "/pipeline",
-  }).catch(() => {});
+    url: `/leads/${lead.id}`,
+  });
   emailTeam("lead", {
     subject: `New lead: ${lead.name}`,
     lines: [`New lead: ${lead.name}`, ...(lead.phone ? [`Phone: ${lead.phone}`] : []), ...(lead.email ? [`Email: ${lead.email}`] : []), ...(lead.utmCampaign ? [`Campaign: ${lead.utmCampaign}`] : [])],

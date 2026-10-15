@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
+import { notify } from "@/lib/notifications";
 import { requireUser } from "@/lib/auth";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -25,7 +26,12 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     patch.assigneeId = body.assigneeId || null;
   }
   if (typeof body.done === "boolean") patch.done = body.done;
-  return NextResponse.json(db.task.update(id, patch));
+  const before = db.task.findById(id);
+  const updated = db.task.update(id, patch);
+  if (updated && patch.assigneeId && patch.assigneeId !== before?.assigneeId) {
+    notify([patch.assigneeId], { kind: "task", title: "Task assigned to you", body: `${updated.title}${updated.leadName ? ` · ${updated.leadName}` : ""}`, url: updated.leadId ? `/leads/${updated.leadId}` : "/tasks" }, auth.user.id);
+  }
+  return NextResponse.json(updated);
 }
 
 export async function DELETE(req: NextRequest, { params }: Ctx) {

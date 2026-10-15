@@ -129,6 +129,17 @@ const SCHEMA = `
     completedAt TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_task_lead ON Task(leadId);
+  CREATE TABLE IF NOT EXISTS Notification (
+    id TEXT PRIMARY KEY,
+    userId TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    url TEXT,
+    createdAt TEXT NOT NULL,
+    readAt TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_notif_user ON Notification(userId, createdAt);
 `;
 
 /** Attribution + customer-match columns added to Lead (all nullable TEXT). */
@@ -168,6 +179,8 @@ function migrate(d: Database.Database) {
     if (!leadCols.includes(c)) d.exec(`ALTER TABLE Lead ADD COLUMN ${c} TEXT`);
   }
   if (!leadCols.includes("assignedTo")) d.exec("ALTER TABLE Lead ADD COLUMN assignedTo TEXT");
+  if (!cols("PushSubscription").includes("userId")) d.exec("ALTER TABLE PushSubscription ADD COLUMN userId TEXT");
+  if (!cols("Task").includes("remindedAt")) d.exec("ALTER TABLE Task ADD COLUMN remindedAt TEXT");
   if (!cols("Message").includes("mediaUrl")) d.exec("ALTER TABLE Message ADD COLUMN mediaUrl TEXT");
   // WhatsApp media (files are stored on disk, see lib/whatsapp.ts)
   const msgCols = cols("Message");
@@ -613,23 +626,30 @@ export interface PushSubscription {
   endpoint: string;
   p256dh: string;
   auth: string;
+  userId: string | null;
   createdAt: string;
 }
 
 export const pushSubscription = {
-  upsert(data: { endpoint: string; p256dh: string; auth: string }): PushSubscription {
+  upsert(data: { endpoint: string; p256dh: string; auth: string; userId?: string | null }): PushSubscription {
     const db = getDb();
     db.prepare(`
-      INSERT INTO PushSubscription (id, endpoint, p256dh, auth, createdAt)
-      VALUES (?, ?, ?, ?, datetime('now'))
-      ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth
-    `).run(createId(), data.endpoint, data.p256dh, data.auth);
+      INSERT INTO PushSubscription (id, endpoint, p256dh, auth, userId, createdAt)
+      VALUES (?, ?, ?, ?, ?, datetime('now'))
+      ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, userId = excluded.userId
+    `).run(createId(), data.endpoint, data.p256dh, data.auth, data.userId ?? null);
     return db.prepare("SELECT * FROM PushSubscription WHERE endpoint = ?").get(data.endpoint) as PushSubscription;
   },
 
   findAll(): PushSubscription[] {
     const db = getDb();
     return db.prepare("SELECT * FROM PushSubscription").all() as PushSubscription[];
+  },
+
+  /** Devices of these people, plus older devices saved before subscriptions were tied to a user. */
+  findForUsers(userIds: string[]): PushSubscription[] {
+    const set = new Set(userIds);
+    return (getDb().prepare("SELECT * FROM PushSubscription").all() as PushSubscription[]).filter((s) => !s.userId || set.has(s.userId));
   },
 
   delete(endpoint: string) {
@@ -891,7 +911,7 @@ export const user = {
 export interface LeadNote { id: string; leadId: string; userId: string | null; userName: string | null; kind: "comment" | "system"; body: string; createdAt: string }
 export interface LeadAttachment { id: string; leadId: string; userId: string | null; userName: string | null; filename: string; mime: string; size: number; createdAt: string }
 export interface Task {
-  id: string; leadId: string | null; leadName: string | null; title: string; dueAt: string | null; done: number;
+  id: string; leadId: string | null; leadName: string | null; title: string; dueAt: string | null; remindedAt?: string | null; done: number;
   assigneeId: string | null; assigneeName: string | null; createdBy: string | null; createdAt: string; completedAt: string | null;
 }
 
@@ -964,14 +984,41 @@ export const task = {
     const sets: string[] = [];
     const vals: unknown[] = [];
     if (data.title !== undefined) { sets.push("title = ?"); vals.push(data.title); }
-    if (data.dueAt !== undefined) { sets.push("dueAt = ?"); vals.push(data.dueAt); }
+    if (data.dueAt !== undefined) { sets.push("dueAt = ?", "remindedAt = NULL"); vals.push(data.dueAt); }
     if (data.assigneeId !== undefined) { sets.push("assigneeId = ?"); vals.push(data.assigneeId); }
     if (data.done !== undefined) { sets.push("done = ?", "completedAt = ?"); vals.push(data.done ? 1 : 0, data.done ? new Date().toISOString() : null); }
     if (sets.length) getDb().prepare(`UPDATE Task SET ${sets.join(", ")} WHERE id = ?`).run(...vals, id);
     return task.findById(id);
   },
   remove(id: string) { getDb().prepare("DELETE FROM Task WHERE id = ?").run(id); },
+  /** Open tasks whose due time has passed and that nobody has been told about yet. */
+  dueUnreminded(nowIso: string): Task[] {
+    return getDb().prepare(`${TASK_SELECT} WHERE t.done = 0 AND t.dueAt IS NOT NULL AND t.remindedAt IS NULL AND t.dueAt <= ?`).all(nowIso) as Task[];
+  },
+  markReminded(id: string) { getDb().prepare("UPDATE Task SET remindedAt = ? WHERE id = ?").run(new Date().toISOString(), id); },
 };
 
-export const db = { leadNote, leadAttachment, task, stage, lead, conversation, message, pushSubscription, settings, user, conversionEvent, customField };
+export interface AppNotification { id: string; userId: string; kind: string; title: string; body: string; url: string | null; createdAt: string; readAt: string | null }
+
+export const notification = {
+  add(userId: string, n: { kind: string; title: string; body?: string; url?: string | null }) {
+    getDb().prepare("INSERT INTO Notification (id, userId, kind, title, body, url, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(createId(), userId, n.kind, n.title.slice(0, 200), (n.body ?? "").slice(0, 500), n.url ?? null, new Date().toISOString());
+    // keep the list small: newest 100 per person
+    getDb().prepare("DELETE FROM Notification WHERE userId = ? AND id NOT IN (SELECT id FROM Notification WHERE userId = ? ORDER BY createdAt DESC LIMIT 100)").run(userId, userId);
+  },
+  list(userId: string, limit = 30): AppNotification[] {
+    return getDb().prepare("SELECT * FROM Notification WHERE userId = ? ORDER BY createdAt DESC, rowid DESC LIMIT ?").all(userId, limit) as AppNotification[];
+  },
+  unreadCount(userId: string): number {
+    return (getDb().prepare("SELECT COUNT(*) AS c FROM Notification WHERE userId = ? AND readAt IS NULL").get(userId) as { c: number }).c;
+  },
+  markRead(userId: string, id?: string) {
+    const now = new Date().toISOString();
+    if (id) getDb().prepare("UPDATE Notification SET readAt = ? WHERE userId = ? AND id = ? AND readAt IS NULL").run(now, userId, id);
+    else getDb().prepare("UPDATE Notification SET readAt = ? WHERE userId = ? AND readAt IS NULL").run(now, userId);
+  },
+};
+
+export const db = { notification, leadNote, leadAttachment, task, stage, lead, conversation, message, pushSubscription, settings, user, conversionEvent, customField };
 export default db;

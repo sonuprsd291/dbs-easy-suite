@@ -76,6 +76,45 @@ function EmailAlerts({ isAdmin }: { isAdmin: boolean }) {
   );
 }
 
+function CalendarFeed() {
+  const [url, setUrl] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    fetch("/api/account/calendar", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((d) => d && setUrl(d.url)).catch(() => {});
+  }, []);
+  async function copy() {
+    try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* select the field instead */ }
+  }
+  async function renew() {
+    if (!confirm("Make a new link? Calendars using the old link stop updating until you re-add it.")) return;
+    setBusy(true);
+    const r = await fetch("/api/account/calendar", { method: "POST" });
+    if (r.ok) setUrl((await r.json()).url);
+    setBusy(false);
+  }
+  return (
+    <div className="rounded-xl border bg-card p-6 space-y-3 mb-6">
+      <div>
+        <h2 className="text-base font-semibold">Calendar</h2>
+        <p className="text-xs text-muted-foreground">Your open tasks with a due date show up as all-day events in Google, Apple or Outlook Calendar.</p>
+      </div>
+      {!url ? <div className="skeleton h-10 rounded-lg" /> : (
+        <div className="flex gap-2">
+          <input readOnly value={url} onFocus={(e) => e.currentTarget.select()} aria-label="Calendar feed link" className={input + " font-mono text-xs"} />
+          <button type="button" onClick={copy} className="px-3 rounded-lg border text-sm hover:bg-muted shrink-0">{copied ? "Copied" : "Copy"}</button>
+        </div>
+      )}
+      <ol className="text-xs text-muted-foreground list-decimal pl-4 space-y-0.5">
+        <li>Google Calendar: Other calendars → <span className="font-medium">+</span> → From URL → paste the link.</li>
+        <li>Apple Calendar: File → New Calendar Subscription. Outlook: Add calendar → Subscribe from web.</li>
+        <li>Google refreshes subscribed calendars every few hours, so new tasks can take a while to appear.</li>
+      </ol>
+      <p className="text-xs text-muted-foreground">Anyone with this link can see your task titles. <button type="button" onClick={renew} disabled={busy} className="underline hover:text-foreground">Make a new link</button> if it leaks.</p>
+    </div>
+  );
+}
+
 export default function AccountPage() {
   const { user, isAdmin } = useCurrentUser();
   const [current, setCurrent] = useState("");
@@ -110,6 +149,7 @@ export default function AccountPage() {
             {user ? `${user.name} · ${user.email} · ${user.role === "admin" ? "Admin" : "User"}` : "…"}
           </p>
           <EmailAlerts isAdmin={isAdmin} />
+          <CalendarFeed />
           <form onSubmit={submit} className="rounded-xl border bg-card p-6 space-y-4">
             <h2 className="text-base font-semibold">Change password</h2>
             <input className={input} type="password" placeholder="Current password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />

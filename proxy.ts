@@ -11,6 +11,8 @@ const PUBLIC_API = [
   "/api/form", // website lead form (browser)
   "/api/leads/inbound", // server-to-server intake (checks its own API key)
   "/api/whatsapp/webhook", // Meta webhook
+  "/api/calendar", // private .ics feed (the secret link is the credential)
+  "/api/brand", // logo image (shown on the login page and as the favicon)
 ];
 // Signed in, admin role only
 const ADMIN_PAGES = ["/settings", "/users"];

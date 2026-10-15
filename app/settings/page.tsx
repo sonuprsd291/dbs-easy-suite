@@ -49,7 +49,7 @@ const SECTIONS: SectionDef[] = [
     fields: [
       { key: "brand.name", label: "Business name", placeholder: "SMB CRM" },
       { key: "brand.color", label: "Brand color", type: "color", placeholder: "#6366f1" },
-      { key: "brand.logoUrl", label: "Logo URL", type: "url", placeholder: "https://yourdomain.com/logo.png", hint: "Optional — leave blank to use initials" },
+      { key: "brand.logoUrl", label: "Logo URL (or upload above)", type: "url", placeholder: "https://yourdomain.com/logo.png", hint: "Optional — leave blank to use initials" },
       { key: "brand.supportEmail", label: "Support email", type: "email", placeholder: "support@yourdomain.com" },
     ],
   },
@@ -207,6 +207,13 @@ export default function SettingsPage() {
               <p className="text-sm text-muted-foreground mt-0.5">{section.description}</p>
             </div>
 
+            {section.id === "brand" && (
+              <LogoUpload
+                url={values["brand.logoUrl"] ?? ""}
+                onChange={(url) => { handleChange("brand.logoUrl", url); refreshPublicConfig(); }}
+              />
+            )}
+
             <div className="space-y-4">
               {section.fields.map((field) => (
                 <Field
@@ -245,6 +252,46 @@ export default function SettingsPage() {
     <div className="app-shell bg-background">
       <Sidebar />
       {content}
+    </div>
+  );
+}
+
+// ── Logo upload ───────────────────────────────────────────────────────────────
+
+function LogoUpload({ url, onChange }: { url: string; onChange: (url: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function upload(file: File | undefined) {
+    if (!file) return;
+    setBusy(true); setErr("");
+    const r = await fetch("/api/brand/logo", { method: "POST", headers: { "Content-Type": file.type }, body: file }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    setBusy(false);
+    if (r?.ok) onChange(d.url); else setErr(d.error || "Upload failed");
+  }
+  async function remove() {
+    setBusy(true); setErr("");
+    const r = await fetch("/api/brand/logo", { method: "DELETE" }).catch(() => null);
+    setBusy(false);
+    if (r?.ok) onChange(""); else setErr("Could not remove the logo");
+  }
+  return (
+    <div className="space-y-1.5">
+      <label className="text-sm font-medium">Logo</label>
+      <div className="flex items-center gap-3">
+        <div className="w-14 h-14 rounded-xl border bg-muted/40 flex items-center justify-center overflow-hidden shrink-0">
+          {url ? <img src={url} alt="Current logo" className="w-full h-full object-contain" /> : <span className="text-xs text-muted-foreground">None</span>}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <label className={`px-3 py-2 rounded-lg border text-sm cursor-pointer hover:bg-muted ${busy ? "opacity-60 pointer-events-none" : ""}`}>
+            {busy ? "Uploading…" : url ? "Replace logo" : "Upload logo"}
+            <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.ico" className="sr-only" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} />
+          </label>
+          {url && <button type="button" onClick={remove} disabled={busy} className="px-3 py-2 rounded-lg text-sm text-red-600 hover:bg-muted">Remove</button>}
+        </div>
+      </div>
+      <p className="text-xs text-muted-foreground">Square PNG, 512×512 or larger, works best. Also used as the browser tab icon. Max 1 MB. Uploads save immediately.</p>
+      {err && <p role="alert" className="text-xs text-red-500">{err}</p>}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
+import { notify } from "@/lib/notifications";
 import { requireUser } from "@/lib/auth";
 
 /** ?leadId= &assignee=me|<userId> &status=open|done|all */
@@ -27,5 +28,7 @@ export async function POST(req: NextRequest) {
   if (body.leadId && !db.lead.findById(body.leadId)) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
   const dueAt = typeof body.dueAt === "string" && body.dueAt && !isNaN(Date.parse(body.dueAt)) ? body.dueAt : null;
   const assigneeId = typeof body.assigneeId === "string" && db.user.findById(body.assigneeId) ? body.assigneeId : auth.user.id;
-  return NextResponse.json(db.task.create({ leadId: body.leadId ?? null, title, dueAt, assigneeId, createdBy: auth.user.id }), { status: 201 });
+  const created = db.task.create({ leadId: body.leadId ?? null, title, dueAt, assigneeId, createdBy: auth.user.id });
+  if (assigneeId !== auth.user.id) notify([assigneeId], { kind: "task", title: "Task assigned to you", body: `${title}${created.leadName ? ` · ${created.leadName}` : ""}`, url: created.leadId ? `/leads/${created.leadId}` : "/tasks" }, auth.user.id);
+  return NextResponse.json(created, { status: 201 });
 }
