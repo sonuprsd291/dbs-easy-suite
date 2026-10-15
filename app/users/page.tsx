@@ -1,5 +1,6 @@
 "use client";
 
+import { Dropdown } from "@/components/ui/dropdown";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { useCurrentUser } from "@/components/auth/use-current-user";
@@ -19,6 +20,11 @@ function fmt(d: string | null) {
   if (!d) return "Never";
   return new Date(d).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
+
+const ROLE_OPTIONS = [
+  { value: "user", label: "User" },
+  { value: "admin", label: "Admin" },
+];
 
 export default function UsersPage() {
   const { user: me } = useCurrentUser();
@@ -100,10 +106,7 @@ export default function UsersPage() {
               <input className={input} placeholder="Full name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
               <input className={input} placeholder="Email" type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
               <input className={input} placeholder="Temporary password (min 8)" type="text" minLength={8} required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
-              <select className={input} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as "admin" | "user" })}>
-                <option value="user">User</option>
-                <option value="admin">Admin</option>
-              </select>
+              <Dropdown aria-label="Role" value={form.role} onChange={(v) => setForm({ ...form, role: v as "admin" | "user" })} options={ROLE_OPTIONS} />
             </div>
             <button disabled={busy} className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium disabled:opacity-60">
               {busy ? "Adding…" : "Add member"}
@@ -134,14 +137,15 @@ export default function UsersPage() {
                         <div className="text-xs text-muted-foreground">{r.email}</div>
                       </td>
                       <td className="px-4 py-3">
-                        <select
-                          className="px-2 py-1 rounded-md border bg-background text-sm"
-                          value={r.role}
-                          onChange={(e) => call(`/api/users/${r.id}`, "PATCH", { role: e.target.value }, `${r.name} is now ${e.target.value === "admin" ? "an admin" : "a user"}`)}
-                        >
-                          <option value="user">User</option>
-                          <option value="admin">Admin</option>
-                        </select>
+                        <div className="w-28">
+                          <Dropdown
+                            size="sm"
+                            aria-label={`Role for ${r.name}`}
+                            value={r.role}
+                            options={ROLE_OPTIONS}
+                            onChange={(v) => call(`/api/users/${r.id}`, "PATCH", { role: v }, `${r.name} is now ${v === "admin" ? "an admin" : "a user"}`)}
+                          />
+                        </div>
                       </td>
                       <td className="px-4 py-3">
                         <button

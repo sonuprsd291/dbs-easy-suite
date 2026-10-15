@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, IndianRupee, Loader2, Mail, MessageSquare, Pencil, Phone, Building2, Trash2 } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
+import { Dropdown } from "@/components/ui/dropdown";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -147,12 +148,9 @@ export function LeadPage({ id }: { id: string }) {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <div className="relative inline-flex items-center">
-            <span className="absolute left-3 w-2.5 h-2.5 rounded-full pointer-events-none" style={{ backgroundColor: stage?.color }} />
-            <select value={lead.stageId} onChange={(e) => changeStage(e.target.value)} aria-label="Stage"
-              className="pl-8 pr-3 py-2 rounded-lg border bg-background text-sm font-medium cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500">
-              {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
+          <div className="w-44">
+            <Dropdown aria-label="Stage" value={lead.stageId} onChange={changeStage}
+              options={stages.map((st) => ({ value: st.id, label: st.name, color: st.color }))} />
           </div>
           {isAdmin && (
             <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-red-500" onClick={remove} disabled={deleting} aria-label="Delete lead">

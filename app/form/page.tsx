@@ -117,7 +117,7 @@ export default function LeadFormPage() {
                   {f.type === "long_text" ? (
                     <textarea name={`cf_${f.key}`} rows={3} style={inputStyle} />
                   ) : f.type === "select" ? (
-                    <select name={`cf_${f.key}`} defaultValue="" style={inputStyle}>
+                    <select name={`cf_${f.key}`} defaultValue="" style={selectStyle}>
                       <option value="">Select…</option>
                       {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
                     </select>
@@ -193,3 +193,15 @@ function Field({
     </div>
   );
 }
+
+const selectStyle: React.CSSProperties = {
+  ...inputStyle,
+  appearance: "none",
+  WebkitAppearance: "none",
+  paddingRight: 34,
+  cursor: "pointer",
+  backgroundImage:
+    "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>\")",
+  backgroundRepeat: "no-repeat",
+  backgroundPosition: "right 10px center",
+};

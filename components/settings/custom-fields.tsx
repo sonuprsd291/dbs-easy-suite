@@ -1,5 +1,6 @@
 "use client";
 
+import { Dropdown } from "@/components/ui/dropdown";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, Pencil, Trash2, X, Check } from "lucide-react";
 
@@ -137,9 +138,7 @@ export function CustomFieldsManager() {
         <div className="text-sm font-medium">Add a field</div>
         <div className="grid gap-3 sm:grid-cols-[1fr_11rem]">
           <input className={input} placeholder="Field name, e.g. Website or Instagram link" required value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
-          <select className={input} value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
-            {TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-          </select>
+          <Dropdown aria-label="Field type" value={form.type} onChange={(v) => setForm({ ...form, type: v })} options={TYPES.map((t) => ({ value: t.value, label: t.label }))} />
         </div>
         {form.type === "select" && (
           <textarea className={input} rows={3} placeholder={"Options, one per line\nSEO\nMeta Ads\nGoogle Ads"} value={form.options} onChange={(e) => setForm({ ...form, options: e.target.value })} />

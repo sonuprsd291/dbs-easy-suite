@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, MessageSquare, Phone } from "lucide-react";
+import { Dropdown } from "@/components/ui/dropdown";
 import type { Lead, Stage } from "./pipeline-board";
 import { SOURCE_COLORS, SOURCE_LABELS, formatValue } from "./lead-card";
 
@@ -112,16 +113,15 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead }: Props) {
                     </div>
                   </td>
                   <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
-                    <div className="relative inline-flex items-center">
-                      <span className="absolute left-2 w-2 h-2 rounded-full pointer-events-none" style={{ backgroundColor: r.stageColor }} />
-                      <select
-                        value={r.stageId}
-                        onChange={(e) => onMoveLead(r.id, e.target.value)}
+                    <div className="w-36">
+                      <Dropdown
+                        size="sm"
                         aria-label={`Stage for ${r.name}`}
-                        className="pl-6 pr-2 py-1 rounded-md border bg-background text-sm cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      >
-                        {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                      </select>
+                        value={r.stageId}
+                        onChange={(v) => onMoveLead(r.id, v)}
+                        options={stages.map((st) => ({ value: st.id, label: st.name, color: st.color }))}
+                        menuWidth="content"
+                      />
                     </div>
                   </td>
                   <td className="px-3 py-2.5 text-right font-medium tabular-nums whitespace-nowrap">{formatValue(r.value)}</td>

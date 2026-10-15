@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Dropdown } from "@/components/ui/dropdown";
 
 export type CustomFieldDef = { id: string; key: string; label: string; type: string; options: string[] };
 
@@ -31,10 +32,13 @@ export function CustomFieldInput({
   if (field.type === "select") {
     const opts = [...new Set([...field.options, ...(value && !field.options.includes(value) ? [value] : [])])];
     return (
-      <select className={className} value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">—</option>
-        {opts.map((o) => <option key={o} value={o}>{o}</option>)}
-      </select>
+      <Dropdown
+        aria-label={field.label}
+        value={value}
+        onChange={onChange}
+        placeholder="—"
+        options={[{ value: "", label: "—" }, ...opts.map((o) => ({ value: o, label: o }))]}
+      />
     );
   }
   return (

@@ -5,6 +5,7 @@ import { Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Dropdown } from "@/components/ui/dropdown";
 import type { Stage } from "./pipeline-board";
 
 export const STAGE_TYPE_OPTIONS: { value: Stage["type"]; label: string; hint: string }[] = [
@@ -94,10 +95,7 @@ export function StageDialog({ stage, stages, onClose, onChanged }: Props) {
 
           <div className="space-y-1.5">
             <Label>What does this stage mean?</Label>
-            <select value={type} onChange={(e) => setType(e.target.value as Stage["type"])}
-              className="w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-              {STAGE_TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
+            <Dropdown aria-label="Stage type" value={type} onChange={(v) => setType(v as Stage["type"])} options={STAGE_TYPE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))} />
             <p className="text-xs text-muted-foreground">{STAGE_TYPE_OPTIONS.find((o) => o.value === type)?.hint}</p>
           </div>
 
@@ -109,10 +107,7 @@ export function StageDialog({ stage, stages, onClose, onChanged }: Props) {
                 Delete <b>{stage.name}</b>?{leadCount > 0 && <> Its {leadCount} lead{leadCount === 1 ? "" : "s"} will move to:</>}
               </p>
               {leadCount > 0 && (
-                <select value={moveTo} onChange={(e) => setMoveTo(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border bg-background text-sm">
-                  {others.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
+                <Dropdown aria-label="Move leads to" value={moveTo} onChange={setMoveTo} options={others.map((o) => ({ value: o.id, label: o.name, color: o.color }))} />
               )}
               <div className="flex gap-2">
                 <Button size="sm" variant="destructive" disabled={busy} onClick={() => call(`/api/stages/${stage.id}?moveTo=${moveTo}`, "DELETE")}>

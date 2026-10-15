@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Plus } from "lucide-react";
+import { Dropdown } from "@/components/ui/dropdown";
 import { Button } from "@/components/ui/button";
 import { TaskItem, type TaskRow } from "./task-item";
 
@@ -68,10 +69,10 @@ export function LeadTasks({ leadId, onChanged }: { leadId: string; onChanged?: (
         <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} placeholder="Add a task — e.g. Call back Thursday, send quote…" className={`w-full ${field}`} />
         <div className="flex flex-wrap items-center gap-2">
           <input type="date" value={due} onChange={(e) => setDue(e.target.value)} aria-label="Due date" className={field} />
-          <select value={assignee} onChange={(e) => setAssignee(e.target.value)} aria-label="Assign to" className={field}>
-            <option value="">Assign to me</option>
-            {team.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-          </select>
+          <div className="w-44">
+            <Dropdown size="sm" aria-label="Assign to" value={assignee} onChange={setAssignee}
+              options={[{ value: "", label: "Assign to me" }, ...team.map((m) => ({ value: m.id, label: m.name }))]} />
+          </div>
           <Button type="submit" size="sm" className="ml-auto gap-1.5 bg-indigo-600 hover:bg-indigo-700" disabled={!title.trim() || adding}>
             {adding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <><Plus className="w-3.5 h-3.5" /> Add task</>}
           </Button>

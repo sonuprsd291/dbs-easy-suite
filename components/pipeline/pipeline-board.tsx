@@ -12,6 +12,7 @@ import { PipelineColumn } from "./pipeline-column";
 import { LeadCardView } from "./lead-card";
 import { LeadList } from "./lead-list";
 import { useCurrentUser } from "@/components/auth/use-current-user";
+import { Dropdown } from "@/components/ui/dropdown";
 import { StageDialog } from "./stage-dialog";
 import { CustomFieldInput, useCustomFields } from "@/components/custom-fields/custom-field-input";
 
@@ -342,31 +343,27 @@ export function PipelineBoard() {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="source">Source</Label>
-                  <select
-                    id="source"
+                  <Dropdown
+                    aria-label="Source"
                     value={form.source}
-                    onChange={(e) => setForm({ ...form, source: e.target.value })}
-                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
-                  >
-                    <option value="manual">Manual</option>
-                    <option value="meta">Meta Ads</option>
-                    <option value="google">Google Ads</option>
-                    <option value="whatsapp">WhatsApp</option>
-                    <option value="form">Website Form</option>
-                  </select>
+                    onChange={(v) => setForm({ ...form, source: v })}
+                    options={[
+                      { value: "manual", label: "Manual" },
+                      { value: "meta", label: "Meta Ads" },
+                      { value: "google", label: "Google Ads" },
+                      { value: "whatsapp", label: "WhatsApp" },
+                      { value: "form", label: "Website Form" },
+                    ]}
+                  />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="stageId">Stage</Label>
-                  <select
-                    id="stageId"
+                  <Dropdown
+                    aria-label="Stage"
                     value={form.stageId}
-                    onChange={(e) => setForm({ ...form, stageId: e.target.value })}
-                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
-                  >
-                    {stages.map((s) => (
-                      <option key={s.id} value={s.id}>{s.name}</option>
-                    ))}
-                  </select>
+                    onChange={(v) => setForm({ ...form, stageId: v })}
+                    options={stages.map((st) => ({ value: st.id, label: st.name, color: st.color }))}
+                  />
                 </div>
                 {customFields.map((f) => (
                   <div key={f.key} className={`space-y-1.5 ${f.type === "long_text" ? "col-span-2" : ""}`}>
