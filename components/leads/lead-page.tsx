@@ -16,6 +16,7 @@ import { SOURCE_COLORS, SOURCE_LABELS } from "@/components/pipeline/lead-card";
 import { LeadActivity } from "./lead-activity";
 import { LeadTasks } from "./lead-tasks";
 import { LeadFiles } from "./lead-files";
+import { ChatPanel } from "@/components/inbox/chat-panel";
 
 type FullLead = Record<string, unknown> & {
   id: string; name: string; company: string | null; phone: string | null; email: string | null;
@@ -23,7 +24,7 @@ type FullLead = Record<string, unknown> & {
   custom?: string | null; notes?: string | null;
 };
 type StageRow = { id: string; name: string; color: string };
-type Tab = "activity" | "tasks" | "files";
+type Tab = "activity" | "whatsapp" | "tasks" | "files";
 
 export function LeadPage({ id }: { id: string }) {
   const router = useRouter();
@@ -33,6 +34,7 @@ export function LeadPage({ id }: { id: string }) {
   const [state, setState] = useState<"loading" | "ready" | "missing">("loading");
   const [tab, setTab] = useState<Tab>("activity");
   const [counts, setCounts] = useState({ tasks: 0, files: 0 });
+  const [convId, setConvId] = useState<string | null>(null);
   const [activityKey, setActivityKey] = useState(0);
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({ name: "", company: "", phone: "", email: "", value: "" });
@@ -64,6 +66,12 @@ export function LeadPage({ id }: { id: string }) {
     setCounts({ tasks: t.length, files: f.length });
   }, [id]);
   useEffect(() => { refreshCounts(); }, [refreshCounts]);
+  useEffect(() => {
+    fetch(`/api/whatsapp/conversations?leadId=${id}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows: { id: string }[]) => setConvId(rows[0]?.id ?? null))
+      .catch(() => {});
+  }, [id]);
 
   async function patch(body: Record<string, unknown>) {
     const r = await fetch(`/api/leads/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -125,6 +133,7 @@ export function LeadPage({ id }: { id: string }) {
   const digits = (lead.phone || "").replace(/\D/g, "");
   const tabs: { key: Tab; label: string; count?: number }[] = [
     { key: "activity", label: "Activity" },
+    ...(convId ? [{ key: "whatsapp" as Tab, label: "WhatsApp" }] : []),
     { key: "tasks", label: "Tasks", count: counts.tasks },
     { key: "files", label: "Files", count: counts.files },
   ];
@@ -223,6 +232,9 @@ export function LeadPage({ id }: { id: string }) {
           </div>
           <div className="p-4 md:p-5">
             {tab === "activity" && <LeadActivity leadId={id} refreshKey={activityKey} />}
+            {tab === "whatsapp" && convId && (
+              <div className="h-[max(420px,min(620px,calc(100vh-240px)))] rounded-lg border overflow-hidden"><ChatPanel conversationId={convId} compact /></div>
+            )}
             {tab === "tasks" && <LeadTasks leadId={id} onChanged={refreshCounts} />}
             {tab === "files" && <LeadFiles leadId={id} onChanged={refreshCounts} />}
           </div>

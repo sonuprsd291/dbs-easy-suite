@@ -7,6 +7,10 @@ export interface InboxMessage {
   body: string | null;
   status: string;
   createdAt: string;
+  mediaMime?: string | null;
+  mediaName?: string | null;
+  mediaSize?: number | null;
+  mediaState?: "pending" | "ready" | "failed" | null;
 }
 
 const AVATAR_COLORS = [
@@ -86,4 +90,11 @@ export function messageText(m: { type: string; body: string | null }): string {
     sticker: "Sticker", location: "📍 Location", contacts: "👤 Contact",
   };
   return labels[m.type] ?? "Unsupported message";
+}
+
+export function formatSize(n: number | null | undefined): string {
+  if (!n) return "";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }

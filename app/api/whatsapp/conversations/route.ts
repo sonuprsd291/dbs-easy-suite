@@ -5,6 +5,7 @@ import db from "@/lib/db";
 export async function GET(req: NextRequest) {
   const auth = requireUser(req);
   if ("error" in auth) return auth.error;
-  const conversations = db.conversation.findMany();
+  const leadId = req.nextUrl.searchParams.get("leadId") ?? undefined;
+  const conversations = db.conversation.findMany({ leadId });
   return NextResponse.json(conversations);
 }

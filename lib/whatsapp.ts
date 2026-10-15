@@ -1,0 +1,104 @@
+import fs from "fs";
+import path from "path";
+import db, { UPLOAD_DIR, type Conversation, type FullLead } from "./db";
+import { getWAConfig, META_GRAPH_VERSION } from "./config";
+
+const GRAPH = `https://graph.facebook.com/${META_GRAPH_VERSION}`;
+export const MAX_WA_FILE_BYTES = 16 * 1024 * 1024;
+
+/** Where a WhatsApp message's file lives on disk. */
+export function waMediaPath(messageId: string): string {
+  return path.join(UPLOAD_DIR, "wa", messageId);
+}
+
+/** Saves a file Meta is holding for us (its links expire in minutes, so this runs as soon as a message arrives). */
+export async function downloadMedia(messageId: string): Promise<boolean> {
+  const msg = db.message.findById(messageId);
+  const { accessToken } = getWAConfig();
+  if (!msg?.mediaId || !accessToken) { if (msg) db.message.setMedia(messageId, { state: "failed" }); return false; }
+  try {
+    const auth = { Authorization: `Bearer ${accessToken}` };
+    const meta = await fetch(`${GRAPH}/${msg.mediaId}`, { headers: auth, signal: AbortSignal.timeout(20000) });
+    if (!meta.ok) throw new Error(`media lookup ${meta.status}`);
+    const info = (await meta.json()) as { url?: string; mime_type?: string; file_size?: number };
+    if (!info.url) throw new Error("no media url");
+    if ((info.file_size ?? 0) > 100 * 1024 * 1024) throw new Error("file too large");
+    const file = await fetch(info.url, { headers: auth, signal: AbortSignal.timeout(60000) });
+    if (!file.ok) throw new Error(`media download ${file.status}`);
+    const buf = Buffer.from(await file.arrayBuffer());
+    fs.mkdirSync(path.dirname(waMediaPath(messageId)), { recursive: true });
+    fs.writeFileSync(waMediaPath(messageId), buf);
+    db.message.setMedia(messageId, { state: "ready", mime: info.mime_type ?? msg.mediaMime, size: buf.length });
+    return true;
+  } catch (e) {
+    console.warn("[whatsapp] media download failed:", e instanceof Error ? e.message : e);
+    db.message.setMedia(messageId, { state: "failed" });
+    return false;
+  }
+}
+
+/** Which WhatsApp message type a file can be sent as. Anything unusual goes as a document. */
+export function waKindForFile(mime: string, size: number): "image" | "video" | "audio" | "document" {
+  const m = mime.toLowerCase().split(";")[0].trim();
+  if ((m === "image/jpeg" || m === "image/png") && size <= 5 * 1024 * 1024) return "image";
+  if (m === "video/mp4" || m === "video/3gpp") return "video";
+  if (["audio/aac", "audio/mp4", "audio/mpeg", "audio/amr", "audio/ogg"].includes(m)) return "audio";
+  return "document";
+}
+
+/** Uploads a file to WhatsApp and returns its media id. */
+export async function uploadMedia(buf: Buffer, mime: string, filename: string): Promise<string> {
+  const { phoneNumberId, accessToken } = getWAConfig();
+  if (!phoneNumberId || !accessToken) throw new Error("WhatsApp is not configured. An admin can add it in Settings → WhatsApp.");
+  const fd = new FormData();
+  fd.append("messaging_product", "whatsapp");
+  fd.append("type", mime);
+  fd.append("file", new Blob([new Uint8Array(buf)], { type: mime }), filename);
+  const res = await fetch(`${GRAPH}/${phoneNumberId}/media`, {
+    method: "POST", headers: { Authorization: `Bearer ${accessToken}` }, body: fd, signal: AbortSignal.timeout(60000),
+  });
+  const data = (await res.json().catch(() => ({}))) as { id?: string; error?: { message?: string } };
+  if (!res.ok || !data.id) throw new Error(data.error?.message ?? `WhatsApp upload failed (${res.status})`);
+  return data.id;
+}
+
+export interface Referral { source_url?: string; source_id?: string; headline?: string; ctwa_clid?: string }
+
+/**
+ * Every new person who messages the business becomes a lead (and each of their
+ * messages lands in that lead's WhatsApp tab). If a lead with the same phone
+ * number already exists, the chat is linked to it instead of creating a duplicate.
+ */
+export function ensureLeadForConversation(
+  conv: Conversation,
+  opts: { name?: string | null; referral?: Referral | null } = {}
+): { lead: FullLead; created: boolean } | null {
+  if (conv.leadId) {
+    const l = db.lead.findById(conv.leadId);
+    if (l) return { lead: l, created: false };
+  }
+  const existing = db.lead.findByPhone(conv.phone);
+  if (existing) {
+    db.conversation.linkLead(conv.id, existing.id);
+    db.leadNote.add(existing.id, null, "WhatsApp chat linked to this lead", "system");
+    return { lead: existing, created: false };
+  }
+  const stage = db.stage.first();
+  if (!stage) return null;
+  const ref = opts.referral;
+  const lead = db.lead.create({
+    name: (opts.name ?? "").trim() || `+${conv.phone.replace(/\D/g, "")}`,
+    phone: `+${conv.phone.replace(/\D/g, "")}`,
+    source: "whatsapp",
+    stageId: stage.id,
+    formName: "WhatsApp",
+    ...(ref ? {
+      utmSource: "meta", utmMedium: "click-to-whatsapp",
+      landingPage: ref.source_url ?? null,
+      extra: JSON.stringify({ ctwa_clid: ref.ctwa_clid, ad_id: ref.source_id, ad_headline: ref.headline }),
+    } : {}),
+  });
+  db.conversation.linkLead(conv.id, lead.id);
+  db.leadNote.add(lead.id, null, ref?.headline ? `Started a WhatsApp chat from the ad “${ref.headline}”` : "Started a WhatsApp chat", "system");
+  return { lead, created: true };
+}

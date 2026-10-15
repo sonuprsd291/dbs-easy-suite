@@ -168,6 +168,11 @@ function migrate(d: Database.Database) {
     if (!leadCols.includes(c)) d.exec(`ALTER TABLE Lead ADD COLUMN ${c} TEXT`);
   }
   if (!cols("Message").includes("mediaUrl")) d.exec("ALTER TABLE Message ADD COLUMN mediaUrl TEXT");
+  // WhatsApp media (files are stored on disk, see lib/whatsapp.ts)
+  const msgCols = cols("Message");
+  for (const [c, t] of [["mediaId", "TEXT"], ["mediaMime", "TEXT"], ["mediaName", "TEXT"], ["mediaSize", "INTEGER"], ["mediaState", "TEXT"]] as const) {
+    if (!msgCols.includes(c)) d.exec(`ALTER TABLE Message ADD COLUMN ${c} ${t}`);
+  }
   // Stage.type = what the stage means for ad conversions: open | qualified | won | lost
   if (!cols("Stage").includes("type")) {
     d.exec("ALTER TABLE Stage ADD COLUMN type TEXT NOT NULL DEFAULT 'open'");
@@ -251,6 +256,12 @@ export interface Message {
   type: string;
   body: string | null;
   mediaUrl: string | null;
+  /** WhatsApp media id, the file's mime type / name / size, and whether it has been saved: pending | ready | failed */
+  mediaId: string | null;
+  mediaMime: string | null;
+  mediaName: string | null;
+  mediaSize: number | null;
+  mediaState: "pending" | "ready" | "failed" | null;
   status: string;
   createdAt: string;
 }
@@ -328,6 +339,14 @@ export const stage = {
 export const lead = {
   findById(id: string): FullLead | null {
     return (getDb().prepare("SELECT * FROM Lead WHERE id = ?").get(id) as FullLead) ?? null;
+  },
+
+  /** Existing lead whose phone ends with the same last 10 digits (ignores +91, spaces, dashes). */
+  findByPhone(phone: string): FullLead | null {
+    const tail = phone.replace(/\D/g, "").slice(-10);
+    if (tail.length < 7) return null;
+    const rows = getDb().prepare("SELECT * FROM Lead WHERE phone IS NOT NULL ORDER BY createdAt ASC").all() as FullLead[];
+    return rows.find((l) => (l.phone ?? "").replace(/\D/g, "").slice(-10) === tail) ?? null;
   },
 
   create(
@@ -415,11 +434,11 @@ export const lead = {
 // --------------- Conversation ---------------
 
 export const conversation = {
-  findMany(): (Conversation & { lead: Lead | null })[] {
+  findMany(filter: { leadId?: string } = {}): (Conversation & { lead: Lead | null })[] {
     const db = getDb();
-    const convs = db
-      .prepare("SELECT * FROM Conversation ORDER BY lastMsgAt DESC, createdAt DESC")
-      .all() as Conversation[];
+    const convs = (filter.leadId
+      ? db.prepare("SELECT * FROM Conversation WHERE leadId = ? ORDER BY lastMsgAt DESC, createdAt DESC").all(filter.leadId)
+      : db.prepare("SELECT * FROM Conversation ORDER BY lastMsgAt DESC, createdAt DESC").all()) as Conversation[];
     return convs.map((c) => ({
       ...c,
       lead: c.leadId
@@ -493,6 +512,11 @@ export const conversation = {
 
 // --------------- Message ---------------
 
+const MEDIA_LABELS: Record<string, string> = {
+  image: "📷 Photo", video: "🎥 Video", audio: "🎤 Voice message", document: "📄 Document",
+  sticker: "Sticker", location: "📍 Location", contacts: "👤 Contact",
+};
+
 export const message = {
   create(data: {
     conversationId: string;
@@ -501,14 +525,19 @@ export const message = {
     type?: string;
     body?: string | null;
     mediaUrl?: string | null;
+    mediaId?: string | null;
+    mediaMime?: string | null;
+    mediaName?: string | null;
+    mediaSize?: number | null;
+    mediaState?: "pending" | "ready" | "failed" | null;
     status?: string;
   }): Message {
     const db = getDb();
     const id = createId();
     const now = new Date().toISOString();
     db.prepare(
-      `INSERT INTO Message (id, conversationId, waMessageId, direction, type, body, mediaUrl, status, createdAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO Message (id, conversationId, waMessageId, direction, type, body, mediaUrl, mediaId, mediaMime, mediaName, mediaSize, mediaState, status, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       data.conversationId,
@@ -517,6 +546,11 @@ export const message = {
       data.type ?? "text",
       data.body ?? null,
       data.mediaUrl ?? null,
+      data.mediaId ?? null,
+      data.mediaMime ?? null,
+      data.mediaName ?? null,
+      data.mediaSize ?? null,
+      data.mediaState ?? null,
       data.status ?? (data.direction === "outbound" ? "sent" : "delivered"),
       now
     );
@@ -524,8 +558,17 @@ export const message = {
     const incUnread = data.direction === "inbound" ? 1 : 0;
     db.prepare(
       `UPDATE Conversation SET lastMsg = ?, lastMsgAt = ?, unread = unread + ?, updatedAt = ? WHERE id = ?`
-    ).run(data.body ?? "(media)", now, incUnread, now, data.conversationId);
+    ).run(data.body || MEDIA_LABELS[data.type ?? "text"] || "Message", now, incUnread, now, data.conversationId);
     return db.prepare("SELECT * FROM Message WHERE id = ?").get(id) as Message;
+  },
+
+  findById(id: string): Message | null {
+    return (getDb().prepare("SELECT * FROM Message WHERE id = ?").get(id) as Message | undefined) ?? null;
+  },
+
+  setMedia(id: string, data: { state: "ready" | "failed"; mime?: string | null; size?: number | null }) {
+    getDb().prepare("UPDATE Message SET mediaState = ?, mediaMime = COALESCE(?, mediaMime), mediaSize = COALESCE(?, mediaSize) WHERE id = ?")
+      .run(data.state, data.mime ?? null, data.size ?? null, id);
   },
 
   findByConversation(conversationId: string): Message[] {

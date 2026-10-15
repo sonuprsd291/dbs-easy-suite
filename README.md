@@ -7,7 +7,7 @@ A self-hosted, white-label CRM for small businesses. Built with Next.js, SQLite,
 ## Features
 
 - **Pipeline board** — Kanban-style lead management with drag-and-drop
-- **WhatsApp inbox** — Send and receive messages via WhatsApp Cloud API
+- **WhatsApp inbox** — Send and receive text, photos, videos, voice notes and documents via WhatsApp Cloud API. Every new number becomes a lead automatically (click-to-WhatsApp ad data is captured), and the full chat appears in a WhatsApp tab on the lead
 - **Website lead tracking** — Script + API capture leads from Gravity Forms, Elementor, CF7 or custom sites with UTM, ad group, ad, gclid/gbraid/wbraid, fbclid, fbc, fbp, landing page and visitor details
 - **Lead capture form** — Embeddable form at `/form` for your website
 - **Ad conversion tracking** — Sends Lead → Qualified → Converted (with deal value) to Meta Conversions API and Google Ads, so ads optimise for leads that close

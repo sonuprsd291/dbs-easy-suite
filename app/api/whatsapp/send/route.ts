@@ -1,38 +1,79 @@
 import { NextRequest, NextResponse } from "next/server";
+import fs from "fs";
+import path from "path";
 import db from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { getWAConfig, META_GRAPH_VERSION } from "@/lib/config";
+import { MAX_WA_FILE_BYTES, uploadMedia, waKindForFile, waMediaPath } from "@/lib/whatsapp";
 
 const WA_API_URL = `https://graph.facebook.com/${META_GRAPH_VERSION}`;
 
+/**
+ * Send a WhatsApp message.
+ *  - JSON:  { conversationId, text }
+ *  - multipart/form-data: conversationId, file, caption?  (image, video, audio or any document)
+ */
 export async function POST(req: NextRequest) {
   const auth = requireUser(req);
   if ("error" in auth) return auth.error;
 
-  const { conversationId, text } = await req.json().catch(() => ({}));
-  if (typeof text !== "string" || !text.trim()) {
-    return NextResponse.json({ error: "Message is empty" }, { status: 400 });
+  let conversationId: string | undefined;
+  let text = "";
+  let file: File | null = null;
+  if ((req.headers.get("content-type") ?? "").includes("multipart/form-data")) {
+    const form = await req.formData().catch(() => null);
+    conversationId = form?.get("conversationId")?.toString();
+    text = form?.get("caption")?.toString() ?? "";
+    const f = form?.get("file");
+    file = f && typeof f !== "string" ? f : null;
+  } else {
+    const body = await req.json().catch(() => ({}));
+    conversationId = body.conversationId;
+    text = typeof body.text === "string" ? body.text : "";
   }
-  const conv = db.conversation.findById(conversationId);
-  if (!conv) return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
+
+  if (!file && !text.trim()) return NextResponse.json({ error: "Message is empty" }, { status: 400 });
+  if (file && file.size > MAX_WA_FILE_BYTES) {
+    return NextResponse.json({ error: `Files can be up to ${MAX_WA_FILE_BYTES / 1024 / 1024} MB` }, { status: 413 });
+  }
+  const conv = conversationId ? db.conversation.findById(conversationId) : null;
+  if (!conv || !conversationId) return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
 
   const { phoneNumberId, accessToken } = getWAConfig();
   let waMessageId: string | null = null;
   let status = "sent";
   let error: string | null = null;
+  let kind: "text" | "image" | "video" | "audio" | "document" = "text";
+  const buf = file ? Buffer.from(await file.arrayBuffer()) : null;
+  const mime = file ? file.type || "application/octet-stream" : null;
+  const fileName = file ? path.basename(file.name).slice(0, 200) || "file" : null;
+  if (buf && mime) kind = waKindForFile(mime, buf.length);
 
-  if (phoneNumberId && accessToken) {
+  if (!phoneNumberId || !accessToken) {
+    status = "failed";
+    error = "WhatsApp is not configured. An admin can add it in Settings → WhatsApp.";
+  } else {
     try {
+      const payload: Record<string, unknown> = {
+        messaging_product: "whatsapp", recipient_type: "individual", to: conv.phone,
+      };
+      if (buf && mime && fileName) {
+        const id = await uploadMedia(buf, mime, fileName);
+        payload.type = kind;
+        payload[kind] = {
+          id,
+          ...(text.trim() && kind !== "audio" ? { caption: text.trim() } : {}),
+          ...(kind === "document" ? { filename: fileName } : {}),
+        };
+      } else {
+        payload.type = "text";
+        payload.text = { body: text };
+      }
       const res = await fetch(`${WA_API_URL}/${phoneNumberId}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
-        body: JSON.stringify({
-          messaging_product: "whatsapp",
-          recipient_type: "individual",
-          to: conv.phone,
-          type: "text",
-          text: { body: text },
-        }),
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(30000),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -44,14 +85,19 @@ export async function POST(req: NextRequest) {
       }
     } catch (err) {
       status = "failed";
-      error = "Could not reach WhatsApp";
+      error = err instanceof Error && err.message ? err.message : "Could not reach WhatsApp";
       console.error("[wa send]", err);
     }
-  } else {
-    status = "failed";
-    error = "WhatsApp is not configured. An admin can add it in Settings → WhatsApp.";
   }
 
-  const msg = db.message.create({ conversationId, waMessageId, direction: "outbound", type: "text", body: text, status });
+  const msg = db.message.create({
+    conversationId, waMessageId, direction: "outbound",
+    type: kind, body: text.trim() || null, status,
+    ...(buf ? { mediaMime: mime, mediaName: fileName, mediaSize: buf.length, mediaState: "ready" as const } : {}),
+  });
+  if (buf) {
+    fs.mkdirSync(path.dirname(waMediaPath(msg.id)), { recursive: true });
+    fs.writeFileSync(waMediaPath(msg.id), buf);
+  }
   return NextResponse.json({ ...msg, error }, { status: error ? 502 : 201 });
 }

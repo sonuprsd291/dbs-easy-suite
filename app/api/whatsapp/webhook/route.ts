@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import db from "@/lib/db";
 import { getWAConfig } from "@/lib/config";
+import { downloadMedia, ensureLeadForConversation, type Referral } from "@/lib/whatsapp";
+import { fireConversions } from "@/lib/conversions";
+import { sendPushToAll } from "@/lib/push";
 
 // GET – Meta webhook verification challenge
 export async function GET(req: NextRequest) {
@@ -34,62 +37,26 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = JSON.parse(raw);
-    const entry = body?.entry?.[0];
-    const changes = entry?.changes?.[0];
-    const value = changes?.value;
+    // Meta can batch several entries / changes into one call
+    for (const entry of body?.entry ?? []) {
+      for (const change of entry?.changes ?? []) {
+        const value = change?.value;
+        if (!value) continue;
+        const messages: WAMessage[] = value.messages ?? [];
+        const contacts: WAContact[] = value.contacts ?? [];
+        const statuses: WAStatus[] = value.statuses ?? [];
 
-    if (!value) return NextResponse.json({ ok: true });
+        for (const msg of messages) {
+          try { await handleInbound(msg, contacts.find((c) => c.wa_id === msg.from)); }
+          catch (e) { console.error("WA inbound message error:", e); }
+        }
 
-    const messages: WAMessage[] = value.messages ?? [];
-    const contacts: WAContact[] = value.contacts ?? [];
-    const statuses: WAStatus[] = value.statuses ?? [];
-
-    // Process incoming messages
-    for (const msg of messages) {
-      const contact = contacts.find((c) => c.wa_id === msg.from);
-      const waId = msg.from; // phone number id of sender
-      const phone = msg.from;
-      const name = contact?.profile?.name ?? null;
-
-      // Upsert conversation
-      const conv = db.conversation.upsertByWaId({ waId, phone, name });
-
-      // Dedup by waMessageId
-      if (db.message.existsByWaId(msg.id)) continue;
-
-      let body: string | null = null;
-      let type = "text";
-      let mediaUrl: string | null = null;
-
-      if (msg.type === "text") {
-        body = msg.text?.body ?? null;
-        type = "text";
-      } else if (msg.type === "image" || msg.type === "document" || msg.type === "audio" || msg.type === "video") {
-        type = msg.type;
-        body = msg.caption ?? null;
-        // mediaUrl would be fetched from WA API using msg[msg.type].id
-        mediaUrl = null;
-      } else if (msg.type === "interactive") {
-        body = msg.interactive?.button_reply?.title ?? msg.interactive?.list_reply?.title ?? null;
-        type = "text";
+        // delivered / read / failed updates for messages we sent
+        for (const s of statuses) {
+          if (s.id && s.status) db.message.updateStatusByWaId(s.id, s.status);
+        }
       }
-
-      db.message.create({
-        conversationId: conv.id,
-        waMessageId: msg.id,
-        direction: "inbound",
-        type,
-        body,
-        mediaUrl,
-        status: "delivered",
-      });
     }
-
-    // Process status updates (delivered/read)
-    for (const s of statuses) {
-      if (s.id && s.status) db.message.updateStatusByWaId(s.id, s.status);
-    }
-
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("WA webhook error:", err);
@@ -97,22 +64,92 @@ export async function POST(req: NextRequest) {
   }
 }
 
+async function handleInbound(msg: WAMessage, contact?: WAContact) {
+  if (db.message.existsByWaId(msg.id)) return; // Meta retries
+  if (msg.type === "reaction") return; // an emoji on an earlier message, not a new message
+
+  const waId = msg.from;
+  const name = contact?.profile?.name ?? null;
+  const conv = db.conversation.upsertByWaId({ waId, phone: waId, name });
+
+  let type = msg.type;
+  let text: string | null = null;
+  let mediaId: string | null = null;
+  let mediaMime: string | null = null;
+  let mediaName: string | null = null;
+
+  switch (msg.type) {
+    case "text":
+      text = msg.text?.body ?? null;
+      break;
+    case "image": case "video": case "audio": case "document": case "sticker": {
+      const m = msg[msg.type];
+      mediaId = m?.id ?? null;
+      mediaMime = m?.mime_type ?? null;
+      mediaName = (msg.type === "document" ? msg.document?.filename : null) ?? null;
+      text = m?.caption ?? null;
+      break;
+    }
+    case "location": {
+      const l = msg.location;
+      const maps = l ? `https://maps.google.com/?q=${l.latitude},${l.longitude}` : "";
+      text = [l?.name, l?.address, maps].filter(Boolean).join("\n") || null;
+      break;
+    }
+    case "contacts":
+      text = (msg.contacts ?? []).map((c) => [c.name?.formatted_name, c.phones?.[0]?.phone].filter(Boolean).join(" · ")).join("\n") || null;
+      break;
+    case "button":
+      text = msg.button?.text ?? null; type = "text";
+      break;
+    case "interactive":
+      text = msg.interactive?.button_reply?.title ?? msg.interactive?.list_reply?.title ?? null; type = "text";
+      break;
+    default:
+      text = "This message type isn't supported yet. Open WhatsApp to view it."; type = "text";
+  }
+
+  const saved = db.message.create({
+    conversationId: conv.id, waMessageId: msg.id, direction: "inbound", type, body: text,
+    mediaId, mediaMime, mediaName, mediaState: mediaId ? "pending" : null, status: "delivered",
+  });
+
+  // The person becomes a lead (or is matched to the lead they already are)
+  const result = ensureLeadForConversation(conv, { name, referral: msg.referral });
+  const who = result?.lead.name ?? name ?? `+${waId}`;
+  const preview = text || ({ image: "📷 Photo", video: "🎥 Video", audio: "🎤 Voice message", document: "📄 Document", sticker: "Sticker" } as Record<string, string>)[type] || "New message";
+  if (result?.created) {
+    fireConversions(result.lead).catch((e) => console.warn("[conversions]", e));
+    sendPushToAll({ title: "New WhatsApp lead", body: `${who}: ${preview}`.slice(0, 140), url: `/leads/${result.lead.id}` }).catch(() => {});
+  } else {
+    sendPushToAll({ title: who, body: preview.slice(0, 140), url: "/inbox" }).catch(() => {});
+  }
+
+  // Save the file in the background; Meta's download link only lives a few minutes
+  if (mediaId) downloadMedia(saved.id).catch(() => {});
+}
+
 // ----- Types -----
+interface WAMedia { id: string; mime_type?: string; caption?: string; filename?: string }
 interface WAMessage {
   id: string;
   from: string;
   type: string;
   timestamp: string;
   text?: { body: string };
-  image?: { id: string; mime_type: string; caption?: string };
-  document?: { id: string; filename?: string; caption?: string };
-  audio?: { id: string };
-  video?: { id: string; caption?: string };
+  image?: WAMedia;
+  video?: WAMedia;
+  audio?: WAMedia;
+  sticker?: WAMedia;
+  document?: WAMedia;
+  location?: { latitude: number; longitude: number; name?: string; address?: string };
+  contacts?: { name?: { formatted_name?: string }; phones?: { phone?: string }[] }[];
+  button?: { text?: string };
   interactive?: {
     button_reply?: { id: string; title: string };
     list_reply?: { id: string; title: string };
   };
-  caption?: string;
+  referral?: Referral;
 }
 
 interface WAContact {
