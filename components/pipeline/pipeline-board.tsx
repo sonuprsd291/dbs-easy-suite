@@ -14,6 +14,8 @@ import { LeadCardView } from "./lead-card";
 import { LeadList } from "./lead-list";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { Dropdown } from "@/components/ui/dropdown";
+import { useCustomFields as useCF } from "@/components/custom-fields/custom-field-input";
+import { fieldDefs } from "@/lib/lead-fields";
 import { FilterBar, DEFAULT_FILTERS, matchesFilters, type Filters } from "./filter-bar";
 import { StageDialog } from "./stage-dialog";
 import { CustomFieldInput, useCustomFields } from "@/components/custom-fields/custom-field-input";
@@ -30,6 +32,7 @@ export type Lead = {
   createdAt: string;
   avatar?: string;
   assignedTo?: string;
+  custom?: string;
 };
 
 export type Stage = {
@@ -133,9 +136,13 @@ export function PipelineBoard() {
   );
 
   const activeLead = activeId ? stages.flatMap((s) => s.leads).find((l) => l.id === activeId) : null;
+  const cfDefs = useCF(true);
   const visibleStages = useMemo(
-    () => stages.map((s) => ({ ...s, leads: s.leads.filter((l) => matchesFilters(l, filters, me?.id)) })),
-    [stages, filters, me?.id]
+    () => {
+      const defs = fieldDefs(cfDefs);
+      return stages.map((s) => ({ ...s, leads: s.leads.filter((l) => matchesFilters(l, filters, me?.id, defs)) }));
+    },
+    [stages, filters, me?.id, cfDefs]
   );
   const totalValue = visibleStages.filter((s) => s.type !== "lost").flatMap((s) => s.leads).reduce((sum, l) => sum + l.value, 0);
   const totalLeads = visibleStages.flatMap((s) => s.leads).length;

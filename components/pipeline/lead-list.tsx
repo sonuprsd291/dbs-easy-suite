@@ -1,25 +1,24 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, MessageSquare, Phone } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Columns3, MessageSquare, Phone, Plus, X } from "lucide-react";
 import { Dropdown } from "@/components/ui/dropdown";
-import type { Lead, Stage } from "./pipeline-board";
 import { useTeam } from "@/components/auth/use-team";
+import { useCustomFields } from "@/components/custom-fields/custom-field-input";
+import { fieldDefs, getValue, type FieldDef } from "@/lib/lead-fields";
+import type { Lead, Stage } from "./pipeline-board";
 import { SOURCE_COLORS, SOURCE_LABELS, formatValue } from "./lead-card";
 
-type Row = Lead & { stageName: string; stageColor: string; stagePos: number; utmCampaign?: string | null };
-type SortKey = "name" | "stage" | "value" | "source" | "campaign" | "createdAt" | "owner";
+type Row = Lead & Record<string, unknown> & { stageName: string; stageColor: string; stagePos: number };
 
-const COLUMNS: { key: SortKey | null; label: string; className?: string }[] = [
-  { key: "name", label: "Lead" },
-  { key: "stage", label: "Stage" },
-  { key: "value", label: "Value", className: "text-right" },
-  { key: "source", label: "Source" },
-  { key: "owner", label: "Owner" },
-  { key: null, label: "Contact" },
-  { key: "campaign", label: "Campaign" },
-  { key: "createdAt", label: "Added" },
+/** Columns that aren't plain lead fields. "name" is always shown first. */
+const SPECIAL: FieldDef[] = [
+  { key: "stage", label: "Stage", type: "text" },
+  { key: "owner", label: "Owner", type: "text" },
+  { key: "contact", label: "Contact", type: "text" },
 ];
+const DEFAULT_COLS = ["stage", "value", "source", "owner", "contact", "utmCampaign", "createdAt"];
+const COLS_KEY = "crm-list-columns";
 
 interface Props {
   stages: Stage[];
@@ -33,44 +32,116 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead }: Props) {
   const [limit, setLimit] = useState(50);
   const team = useTeam();
   const ownerName = (id?: string) => team.find((t) => t.id === id)?.name ?? "";
-  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "createdAt", dir: -1 });
+  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: "createdAt", dir: -1 });
+  const customDefs = useCustomFields(true);
+  const catalog = useMemo<FieldDef[]>(() => {
+    const f = fieldDefs(customDefs).filter((d) => d.key !== "name");
+    return [...SPECIAL, ...f.filter((d) => !SPECIAL.some((s) => s.key === d.key))];
+  }, [customDefs]);
+  const defOf = (key: string) => catalog.find((d) => d.key === key);
+
+  const [cols, setCols] = useState<string[]>(DEFAULT_COLS);
+  useEffect(() => {
+    try { const raw = JSON.parse(localStorage.getItem(COLS_KEY) || "null"); if (Array.isArray(raw)) setCols(raw); } catch {}
+  }, []);
+  function saveCols(next: string[]) {
+    setCols(next);
+    try { localStorage.setItem(COLS_KEY, JSON.stringify(next)); } catch {}
+  }
+  // Drop columns whose custom field was deleted (only once definitions have loaded)
+  const shownCols = cols.filter((k) => defOf(k) || (!k.startsWith("custom.") && catalog.length === 0));
+
+  const sortVal = (r: Row, key: string): string | number => {
+    switch (key) {
+      case "name": return r.name.toLowerCase();
+      case "stage": return r.stagePos;
+      case "owner": return ownerName(r.assignedTo).toLowerCase() || "￿";
+      case "contact": return (r.email || r.phone || "").toLowerCase();
+      case "value": return r.value;
+    }
+    const d = defOf(key);
+    const v = getValue(r, key);
+    if (d?.type === "number") return v === "" ? -Infinity : Number(v);
+    return d?.type === "date" ? v : v.toLowerCase();
+  };
 
   const rows = useMemo<Row[]>(() => {
     const q = search.trim().toLowerCase();
-    const all = stages.flatMap((s, i) =>
-      s.leads.map((l) => ({ ...l, stageName: s.name, stageColor: s.color, stagePos: i }) as Row)
-    );
+    const all = stages.flatMap((s, i) => s.leads.map((l) => ({ ...l, stageName: s.name, stageColor: s.color, stagePos: i }) as Row));
     const filtered = all.filter(
       (r) =>
         (stageFilter === "all" || r.stageId === stageFilter) &&
-        (!q ||
-          [r.name, r.company, r.email, r.phone, r.utmCampaign].some((v) => (v ?? "").toString().toLowerCase().includes(q)))
+        (!q || [r.name, r.company, r.email, r.phone, r.utmCampaign].some((v) => (v ?? "").toString().toLowerCase().includes(q)))
     );
-    const val = (r: Row): string | number => {
-      switch (sort.key) {
-        case "name": return r.name.toLowerCase();
-        case "stage": return r.stagePos;
-        case "value": return r.value;
-        case "source": return r.source;
-        case "owner": return ownerName(r.assignedTo).toLowerCase() || "\uffff";
-        case "campaign": return (r.utmCampaign ?? "").toLowerCase();
-        case "createdAt": return r.createdAt;
-      }
-    };
-    return filtered.sort((a, b) => (val(a) > val(b) ? 1 : val(a) < val(b) ? -1 : 0) * sort.dir);
-  }, [stages, search, stageFilter, sort, team]);
+    return filtered.sort((a, b) => {
+      const x = sortVal(a, sort.key), y = sortVal(b, sort.key);
+      return (x > y ? 1 : x < y ? -1 : 0) * sort.dir;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stages, search, stageFilter, sort, team, catalog]);
 
   const counts = useMemo(() => Object.fromEntries(stages.map((s) => [s.id, s.leads.length])), [stages]);
   const total = stages.reduce((n, s) => n + s.leads.length, 0);
   const shownValue = rows.filter((r) => stages.find((s) => s.id === r.stageId)?.type !== "lost").reduce((n, r) => n + r.value, 0);
 
-  function toggleSort(key: SortKey) {
+  function toggleSort(key: string) {
     setSort((s) => (s.key === key ? { key, dir: (s.dir * -1) as 1 | -1 } : { key, dir: key === "name" || key === "stage" ? 1 : -1 }));
   }
 
+  function cell(r: Row, key: string) {
+    const digits = (r.phone || "").replace(/\D/g, "");
+    switch (key) {
+      case "stage":
+        return (
+          <td key={key} className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+            <div className="w-36">
+              <Dropdown size="sm" aria-label={`Stage for ${r.name}`} value={r.stageId} onChange={(v) => onMoveLead(r.id, v)}
+                options={stages.map((st) => ({ value: st.id, label: st.name, color: st.color }))} menuWidth="content" />
+            </div>
+          </td>
+        );
+      case "value":
+        return <td key={key} className="px-3 py-2.5 text-right font-medium tabular-nums whitespace-nowrap">{formatValue(r.value)}</td>;
+      case "source":
+        return (
+          <td key={key} className="px-3 py-2.5">
+            <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded-full ${SOURCE_COLORS[r.source] ?? SOURCE_COLORS.manual}`}>{SOURCE_LABELS[r.source] ?? r.source}</span>
+          </td>
+        );
+      case "owner":
+        return <td key={key} className="px-3 py-2.5 text-xs whitespace-nowrap">{ownerName(r.assignedTo) || <span className="text-amber-600 dark:text-amber-400">Unassigned</span>}</td>;
+      case "contact":
+        return (
+          <td key={key} className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2 min-w-0">
+              {digits && (<>
+                <a href={`tel:${r.phone}`} title={`Call ${r.phone}`} className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground"><Phone className="w-3.5 h-3.5" /></a>
+                <a href={`https://wa.me/${digits}`} target="_blank" rel="noreferrer" title="WhatsApp" className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-green-600"><MessageSquare className="w-3.5 h-3.5" /></a>
+              </>)}
+              <span className="text-xs text-muted-foreground truncate max-w-48">{r.email || r.phone || "—"}</span>
+            </div>
+          </td>
+        );
+    }
+    const d = defOf(key);
+    const v = getValue(r, key);
+    if (d?.type === "date" && v) {
+      return <td key={key} className="px-3 py-2.5 text-muted-foreground whitespace-nowrap tabular-nums">{new Date(v).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "2-digit" })}</td>;
+    }
+    return <td key={key} className={`px-3 py-2.5 text-muted-foreground truncate max-w-44 ${d?.type === "number" ? "tabular-nums text-right" : ""}`} title={v}>{v || "—"}</td>;
+  }
+
+  const header = (key: string, label: string, right?: boolean) => (
+    <th key={key} className={`px-3 py-2.5 font-medium whitespace-nowrap ${right ? "text-right" : ""}`}>
+      <button onClick={() => toggleSort(key)} className="inline-flex items-center gap-1 hover:text-foreground">
+        {label}
+        {sort.key === key ? (sort.dir === 1 ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />) : <ArrowUpDown className="w-3 h-3 opacity-40" />}
+      </button>
+    </th>
+  );
+
   return (
     <div className="h-full flex flex-col gap-3 min-h-0">
-      {/* Stage filter */}
       <div className="flex flex-wrap items-center gap-1.5">
         <FilterChip active={stageFilter === "all"} onClick={() => setStageFilter("all")} label="All" count={total} />
         {stages.map((s) => (
@@ -79,86 +150,39 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead }: Props) {
         <span className="ml-auto text-xs text-muted-foreground tabular-nums">
           {rows.length} shown · {formatValue(shownValue)} total value (excl. lost)
         </span>
+        <ColumnPicker catalog={catalog} cols={shownCols} onChange={saveCols} />
       </div>
 
       <div className="flex-1 min-h-0 overflow-auto rounded-xl border bg-card">
         <table className="w-full text-sm">
           <thead className="sticky top-0 z-10 bg-card">
             <tr className="border-b text-left text-muted-foreground">
-              {COLUMNS.map((c) => (
-                <th key={c.label} className={`px-3 py-2.5 font-medium whitespace-nowrap ${c.className ?? ""}`}>
-                  {c.key ? (
-                    <button onClick={() => toggleSort(c.key!)} className="inline-flex items-center gap-1 hover:text-foreground">
-                      {c.label}
-                      {sort.key === c.key ? (sort.dir === 1 ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />) : <ArrowUpDown className="w-3 h-3 opacity-40" />}
-                    </button>
-                  ) : (
-                    c.label
-                  )}
-                </th>
-              ))}
+              {header("name", "Lead")}
+              {shownCols.map((k) => header(k, defOf(k)?.label ?? k, k === "value" || defOf(k)?.type === "number"))}
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 && (
-              <tr><td colSpan={COLUMNS.length} className="px-3 py-10 text-center text-muted-foreground">No leads match.</td></tr>
+              <tr><td colSpan={shownCols.length + 1} className="px-3 py-10 text-center text-muted-foreground">No leads match.</td></tr>
             )}
-            {rows.slice(0, limit).map((r) => {
-              const digits = (r.phone || "").replace(/\D/g, "");
-              return (
-                <tr key={r.id} onClick={() => onOpenLead(r)} className="border-b last:border-0 hover:bg-muted/50 cursor-pointer">
-                  <td className="px-3 py-2.5">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-900 flex items-center justify-center shrink-0">
-                        <span className="text-indigo-700 dark:text-indigo-300 text-xs font-semibold">{r.name.charAt(0).toUpperCase()}</span>
-                      </div>
-                      <div className="min-w-0">
-                        <div className="font-medium truncate max-w-56">{r.name}</div>
-                        {r.company && <div className="text-xs text-muted-foreground truncate max-w-56">{r.company}</div>}
-                      </div>
+            {rows.slice(0, limit).map((r) => (
+              <tr key={r.id} onClick={() => onOpenLead(r)} className="border-b last:border-0 hover:bg-muted/50 cursor-pointer">
+                <td className="px-3 py-2.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-900 flex items-center justify-center shrink-0">
+                      <span className="text-indigo-700 dark:text-indigo-300 text-xs font-semibold">{r.name.charAt(0).toUpperCase()}</span>
                     </div>
-                  </td>
-                  <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
-                    <div className="w-36">
-                      <Dropdown
-                        size="sm"
-                        aria-label={`Stage for ${r.name}`}
-                        value={r.stageId}
-                        onChange={(v) => onMoveLead(r.id, v)}
-                        options={stages.map((st) => ({ value: st.id, label: st.name, color: st.color }))}
-                        menuWidth="content"
-                      />
+                    <div className="min-w-0">
+                      <div className="font-medium truncate max-w-56">{r.name}</div>
+                      {r.company && <div className="text-xs text-muted-foreground truncate max-w-56">{r.company}</div>}
                     </div>
-                  </td>
-                  <td className="px-3 py-2.5 text-right font-medium tabular-nums whitespace-nowrap">{formatValue(r.value)}</td>
-                  <td className="px-3 py-2.5">
-                    <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded-full ${SOURCE_COLORS[r.source] ?? SOURCE_COLORS.manual}`}>
-                      {SOURCE_LABELS[r.source] ?? r.source}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2.5 text-xs whitespace-nowrap">
-                    {ownerName(r.assignedTo) || <span className="text-amber-600 dark:text-amber-400">Unassigned</span>}
-                  </td>
-                  <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
-                    <div className="flex items-center gap-2 min-w-0">
-                      {digits && (
-                        <>
-                          <a href={`tel:${r.phone}`} title={`Call ${r.phone}`} className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground"><Phone className="w-3.5 h-3.5" /></a>
-                          <a href={`https://wa.me/${digits}`} target="_blank" rel="noreferrer" title="WhatsApp" className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-green-600"><MessageSquare className="w-3.5 h-3.5" /></a>
-                        </>
-                      )}
-                      <span className="text-xs text-muted-foreground truncate max-w-48">{r.email || r.phone || "—"}</span>
-                    </div>
-                  </td>
-                  <td className="px-3 py-2.5 text-muted-foreground truncate max-w-44">{r.utmCampaign || "—"}</td>
-                  <td className="px-3 py-2.5 text-muted-foreground whitespace-nowrap tabular-nums">
-                    {new Date(r.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "2-digit" })}
-                  </td>
-                </tr>
-              );
-            })}
+                  </div>
+                </td>
+                {shownCols.map((k) => cell(r, k))}
+              </tr>
+            ))}
             {rows.length > limit && (
-              <tr><td colSpan={COLUMNS.length} className="px-3 py-3 text-center">
+              <tr><td colSpan={shownCols.length + 1} className="px-3 py-3 text-center">
                 <button onClick={() => setLimit((n) => n + 50)} className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline">
                   Show 50 more · {rows.length - limit} hidden
                 </button>
@@ -167,6 +191,49 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead }: Props) {
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+function ColumnPicker({ catalog, cols, onChange }: { catalog: FieldDef[]; cols: string[]; onChange: (c: string[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", down); document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("mousedown", down); document.removeEventListener("keydown", key); };
+  }, [open]);
+  const label = (k: string) => catalog.find((d) => d.key === k)?.label ?? k;
+  const available = catalog.filter((d) => !cols.includes(d.key));
+  const move = (i: number, d: -1 | 1) => { const a = [...cols]; const j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; onChange(a); };
+  return (
+    <div className="relative" ref={ref}>
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border text-xs hover:bg-muted">
+        <Columns3 className="w-3.5 h-3.5" /> Columns
+      </button>
+      {open && (
+        <div className="pop-in origin-top-right absolute right-0 top-full mt-1 w-64 max-h-[70vh] overflow-y-auto rounded-lg border bg-popover shadow-lg p-2 text-sm z-30">
+          <div className="px-1 pb-1 text-[11px] uppercase tracking-wide text-muted-foreground">Shown (lead name is always first)</div>
+          {cols.map((k, i) => (
+            <div key={k} className="flex items-center gap-1 px-1 py-1 rounded hover:bg-accent">
+              <span className="flex-1 truncate">{label(k)}</span>
+              <button onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Move ${label(k)} left`} className="p-1 rounded hover:bg-muted disabled:opacity-30"><ArrowUp className="w-3 h-3" /></button>
+              <button onClick={() => move(i, 1)} disabled={i === cols.length - 1} aria-label={`Move ${label(k)} right`} className="p-1 rounded hover:bg-muted disabled:opacity-30"><ArrowDown className="w-3 h-3" /></button>
+              <button onClick={() => onChange(cols.filter((c) => c !== k))} aria-label={`Hide ${label(k)}`} className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-red-500"><X className="w-3 h-3" /></button>
+            </div>
+          ))}
+          {available.length > 0 && <div className="px-1 pt-2 pb-1 text-[11px] uppercase tracking-wide text-muted-foreground">Add a column</div>}
+          {available.map((d) => (
+            <button key={d.key} onClick={() => onChange([...cols, d.key])} className="w-full flex items-center gap-2 px-1 py-1 rounded hover:bg-accent text-left">
+              <Plus className="w-3 h-3 text-muted-foreground" /> <span className="truncate">{d.label}</span>
+              {d.custom && <span className="ml-auto text-[10px] text-muted-foreground">custom</span>}
+            </button>
+          ))}
+          <button onClick={() => onChange(DEFAULT_COLS)} className="w-full mt-2 pt-2 border-t text-xs text-muted-foreground hover:text-foreground text-left px-1">Reset to default</button>
+        </div>
+      )}
     </div>
   );
 }

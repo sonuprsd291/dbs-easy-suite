@@ -23,13 +23,13 @@ export async function POST(req: NextRequest) {
     stageId: body.stageId ?? db.stage.first()?.id ?? "new",
     assignedTo: typeof body.assignedTo === "string" && db.user.findById(body.assignedTo)?.active ? body.assignedTo : null,
   });
-  lead = autoAssign(lead, auth.user.id);
   // Custom-field values: keep only fields the business has defined
   if (body.custom && typeof body.custom === "object" && !Array.isArray(body.custom)) {
     const allowed = new Set(db.customField.findAll().map((f) => f.key));
     const values = Object.fromEntries(Object.entries(body.custom as Record<string, unknown>).filter(([k]) => allowed.has(k)));
     if (Object.keys(values).length) lead = db.lead.setCustom(lead.id, values) ?? lead;
   }
+  lead = autoAssign(lead, auth.user.id);
   fireConversions(lead).catch((e) => console.warn("[conversions]", e));
   sendPushToAll({ title: "New Lead", body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}`, url: "/" }).catch(() => {});
   emailTeam("lead", { subject: `New lead: ${lead.name}`, lines: [`New lead: ${lead.name}`, ...(lead.phone ? [`Phone: ${lead.phone}`] : []), ...(lead.email ? [`Email: ${lead.email}`] : [])], path: `/leads/${lead.id}` });
