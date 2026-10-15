@@ -2,7 +2,7 @@ import { InboxView } from "@/components/inbox/inbox-view";
 
 export default function InboxPage() {
   return (
-    <div className="flex h-screen bg-background">
+    <div className="app-shell bg-background">
       <InboxView />
     </div>
   );

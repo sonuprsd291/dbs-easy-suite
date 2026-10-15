@@ -112,7 +112,7 @@ export function LeadPage({ id }: { id: string }) {
   }
 
   const shell = (children: React.ReactNode) => (
-    <div className="flex h-screen bg-background">
+    <div className="app-shell bg-background">
       <Sidebar />
       <main className="flex-1 min-w-0 overflow-y-auto">{children}</main>
     </div>

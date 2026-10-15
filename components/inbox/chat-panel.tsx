@@ -254,7 +254,7 @@ export function ChatPanel({
                 {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
               </button>
             </div>
-            <p className="text-[11px] text-muted-foreground mt-1.5 pl-1">Enter to send · Shift + Enter for a new line · paste or drop files to attach</p>
+            <p className="hidden md:block text-[11px] text-muted-foreground mt-1.5 pl-1">Enter to send · Shift + Enter for a new line · paste or drop files to attach</p>
           </>
         )}
       </div>

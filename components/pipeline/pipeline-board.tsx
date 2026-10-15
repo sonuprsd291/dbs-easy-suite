@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, KeyboardSensor, PointerSensor, TouchSensor, pointerWithin, rectIntersection, useSensor, useSensors } from "@dnd-kit/core";
+import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, KeyboardSensor, MouseSensor, TouchSensor, pointerWithin, rectIntersection, useSensor, useSensors } from "@dnd-kit/core";
 import { Plus, Search, Bell, X, Loader2, Phone, Columns3, List } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Button } from "@/components/ui/button";
@@ -116,7 +116,7 @@ export function PipelineBoard() {
   // Mouse: start dragging after 6px so a click still opens the lead.
   // Touch: press and hold briefly so the board can still scroll.
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
     useSensor(KeyboardSensor)
   );
@@ -203,11 +203,11 @@ export function PipelineBoard() {
       {/* Main */}
       <main className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Topbar */}
-        <header className="h-14 border-b bg-card px-6 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-4">
+        <header className="min-h-14 border-b bg-card px-3 md:px-6 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-3 md:gap-4">
             <h1 className="text-base font-semibold">Pipeline</h1>
             {!loading && (
-              <div className="flex items-center gap-2 text-xs text-muted-foreground bg-muted px-3 py-1.5 rounded-full">
+              <div className="hidden sm:flex items-center gap-2 text-xs text-muted-foreground bg-muted px-3 py-1.5 rounded-full">
                 <span className="font-medium text-foreground">{totalLeads} leads</span>
                 <span>·</span>
                 <span>₹{(totalValue / 100000).toFixed(1)}L pipeline</span>
@@ -215,7 +215,7 @@ export function PipelineBoard() {
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap flex-1 md:flex-none justify-end">
             <div role="radiogroup" aria-label="View" className="flex rounded-lg border bg-muted/50 p-0.5 gap-0.5">
               {([["board", "Board", Columns3], ["list", "List", List]] as const).map(([v, label, Icon]) => (
                 <button
@@ -232,28 +232,28 @@ export function PipelineBoard() {
                 </button>
               ))}
             </div>
-            <div className="relative">
+            <div className="relative flex-1 min-w-32 md:flex-none">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
               <Input
                 placeholder="Search leads..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="pl-8 h-8 w-52 text-sm"
+                className="pl-8 h-8 w-full md:w-52 text-sm"
               />
             </div>
-            <Button variant="ghost" size="icon" className="h-8 w-8 relative">
+            <Button variant="ghost" size="icon" className="hidden md:inline-flex h-8 w-8 relative">
               <Bell className="w-4 h-4" />
               <span className="absolute top-1 right-1 w-2 h-2 bg-indigo-600 rounded-full" />
             </Button>
             <Button size="sm" className="h-8 gap-1.5 bg-indigo-600 hover:bg-indigo-700" onClick={() => openAddLead()}>
               <Plus className="w-3.5 h-3.5" />
-              Add Lead
+              <span className="hidden sm:inline">Add Lead</span>
             </Button>
           </div>
         </header>
 
         {/* Kanban */}
-        <div className="flex-1 overflow-x-auto p-4">
+        <div className="flex-1 overflow-x-auto p-3 md:p-4">
           {loading ? (
             <div className="flex items-center justify-center h-full">
               <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />

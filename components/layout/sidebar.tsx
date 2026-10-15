@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound } from "lucide-react";
+import { Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Menu, X } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -59,7 +59,10 @@ export function Sidebar() {
   }
 
   return (
-    <aside className="w-56 shrink-0 bg-background border-r flex flex-col h-full">
+    <>
+    <MobileNav pathname={pathname} isAdmin={isAdmin} user={user} brandColor={brandColor} brandName={brandName}
+      notifState={notifState} enableNotifications={enableNotifications} />
+    <aside className="hidden md:flex w-56 shrink-0 bg-background border-r flex-col h-full">
       <div className="p-4 border-b">
         <div className="flex items-center gap-2">
           <div
@@ -154,5 +157,96 @@ export function Sidebar() {
         </button>
       </div>
     </aside>
+    </>
+  );
+}
+
+type NotifState = "default" | "granted" | "denied" | "unsupported";
+
+/** Phone navigation: bottom tab bar + a "More" sheet. Hidden from md up, where the sidebar takes over. */
+function MobileNav({
+  pathname, isAdmin, user, brandColor, brandName, notifState, enableNotifications,
+}: {
+  pathname: string; isAdmin: boolean; user: { name?: string; role?: string } | null | undefined;
+  brandColor: string; brandName: string; notifState: NotifState; enableNotifications: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => { setOpen(false); }, [pathname]);
+
+  const tabs = NAV.filter((n) => !n.admin);
+  const isActive = (href: string) => pathname.startsWith(href) || (href === "/pipeline" && pathname.startsWith("/leads"));
+  const moreActive = NAV.filter((n) => n.admin).some((n) => pathname.startsWith(n.href)) || pathname.startsWith("/account");
+
+  return (
+    <div className="md:hidden">
+      {open && (
+        <div className="fixed inset-0 z-40" onClick={() => setOpen(false)}>
+          <div className="absolute inset-0 bg-black/40" />
+          <div
+            role="dialog" aria-label="More"
+            onClick={(e) => e.stopPropagation()}
+            className="absolute left-0 right-0 rounded-t-2xl border-t bg-popover text-popover-foreground shadow-2xl p-4 space-y-1"
+            style={{ bottom: "var(--mobile-nav-h)" }}
+          >
+            <div className="flex items-center gap-3 pb-3 mb-1 border-b">
+              <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ backgroundColor: brandColor }}>
+                <span className="text-white text-sm font-medium">{(user?.name?.[0] || brandName[0] || "?").toUpperCase()}</span>
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-medium truncate">{user?.name ?? "…"}</div>
+                <div className="text-xs text-muted-foreground capitalize">{user?.role ?? ""}</div>
+              </div>
+              <button onClick={() => setOpen(false)} className="p-2 rounded-full hover:bg-muted" aria-label="Close"><X className="w-4 h-4" /></button>
+            </div>
+            {NAV.filter((n) => n.admin && isAdmin).map(({ icon: Icon, label, href }) => (
+              <Link key={href} href={href} className="flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent">
+                <Icon className="w-4 h-4" /> {label}
+              </Link>
+            ))}
+            <Link href="/account" className="flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent">
+              <KeyRound className="w-4 h-4" /> Change password
+            </Link>
+            {notifState !== "unsupported" && notifState !== "granted" && (
+              <button onClick={enableNotifications} disabled={notifState === "denied"}
+                className="w-full flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent disabled:opacity-40">
+                <Bell className="w-4 h-4" /> {notifState === "denied" ? "Notifications blocked" : "Enable notifications"}
+              </button>
+            )}
+            {notifState === "granted" && (
+              <div className="flex items-center gap-3 px-3 py-3 text-sm text-green-600 dark:text-green-400"><Bell className="w-4 h-4" /> Notifications on</div>
+            )}
+            <div className="px-3 py-2">
+              <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1.5">Theme</div>
+              <ThemeToggle />
+            </div>
+            <button onClick={logout} className="w-full flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent text-red-600 dark:text-red-400">
+              <LogOut className="w-4 h-4" /> Sign out
+            </button>
+          </div>
+        </div>
+      )}
+
+      <nav
+        aria-label="Main"
+        className="fixed bottom-0 inset-x-0 z-50 border-t bg-background/95 backdrop-blur flex"
+        style={{ height: "var(--mobile-nav-h)", paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
+      >
+        {tabs.map(({ icon: Icon, label, href }) => {
+          const active = isActive(href);
+          return (
+            <Link key={href} href={href} aria-current={active ? "page" : undefined}
+              className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[11px] ${active ? "text-indigo-600 dark:text-indigo-400 font-medium" : "text-muted-foreground"}`}>
+              <Icon className="w-5 h-5" />
+              {label}
+            </Link>
+          );
+        })}
+        <button onClick={() => setOpen((o) => !o)} aria-expanded={open}
+          className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[11px] ${open || moreActive ? "text-indigo-600 dark:text-indigo-400 font-medium" : "text-muted-foreground"}`}>
+          <Menu className="w-5 h-5" />
+          More
+        </button>
+      </nav>
+    </div>
   );
 }

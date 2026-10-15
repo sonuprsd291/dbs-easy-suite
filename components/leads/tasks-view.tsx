@@ -40,7 +40,7 @@ export function TasksView() {
   ].filter((g) => g.items.length > 0);
 
   return (
-    <div className="flex h-screen bg-background">
+    <div className="app-shell bg-background">
       <Sidebar />
       <main className="flex-1 min-w-0 overflow-y-auto">
         <div className="max-w-2xl mx-auto p-4 md:p-8">

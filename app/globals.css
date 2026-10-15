@@ -132,3 +132,21 @@ h1, h2, h3, h4, h5, h6 {
     @apply font-sans;
   }
 }
+
+/* App shell: full viewport on desktop, leaves room for the bottom tab bar on phones */
+.app-shell {
+  display: flex;
+  height: 100vh;
+  height: 100dvh;
+}
+@media (max-width: 767px) {
+  .app-shell {
+    height: calc(100vh - var(--mobile-nav-h));
+    height: calc(100dvh - var(--mobile-nav-h));
+  }
+  /* 16px inputs stop iOS from zooming the page on focus */
+  input, textarea, select { font-size: 16px !important; }
+}
+:root { --mobile-nav-h: calc(3.5rem + env(safe-area-inset-bottom, 0px)); }
+html, body { overscroll-behavior-y: none; }
+body { -webkit-tap-highlight-color: transparent; }

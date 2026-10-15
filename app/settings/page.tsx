@@ -197,7 +197,7 @@ export default function SettingsPage() {
   );
 
   return (
-    <div className="flex h-screen bg-background">
+    <div className="app-shell bg-background">
       <Sidebar />
       {content}
     </div>
