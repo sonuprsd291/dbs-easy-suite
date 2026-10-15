@@ -121,6 +121,21 @@ Open [http://localhost:3000](http://localhost:3000)
 
 ---
 
+## Custom Pipeline Stages
+
+Admins can shape the pipeline to the business: use a column's **⋯ → Edit stage** to rename, recolor or change its type, **Move left/right** to reorder, and **+ Add stage** at the end of the board to create one. Deleting a stage moves its leads to a stage you pick.
+
+Each stage has a type that drives ad conversions, so renaming never breaks tracking:
+
+| Type | Sends |
+|---|---|
+| In progress | nothing |
+| Qualified | Qualified event |
+| Won / Converted | Qualified + Converted (with deal value) |
+| Lost | nothing; excluded from pipeline value |
+
+New leads from forms and the API land in the first stage.
+
 ## Users & Roles
 
 The CRM is password-protected. Every page and API requires sign-in, except the public lead form (`/form`, `/api/form`) and the WhatsApp webhook.

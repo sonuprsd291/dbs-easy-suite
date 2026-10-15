@@ -23,8 +23,7 @@ import {
 
 type Result = { status: ConversionStatus; detail: string };
 
-export const QUALIFIED_STAGES = new Set(["qualified", "proposal", "won"]);
-export const CONVERTED_STAGE = "won";
+// Stage.type decides what is sent: "qualified" and "won" stages send Qualified; "won" also sends Converted.
 
 // ---------- normalisation + hashing ----------
 
@@ -301,6 +300,7 @@ export async function fireConversions(lead: Lead) {
 
 /** Call after a lead's stage changes. Qualified is always sent before converted. */
 export async function fireStageConversions(lead: Lead) {
-  if (QUALIFIED_STAGES.has(lead.stageId)) await fireEvent(lead, "qualified");
-  if (lead.stageId === CONVERTED_STAGE) await fireEvent(lead, "converted");
+  const type = db.stage.findById(lead.stageId)?.type ?? "open";
+  if (type === "qualified" || type === "won") await fireEvent(lead, "qualified");
+  if (type === "won") await fireEvent(lead, "converted");
 }

@@ -66,7 +66,7 @@ export async function createInboundLead(req: NextRequest, opts: { trusted: boole
 
   const { honeypot: _h, ...data } = n;
   void _h;
-  const lead = db.lead.create({ ...data, name: data.name.trim().slice(0, 200), stageId: "new" });
+  const lead = db.lead.create({ ...data, name: data.name.trim().slice(0, 200), stageId: db.stage.first()?.id ?? "new" });
 
   fireConversions(lead).catch((e) => console.warn("[conversions]", e));
   sendPushToAll({

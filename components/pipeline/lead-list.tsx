@@ -55,7 +55,7 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead }: Props) {
 
   const counts = useMemo(() => Object.fromEntries(stages.map((s) => [s.id, s.leads.length])), [stages]);
   const total = stages.reduce((n, s) => n + s.leads.length, 0);
-  const shownValue = rows.filter((r) => r.stageId !== "lost").reduce((n, r) => n + r.value, 0);
+  const shownValue = rows.filter((r) => stages.find((s) => s.id === r.stageId)?.type !== "lost").reduce((n, r) => n + r.value, 0);
 
   function toggleSort(key: SortKey) {
     setSort((s) => (s.key === key ? { key, dir: (s.dir * -1) as 1 | -1 } : { key, dir: key === "name" || key === "stage" ? 1 : -1 }));

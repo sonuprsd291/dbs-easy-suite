@@ -13,6 +13,7 @@ import { LeadList } from "./lead-list";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { LeadTracking } from "./lead-tracking";
 import { LeadCustomFields } from "./lead-custom-fields";
+import { StageDialog } from "./stage-dialog";
 
 export type Lead = {
   id: string;
@@ -31,6 +32,7 @@ export type Stage = {
   id: string;
   name: string;
   color: string;
+  type: "open" | "qualified" | "won" | "lost";
   leads: Lead[];
 };
 
@@ -50,6 +52,24 @@ export function PipelineBoard() {
   const [form, setForm] = useState(EMPTY_FORM);
   const { isAdmin } = useCurrentUser();
   const [view, setView] = useState<"board" | "list">("board");
+  // undefined = closed, null = adding a new stage, Stage = editing it
+  const [stageDialog, setStageDialog] = useState<Stage | null | undefined>(undefined);
+
+  async function moveStage(id: string, dir: -1 | 1) {
+    const ids = stages.map((s) => s.id);
+    const i = ids.indexOf(id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    const snapshot = stages;
+    setStages(ids.map((sid) => stages.find((s) => s.id === sid)!));
+    const res = await fetch("/api/stages/reorder", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    }).catch(() => null);
+    if (!res || !res.ok) setStages(snapshot);
+  }
 
   // Remember board/list choice per browser
   useEffect(() => {
@@ -102,7 +122,7 @@ export function PipelineBoard() {
   );
 
   const activeLead = activeId ? stages.flatMap((s) => s.leads).find((l) => l.id === activeId) : null;
-  const totalValue = stages.filter((s) => s.id !== "lost").flatMap((s) => s.leads).reduce((sum, l) => sum + l.value, 0);
+  const totalValue = stages.filter((s) => s.type !== "lost").flatMap((s) => s.leads).reduce((sum, l) => sum + l.value, 0);
   const totalLeads = stages.flatMap((s) => s.leads).length;
 
   function openAddLead(stageId?: string) {
@@ -346,8 +366,21 @@ export function PipelineBoard() {
                     search={search}
                     onOpenLead={openDetail}
                     onAddLead={() => openAddLead(stage.id)}
+                    isAdmin={isAdmin}
+                    isFirst={stages[0]?.id === stage.id}
+                    isLast={stages[stages.length - 1]?.id === stage.id}
+                    onEdit={() => setStageDialog(stage)}
+                    onMove={(dir) => moveStage(stage.id, dir)}
                   />
                 ))}
+                {isAdmin && (
+                  <button
+                    onClick={() => setStageDialog(null)}
+                    className="w-56 shrink-0 h-10 flex items-center justify-center gap-1.5 rounded-xl border border-dashed text-sm text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add stage
+                  </button>
+                )}
               </div>
               <DragOverlay>
                 {activeLead && <LeadCardView lead={activeLead} lifted />}
@@ -356,6 +389,10 @@ export function PipelineBoard() {
           )}
         </div>
       </main>
+
+      {stageDialog !== undefined && (
+        <StageDialog stage={stageDialog} stages={stages} onClose={() => setStageDialog(undefined)} onChanged={fetchPipeline} />
+      )}
 
       {/* Lead Detail Panel */}
       {selectedLead && (

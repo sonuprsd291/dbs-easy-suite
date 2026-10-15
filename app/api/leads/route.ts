@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
     phone: body.phone,
     email: body.email,
     source: body.source ?? "manual",
-    stageId: body.stageId ?? "new",
+    stageId: body.stageId ?? db.stage.first()?.id ?? "new",
   });
   fireConversions(lead).catch((e) => console.warn("[conversions]", e));
   sendPushToAll({ title: "New Lead", body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}`, url: "/" }).catch(() => {});

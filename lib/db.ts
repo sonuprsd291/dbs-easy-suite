@@ -12,7 +12,8 @@ const SCHEMA = `
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     color TEXT NOT NULL DEFAULT '#6366f1',
-    position INTEGER NOT NULL DEFAULT 0
+    position INTEGER NOT NULL DEFAULT 0,
+    type TEXT NOT NULL DEFAULT 'open'
   );
   CREATE TABLE IF NOT EXISTS Lead (
     id TEXT PRIMARY KEY,
@@ -116,12 +117,12 @@ export const LEAD_TRACKING_COLUMNS = [
 export type LeadTrackingColumn = (typeof LEAD_TRACKING_COLUMNS)[number];
 
 const DEFAULT_STAGES = [
-  ["new", "New", "#6366f1", 0],
-  ["contacted", "Contacted", "#f59e0b", 1],
-  ["qualified", "Qualified", "#3b82f6", 2],
-  ["proposal", "Proposal", "#8b5cf6", 3],
-  ["won", "Won", "#10b981", 4],
-  ["lost", "Lost", "#ef4444", 5],
+  ["new", "New", "#6366f1", 0, "open"],
+  ["contacted", "Contacted", "#f59e0b", 1, "open"],
+  ["qualified", "Qualified", "#3b82f6", 2, "qualified"],
+  ["proposal", "Proposal", "#8b5cf6", 3, "qualified"],
+  ["won", "Won", "#10b981", 4, "won"],
+  ["lost", "Lost", "#ef4444", 5, "lost"],
 ] as const;
 
 function migrate(d: Database.Database) {
@@ -134,9 +135,19 @@ function migrate(d: Database.Database) {
     if (!leadCols.includes(c)) d.exec(`ALTER TABLE Lead ADD COLUMN ${c} TEXT`);
   }
   if (!cols("Message").includes("mediaUrl")) d.exec("ALTER TABLE Message ADD COLUMN mediaUrl TEXT");
-  // Pipeline needs its stages
-  const ins = d.prepare("INSERT OR IGNORE INTO Stage (id, name, color, position) VALUES (?, ?, ?, ?)");
-  for (const s of DEFAULT_STAGES) ins.run(...s);
+  // Stage.type = what the stage means for ad conversions: open | qualified | won | lost
+  if (!cols("Stage").includes("type")) {
+    d.exec("ALTER TABLE Stage ADD COLUMN type TEXT NOT NULL DEFAULT 'open'");
+    const setType = d.prepare("UPDATE Stage SET type = ? WHERE id = ?");
+    for (const s of DEFAULT_STAGES) setType.run(s[4], s[0]);
+  }
+  // Seed the default pipeline only on a brand-new database (admins can then edit it freely)
+  const seeded = d.prepare("SELECT value FROM Settings WHERE key = 'pipeline.seeded'").get();
+  if (!seeded) {
+    const ins = d.prepare("INSERT OR IGNORE INTO Stage (id, name, color, position, type) VALUES (?, ?, ?, ?, ?)");
+    for (const s of DEFAULT_STAGES) ins.run(...s);
+    d.prepare("INSERT OR REPLACE INTO Settings (key, value) VALUES ('pipeline.seeded', '1')").run();
+  }
 }
 
 function getDb(): Database.Database {
@@ -157,7 +168,11 @@ export interface Stage {
   name: string;
   color: string;
   position: number;
+  type: StageType;
 }
+
+export type StageType = "open" | "qualified" | "won" | "lost";
+export const STAGE_TYPES: StageType[] = ["open", "qualified", "won", "lost"];
 
 export interface Lead {
   id: string;
@@ -214,6 +229,54 @@ export const stage = {
     const db = getDb();
     const dir = orderBy?.position === "desc" ? "DESC" : "ASC";
     return db.prepare(`SELECT * FROM Stage ORDER BY position ${dir}`).all() as Stage[];
+  },
+
+  findById(id: string): Stage | null {
+    return (getDb().prepare("SELECT * FROM Stage WHERE id = ?").get(id) as Stage) ?? null;
+  },
+
+  /** First stage in the pipeline — where new leads land. */
+  first(): Stage | null {
+    return (getDb().prepare("SELECT * FROM Stage ORDER BY position ASC LIMIT 1").get() as Stage) ?? null;
+  },
+
+  create(data: { name: string; color?: string; type?: StageType }): Stage {
+    const d = getDb();
+    const pos = ((d.prepare("SELECT MAX(position) AS m FROM Stage").get() as { m: number | null }).m ?? -1) + 1;
+    const id = createId();
+    d.prepare("INSERT INTO Stage (id, name, color, position, type) VALUES (?, ?, ?, ?, ?)").run(
+      id, data.name, data.color ?? "#64748b", pos, data.type ?? "open"
+    );
+    return stage.findById(id)!;
+  },
+
+  update(id: string, data: Partial<Pick<Stage, "name" | "color" | "type">>) {
+    const sets: string[] = [];
+    const vals: unknown[] = [];
+    for (const k of ["name", "color", "type"] as const) {
+      if (data[k] !== undefined) { sets.push(`${k} = ?`); vals.push(data[k]); }
+    }
+    if (sets.length) getDb().prepare(`UPDATE Stage SET ${sets.join(", ")} WHERE id = ?`).run(...vals, id);
+    return stage.findById(id);
+  },
+
+  /** ids = every stage id in the new left-to-right order. */
+  reorder(ids: string[]) {
+    const d = getDb();
+    const up = d.prepare("UPDATE Stage SET position = ? WHERE id = ?");
+    d.transaction(() => ids.forEach((id, i) => up.run(i, id)))();
+  },
+
+  /** Deletes a stage, moving its leads to `moveTo`. */
+  remove(id: string, moveTo: string) {
+    const d = getDb();
+    d.transaction(() => {
+      d.prepare("UPDATE Lead SET stageId = ? WHERE stageId = ?").run(moveTo, id);
+      d.prepare("DELETE FROM Stage WHERE id = ?").run(id);
+      const rest = d.prepare("SELECT id FROM Stage ORDER BY position ASC").all() as { id: string }[];
+      const up = d.prepare("UPDATE Stage SET position = ? WHERE id = ?");
+      rest.forEach((r, i) => up.run(i, r.id));
+    })();
   },
 
   findManyWithLeads() {

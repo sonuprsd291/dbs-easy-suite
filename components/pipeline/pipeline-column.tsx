@@ -3,7 +3,7 @@
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { useEffect, useRef, useState } from "react";
-import { Plus, MoreHorizontal, Check } from "lucide-react";
+import { Plus, MoreHorizontal, Check, Pencil, ArrowLeft, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Stage, Lead } from "./pipeline-board";
 import { LeadCard } from "./lead-card";
@@ -13,6 +13,11 @@ interface Props {
   search: string;
   onOpenLead: (lead: Lead) => void;
   onAddLead: () => void;
+  isAdmin?: boolean;
+  isFirst?: boolean;
+  isLast?: boolean;
+  onEdit?: () => void;
+  onMove?: (dir: -1 | 1) => void;
 }
 
 type SortKey = "newest" | "oldest" | "value" | "name";
@@ -34,7 +39,7 @@ function sortLeads(leads: Lead[], key: SortKey): Lead[] {
   }
 }
 
-export function PipelineColumn({ stage, search, onOpenLead, onAddLead }: Props) {
+export function PipelineColumn({ stage, search, onOpenLead, onAddLead, isAdmin, isFirst, isLast, onEdit, onMove }: Props) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.id });
   const [menuOpen, setMenuOpen] = useState(false);
   const [sortBy, setSortBy] = useState<SortKey>("newest");
@@ -100,6 +105,22 @@ export function PipelineColumn({ stage, search, onOpenLead, onAddLead }: Props) 
                 >
                   <Plus className="w-3.5 h-3.5" /> Add lead here
                 </button>
+                {isAdmin && (
+                  <>
+                    <button className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md hover:bg-accent text-left"
+                      onClick={() => { setMenuOpen(false); onEdit?.(); }}>
+                      <Pencil className="w-3.5 h-3.5" /> Edit stage
+                    </button>
+                    <button disabled={isFirst} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md hover:bg-accent text-left disabled:opacity-40 disabled:hover:bg-transparent"
+                      onClick={() => { setMenuOpen(false); onMove?.(-1); }}>
+                      <ArrowLeft className="w-3.5 h-3.5" /> Move left
+                    </button>
+                    <button disabled={isLast} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md hover:bg-accent text-left disabled:opacity-40 disabled:hover:bg-transparent"
+                      onClick={() => { setMenuOpen(false); onMove?.(1); }}>
+                      <ArrowRight className="w-3.5 h-3.5" /> Move right
+                    </button>
+                  </>
+                )}
                 <div className="my-1 border-t" />
                 <div className="px-2.5 pt-1 pb-0.5 text-[11px] uppercase tracking-wide text-muted-foreground">Sort by</div>
                 {SORTS.map((o) => (
