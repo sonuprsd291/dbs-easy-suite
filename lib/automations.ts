@@ -75,9 +75,16 @@ export function cleanAutomation(body: Obj): { error: string } | { name: string; 
       if (!subject || !text) return { error: "Email needs a subject and a message" };
       actions.push({ type, subject, body: text });
     } else if (type === "send_whatsapp") {
-      const text = str(a.text, 1000);
-      if (!text) return { error: "Write the WhatsApp message" };
-      actions.push({ type, text });
+      const tpl = str(a.templateName, 120);
+      if (tpl) {
+        if (!/^[a-z0-9_]+$/.test(tpl)) return { error: "Template name must be the exact approved name (lowercase letters, numbers, underscores)" };
+        const params = (Array.isArray(a.params) ? a.params : []).slice(0, 10).map((x: unknown) => str(x, 300));
+        actions.push({ type, templateName: tpl, language: str(a.language, 10) || "en", params, text: "" });
+      } else {
+        const text = str(a.text, 1000);
+        if (!text) return { error: "Write the WhatsApp message, or enter the approved template name" };
+        actions.push({ type, text });
+      }
     } else if (type === "notify") {
       const to = str(a.to, 60) || "owner";
       if (!["owner", "all"].includes(to) && !userOk(to)) return { error: "Choose who to notify" };
@@ -198,7 +205,10 @@ async function runAction(a: Obj, auto: Automation, lead: FullLead | null, task: 
     }
     if (t === "send_whatsapp") {
       if (!lead?.phone) return { ok: "skip", msg: "WhatsApp skipped (lead has no phone)" };
-      const r = await sendWhatsAppText(lead.phone, render(String(a.text), lead, task));
+      const params = Array.isArray(a.params) ? (a.params as unknown[]).map((x) => render(String(x), lead, task)) : [];
+      const r = a.templateName
+        ? await sendWhatsAppText(lead.phone, `[Template ${a.templateName}] ${params.join(" | ")}`, { name: String(a.templateName), language: String(a.language || "en"), params })
+        : await sendWhatsAppText(lead.phone, render(String(a.text), lead, task));
       if (!r.ok) return { ok: false, msg: `WhatsApp failed: ${r.error}` };
       db.leadNote.add(lead.id, null, `WhatsApp message sent (${tag})`, "system");
       return { ok: true, msg: "WhatsApp sent" };

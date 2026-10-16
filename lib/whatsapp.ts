@@ -107,9 +107,9 @@ export function ensureLeadForConversation(
 /**
  * Send a plain WhatsApp text to a phone number (used by automations).
  * Meta only delivers free-form text within 24 hours of the person's last message to you;
- * outside that window the API error is returned so it shows up in the automation log.
+ * outside that window use an approved template (pass `template`). Otherwise the API error is returned so it shows up in the automation log.
  */
-export async function sendWhatsAppText(phone: string, text: string): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function sendWhatsAppText(phone: string, text: string, template?: { name: string; language: string; params: string[] }): Promise<{ ok: true } | { ok: false; error: string }> {
   const { phoneNumberId, accessToken } = getWAConfig();
   if (!phoneNumberId || !accessToken) return { ok: false, error: "WhatsApp isn't set up" };
   const waId = phone.replace(/\D/g, "");
@@ -121,7 +121,12 @@ export async function sendWhatsAppText(phone: string, text: string): Promise<{ o
     const res = await fetch(`${GRAPH}/${phoneNumberId}/messages`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
-      body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to: waId, type: "text", text: { body: text } }),
+      body: JSON.stringify(template
+        ? { messaging_product: "whatsapp", recipient_type: "individual", to: waId, type: "template", template: {
+            name: template.name, language: { code: template.language || "en" },
+            ...(template.params.length ? { components: [{ type: "body", parameters: template.params.map((t) => ({ type: "text", text: t || "-" })) }] } : {}),
+          } }
+        : { messaging_product: "whatsapp", recipient_type: "individual", to: waId, type: "text", text: { body: text } }),
       signal: AbortSignal.timeout(30000),
     });
     const data = await res.json().catch(() => ({}));

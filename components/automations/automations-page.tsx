@@ -297,8 +297,23 @@ function Editor({ draft, stages, team, onClose, onSaved }: { draft: Draft; stage
                   <p className="text-xs text-muted-foreground">Sent from your SMTP account (Settings → Email). Skipped if the lead has no email. {VARS}.</p>
                 </>)}
                 {a.type === "send_whatsapp" && (<>
-                  <textarea value={String(a.text ?? "")} onChange={(e) => setAction(i, { text: e.target.value })} rows={3} aria-label="WhatsApp message" className={field} />
-                  <p className="text-xs text-muted-foreground">WhatsApp only allows free text within 24 hours of the person’s last message to you, so this works best for leads that came in through WhatsApp. Failures show in Recent activity. {VARS}.</p>
+                  <Dropdown aria-label="WhatsApp message type" value={a.templateName !== undefined ? "template" : "text"}
+                    onChange={(v) => setAction(i, v === "template" ? { templateName: "", language: "en", params: [""] } : { templateName: undefined, language: undefined, params: undefined, text: String(a.text || "Hi {{name}}, thanks for contacting us. How can we help?") })}
+                    options={[{ value: "text", label: "Free text (within 24h of their last message)" }, { value: "template", label: "Approved template (works anytime)" }]} />
+                  {a.templateName === undefined ? (<>
+                    <textarea value={String(a.text ?? "")} onChange={(e) => setAction(i, { text: e.target.value })} rows={3} aria-label="WhatsApp message" className={field} />
+                    <p className="text-xs text-muted-foreground">Free text only delivers if the person messaged you in the last 24 hours. Failures show in Recent activity. {VARS}.</p>
+                  </>) : (<>
+                    <div className="flex gap-2">
+                      <input value={String(a.templateName ?? "")} onChange={(e) => setAction(i, { templateName: e.target.value.trim() })} placeholder="template_name" aria-label="Template name" className={field} />
+                      <input value={String(a.language ?? "en")} onChange={(e) => setAction(i, { language: e.target.value.trim() })} placeholder="en" aria-label="Template language" className={field + " !w-24"} />
+                    </div>
+                    {(Array.isArray(a.params) ? (a.params as string[]) : []).map((pv, k) => (
+                      <input key={k} value={pv} onChange={(e) => setAction(i, { params: (a.params as string[]).map((x, j) => (j === k ? e.target.value : x)) })} placeholder={`Value for {{${k + 1}}} — e.g. {{name}}`} aria-label={`Template value ${k + 1}`} className={field} />
+                    ))}
+                    <button type="button" onClick={() => setAction(i, { params: [...(Array.isArray(a.params) ? (a.params as string[]) : []), ""] })} className="text-xs text-indigo-500 hover:underline">+ Add value</button>
+                    <p className="text-xs text-muted-foreground">Use the exact name of a template approved in Meta WhatsApp Manager, then fill its {"{{1}}, {{2}}…"} values in order. {VARS}.</p>
+                  </>)}
                 </>)}
                 {a.type === "notify" && (<>
                   <Dropdown aria-label="Notify" value={String(a.to ?? "owner")} onChange={(v) => setAction(i, { to: v })} options={[{ value: "owner", label: "The lead's owner" }, { value: "all", label: "Everyone on the team" }, ...userOpts]} />
