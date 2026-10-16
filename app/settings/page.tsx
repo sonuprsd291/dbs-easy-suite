@@ -7,6 +7,7 @@ import { refreshPublicConfig } from "@/components/auth/use-public-config";
 import { ConversionTools } from "@/components/settings/conversion-tools";
 import { WebsiteTracking } from "@/components/settings/website-tracking";
 import { UpdateCard } from "@/components/settings/updates";
+import { SetupChecklist, SetupGuide } from "@/components/settings/setup-guide";
 import { LeadAssignment } from "@/components/settings/lead-assignment";
 import { CustomFieldsManager } from "@/components/settings/custom-fields";
 
@@ -210,7 +211,7 @@ export default function SettingsPage() {
       </div>
 
       <div key={tab} className="space-y-8 fade-in-fast">
-        {tab === "assignment" && <LeadAssignment />}
+        {tab === "assignment" && <><SetupGuide id="assignment" /><LeadAssignment /></>}
         {SECTIONS.filter((s) => TAB_OF[s.id] === tab).map((section) => (
           <div key={section.id} className="rounded-xl border bg-card p-6 space-y-5">
             <div>
@@ -225,7 +226,7 @@ export default function SettingsPage() {
               />
             )}
 
-            {section.id === "meta_leads" && <LeadAdsHelp />}
+            <SetupGuide id={section.id} defaultOpen={!section.fields.some((f) => values[f.key])} />
 
             <div className="space-y-4">
               {section.fields.map((field) => (
@@ -255,6 +256,7 @@ export default function SettingsPage() {
             </div>
           </div>
         ))}
+        {tab === "general" && <SetupChecklist values={values} onGo={(t) => pickTab(t as TabId)} />}
         {tab === "general" && <CustomFieldsManager />}
         {tab === "general" && <UpdateCard />}
         {tab === "tracking" && (<><WebsiteTracking /><ConversionTools /></>)}
@@ -271,31 +273,6 @@ export default function SettingsPage() {
 }
 
 // ── Logo upload ───────────────────────────────────────────────────────────────
-
-function LeadAdsHelp() {
-  const [origin, setOrigin] = useState("");
-  const [copied, setCopied] = useState(false);
-  useEffect(() => setOrigin(window.location.origin), []);
-  const url = `${origin}/api/meta/leads/webhook`;
-  return (
-    <div className="rounded-lg border bg-muted/40 p-3 space-y-2 text-sm">
-      <div>
-        <div className="text-xs font-medium text-muted-foreground mb-1">Callback URL</div>
-        <div className="flex items-center gap-2">
-          <code className="flex-1 min-w-0 truncate rounded bg-background border px-2 py-1 text-xs">{url}</code>
-          <button type="button" onClick={() => { navigator.clipboard?.writeText(url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {}); }}
-            className="h-7 px-2.5 rounded-md border text-xs hover:bg-muted">{copied ? "Copied" : "Copy"}</button>
-        </div>
-      </div>
-      <ol className="list-decimal pl-5 space-y-1 text-xs text-muted-foreground">
-        <li>Save the App Secret and a Verify Token below (and a Leads token if you don’t use the Conversions API token).</li>
-        <li>Meta Developer → your app → Webhooks → choose <b>Page</b> → Subscribe to this object. Paste the Callback URL and Verify Token, then Verify and save.</li>
-        <li>Subscribe the <b>leadgen</b> field. In Business Settings, connect your Page to the app (the token needs <b>leads_retrieval</b>, <b>pages_show_list</b> and <b>pages_manage_metadata</b>).</li>
-        <li>Test it with Meta’s Lead Ads Testing Tool. Leads appear as source “Meta” and can trigger Automations.</li>
-      </ol>
-    </div>
-  );
-}
 
 function LogoUpload({ url, onChange }: { url: string; onChange: (url: string) => void }) {
   const [busy, setBusy] = useState(false);
