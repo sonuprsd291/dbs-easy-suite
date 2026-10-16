@@ -228,6 +228,7 @@ export function PipelineBoard() {
         body: JSON.stringify({ stageId: targetStage.id }),
       });
       if (r.ok && targetStage.type === "lost") setLostFor({ id: activeLeadId, name: lead.name });
+      if (r.ok && targetStage.type === "won") celebrate(`🎉 Deal won — ${lead.name}${lead.value ? ` · ₹${lead.value.toLocaleString("en-IN")}` : ""}`);
     } catch (e) {
       console.error("Failed to move lead", e);
       fetchPipeline();
