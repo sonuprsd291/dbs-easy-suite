@@ -6,6 +6,7 @@ import { CalendarClock, CheckSquare, MessageCircle, Sparkles, UserX } from "luci
 import { Sidebar } from "@/components/layout/sidebar";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { timeAgo } from "./time";
+import { formatDue } from "@/components/ui/datetime-field";
 
 type L = { id: string; name: string; phone: string | null; company: string | null; stage: string; nextFollowUpAt: string | null; createdAt: string };
 type T = { id: string; title: string; dueAt: string | null; leadId: string | null; leadName: string | null };
@@ -36,7 +37,7 @@ export function TodayView() {
       .catch(() => setError("Could not load your day"));
   }, []);
 
-  const overdue = (iso: string | null) => !!iso && Date.parse(iso) < Date.now() - 864e5 / 2;
+  const overdue = (iso: string | null) => !!iso && Date.parse(iso) < Date.now();
   const row = "flex items-center gap-3 px-4 py-2.5 hover:bg-muted/50 text-sm min-w-0";
 
   return (
@@ -58,7 +59,7 @@ export function TodayView() {
                     <span className="font-medium truncate">{l.name}</span>
                     <span className="text-xs text-muted-foreground truncate">{l.stage}</span>
                     <span className={`ml-auto text-xs shrink-0 ${overdue(l.nextFollowUpAt) ? "text-red-600 font-medium" : "text-muted-foreground"}`}>
-                      {overdue(l.nextFollowUpAt) ? `Overdue · ${timeAgo(l.nextFollowUpAt!)}` : "Today"}
+                      {overdue(l.nextFollowUpAt) ? `Overdue · ${formatDue(l.nextFollowUpAt!)}` : `Today, ${formatDue(l.nextFollowUpAt!, { withDate: false })}`}
                     </span>
                   </Link></li>
                 ))}
@@ -68,7 +69,7 @@ export function TodayView() {
                   <li key={t.id}><Link href={t.leadId ? `/leads/${t.leadId}` : "/tasks"} className={row}>
                     <span className="truncate">{t.title}</span>
                     {t.leadName && <span className="text-xs text-muted-foreground truncate">{t.leadName}</span>}
-                    <span className={`ml-auto text-xs shrink-0 ${overdue(t.dueAt) ? "text-red-600 font-medium" : "text-muted-foreground"}`}>{t.dueAt ? new Date(t.dueAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : ""}</span>
+                    <span className={`ml-auto text-xs shrink-0 ${overdue(t.dueAt) ? "text-red-600 font-medium" : "text-muted-foreground"}`}>{t.dueAt ? formatDue(t.dueAt) : ""}</span>
                   </Link></li>
                 ))}
               </Card>

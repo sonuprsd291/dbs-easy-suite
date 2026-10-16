@@ -27,6 +27,10 @@ export function TasksView() {
     await fetch(`/api/tasks/${t.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done: true }) }).catch(() => {});
     load();
   }
+  async function reschedule(t: TaskRow, dueAt: string | null) {
+    await fetch(`/api/tasks/${t.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dueAt }) }).catch(() => {});
+    load();
+  }
   async function remove(t: TaskRow) {
     setTasks((all) => all.filter((x) => x.id !== t.id));
     await fetch(`/api/tasks/${t.id}`, { method: "DELETE" }).catch(() => {});
@@ -69,7 +73,7 @@ export function TasksView() {
               {groups.map((g) => (
                 <section key={g.title} className="space-y-2">
                   <h2 className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{g.title} · {g.items.length}</h2>
-                  <ul className="space-y-2">{g.items.map((t) => <TaskItem key={t.id} task={t} showLead onToggle={toggle} onDelete={remove} />)}</ul>
+                  <ul className="space-y-2">{g.items.map((t) => <TaskItem key={t.id} task={t} showLead onToggle={toggle} onDelete={remove} onReschedule={reschedule} />)}</ul>
                 </section>
               ))}
             </div>

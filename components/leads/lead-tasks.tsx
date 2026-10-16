@@ -6,6 +6,7 @@ import { Loader2, Plus } from "lucide-react";
 import { Dropdown } from "@/components/ui/dropdown";
 import { Button } from "@/components/ui/button";
 import { TaskItem, type TaskRow } from "./task-item";
+import { DateTimeField } from "@/components/ui/datetime-field";
 
 type Member = { id: string; name: string };
 
@@ -54,6 +55,12 @@ export function LeadTasks({ leadId, onChanged }: { leadId: string; onChanged?: (
     if (!r || !r.ok) setError("Could not update task");
   }
 
+  async function reschedule(t: TaskRow, dueAt: string | null) {
+    const r = await fetch(`/api/tasks/${t.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dueAt }) }).catch(() => null);
+    if (!r || !r.ok) setError("Could not change the due time");
+    await load();
+  }
+
   async function remove(t: TaskRow) {
     setTasks((all) => all.filter((x) => x.id !== t.id));
     await fetch(`/api/tasks/${t.id}`, { method: "DELETE" }).catch(() => {});
@@ -69,7 +76,7 @@ export function LeadTasks({ leadId, onChanged }: { leadId: string; onChanged?: (
       <form onSubmit={add} className="space-y-2">
         <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} placeholder="Add a task — e.g. Call back Thursday, send quote…" className={`w-full ${field}`} />
         <div className="flex flex-wrap items-center gap-2">
-          <input type="date" value={due} onChange={(e) => setDue(e.target.value)} aria-label="Due date" className={field} />
+          <DateTimeField label="Due" value={due} onChange={setDue} className="w-full" />
           <div className="w-44">
             <Dropdown size="sm" aria-label="Assign to" value={assignee} onChange={setAssignee}
               options={[{ value: "", label: "Assign to me" }, ...team.map((m) => ({ value: m.id, label: m.name }))]} />
@@ -87,7 +94,7 @@ export function LeadTasks({ leadId, onChanged }: { leadId: string; onChanged?: (
         <p className="text-sm text-muted-foreground text-center py-6">No tasks yet.</p>
       ) : (
         <>
-          <ul className="space-y-2">{open.map((t) => <TaskItem key={t.id} task={t} onToggle={toggle} onDelete={remove} />)}</ul>
+          <ul className="space-y-2">{open.map((t) => <TaskItem key={t.id} task={t} onToggle={toggle} onDelete={remove} onReschedule={reschedule} />)}</ul>
           {done.length > 0 && (
             <div className="space-y-2">
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Completed ({done.length})</p>

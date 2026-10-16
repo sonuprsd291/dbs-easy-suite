@@ -43,6 +43,13 @@ export async function notify(to: string[] | "all", n: NotifyInput, exceptUserId?
 
 /** Tells each assignee about open tasks that have come due. Called every minute by instrumentation.ts. */
 export async function remindDueTasks() {
+  // Follow-ups: tell the owner (or the admins, if nobody owns the lead) when the time arrives
+  for (const l of db.lead.dueFollowUps(new Date().toISOString())) {
+    db.lead.markFollowUpReminded(l.id);
+    await notify(leadAudience(l), {
+      kind: "task", title: "Follow-up due", body: `${l.name}${l.company ? ` · ${l.company}` : ""}`, url: `/leads/${l.id}`,
+    });
+  }
   for (const t of db.task.dueUnreminded(new Date().toISOString())) {
     db.task.markReminded(t.id);
     const to: string[] | "all" = t.assigneeId ? [t.assigneeId] : "all";

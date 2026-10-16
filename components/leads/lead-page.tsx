@@ -21,6 +21,7 @@ import { LeadFiles } from "./lead-files";
 import { LeadEmail } from "./lead-email";
 import { ChatPanel } from "@/components/inbox/chat-panel";
 import { LostReasonPrompt } from "@/components/pipeline/lost-reason";
+import { DateTimeField, formatDue } from "@/components/ui/datetime-field";
 
 type FullLead = Record<string, unknown> & {
   id: string; name: string; company: string | null; phone: string | null; email: string | null;
@@ -127,8 +128,7 @@ export function LeadPage({ id }: { id: string }) {
 
   async function setFollowUp(v: string) {
     setError("");
-    // A date picked in the user's timezone: store 9:00 AM that day
-    try { await patch({ nextFollowUpAt: v ? new Date(`${v}T09:00:00`).toISOString() : null }); setActivityKey((k) => k + 1); }
+    try { await patch({ nextFollowUpAt: v || null }); setActivityKey((k) => k + 1); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not save"); }
   }
 
@@ -272,13 +272,9 @@ export function LeadPage({ id }: { id: string }) {
 
           <section className="rounded-xl border bg-card p-4 space-y-3">
             <h2 className="text-xs font-medium text-muted-foreground uppercase tracking-wide inline-flex items-center gap-1.5"><CalendarClock className="w-3.5 h-3.5" /> Follow-up</h2>
-            <div className="flex items-center gap-2">
-              <input type="date" aria-label="Next follow-up date" className="flex-1 min-w-0 rounded-md border bg-background px-2.5 py-1.5 text-sm"
-                value={lead.nextFollowUpAt ? new Date(String(lead.nextFollowUpAt)).toLocaleDateString("en-CA") : ""}
-                onChange={(e) => setFollowUp(e.target.value)} />
-              {!!lead.nextFollowUpAt && <button onClick={() => setFollowUp("")} className="text-xs text-muted-foreground hover:text-foreground underline">Clear</button>}
-            </div>
-            {!!lead.nextFollowUpAt && Date.parse(String(lead.nextFollowUpAt)) < Date.now() - 864e5 / 2 && <p className="text-xs text-red-600">Overdue — shows on your Today page.</p>}
+            <DateTimeField label="Follow-up" value={String(lead.nextFollowUpAt ?? "")} onChange={setFollowUp} />
+            {!!lead.nextFollowUpAt && Date.parse(String(lead.nextFollowUpAt)) < Date.now() && <p className="text-xs text-red-600">Overdue — shows on your Today page.</p>}
+            {!!lead.nextFollowUpAt && Date.parse(String(lead.nextFollowUpAt)) >= Date.now() && <p className="text-xs text-muted-foreground">You&apos;ll get a reminder at {formatDue(String(lead.nextFollowUpAt))}.</p>}
             {stage?.type === "lost" && (
               <div className="text-sm pt-1 border-t">
                 <p className="text-xs text-muted-foreground mb-1">Lost because</p>

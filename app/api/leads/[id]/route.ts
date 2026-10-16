@@ -37,13 +37,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     ...(body.phone !== undefined && { phone: body.phone }),
     ...(body.email !== undefined && { email: body.email }),
     ...(body.assignedTo !== undefined && { assignedTo: assignee }),
-    ...(body.nextFollowUpAt !== undefined && { nextFollowUpAt: body.nextFollowUpAt && !isNaN(Date.parse(body.nextFollowUpAt)) ? new Date(body.nextFollowUpAt).toISOString() : null }),
+    ...(body.nextFollowUpAt !== undefined && { followUpRemindedAt: null, nextFollowUpAt: body.nextFollowUpAt && !isNaN(Date.parse(body.nextFollowUpAt)) ? new Date(body.nextFollowUpAt).toISOString() : null }),
     ...(body.lostReason !== undefined && { lostReason: typeof body.lostReason === "string" && body.lostReason.trim() ? body.lostReason.trim().slice(0, 200) : null }),
   });
   // Moving out of a Lost stage clears the reason
   if (lead.stageId !== before.stageId && body.lostReason === undefined && before.lostReason && db.stage.findById(before.stageId)?.type === "lost") db.lead.update(id, { lostReason: null });
   if (body.nextFollowUpAt !== undefined && lead.nextFollowUpAt !== before.nextFollowUpAt) {
-    db.leadNote.add(id, auth.user.id, lead.nextFollowUpAt ? `Follow-up set for ${new Date(lead.nextFollowUpAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : "Follow-up cleared", "system");
+    db.leadNote.add(id, auth.user.id, lead.nextFollowUpAt ? `Follow-up set for ${new Date(lead.nextFollowUpAt).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) + " IST"}` : "Follow-up cleared", "system");
   }
   // Custom field values: { custom: { key: value } } — only keys defined in Settings
   if (body.custom && typeof body.custom === "object") {

@@ -226,7 +226,7 @@ function migrate(d: Database.Database) {
   }
   if (!leadCols.includes("assignedTo")) d.exec("ALTER TABLE Lead ADD COLUMN assignedTo TEXT");
   if (!cols("PushSubscription").includes("userId")) d.exec("ALTER TABLE PushSubscription ADD COLUMN userId TEXT");
-  for (const c of ["nextFollowUpAt", "lostReason", "firstResponseAt"]) {
+  for (const c of ["nextFollowUpAt", "lostReason", "firstResponseAt", "followUpRemindedAt"]) {
     if (!leadCols.includes(c)) d.exec(`ALTER TABLE Lead ADD COLUMN ${c} TEXT`);
   }
   if (!leadCols.includes("isDemo")) d.exec("ALTER TABLE Lead ADD COLUMN isDemo INTEGER NOT NULL DEFAULT 0");
@@ -461,7 +461,7 @@ export const lead = {
 
   update(
     id: string,
-    data: Partial<Pick<Lead, "name" | "company" | "value" | "phone" | "email" | "stageId" | "assignedTo" | "nextFollowUpAt" | "lostReason" | "firstResponseAt">>
+    data: Partial<Pick<Lead, "name" | "company" | "value" | "phone" | "email" | "stageId" | "assignedTo" | "nextFollowUpAt" | "lostReason" | "firstResponseAt"> & { followUpRemindedAt: string | null }>
   ): FullLead {
     const db = getDb();
     const now = new Date().toISOString();
@@ -497,6 +497,14 @@ export const lead = {
     );
     return lead.findById(id);
   },
+
+  /** Open leads whose follow-up time has passed and nobody has been reminded yet. */
+  dueFollowUps(nowIso: string): FullLead[] {
+    return getDb().prepare(
+      `SELECT l.* FROM Lead l JOIN Stage s ON s.id = l.stageId
+       WHERE l.nextFollowUpAt IS NOT NULL AND l.nextFollowUpAt <= ? AND l.followUpRemindedAt IS NULL AND s.type NOT IN ('won','lost')`).all(nowIso) as FullLead[];
+  },
+  markFollowUpReminded(id: string) { getDb().prepare("UPDATE Lead SET followUpRemindedAt = ? WHERE id = ?").run(new Date().toISOString(), id); },
 
   /** First human reply to a lead; used for response-time reports. */
   markResponded(id: string) {

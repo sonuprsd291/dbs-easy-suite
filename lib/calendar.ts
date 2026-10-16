@@ -46,16 +46,17 @@ export function buildFeed(userId: string, brandName: string, baseUrl: string): s
     `X-WR-CALNAME:${esc(brandName)} tasks`, "REFRESH-INTERVAL;VALUE=DURATION:PT1H", "X-PUBLISHED-TTL:PT1H",
   ];
   for (const t of tasks) {
-    const start = new Date(`${dateOnly(t.dueAt!).replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3")}T00:00:00Z`);
+    const timed = t.dueAt!.length > 10;
+    const start = timed ? new Date(t.dueAt!) : new Date(`${dateOnly(t.dueAt!).replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3")}T00:00:00Z`);
     if (isNaN(start.getTime())) continue;
-    const end = new Date(start.getTime() + 86400000);
+    const end = new Date(start.getTime() + (timed ? 30 * 60000 : 86400000));
     lines.push(
       "BEGIN:VEVENT", `UID:task-${t.id}@${new URL(baseUrl).host}`, `DTSTAMP:${now}`,
-      `DTSTART;VALUE=DATE:${dateOnly(start.toISOString())}`, `DTEND;VALUE=DATE:${dateOnly(end.toISOString())}`,
+      ...(timed ? [`DTSTART:${stamp(start)}`, `DTEND:${stamp(end)}`] : [`DTSTART;VALUE=DATE:${dateOnly(start.toISOString())}`, `DTEND;VALUE=DATE:${dateOnly(end.toISOString())}`]),
       `SUMMARY:${esc(t.title + (t.leadName ? ` — ${t.leadName}` : ""))}`,
       ...(t.leadId ? [`DESCRIPTION:${esc(`Open lead: ${baseUrl}/leads/${t.leadId}`)}`, `URL:${baseUrl}/leads/${t.leadId}`] : []),
       "TRANSP:TRANSPARENT",
-      "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${esc(t.title)}`, "TRIGGER;VALUE=DATE-TIME:" + stamp(new Date(start.getTime() + 3.5 * 3600000)), "END:VALARM",
+      "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${esc(t.title)}`, "TRIGGER;VALUE=DATE-TIME:" + stamp(timed ? start : new Date(start.getTime() + 3.5 * 3600000)), "END:VALARM",
       "END:VEVENT"
     );
   }
