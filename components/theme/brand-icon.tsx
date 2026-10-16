@@ -10,7 +10,9 @@ import { usePublicConfig } from "@/components/auth/use-public-config";
  * change the href of the existing apple-touch-icon.
  */
 export function BrandIcon() {
-  const { logoUrl } = usePublicConfig();
+  const { logoUrl, brandName } = usePublicConfig();
+  // The image is built once for everyone, so the tab title follows the name set in Settings
+  useEffect(() => { if (brandName) document.title = brandName; }, [brandName]);
   useEffect(() => {
     if (!logoUrl) return;
     const mine: HTMLLinkElement[] = [];

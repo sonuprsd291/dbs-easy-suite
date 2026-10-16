@@ -284,6 +284,25 @@ See [`.env.local.example`](.env.local.example) for the full list. All variables 
 
 ## Updating
 
+### Customers (ready-made image, no git)
+
+Install with `deploy/docker-compose.yml` and `deploy/.env.example` (copy them to the server, rename `.env.example` to `.env`, then `docker compose up -d`). To update:
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+Admins also see an **Update available** notice in the app (and the current version under Settings → General). For hands-off updates, run the same two commands from a nightly cron job. Pin a version with `CRM_TAG=1.2.0` in `.env` if you'd rather update on purpose.
+
+### Publishing a new version (you)
+
+1. Bump `"version"` in `package.json` (e.g. `1.1.0`) and commit.
+2. `git tag v1.1.0 && git push origin main --tags`
+
+GitHub Actions builds the image and publishes it as `ghcr.io/<owner>/smb-crm:1.1.0` and `:latest`, and creates a GitHub release with notes. **One-time:** after the first run, open the repo's Packages → `smb-crm` → Package settings → change visibility to **Public** so customers can pull it without a login (the source code stays private). Business name, colour and logo are set inside the app, so one image serves every customer.
+
+### From source
+
 ```bash
 git pull
 docker compose up -d --build

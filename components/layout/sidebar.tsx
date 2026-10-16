@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
 import { Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X } from "lucide-react";
 import { useState, useEffect } from "react";
@@ -123,6 +124,7 @@ export function Sidebar() {
           })}
         </div>
 
+        <UpdateNotice className="mb-2" />
         {notifState !== "unsupported" && notifState !== "granted" && (
           <button
             onClick={enableNotifications}
@@ -272,6 +274,7 @@ function MobileNav({
             {notifState === "granted" && (
               <div className="flex items-center gap-3 px-3 py-3 text-sm text-green-600 dark:text-green-400"><Bell className="w-4 h-4" /> Notifications on</div>
             )}
+            <UpdateNotice className="my-1" />
             <div className="px-3 py-2">
               <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1.5">Theme</div>
               <ThemeToggle />

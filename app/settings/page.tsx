@@ -6,6 +6,7 @@ import { Sidebar } from "@/components/layout/sidebar";
 import { refreshPublicConfig } from "@/components/auth/use-public-config";
 import { ConversionTools } from "@/components/settings/conversion-tools";
 import { WebsiteTracking } from "@/components/settings/website-tracking";
+import { UpdateCard } from "@/components/settings/updates";
 import { LeadAssignment } from "@/components/settings/lead-assignment";
 import { CustomFieldsManager } from "@/components/settings/custom-fields";
 
@@ -243,6 +244,7 @@ export default function SettingsPage() {
           </div>
         ))}
         {tab === "general" && <CustomFieldsManager />}
+        {tab === "general" && <UpdateCard />}
         {tab === "tracking" && (<><WebsiteTracking /><ConversionTools /></>)}
       </div>
     </div>

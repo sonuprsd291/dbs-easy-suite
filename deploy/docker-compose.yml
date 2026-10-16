@@ -1,0 +1,26 @@
+# Self-hosting with the ready-made image (no git, no build).
+#   1. cp .env.example .env   and edit it
+#   2. docker compose up -d
+# Update to the newest version at any time:  docker compose pull && docker compose up -d
+services:
+  crm:
+    image: ${CRM_IMAGE:-ghcr.io/sonuprsd291/smb-crm}:${CRM_TAG:-latest}
+    pull_policy: always
+    ports:
+      - "127.0.0.1:${CRM_PORT:-3000}:3000"
+    volumes:
+      - crm-data:/data
+    environment:
+      CRM_IMAGE: ${CRM_IMAGE:-ghcr.io/sonuprsd291/smb-crm}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_NAME: ${ADMIN_NAME:-Admin}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      APP_URL: ${APP_URL:-}
+      DEFAULT_COUNTRY_CODE: ${DEFAULT_COUNTRY_CODE:-91}
+      DB_PATH: /data/crm.db
+      HOSTNAME: 0.0.0.0
+    restart: unless-stopped
+
+volumes:
+  crm-data:
