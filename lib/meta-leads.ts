@@ -1,0 +1,81 @@
+/**
+ * Meta Instant Forms (Lead Ads) → CRM leads.
+ *
+ * Meta POSTs a small "leadgen" notification to our webhook; we then fetch the full answers
+ * from the Graph API and create the lead (with campaign / ad / ad set attribution).
+ */
+import db from "./db";
+import { getSetting, META_GRAPH_VERSION } from "./config";
+import { createLeadFromRaw } from "./inbound";
+
+const GRAPH = `${process.env.META_GRAPH_BASE || "https://graph.facebook.com"}/${META_GRAPH_VERSION}`;
+
+export function getLeadAdsConfig() {
+  return {
+    appSecret: getSetting("meta.appSecret", "META_APP_SECRET"),
+    verifyToken: getSetting("meta.leadVerifyToken", "META_LEAD_VERIFY_TOKEN"),
+    // A dedicated token with leads_retrieval; falls back to the Conversions API token
+    token: getSetting("meta.leadsToken", "META_LEADS_TOKEN") || getSetting("meta.accessToken", "META_ACCESS_TOKEN"),
+  };
+}
+
+interface GraphLead {
+  id: string; created_time?: string; ad_id?: string; ad_name?: string; adset_id?: string; adset_name?: string;
+  campaign_id?: string; campaign_name?: string; form_id?: string; is_organic?: boolean; platform?: string;
+  field_data?: { name: string; values?: string[] }[];
+}
+
+async function graph<T>(path: string, token: string): Promise<T> {
+  const res = await fetch(`${GRAPH}/${path}${path.includes("?") ? "&" : "?"}access_token=${encodeURIComponent(token)}`, { signal: AbortSignal.timeout(20000) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error?.message ?? `Meta API error ${res.status}`);
+  return data as T;
+}
+
+const formNames = new Map<string, string>();
+
+/** Fetch one lead from Meta and store it. Safe to call twice for the same id. */
+export async function importLeadgen(leadgenId: string): Promise<"created" | "duplicate"> {
+  const { token } = getLeadAdsConfig();
+  if (!token) throw new Error("No Meta access token saved (Settings → Meta Ads)");
+  if (!db.metaLead.claim(leadgenId)) return "duplicate";
+  try {
+    const l = await graph<GraphLead>(
+      `${encodeURIComponent(leadgenId)}?fields=id,created_time,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,is_organic,platform,field_data`, token);
+
+    let formName = l.form_id ? formNames.get(l.form_id) : undefined;
+    if (l.form_id && !formName) {
+      try { formName = (await graph<{ name?: string }>(`${encodeURIComponent(l.form_id)}?fields=name`, token)).name; } catch { /* form name is optional */ }
+      if (formName) formNames.set(l.form_id, formName);
+    }
+
+    const raw: Record<string, unknown> = {};
+    for (const f of l.field_data ?? []) {
+      const v = (f.values ?? []).join(", ").trim();
+      if (!v) continue;
+      const k = f.name.toLowerCase();
+      if (k === "full_name") raw.name = v;
+      else if (k === "phone_number" || k === "phone") raw.phone = v.replace(/^p:/i, "");
+      else if (k === "work_email" || k === "email") raw.email = v;
+      else if (k === "company_name") raw.company = v;
+      else raw[f.name] = v;
+    }
+    Object.assign(raw, {
+      source: "meta",
+      utm_source: l.platform === "ig" ? "instagram" : "facebook",
+      utm_medium: l.is_organic ? "organic-lead-form" : "instant-form",
+      utm_campaign: l.campaign_name, utm_term: l.adset_name, utm_content: l.ad_name,
+      ad_id: l.ad_id, adset_id: l.adset_id, form_name: formName ?? l.form_id,
+      leadgen_id: leadgenId, campaign_id: l.campaign_id, meta_form_id: l.form_id,
+    });
+    // Meta's own lead already counts as the "Lead" event; qualified/won are still sent when the stage changes
+    const r = await createLeadFromRaw(raw, {}, { skipLeadEvent: true });
+    if (!r.ok) throw new Error(r.error);
+    db.metaLead.link(leadgenId, r.id);
+    db.leadNote.add(r.id, null, `Came in through the Meta Instant Form${formName ? ` “${formName}”` : ""}${l.campaign_name ? ` · campaign “${l.campaign_name}”` : ""}`, "system");
+    return "created";
+  } catch (e) {
+    db.metaLead.release(leadgenId);
+    throw e;
+  }
+}

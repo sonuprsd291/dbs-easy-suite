@@ -48,7 +48,6 @@ export function keyMatches(given: string | null | undefined): boolean {
 /** Parse, normalise, store, then fire conversions + push in the background. */
 export async function createInboundLead(req: NextRequest, opts: { trusted: boolean; raw?: Record<string, unknown> }): Promise<InboundResult> {
   const raw = opts.raw ?? (await readBody(req));
-  // Browser submissions: IP/UA come from the request. Trusted senders may pass the visitor's.
   const ctx = {
     ip: clientIp(req) === "local" ? null : clientIp(req),
     userAgent: req.headers.get("user-agent"),
@@ -59,7 +58,15 @@ export async function createInboundLead(req: NextRequest, opts: { trusted: boole
     ctx.ip = null;
     ctx.userAgent = null;
   }
+  return createLeadFromRaw(raw, ctx);
+}
 
+/** Same pipeline without an HTTP request (used by the Meta Instant Form webhook). */
+export async function createLeadFromRaw(
+  raw: Record<string, unknown>,
+  ctx: { ip?: string | null; userAgent?: string | null; referer?: string | null } = {},
+  opts: { skipLeadEvent?: boolean } = {}
+): Promise<InboundResult> {
   const n = normaliseInbound(raw, ctx, db.customField.findAll());
   if (n.honeypot) return { ok: true, id: "ignored", spam: true }; // pretend success to bots
   if (!n.name.trim() && !n.email && !n.phone) {
@@ -70,7 +77,7 @@ export async function createInboundLead(req: NextRequest, opts: { trusted: boole
   void _h;
   const lead = autoAssign(db.lead.create({ ...data, name: data.name.trim().slice(0, 200), stageId: db.stage.first()?.id ?? "new" }));
 
-  fireConversions(lead).catch((e) => console.warn("[conversions]", e));
+  if (!opts.skipLeadEvent) fireConversions(lead).catch((e) => console.warn("[conversions]", e));
   notify(leadAudience(lead), {
     kind: lead.assignedTo ? "assigned" : "lead",
     title: lead.assignedTo ? "New lead assigned to you" : "New lead",

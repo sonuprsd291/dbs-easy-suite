@@ -5,7 +5,7 @@
 import webpush from "web-push";
 import db from "@/lib/db";
 
-function getSetting(dbKey: string, envKey: string, fallback = ""): string {
+export function getSetting(dbKey: string, envKey: string, fallback = ""): string {
   try {
     return db.settings.get(dbKey) || process.env[envKey] || fallback;
   } catch {

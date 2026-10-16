@@ -129,6 +129,11 @@ const SCHEMA = `
     completedAt TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_task_lead ON Task(leadId);
+  CREATE TABLE IF NOT EXISTS MetaLead (
+    leadgenId TEXT PRIMARY KEY,
+    leadId TEXT,
+    createdAt TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS Automation (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -1047,6 +1052,18 @@ export const notification = {
   },
 };
 
+// --------------- Meta Instant Form leads (dedupe) ---------------
+
+export const metaLead = {
+  /** Reserve a leadgen id. False means we already have it (Meta retries webhooks). */
+  claim(leadgenId: string): boolean {
+    return getDb().prepare("INSERT OR IGNORE INTO MetaLead (leadgenId, createdAt) VALUES (?, ?)").run(leadgenId, new Date().toISOString()).changes > 0;
+  },
+  link(leadgenId: string, leadId: string) { getDb().prepare("UPDATE MetaLead SET leadId = ? WHERE leadgenId = ?").run(leadId, leadgenId); },
+  /** Let a failed fetch be retried when Meta re-sends it. */
+  release(leadgenId: string) { getDb().prepare("DELETE FROM MetaLead WHERE leadgenId = ? AND leadId IS NULL").run(leadgenId); },
+};
+
 // --------------- Automations ---------------
 
 export type AutomationTrigger = "new_lead" | "stage_changed" | "lead_idle" | "task_overdue";
@@ -1118,5 +1135,5 @@ export function query<T = Record<string, unknown>>(sql: string, ...params: unkno
   return getDb().prepare(sql).all(...params) as T[];
 }
 
-export const db = { query, automation, notification, leadNote, leadAttachment, task, stage, lead, conversation, message, pushSubscription, settings, user, conversionEvent, customField };
+export const db = { query, metaLead, automation, notification, leadNote, leadAttachment, task, stage, lead, conversation, message, pushSubscription, settings, user, conversionEvent, customField };
 export default db;

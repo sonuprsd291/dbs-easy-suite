@@ -33,7 +33,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "tracking", label: "Website & tracking" },
 ];
 
-const TAB_OF: Record<string, TabId> = { brand: "general", whatsapp: "whatsapp", meta: "meta", google: "google", email: "notifications", push: "notifications" };
+const TAB_OF: Record<string, TabId> = { brand: "general", whatsapp: "whatsapp", meta: "meta", meta_leads: "meta", google: "google", email: "notifications", push: "notifications" };
 
 interface SectionDef {
   id: string;
@@ -63,6 +63,16 @@ const SECTIONS: SectionDef[] = [
       { key: "wa.accessToken", label: "Access Token", sensitive: true, hint: "Permanent token from a Meta System User" },
       { key: "wa.verifyToken", label: "Verify Token", sensitive: true, hint: "Any random string — used to verify the webhook URL" },
       { key: "wa.appSecret", label: "App Secret", sensitive: true, hint: "Required. Meta Developer → App settings → Basic. Messages are ignored until this is saved, so fake webhook calls can't get in" },
+    ],
+  },
+  {
+    id: "meta_leads",
+    title: "Meta Instant Forms (Lead Ads)",
+    description: "New Facebook / Instagram lead-form submissions arrive in the pipeline within seconds, with campaign, ad set and ad attached.",
+    fields: [
+      { key: "meta.appSecret", label: "App Secret", sensitive: true, hint: "Required. Meta Developer → App settings → Basic. Webhook calls are ignored until this is saved" },
+      { key: "meta.leadVerifyToken", label: "Verify Token", sensitive: true, hint: "Any random string. Paste the same value into Meta when you add the webhook" },
+      { key: "meta.leadsToken", label: "Leads Access Token (optional)", sensitive: true, hint: "Page or System User token with leads_retrieval + pages_show_list. Leave empty to reuse the Conversions API token below" },
     ],
   },
   {
@@ -215,6 +225,8 @@ export default function SettingsPage() {
               />
             )}
 
+            {section.id === "meta_leads" && <LeadAdsHelp />}
+
             <div className="space-y-4">
               {section.fields.map((field) => (
                 <Field
@@ -259,6 +271,31 @@ export default function SettingsPage() {
 }
 
 // ── Logo upload ───────────────────────────────────────────────────────────────
+
+function LeadAdsHelp() {
+  const [origin, setOrigin] = useState("");
+  const [copied, setCopied] = useState(false);
+  useEffect(() => setOrigin(window.location.origin), []);
+  const url = `${origin}/api/meta/leads/webhook`;
+  return (
+    <div className="rounded-lg border bg-muted/40 p-3 space-y-2 text-sm">
+      <div>
+        <div className="text-xs font-medium text-muted-foreground mb-1">Callback URL</div>
+        <div className="flex items-center gap-2">
+          <code className="flex-1 min-w-0 truncate rounded bg-background border px-2 py-1 text-xs">{url}</code>
+          <button type="button" onClick={() => { navigator.clipboard?.writeText(url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {}); }}
+            className="h-7 px-2.5 rounded-md border text-xs hover:bg-muted">{copied ? "Copied" : "Copy"}</button>
+        </div>
+      </div>
+      <ol className="list-decimal pl-5 space-y-1 text-xs text-muted-foreground">
+        <li>Save the App Secret and a Verify Token below (and a Leads token if you don’t use the Conversions API token).</li>
+        <li>Meta Developer → your app → Webhooks → choose <b>Page</b> → Subscribe to this object. Paste the Callback URL and Verify Token, then Verify and save.</li>
+        <li>Subscribe the <b>leadgen</b> field. In Business Settings, connect your Page to the app (the token needs <b>leads_retrieval</b>, <b>pages_show_list</b> and <b>pages_manage_metadata</b>).</li>
+        <li>Test it with Meta’s Lead Ads Testing Tool. Leads appear as source “Meta” and can trigger Automations.</li>
+      </ol>
+    </div>
+  );
+}
 
 function LogoUpload({ url, onChange }: { url: string; onChange: (url: string) => void }) {
   const [busy, setBusy] = useState(false);
