@@ -1,0 +1,51 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { WaTemplate } from "@/lib/wa-templates";
+
+let cache: Promise<WaTemplate[] | null> | null = null;
+function loadWa() {
+  if (!cache) cache = fetch("/api/whatsapp/templates", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  return cache;
+}
+
+export type WaTpl = { name: string; language: string; params: string[] };
+
+/** Pick an approved WhatsApp template and fill its values. Falls back to typing the name if the list can't be loaded. */
+export function WaTemplateFields({ value, onChange, field, hint }: { value: WaTpl; onChange: (v: WaTpl) => void; field: string; hint?: string }) {
+  const [list, setList] = useState<WaTemplate[] | null | undefined>(undefined);
+  useEffect(() => { let on = true; loadWa().then((l) => on && setList(l)); return () => { on = false; }; }, []);
+  const approved = (list ?? []).filter((t) => t.status === "APPROVED");
+  const cur = approved.find((t) => t.name === value.name && t.language === value.language);
+  const setParams = (n: number, params = value.params) => Array.from({ length: n }, (_, i) => params[i] ?? "");
+
+  return (
+    <div className="space-y-1.5">
+      {approved.length > 0 ? (
+        <select aria-label="Approved template" className={field} value={cur ? `${cur.name}|${cur.language}` : ""}
+          onChange={(e) => {
+            const t = approved.find((x) => `${x.name}|${x.language}` === e.target.value);
+            onChange(t ? { name: t.name, language: t.language, params: setParams(t.vars) } : { name: "", language: "en", params: [] });
+          }}>
+          <option value="">Choose an approved template…</option>
+          {approved.map((t) => <option key={t.id} value={`${t.name}|${t.language}`}>{t.name} ({t.language})</option>)}
+        </select>
+      ) : (
+        <div className="flex gap-1.5">
+          <input value={value.name} onChange={(e) => onChange({ ...value, name: e.target.value.trim() })} placeholder="template_name" aria-label="Template name" className={field} />
+          <input value={value.language} onChange={(e) => onChange({ ...value, language: e.target.value.trim() })} aria-label="Language" className={field + " !w-16"} />
+        </div>
+      )}
+      {cur && <p className="text-xs text-muted-foreground whitespace-pre-wrap rounded-md bg-muted/50 p-2">{cur.body}</p>}
+      {(cur ? setParams(cur.vars) : value.params).map((pv, k) => (
+        <input key={k} value={pv} onChange={(e) => onChange({ ...value, params: (cur ? setParams(cur.vars) : value.params).map((x, j) => (j === k ? e.target.value : x)) })}
+          placeholder={`Value for {{${k + 1}}} — e.g. {{first_name}}`} aria-label={`Template value ${k + 1}`} className={field} />
+      ))}
+      {!cur && approved.length === 0 && (
+        <button type="button" onClick={() => onChange({ ...value, params: [...value.params, ""] })} className="text-xs text-indigo-500 hover:underline">+ Add value</button>
+      )}
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      {list === null && <p className="text-xs text-muted-foreground">Couldn’t load your templates, so type the exact approved name. Add your WhatsApp Business Account ID in Settings → WhatsApp to pick from a list.</p>}
+    </div>
+  );
+}

@@ -28,6 +28,7 @@ export function getWAConfig() {
     accessToken: getSetting("wa.accessToken", "WA_ACCESS_TOKEN"),
     verifyToken: getSetting("wa.verifyToken", "WA_VERIFY_TOKEN"),
     appSecret: getSetting("wa.appSecret", "WA_APP_SECRET"),
+    wabaId: getSetting("wa.wabaId", "WA_WABA_ID"),
   };
 }
 

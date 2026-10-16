@@ -1,5 +1,6 @@
 "use client";
 
+import { WaTemplateFields } from "@/components/leads/wa-template-fields";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, CheckCircle2, MinusCircle, Pencil, Plus, Trash2, X, Zap } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
@@ -46,6 +47,8 @@ function templates(stages: StageLite[]): { title: string; desc: string; draft: D
       draft: { name: "Round-robin new leads", trigger: "new_lead", config: { source: "" }, actions: [{ type: "assign", mode: "round_robin", userIds: [], onlyIfUnassigned: true }] } },
     { title: "Call every new lead", desc: "Create a “Call” task due tomorrow for the lead's owner.",
       draft: { name: "Follow-up call task", trigger: "new_lead", config: { source: "" }, actions: [{ type: "create_task", title: "Call {{name}}", dueInDays: 1, assignee: "owner" }] } },
+    { title: "WhatsApp welcome (template)", desc: "Message every new lead on WhatsApp with an approved template, including manually added ones",
+      draft: { name: "WhatsApp welcome", trigger: "new_lead", config: { source: "" }, actions: [{ type: "send_whatsapp", templateName: "", language: "en", params: ["{{name}}"], text: "" }] } },
     { title: "Welcome email", desc: "Email every new lead that has an address, straight away.",
       draft: { name: "Welcome email", trigger: "new_lead", config: { source: "" }, actions: [blank("send_email", stages)] } },
     { title: "Wake up quiet leads", desc: "After 5 days with no activity, remind the owner with a task.",
@@ -304,15 +307,9 @@ function Editor({ draft, stages, team, onClose, onSaved }: { draft: Draft; stage
                     <textarea value={String(a.text ?? "")} onChange={(e) => setAction(i, { text: e.target.value })} rows={3} aria-label="WhatsApp message" className={field} />
                     <p className="text-xs text-muted-foreground">Free text only delivers if the person messaged you in the last 24 hours. Failures show in Recent activity. {VARS}.</p>
                   </>) : (<>
-                    <div className="flex gap-2">
-                      <input value={String(a.templateName ?? "")} onChange={(e) => setAction(i, { templateName: e.target.value.trim() })} placeholder="template_name" aria-label="Template name" className={field} />
-                      <input value={String(a.language ?? "en")} onChange={(e) => setAction(i, { language: e.target.value.trim() })} placeholder="en" aria-label="Template language" className={field + " !w-24"} />
-                    </div>
-                    {(Array.isArray(a.params) ? (a.params as string[]) : []).map((pv, k) => (
-                      <input key={k} value={pv} onChange={(e) => setAction(i, { params: (a.params as string[]).map((x, j) => (j === k ? e.target.value : x)) })} placeholder={`Value for {{${k + 1}}} — e.g. {{name}}`} aria-label={`Template value ${k + 1}`} className={field} />
-                    ))}
-                    <button type="button" onClick={() => setAction(i, { params: [...(Array.isArray(a.params) ? (a.params as string[]) : []), ""] })} className="text-xs text-indigo-500 hover:underline">+ Add value</button>
-                    <p className="text-xs text-muted-foreground">Use the exact name of a template approved in Meta WhatsApp Manager, then fill its {"{{1}}, {{2}}…"} values in order. {VARS}.</p>
+                    <WaTemplateFields field={field} value={{ name: String(a.templateName ?? ""), language: String(a.language ?? "en"), params: Array.isArray(a.params) ? (a.params as string[]) : [] }}
+                      onChange={(v) => setAction(i, { templateName: v.name, language: v.language, params: v.params })}
+                      hint={`Create templates in Settings → WhatsApp. Values can use {{name}}, {{company}}, {{owner}}, {{phone}}.`} />
                   </>)}
                 </>)}
                 {a.type === "notify" && (<>

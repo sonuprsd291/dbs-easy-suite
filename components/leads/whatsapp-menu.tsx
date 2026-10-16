@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { MessageSquare } from "lucide-react";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
+import { WaTemplateFields, type WaTpl } from "@/components/leads/wa-template-fields";
 import { fillTemplate, loadTemplates, type Template } from "@/components/leads/template-picker";
 
 type L = { id: string; name?: string; company?: string | null; phone?: string | null };
@@ -14,7 +15,7 @@ export function WhatsAppMenu({ lead, digits, onSent }: { lead: L; digits: string
   const { whatsappEnabled } = usePublicConfig();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Template[]>([]);
-  const [tpl, setTpl] = useState({ name: "", language: "en", p1: "", p2: "", p3: "" });
+  const [tpl, setTpl] = useState<WaTpl>({ name: "", language: "en", params: [] });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -31,7 +32,7 @@ export function WhatsAppMenu({ lead, digits, onSent }: { lead: L; digits: string
 
   async function sendTemplate() {
     setBusy(true); setMsg(null);
-    const params = [tpl.p1, tpl.p2, tpl.p3].map((x) => fillTemplate(x, lead, user?.name)).filter((x, i, a) => x || a.slice(i + 1).some(Boolean));
+    const params = tpl.params.map((x) => fillTemplate(x, lead, user?.name));
     const r = await fetch(`/api/leads/${lead.id}/whatsapp-template`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: tpl.name, language: tpl.language, params }) }).catch(() => null);
     const d = await r?.json().catch(() => ({}));
     setBusy(false);
@@ -58,13 +59,7 @@ export function WhatsAppMenu({ lead, digits, onSent }: { lead: L; digits: string
           {whatsappEnabled && (
             <div className="border-t pt-2 space-y-1.5">
               <p className="px-1 text-[11px] uppercase tracking-wide text-muted-foreground">Send approved template (no app needed)</p>
-              <div className="flex gap-1.5">
-                <input value={tpl.name} onChange={(e) => setTpl({ ...tpl, name: e.target.value.trim() })} placeholder="template_name" aria-label="Template name" className={field} />
-                <input value={tpl.language} onChange={(e) => setTpl({ ...tpl, language: e.target.value.trim() })} aria-label="Language" className={field + " !w-14"} />
-              </div>
-              {(["p1", "p2", "p3"] as const).map((k, i) => (
-                <input key={k} value={tpl[k]} onChange={(e) => setTpl({ ...tpl, [k]: e.target.value })} placeholder={`{{${i + 1}}} value, e.g. {{first_name}}`} aria-label={`Value ${i + 1}`} className={field} />
-              ))}
+              <WaTemplateFields field={field} value={tpl} onChange={setTpl} />
               <button onClick={sendTemplate} disabled={busy || !tpl.name} className="w-full rounded-md bg-green-600 text-white py-1.5 text-xs font-medium disabled:opacity-50">{busy ? "Sending…" : "Send template"}</button>
               {msg && <p className={`text-xs ${msg.ok ? "text-green-600" : "text-red-500"}`}>{msg.text}</p>}
             </div>

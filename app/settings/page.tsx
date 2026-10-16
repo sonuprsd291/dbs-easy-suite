@@ -10,6 +10,7 @@ import { UpdateCard } from "@/components/settings/updates";
 import { SetupChecklist, SetupGuide } from "@/components/settings/setup-guide";
 import { LeadAssignment } from "@/components/settings/lead-assignment";
 import { CustomFieldsManager } from "@/components/settings/custom-fields";
+import { WhatsAppTemplatesCard } from "@/components/settings/wa-templates";
 import { AuditCard, BackupCard, DemoCard, ImportExportCard, MetaSyncCard, TemplatesCard } from "@/components/settings/data-tools";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -64,6 +65,7 @@ const SECTIONS: SectionDef[] = [
     fields: [
       { key: "wa.phoneNumberId", label: "Phone Number ID", placeholder: "1234567890", hint: "Meta Developer → WhatsApp → API Setup" },
       { key: "wa.accessToken", label: "Access Token", sensitive: true, hint: "Permanent token from a Meta System User" },
+      { key: "wa.wabaId", label: "WhatsApp Business Account ID", placeholder: "1029384756", hint: "Optional. Meta Business Settings → WhatsApp accounts. Lets you create and list message templates here" },
       { key: "wa.verifyToken", label: "Verify Token", sensitive: true, hint: "Any random string — used to verify the webhook URL" },
       { key: "wa.appSecret", label: "App Secret", sensitive: true, hint: "Required. Meta Developer → App settings → Basic. Messages are ignored until this is saved, so fake webhook calls can't get in" },
     ],
@@ -263,6 +265,7 @@ export default function SettingsPage() {
         {tab === "general" && <CustomFieldsManager />}
         {tab === "general" && <UpdateCard />}
         {tab === "meta" && <MetaSyncCard />}
+        {tab === "whatsapp" && <WhatsAppTemplatesCard />}
         {tab === "data" && (<><BackupCard /><ImportExportCard /><TemplatesCard /><DemoCard /><AuditCard /></>)}
         {tab === "tracking" && (<><WebsiteTracking /><ConversionTools /></>)}
       </div>
