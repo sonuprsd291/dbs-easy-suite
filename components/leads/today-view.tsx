@@ -30,10 +30,11 @@ export function TodayView() {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
   const [dateLabel, setDateLabel] = useState("");
+  const [greeting, setGreeting] = useState("Today");
 
   useEffect(() => {
     fetch(`/api/today?tz=${-new Date().getTimezoneOffset()}`, { cache: "no-store" })
-      .then(async (r) => { if (!r.ok) throw new Error(); setData(await r.json()); setDateLabel(new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })); })
+      .then(async (r) => { if (!r.ok) throw new Error(); setData(await r.json()); const h = new Date().getHours(); setGreeting(h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"); setDateLabel(new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })); })
       .catch(() => setError("Could not load your day"));
   }, []);
 
@@ -46,11 +47,18 @@ export function TodayView() {
       <main className="flex-1 min-w-0 overflow-y-auto">
         <div className="max-w-5xl mx-auto p-4 md:p-6 space-y-5">
           <header>
-            <h1 className="text-xl font-semibold">Today{user ? `, ${user.name.split(" ")[0]}` : ""}</h1>
-            <p className="text-sm text-muted-foreground">{dateLabel ? `${dateLabel} · ` : ""}what needs you right now</p>
+            <h1 className="text-xl font-semibold">{greeting}{user ? `, ${user.name.split(" ")[0]}` : ""} 👋</h1>
+            <p className="text-sm text-muted-foreground">{dateLabel ? `${dateLabel} · ` : ""}what needs you right now · press <kbd className="rounded border px-1 text-[11px]">?</kbd> for shortcuts</p>
           </header>
           {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
           {!data && !error && <div className="grid gap-4 md:grid-cols-2">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-40 rounded-xl" />)}</div>}
+          {data && !data.followUps.length && !data.tasks.length && !data.unread.length && !data.untouched.length && (
+            <div className="rounded-xl border bg-card px-6 py-8 text-center">
+              <p className="text-3xl">🎉</p>
+              <p className="mt-2 font-semibold">You&apos;re all caught up</p>
+              <p className="text-sm text-muted-foreground mt-1">No follow-ups, tasks or new leads waiting. Add a lead or set a follow-up and it will show up here.</p>
+            </div>
+          )}
           {data && (
             <div className="grid gap-4 md:grid-cols-2">
               <Card icon={CalendarClock} title="Follow-ups due" count={data.followUps.length} tone="text-indigo-600">

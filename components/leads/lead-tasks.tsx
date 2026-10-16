@@ -1,5 +1,6 @@
 "use client";
 
+import { celebrate } from "@/lib/celebrate";
 import { RowsSkeleton } from "@/components/ui/skeletons";
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Plus } from "lucide-react";
@@ -53,6 +54,7 @@ export function LeadTasks({ leadId, onChanged }: { leadId: string; onChanged?: (
     }).catch(() => null);
     await load();
     if (!r || !r.ok) setError("Could not update task");
+    else if (!t.done) celebrate("Nice one ✓", false);
   }
 
   async function reschedule(t: TaskRow, dueAt: string | null) {

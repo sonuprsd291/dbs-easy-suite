@@ -3,6 +3,7 @@ import React from "react";
 import "./globals.css";
 import PushInit from "@/components/PushInit";
 import { THEME_INIT_SCRIPT } from "@/components/theme/init-script";
+import { KeyboardShortcuts } from "@/components/layout/shortcuts";
 import { ThemeSync } from "@/components/theme/theme-sync";
 import { BrandIcon } from "@/components/theme/brand-icon";
 
@@ -47,6 +48,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {children}
         <PushInit />
         <ThemeSync />
+        <React.Suspense fallback={null}><KeyboardShortcuts /></React.Suspense>
         <BrandIcon />
       </body>
     </html>

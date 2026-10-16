@@ -1,5 +1,6 @@
 "use client";
 
+import { celebrate } from "@/lib/celebrate";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -107,7 +108,9 @@ export function LeadPage({ id }: { id: string }) {
     try {
       await patch({ stageId });
       setActivityKey((k) => k + 1);
-      if (stages.find((s) => s.id === stageId)?.type === "lost") setAskLost(true);
+      const ty = stages.find((s) => s.id === stageId)?.type;
+      if (ty === "lost") setAskLost(true);
+      if (ty === "won") celebrate(`🎉 Deal won — ${lead.name}`);
     } catch (e) { setError(e instanceof Error ? e.message : "Could not move lead"); }
   }
 

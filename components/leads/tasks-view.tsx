@@ -1,5 +1,6 @@
 "use client";
 
+import { celebrate } from "@/lib/celebrate";
 import { RowsSkeleton } from "@/components/ui/skeletons";
 import { useCallback, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
@@ -25,6 +26,7 @@ export function TasksView() {
   async function toggle(t: TaskRow) {
     setTasks((all) => all.filter((x) => x.id !== t.id));
     await fetch(`/api/tasks/${t.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done: true }) }).catch(() => {});
+    celebrate(["Nice one ✓", "Done and dusted ✓", "One less thing ✓", "Crushed it ✓"][Math.floor(Math.random() * 4)], false);
     load();
   }
   async function reschedule(t: TaskRow, dueAt: string | null) {

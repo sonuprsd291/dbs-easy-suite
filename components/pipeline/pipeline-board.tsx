@@ -1,5 +1,6 @@
 "use client";
 
+import { celebrate } from "@/lib/celebrate";
 import { BoardSkeleton, TableSkeleton } from "@/components/ui/skeletons";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -131,7 +132,10 @@ export function PipelineBoard() {
       body: JSON.stringify({ stageId }),
     }).catch(() => null);
     if (!res || !res.ok) setStages(snapshot);
-    else askIfLost(leadId, lead.name, stageId);
+    else {
+      askIfLost(leadId, lead.name, stageId);
+      if (stages.find((s) => s.id === stageId)?.type === "won") celebrate(`🎉 Deal won — ${lead.name}${lead.value ? ` · ₹${lead.value.toLocaleString("en-IN")}` : ""}`);
+    }
   }
 
   const fetchPipeline = useCallback(async () => {
@@ -167,6 +171,14 @@ export function PipelineBoard() {
   );
   const totalValue = visibleStages.filter((s) => s.type !== "lost").flatMap((s) => s.leads).reduce((sum, l) => sum + l.value, 0);
   const totalLeads = visibleStages.flatMap((s) => s.leads).length;
+
+  useEffect(() => {
+    const open = () => openAddLead();
+    window.addEventListener("crm:add-lead", open);
+    if (new URLSearchParams(window.location.search).has("add")) { window.history.replaceState(null, "", "/pipeline"); setTimeout(open, 400); }
+    return () => window.removeEventListener("crm:add-lead", open);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stages.length]);
 
   function openAddLead(stageId?: string) {
     setDupes([]);
