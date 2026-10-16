@@ -4,9 +4,9 @@ import { ensurePushKeys, getPushConfig } from "@/lib/config";
 
 export type NotifyInput = { kind: "lead" | "message" | "assigned" | "task"; title: string; body?: string; url?: string };
 
-/** Who should hear about a lead: its owner if it has one, otherwise the whole team. */
+/** Who should hear about a lead: its owner if it has one, otherwise the admins (members only see their own leads). */
 export function leadAudience(lead: { assignedTo?: string | null }): string[] | "all" {
-  return lead.assignedTo ? [lead.assignedTo] : "all";
+  return lead.assignedTo ? [lead.assignedTo] : db.user.findAll().filter((u) => u.active && u.role === "admin").map((u) => u.id);
 }
 
 /**

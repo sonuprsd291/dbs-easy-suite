@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
 import db from "@/lib/db";
+import { canSeeLead } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 import { downloadMedia, waMediaPath } from "@/lib/whatsapp";
 
@@ -14,7 +15,8 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   if ("error" in auth) return auth.error;
   const { id } = await params;
   const msg = db.message.findById(id);
-  if (!msg || !msg.mediaState) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const conv = msg ? db.conversation.findById(msg.conversationId, 1) : null;
+  if (!msg || !msg.mediaState || !conv || !canSeeLead(auth.user, conv.lead)) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const file = waMediaPath(id);
   // The download may still be running, or the server restarted before it finished: try once now

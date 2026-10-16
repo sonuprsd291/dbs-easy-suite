@@ -70,7 +70,7 @@ export function Dashboard() {
                   className={`px-3 py-1.5 rounded-md transition-colors ${range === x.v ? "bg-foreground text-background font-medium" : "text-muted-foreground hover:text-foreground"}`}>{x.label}</button>
               ))}
             </div>
-            <div className="w-40"><Dropdown size="sm" aria-label="Owner" value={owner} onChange={setOwner} options={owners} menuWidth="content" /></div>
+            {user?.role === "admin" && <div className="w-40"><Dropdown size="sm" aria-label="Owner" value={owner} onChange={setOwner} options={owners} menuWidth="content" /></div>}
           </header>
 
           {error && <p role="alert" className="text-sm text-red-500">{error}</p>}

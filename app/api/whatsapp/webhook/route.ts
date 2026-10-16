@@ -129,7 +129,7 @@ async function handleInbound(msg: WAMessage, contact?: WAContact) {
     notify(leadAudience(result.lead), { kind: "lead", title: "New WhatsApp lead", body: `${who}: ${preview}`.slice(0, 140), url: `/leads/${result.lead.id}` });
     emailTeam("lead", { subject: `New WhatsApp lead: ${who}`, lines: [`New WhatsApp lead: ${who}`, `Phone: +${waId}`, `Message: ${preview}`], path: `/leads/${result.lead.id}` });
   } else {
-    notify(result ? leadAudience(result.lead) : "all", { kind: "message", title: who, body: preview.slice(0, 140), url: "/inbox" });
+    notify(result ? leadAudience(result.lead) : leadAudience({}), { kind: "message", title: who, body: preview.slice(0, 140), url: "/inbox" });
     emailTeam("message", { subject: `WhatsApp message from ${who}`, lines: [`${who} (+${waId}) wrote:`, preview], path: "/inbox", throttleKey: conv.id });
   }
 

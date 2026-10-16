@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
 import db from "@/lib/db";
+import { visibleLead } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -13,7 +14,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   if ("error" in auth) return auth.error;
   const { id } = await params;
   const att = db.leadAttachment.findById(id);
-  if (!att) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!att || !visibleLead(auth.user, att.leadId)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   let data: Buffer;
   try { data = fs.readFileSync(db.leadAttachment.filePath(id)); } catch { return NextResponse.json({ error: "File is missing" }, { status: 404 }); }
   const inline = INLINE.has(att.mime);
@@ -33,7 +34,7 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
   if ("error" in auth) return auth.error;
   const { id } = await params;
   const att = db.leadAttachment.findById(id);
-  if (!att) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!att || !visibleLead(auth.user, att.leadId)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (att.userId !== auth.user.id && auth.user.role !== "admin") {
     return NextResponse.json({ error: "You can only delete files you uploaded" }, { status: 403 });
   }

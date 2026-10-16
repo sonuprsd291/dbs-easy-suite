@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
+import { visibleLead } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 import { fireStageConversions } from "@/lib/conversions";
 import { notify } from "@/lib/notifications";
@@ -45,7 +46,7 @@ export async function POST(req: NextRequest) {
   let updated = 0;
   const newlyAssigned: string[] = [];
   for (const id of ids) {
-    const before = db.lead.findById(id);
+    const before = visibleLead(auth.user, id);
     if (!before) continue;
     const lead = db.lead.update(id, {
       ...(stage && { stageId: stage.id }),

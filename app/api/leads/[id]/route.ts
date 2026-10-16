@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
+import { visibleLead } from "@/lib/access";
 import { requireAdmin, requireUser } from "@/lib/auth";
 import { fireStageConversions } from "@/lib/conversions";
 import { notify } from "@/lib/notifications";
@@ -8,7 +9,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const auth = requireUser(req);
   if ("error" in auth) return auth.error;
   const { id } = await params;
-  const lead = db.lead.findById(id);
+  const lead = visibleLead(auth.user, id);
   if (!lead) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
   return NextResponse.json(lead);
 }
@@ -18,7 +19,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if ("error" in auth) return auth.error;
   const { id } = await params;
   const body = await req.json();
-  const before = db.lead.findById(id);
+  const before = visibleLead(auth.user, id);
   if (!before) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
   // assignedTo: a user id, or null/"" to unassign
   let assignee: string | null = null;

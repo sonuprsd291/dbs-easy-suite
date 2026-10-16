@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
+import { canSeeTask } from "@/lib/access";
 import { notify } from "@/lib/notifications";
 import { requireUser } from "@/lib/auth";
 
@@ -9,7 +10,8 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const auth = requireUser(req);
   if ("error" in auth) return auth.error;
   const { id } = await params;
-  if (!db.task.findById(id)) return NextResponse.json({ error: "Task not found" }, { status: 404 });
+  const cur = db.task.findById(id);
+  if (!cur || !canSeeTask(auth.user, cur)) return NextResponse.json({ error: "Task not found" }, { status: 404 });
   const body = await req.json().catch(() => ({}));
   const patch: Parameters<typeof db.task.update>[1] = {};
   if (body.title !== undefined) {
@@ -38,6 +40,8 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
   const auth = requireUser(req);
   if ("error" in auth) return auth.error;
   const { id } = await params;
+  const cur = db.task.findById(id);
+  if (!cur || !canSeeTask(auth.user, cur)) return NextResponse.json({ error: "Task not found" }, { status: 404 });
   db.task.remove(id);
   return NextResponse.json({ ok: true });
 }

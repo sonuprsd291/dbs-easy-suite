@@ -7,7 +7,7 @@ type Row = Record<string, unknown> & {
 };
 type StageRow = { id: string; name: string; color: string; position: number; type: string };
 
-export type Opts = { days: number | null; owner: string; meId: string; tzMin: number; breakdown: string };
+export type Opts = { days: number | null; owner: string; meId: string; member?: boolean; tzMin: number; breakdown: string };
 export type Bucket = { key: string; label: string };
 
 const DAY = 86400000;
@@ -134,11 +134,14 @@ export function buildStats(o: Opts) {
   };
 
   // ── WhatsApp (whole inbox; not split by owner) ──
-  const msgs = db.query<{ direction: string; createdAt: string }>("SELECT direction, createdAt FROM Message WHERE createdAt >= ?", new Date(start).toISOString());
+  // Team members only count chats that belong to leads assigned to them
+  const mine = o.member ? " AND conversationId IN (SELECT c.id FROM Conversation c JOIN Lead l ON l.id = c.leadId WHERE l.assignedTo = ?)" : "";
+  const mineC = o.member ? " AND id IN (SELECT c.id FROM Conversation c JOIN Lead l ON l.id = c.leadId WHERE l.assignedTo = ?)" : "";
+  const msgs = db.query<{ direction: string; createdAt: string }>(`SELECT direction, createdAt FROM Message WHERE createdAt >= ?${mine}`, new Date(start).toISOString(), ...(o.member ? [o.meId] : []));
   const wa = buckets.map((b) => ({ ...b, inbound: 0, outbound: 0 }));
   for (const m of msgs) { const i = idx.get(bucketKey(m.createdAt)); if (i !== undefined) wa[i][m.direction === "inbound" ? "inbound" : "outbound"]++; }
   const convo = db.query<{ total: number; fresh: number; unread: number }>(
-    "SELECT COUNT(*) AS total, SUM(CASE WHEN createdAt >= ? THEN 1 ELSE 0 END) AS fresh, SUM(CASE WHEN unread > 0 THEN 1 ELSE 0 END) AS unread FROM Conversation", new Date(start).toISOString())[0];
+    `SELECT COUNT(*) AS total, SUM(CASE WHEN createdAt >= ? THEN 1 ELSE 0 END) AS fresh, SUM(CASE WHEN unread > 0 THEN 1 ELSE 0 END) AS unread FROM Conversation WHERE 1=1${mineC}`, new Date(start).toISOString(), ...(o.member ? [o.meId] : []))[0];
   const whatsapp = { series: wa, conversations: convo?.total ?? 0, newConversations: convo?.fresh ?? 0, unread: convo?.unread ?? 0, inbound: wa.reduce((s, x) => s + x.inbound, 0), outbound: wa.reduce((s, x) => s + x.outbound, 0) };
 
   // ── breakdown by any field ──

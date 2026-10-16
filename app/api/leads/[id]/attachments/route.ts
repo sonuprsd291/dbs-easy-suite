@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
+import { visibleLead } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -9,7 +10,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   const auth = requireUser(req);
   if ("error" in auth) return auth.error;
   const { id } = await params;
-  if (!db.lead.findById(id)) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+  if (!visibleLead(auth.user, id)) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
   return NextResponse.json(db.leadAttachment.list(id));
 }
 
@@ -18,7 +19,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const auth = requireUser(req);
   if ("error" in auth) return auth.error;
   const { id } = await params;
-  const lead = db.lead.findById(id);
+  const lead = visibleLead(auth.user, id);
   if (!lead) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
 
   const form = await req.formData().catch(() => null);

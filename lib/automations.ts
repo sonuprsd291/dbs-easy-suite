@@ -9,7 +9,7 @@
 import db, { type Automation, type AutomationTrigger, type FullLead, type Task } from "./db";
 import { ASSIGN_SOURCES, nextRoundRobin } from "./assign";
 import { escapeHtml, isMailConfigured, sendMail } from "./mailer";
-import { notify } from "./notifications";
+import { leadAudience, notify } from "./notifications";
 import { fireStageConversions } from "./conversions";
 import { sendWhatsAppText } from "./whatsapp";
 
@@ -204,7 +204,7 @@ async function runAction(a: Obj, auto: Automation, lead: FullLead | null, task: 
       return { ok: true, msg: "WhatsApp sent" };
     }
     if (t === "notify") {
-      const to: string[] | "all" = a.to === "all" ? "all" : a.to === "owner" ? (lead?.assignedTo ?? task?.assigneeId) ? [String(lead?.assignedTo ?? task?.assigneeId)] : "all" : [String(a.to)];
+      const to: string[] | "all" = a.to === "all" ? "all" : a.to === "owner" ? (lead?.assignedTo ?? task?.assigneeId) ? [String(lead?.assignedTo ?? task?.assigneeId)] : leadAudience({}) : [String(a.to)];
       await notify(to, {
         kind: "task", title: render(String(a.title), lead, task), body: render(String(a.message), lead, task),
         url: lead ? `/leads/${lead.id}` : "/tasks",

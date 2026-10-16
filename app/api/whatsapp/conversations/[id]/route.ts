@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
+import { canSeeLead, visibleLead } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -9,7 +10,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const limitParam = Number(new URL(req.url).searchParams.get("limit"));
   const limit = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(limitParam, 1000) : undefined;
   const conv = db.conversation.findById(id, limit);
-  if (!conv) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!conv || !canSeeLead(auth.user, conv.lead)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   db.conversation.markRead(id);
   return NextResponse.json(conv);
 }
@@ -20,7 +21,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if ("error" in auth) return auth.error;
   const { id } = await params;
   const body = await req.json();
+  const cur = db.conversation.findById(id);
+  if (!cur || !canSeeLead(auth.user, cur.lead)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (body.leadId) {
+    if (!visibleLead(auth.user, String(body.leadId))) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
     db.conversation.linkLead(id, body.leadId);
   }
   const conv = db.conversation.findById(id);

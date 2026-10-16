@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
+import { visibleLead } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 import { escapeHtml, isMailConfigured, sendMail } from "@/lib/mailer";
 
@@ -10,7 +11,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const auth = requireUser(req);
   if ("error" in auth) return auth.error;
   const { id } = await params;
-  const lead = db.lead.findById(id);
+  const lead = visibleLead(auth.user, id);
   if (!lead) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
   if (!lead.email) return NextResponse.json({ error: "This lead has no email address" }, { status: 400 });
   const { subject, body } = await req.json().catch(() => ({}));

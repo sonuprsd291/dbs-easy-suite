@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import db from "@/lib/db";
+import { canSeeLead } from "@/lib/access";
 
 export async function GET(req: NextRequest) {
   const auth = requireUser(req);
@@ -9,6 +10,6 @@ export async function GET(req: NextRequest) {
   const DROP = new Set(["userAgent", "clientIp", "referrer", "fbc", "fbp", "pixelEventId"]);
   const slim = (l: Record<string, unknown>) =>
     Object.fromEntries(Object.entries(l).filter(([k, v]) => v !== null && v !== "" && !DROP.has(k)));
-  const stages = db.stage.findManyWithLeads().map((s) => ({ ...s, leads: s.leads.map((l) => slim(l as unknown as Record<string, unknown>)) }));
+  const stages = db.stage.findManyWithLeads().map((s) => ({ ...s, leads: s.leads.filter((l) => canSeeLead(auth.user, l)).map((l) => slim(l as unknown as Record<string, unknown>)) }));
   return NextResponse.json(stages);
 }
