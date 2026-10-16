@@ -185,7 +185,7 @@ export default function SettingsPage() {
         setSaveError(err.error || "Save failed");
         setTimeout(() => setSaveError(null), 4000);
       } else {
-        if (sectionId === "brand" || sectionId === "push") refreshPublicConfig();
+        if (sectionId === "brand" || sectionId === "push" || sectionId === "whatsapp") refreshPublicConfig();
         setSaved(sectionId);
         setTimeout(() => setSaved(null), 2500);
         await load();

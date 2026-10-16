@@ -1,5 +1,5 @@
 import { NextResponse, connection } from "next/server";
-import { ensurePushKeys, getBrand, getPushConfig } from "@/lib/config";
+import { ensurePushKeys, getBrand, getPushConfig, getWAConfig } from "@/lib/config";
 
 /** Public, non-secret config needed before login (branding) and for push. */
 export async function GET() {
@@ -11,5 +11,6 @@ export async function GET() {
     brandColor: b.color,
     logoUrl: b.logoUrl,
     vapidPublicKey: getPushConfig().publicKey,
+    whatsappEnabled: !!(getWAConfig().phoneNumberId && getWAConfig().accessToken),
   });
 }

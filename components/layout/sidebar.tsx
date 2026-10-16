@@ -32,7 +32,7 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
 export function Sidebar() {
   const pathname = usePathname();
   const [notifState, setNotifState] = useState<"default" | "granted" | "denied" | "unsupported">("default");
-  const { brandName, brandColor, logoUrl, vapidPublicKey } = usePublicConfig();
+  const { brandName, brandColor, logoUrl, vapidPublicKey, whatsappEnabled } = usePublicConfig();
   const { user, isAdmin } = useCurrentUser();
   const [menuOpen, setMenuOpen] = useState(false);
   const notifs = useNotifications();
@@ -40,7 +40,7 @@ export function Sidebar() {
   const [pending, setPending] = useState<string | null>(null);
   useEffect(() => { setPending(null); }, [pathname]);
 
-  const navItems = NAV.filter((n) => !n.admin || isAdmin);
+  const navItems = NAV.filter((n) => (!n.admin || isAdmin) && (n.href !== "/inbox" || whatsappEnabled));
   const isOn = (href: string) => pathname.startsWith(href) || (href === "/pipeline" && pathname.startsWith("/leads"));
   const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
   const activeIdx = pendingIdx >= 0 ? pendingIdx : navItems.findIndex((n) => isOn(n.href));
@@ -75,7 +75,7 @@ export function Sidebar() {
 
   return (
     <>
-    <MobileNav notifs={notifs} pathname={pathname} isAdmin={isAdmin} user={user} brandColor={brandColor} brandName={brandName}
+    <MobileNav notifs={notifs} pathname={pathname} isAdmin={isAdmin} user={user} brandColor={brandColor} brandName={brandName} whatsappEnabled={whatsappEnabled}
       notifState={notifState} enableNotifications={enableNotifications} />
     <aside className="hidden md:flex w-56 shrink-0 bg-background border-r flex-col h-full">
       <div className="p-4 border-b">
@@ -206,10 +206,10 @@ type NotifState = "default" | "granted" | "denied" | "unsupported";
 
 /** Phone navigation: bottom tab bar + a "More" sheet. Hidden from md up, where the sidebar takes over. */
 function MobileNav({
-  notifs, pathname, isAdmin, user, brandColor, brandName, notifState, enableNotifications,
+  notifs, pathname, isAdmin, user, brandColor, brandName, whatsappEnabled, notifState, enableNotifications,
 }: {
   notifs: ReturnType<typeof useNotifications>; pathname: string; isAdmin: boolean; user: { name?: string; role?: string } | null | undefined;
-  brandColor: string; brandName: string; notifState: NotifState; enableNotifications: () => void;
+  brandColor: string; brandName: string; whatsappEnabled: boolean; notifState: NotifState; enableNotifications: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -226,7 +226,7 @@ function MobileNav({
     if (href) setPending(href);
   }
 
-  const tabs = NAV.filter((n) => !n.admin);
+  const tabs = NAV.filter((n) => !n.admin && (n.href !== "/inbox" || whatsappEnabled));
   const isActive = (href: string) => pathname.startsWith(href) || (href === "/pipeline" && pathname.startsWith("/leads"));
   const moreActive = NAV.filter((n) => n.admin).some((n) => pathname.startsWith(n.href)) || pathname.startsWith("/account");
 
