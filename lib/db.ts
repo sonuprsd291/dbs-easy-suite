@@ -129,6 +129,31 @@ const SCHEMA = `
     completedAt TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_task_lead ON Task(leadId);
+  CREATE TABLE IF NOT EXISTS Automation (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    trigger TEXT NOT NULL,
+    config TEXT NOT NULL DEFAULT '{}',
+    actions TEXT NOT NULL DEFAULT '[]',
+    since TEXT NOT NULL,
+    runCount INTEGER NOT NULL DEFAULT 0,
+    lastRunAt TEXT,
+    createdBy TEXT,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS AutomationLog (
+    id TEXT PRIMARY KEY,
+    automationId TEXT NOT NULL REFERENCES Automation(id) ON DELETE CASCADE,
+    eventKey TEXT NOT NULL,
+    leadId TEXT,
+    status TEXT NOT NULL,
+    message TEXT,
+    createdAt TEXT NOT NULL,
+    UNIQUE(automationId, eventKey)
+  );
+  CREATE INDEX IF NOT EXISTS idx_autolog_time ON AutomationLog(createdAt);
   CREATE TABLE IF NOT EXISTS Notification (
     id TEXT PRIMARY KEY,
     userId TEXT NOT NULL,
@@ -1022,10 +1047,76 @@ export const notification = {
   },
 };
 
+// --------------- Automations ---------------
+
+export type AutomationTrigger = "new_lead" | "stage_changed" | "lead_idle" | "task_overdue";
+export interface Automation {
+  id: string; name: string; enabled: boolean; trigger: AutomationTrigger;
+  config: Record<string, unknown>; actions: Record<string, unknown>[];
+  since: string; runCount: number; lastRunAt: string | null; createdAt: string; updatedAt: string;
+}
+type AutomationRow = Omit<Automation, "enabled" | "config" | "actions"> & { enabled: number; config: string; actions: string };
+const toAutomation = (r: AutomationRow): Automation => {
+  const parse = <T,>(v: string, d: T): T => { try { return JSON.parse(v) as T; } catch { return d; } };
+  return { ...r, enabled: !!r.enabled, config: parse(r.config, {}), actions: parse(r.actions, []) };
+};
+
+export const automation = {
+  list(): Automation[] {
+    return (getDb().prepare("SELECT * FROM Automation ORDER BY createdAt ASC").all() as AutomationRow[]).map(toAutomation);
+  },
+  findById(id: string): Automation | null {
+    const r = getDb().prepare("SELECT * FROM Automation WHERE id = ?").get(id) as AutomationRow | undefined;
+    return r ? toAutomation(r) : null;
+  },
+  create(data: { name: string; trigger: AutomationTrigger; config: object; actions: object[]; enabled?: boolean; createdBy?: string | null }): Automation {
+    const id = createId(), now = new Date().toISOString();
+    getDb().prepare("INSERT INTO Automation (id, name, enabled, trigger, config, actions, since, createdBy, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?)")
+      .run(id, data.name, data.enabled === false ? 0 : 1, data.trigger, JSON.stringify(data.config), JSON.stringify(data.actions), now, data.createdBy ?? null, now, now);
+    return automation.findById(id)!;
+  },
+  /** Turning an automation on (or editing its trigger) restarts its clock so it never acts on old events. */
+  update(id: string, data: { name?: string; enabled?: boolean; trigger?: AutomationTrigger; config?: object; actions?: object[] }): Automation | null {
+    const cur = automation.findById(id);
+    if (!cur) return null;
+    const now = new Date().toISOString();
+    const restart = (data.enabled === true && !cur.enabled) || data.trigger !== undefined || data.config !== undefined;
+    getDb().prepare("UPDATE Automation SET name=?, enabled=?, trigger=?, config=?, actions=?, since=?, updatedAt=? WHERE id=?").run(
+      data.name ?? cur.name, (data.enabled ?? cur.enabled) ? 1 : 0, data.trigger ?? cur.trigger,
+      JSON.stringify(data.config ?? cur.config), JSON.stringify(data.actions ?? cur.actions),
+      restart ? now : cur.since, now, id);
+    return automation.findById(id);
+  },
+  delete(id: string) { getDb().prepare("DELETE FROM Automation WHERE id = ?").run(id); },
+  /** Claim an event exactly once. Returns the log id, or null if this automation already handled it. */
+  claim(automationId: string, eventKey: string, leadId: string | null): string | null {
+    const id = createId();
+    const r = getDb().prepare("INSERT OR IGNORE INTO AutomationLog (id, automationId, eventKey, leadId, status, createdAt) VALUES (?,?,?,?,'running',?)")
+      .run(id, automationId, eventKey, leadId, new Date().toISOString());
+    return r.changes ? id : null;
+  },
+  finish(logId: string, automationId: string, status: "ok" | "failed" | "skipped", message: string) {
+    const now = new Date().toISOString();
+    getDb().prepare("UPDATE AutomationLog SET status=?, message=? WHERE id=?").run(status, message.slice(0, 500), logId);
+    getDb().prepare("UPDATE Automation SET runCount = runCount + 1, lastRunAt = ? WHERE id = ?").run(now, automationId);
+  },
+  recentRunsForLead(leadId: string, sinceIso: string): number {
+    return (getDb().prepare("SELECT COUNT(*) n FROM AutomationLog WHERE leadId = ? AND createdAt > ?").get(leadId, sinceIso) as { n: number }).n;
+  },
+  logs(limit = 60): { id: string; automationId: string; automationName: string; leadId: string | null; leadName: string | null; status: string; message: string | null; createdAt: string }[] {
+    return getDb().prepare(
+      `SELECT g.id, g.automationId, a.name AS automationName, g.leadId, l.name AS leadName, g.status, g.message, g.createdAt
+       FROM AutomationLog g JOIN Automation a ON a.id = g.automationId LEFT JOIN Lead l ON l.id = g.leadId
+       ORDER BY g.createdAt DESC LIMIT ?`).all(limit) as never;
+  },
+  /** Old log rows are pruned so the table can't grow forever. */
+  prune() { getDb().prepare("DELETE FROM AutomationLog WHERE createdAt < ?").run(new Date(Date.now() - 90 * 864e5).toISOString()); },
+};
+
 /** Read-only SQL for reports (dashboard). */
 export function query<T = Record<string, unknown>>(sql: string, ...params: unknown[]): T[] {
   return getDb().prepare(sql).all(...params) as T[];
 }
 
-export const db = { query, notification, leadNote, leadAttachment, task, stage, lead, conversation, message, pushSubscription, settings, user, conversionEvent, customField };
+export const db = { query, automation, notification, leadNote, leadAttachment, task, stage, lead, conversation, message, pushSubscription, settings, user, conversionEvent, customField };
 export default db;

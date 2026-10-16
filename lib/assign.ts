@@ -54,7 +54,7 @@ function activeIds(): string[] {
 }
 
 /** Next teammate in the rotation (only active people; empty pool = everyone). */
-function nextRoundRobin(pool: string[], key = "assignstate.rr"): string | null {
+export function nextRoundRobin(pool: string[], key = "assignstate.rr"): string | null {
   const active = new Set(activeIds());
   let order = pool.filter((id) => active.has(id));
   if (!order.length) order = db.user.findAll().filter((u) => u.active).map((u) => u.id);

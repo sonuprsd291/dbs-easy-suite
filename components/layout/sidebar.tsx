@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { LayoutDashboard, Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X } from "lucide-react";
+import { Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -16,6 +16,7 @@ const NAV = [
   { icon: Kanban, label: "Pipeline", href: "/pipeline", admin: false },
   { icon: ListChecks, label: "Tasks", href: "/tasks", admin: false },
   { icon: MessageSquare, label: "WhatsApp", href: "/inbox", admin: false },
+  { icon: Zap, label: "Automations", href: "/automations", admin: true },
   { icon: Users, label: "Team", href: "/users", admin: true },
   { icon: Settings, label: "Settings", href: "/settings", admin: true },
 ];

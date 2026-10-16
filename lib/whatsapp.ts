@@ -103,3 +103,33 @@ export function ensureLeadForConversation(
   db.leadNote.add(lead.id, null, ref?.headline ? `Started a WhatsApp chat from the ad “${ref.headline}”` : "Started a WhatsApp chat", "system");
   return { lead, created: true };
 }
+
+/**
+ * Send a plain WhatsApp text to a phone number (used by automations).
+ * Meta only delivers free-form text within 24 hours of the person's last message to you;
+ * outside that window the API error is returned so it shows up in the automation log.
+ */
+export async function sendWhatsAppText(phone: string, text: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { phoneNumberId, accessToken } = getWAConfig();
+  if (!phoneNumberId || !accessToken) return { ok: false, error: "WhatsApp isn't set up" };
+  const waId = phone.replace(/\D/g, "");
+  if (waId.length < 8) return { ok: false, error: "No valid phone number" };
+  const conv = db.conversation.upsertByWaId({ waId, phone: waId });
+  let waMessageId: string | null = null;
+  let error: string | null = null;
+  try {
+    const res = await fetch(`${GRAPH}/${phoneNumberId}/messages`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to: waId, type: "text", text: { body: text } }),
+      signal: AbortSignal.timeout(30000),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) error = data?.error?.message ?? `WhatsApp error ${res.status}`;
+    else waMessageId = data?.messages?.[0]?.id ?? null;
+  } catch (e) {
+    error = e instanceof Error && e.message ? e.message : "Could not reach WhatsApp";
+  }
+  db.message.create({ conversationId: conv.id, waMessageId, direction: "outbound", type: "text", body: text, status: error ? "failed" : "sent" });
+  return error ? { ok: false, error } : { ok: true };
+}

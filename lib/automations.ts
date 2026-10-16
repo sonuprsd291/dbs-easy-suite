@@ -1,0 +1,262 @@
+/**
+ * Rule-based automations: "when X happens, do Y".
+ *
+ * A background tick (instrumentation.ts) looks for new events for every enabled automation
+ * and runs its actions. Each (automation, event) is claimed in AutomationLog first, so an
+ * event is handled exactly once even across restarts. Automations only react to events that
+ * happen after they were switched on, so enabling one never floods old leads.
+ */
+import db, { type Automation, type AutomationTrigger, type FullLead, type Task } from "./db";
+import { ASSIGN_SOURCES, nextRoundRobin } from "./assign";
+import { escapeHtml, isMailConfigured, sendMail } from "./mailer";
+import { notify } from "./notifications";
+import { fireStageConversions } from "./conversions";
+import { sendWhatsAppText } from "./whatsapp";
+
+export const TRIGGERS: AutomationTrigger[] = ["new_lead", "stage_changed", "lead_idle", "task_overdue"];
+export const ACTION_TYPES = ["assign", "move_stage", "create_task", "send_email", "send_whatsapp", "notify", "add_note"] as const;
+type Obj = Record<string, unknown>;
+
+// ── validation (used by the API) ─────────────────────────────────────────────
+
+const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+
+export function cleanAutomation(body: Obj): { error: string } | { name: string; trigger: AutomationTrigger; config: Obj; actions: Obj[] } {
+  const name = str(body.name, 80);
+  if (!name) return { error: "Give the automation a name" };
+  const trigger = body.trigger as AutomationTrigger;
+  if (!TRIGGERS.includes(trigger)) return { error: "Choose when it should run" };
+
+  const raw = (body.config && typeof body.config === "object" ? body.config : {}) as Obj;
+  const stageOk = (id: string) => !!db.stage.findById(id);
+  const source = str(raw.source, 20);
+  if (source && !(ASSIGN_SOURCES as readonly string[]).includes(source)) return { error: "Unknown lead source" };
+  let config: Obj = {};
+  if (trigger === "new_lead") config = { source };
+  if (trigger === "stage_changed") {
+    const stageId = str(raw.stageId, 60);
+    if (stageId && !stageOk(stageId)) return { error: "That stage doesn't exist" };
+    config = { stageId, source };
+  }
+  if (trigger === "lead_idle") {
+    const days = Math.round(Number(raw.days));
+    if (!Number.isFinite(days) || days < 1 || days > 365) return { error: "Idle days must be between 1 and 365" };
+    const stageIds = (Array.isArray(raw.stageIds) ? raw.stageIds : []).map((s) => str(s, 60)).filter(stageOk);
+    config = { days, stageIds, source };
+  }
+
+  const rawActions = Array.isArray(body.actions) ? (body.actions as Obj[]) : [];
+  if (rawActions.length < 1) return { error: "Add at least one action" };
+  if (rawActions.length > 8) return { error: "Up to 8 actions per automation" };
+  const userOk = (id: string) => !!db.user.findById(id)?.active;
+  const actions: Obj[] = [];
+  for (const a of rawActions) {
+    const type = a?.type as (typeof ACTION_TYPES)[number];
+    if (!ACTION_TYPES.includes(type)) return { error: "Unknown action" };
+    if (type === "assign") {
+      const mode = a.mode === "user" ? "user" : "round_robin";
+      const userId = str(a.userId, 60);
+      if (mode === "user" && !userOk(userId)) return { error: "Choose who to assign to" };
+      const userIds = (Array.isArray(a.userIds) ? a.userIds : []).map((s) => str(s, 60)).filter(userOk);
+      actions.push({ type, mode, userId, userIds, onlyIfUnassigned: a.onlyIfUnassigned !== false });
+    } else if (type === "move_stage") {
+      const stageId = str(a.stageId, 60);
+      if (!stageOk(stageId)) return { error: "Choose a stage to move to" };
+      actions.push({ type, stageId });
+    } else if (type === "create_task") {
+      const title = str(a.title, 200);
+      if (!title) return { error: "Give the task a title" };
+      const dueInDays = Math.max(0, Math.min(365, Math.round(Number(a.dueInDays) || 0)));
+      const who = str(a.assignee, 60) || "owner";
+      if (!["owner", "anyone"].includes(who) && !userOk(who)) return { error: "Choose who the task is for" };
+      actions.push({ type, title, dueInDays, assignee: who });
+    } else if (type === "send_email") {
+      const subject = str(a.subject, 200), text = str(a.body, 5000);
+      if (!subject || !text) return { error: "Email needs a subject and a message" };
+      actions.push({ type, subject, body: text });
+    } else if (type === "send_whatsapp") {
+      const text = str(a.text, 1000);
+      if (!text) return { error: "Write the WhatsApp message" };
+      actions.push({ type, text });
+    } else if (type === "notify") {
+      const to = str(a.to, 60) || "owner";
+      if (!["owner", "all"].includes(to) && !userOk(to)) return { error: "Choose who to notify" };
+      const message = str(a.message, 500);
+      if (!message) return { error: "Write the notification message" };
+      actions.push({ type, to, title: str(a.title, 100) || "Automation", message });
+    } else {
+      const text = str(a.text, 1000);
+      if (!text) return { error: "Write the note" };
+      actions.push({ type, text });
+    }
+  }
+  return { name, trigger, config, actions };
+}
+
+// ── finding events ───────────────────────────────────────────────────────────
+
+type Event = { key: string; leadId: string | null; taskId?: string };
+const BATCH = 25;
+
+function findEvents(a: Automation): Event[] {
+  const cfg = a.config as { source?: string; stageId?: string; days?: number; stageIds?: string[] };
+  const source = cfg.source ?? "";
+  if (a.trigger === "new_lead") {
+    return db.query<{ id: string }>(
+      `SELECT id FROM Lead WHERE datetime(createdAt) > datetime(?) AND (? = '' OR source = ?) ORDER BY createdAt LIMIT ${BATCH}`,
+      a.since, source, source
+    ).map((r) => ({ key: `new:${r.id}`, leadId: r.id }));
+  }
+  if (a.trigger === "stage_changed") {
+    const stageId = cfg.stageId ?? "";
+    return db.query<{ id: string; stageChangedAt: string }>(
+      `SELECT id, stageChangedAt FROM Lead WHERE stageChangedAt IS NOT NULL AND datetime(stageChangedAt) > datetime(?)
+         AND (? = '' OR stageId = ?) AND (? = '' OR source = ?) ORDER BY stageChangedAt LIMIT ${BATCH}`,
+      a.since, stageId, stageId, source, source
+    ).map((r) => ({ key: `stage:${r.id}:${r.stageChangedAt}`, leadId: r.id }));
+  }
+  if (a.trigger === "lead_idle") {
+    const days = Math.max(1, Number(cfg.days) || 3);
+    const stages = (cfg.stageIds ?? []).filter(Boolean);
+    const stageSql = stages.length ? `AND l.stageId IN (${stages.map(() => "?").join(",")})` : "";
+    return db.query<{ id: string; last: string }>(
+      `SELECT id, last FROM (
+         SELECT l.id AS id,
+           MAX(datetime(l.createdAt), datetime(l.updatedAt), COALESCE(datetime(l.stageChangedAt), '0'),
+               COALESCE((SELECT MAX(datetime(n.createdAt)) FROM LeadNote n WHERE n.leadId = l.id AND n.kind != 'system'), '0')) AS last
+         FROM Lead l JOIN Stage s ON s.id = l.stageId
+         WHERE s.type IN ('open', 'qualified') ${stageSql} AND (? = '' OR l.source = ?)
+       ) WHERE datetime(last, '+' || ? || ' days') <= datetime('now') AND datetime(last, '+' || ? || ' days') > datetime(?)
+       LIMIT ${BATCH}`,
+      ...stages, source, source, days, days, a.since
+    ).map((r) => ({ key: `idle:${r.id}:${r.last}`, leadId: r.id }));
+  }
+  // task_overdue: due date has passed (date-only), still open, became overdue after the automation was enabled
+  return db.query<{ id: string; leadId: string | null }>(
+    `SELECT id, leadId FROM Task WHERE done = 0 AND dueAt IS NOT NULL AND date(dueAt) < date('now')
+       AND datetime(date(dueAt, '+1 day')) > datetime(?) LIMIT ${BATCH}`,
+    a.since
+  ).map((r) => ({ key: `task:${r.id}`, leadId: r.leadId, taskId: r.id }));
+}
+
+// ── running actions ──────────────────────────────────────────────────────────
+
+type Step = { ok: boolean | "skip"; msg: string };
+
+function render(tpl: string, lead: FullLead | null, task: Task | null): string {
+  const owner = lead?.assignedTo ? db.user.findById(lead.assignedTo)?.name ?? "" : "";
+  const vars: Record<string, string> = {
+    name: lead?.name ?? "", company: lead?.company ?? "", phone: lead?.phone ?? "", email: lead?.email ?? "",
+    source: lead?.source ?? "", owner, stage: lead ? db.stage.findById(lead.stageId)?.name ?? "" : "",
+    value: lead ? String(lead.value ?? 0) : "", task: task?.title ?? "",
+  };
+  return tpl.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k: string) => vars[k] ?? "");
+}
+
+async function runAction(a: Obj, auto: Automation, lead: FullLead | null, task: Task | null): Promise<Step> {
+  const t = a.type as string;
+  const tag = `automation “${auto.name}”`;
+  try {
+    if (t === "assign") {
+      if (!lead) return { ok: "skip", msg: "Assign skipped (no lead)" };
+      if (a.onlyIfUnassigned !== false && lead.assignedTo) return { ok: "skip", msg: "Assign skipped (already has an owner)" };
+      const to = a.mode === "user" ? String(a.userId) : nextRoundRobin((a.userIds as string[]) ?? [], `assignstate.auto.${auto.id}`);
+      const u = to ? db.user.findById(to) : null;
+      if (!u || !u.active) return { ok: false, msg: "Assign failed (no available teammate)" };
+      db.lead.update(lead.id, { assignedTo: u.id });
+      db.leadNote.add(lead.id, null, `Assigned to ${u.name} (${tag})`, "system");
+      await notify([u.id], { kind: "assigned", title: "Lead assigned to you", body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}`, url: `/leads/${lead.id}` });
+      return { ok: true, msg: `Assigned to ${u.name}` };
+    }
+    if (t === "move_stage") {
+      if (!lead) return { ok: "skip", msg: "Move skipped (no lead)" };
+      const st = db.stage.findById(String(a.stageId));
+      if (!st) return { ok: false, msg: "Move failed (stage was deleted)" };
+      if (lead.stageId === st.id) return { ok: "skip", msg: `Already in ${st.name}` };
+      const from = db.stage.findById(lead.stageId)?.name ?? lead.stageId;
+      const updated = db.lead.update(lead.id, { stageId: st.id });
+      db.leadNote.add(lead.id, null, `Moved from ${from} to ${st.name} (${tag})`, "system");
+      fireStageConversions(updated).catch((e) => console.warn("[conversions]", e));
+      return { ok: true, msg: `Moved to ${st.name}` };
+    }
+    if (t === "create_task") {
+      const due = new Date(Date.now() + (Number(a.dueInDays) || 0) * 864e5).toISOString().slice(0, 10);
+      const who = a.assignee === "owner" ? lead?.assignedTo ?? null : a.assignee === "anyone" ? null : String(a.assignee);
+      db.task.create({ leadId: lead?.id ?? task?.leadId ?? null, title: render(String(a.title), lead, task), dueAt: due, assigneeId: who, createdBy: null });
+      return { ok: true, msg: "Task created" };
+    }
+    if (t === "send_email") {
+      if (!lead?.email) return { ok: "skip", msg: "Email skipped (lead has no email)" };
+      if (!isMailConfigured()) return { ok: false, msg: "Email failed (SMTP isn't set up)" };
+      const subject = render(String(a.subject), lead, task), text = render(String(a.body), lead, task);
+      await sendMail({
+        to: lead.email, subject, text,
+        html: `<div style="font-family:system-ui,sans-serif;font-size:14px;line-height:1.5;white-space:pre-wrap">${escapeHtml(text)}</div>`,
+      });
+      db.leadNote.add(lead.id, null, `Email sent: “${subject}” (${tag})`, "system");
+      return { ok: true, msg: "Email sent" };
+    }
+    if (t === "send_whatsapp") {
+      if (!lead?.phone) return { ok: "skip", msg: "WhatsApp skipped (lead has no phone)" };
+      const r = await sendWhatsAppText(lead.phone, render(String(a.text), lead, task));
+      if (!r.ok) return { ok: false, msg: `WhatsApp failed: ${r.error}` };
+      db.leadNote.add(lead.id, null, `WhatsApp message sent (${tag})`, "system");
+      return { ok: true, msg: "WhatsApp sent" };
+    }
+    if (t === "notify") {
+      const to: string[] | "all" = a.to === "all" ? "all" : a.to === "owner" ? (lead?.assignedTo ?? task?.assigneeId) ? [String(lead?.assignedTo ?? task?.assigneeId)] : "all" : [String(a.to)];
+      await notify(to, {
+        kind: "task", title: render(String(a.title), lead, task), body: render(String(a.message), lead, task),
+        url: lead ? `/leads/${lead.id}` : "/tasks",
+      });
+      return { ok: true, msg: "Notified" };
+    }
+    if (t === "add_note") {
+      if (!lead) return { ok: "skip", msg: "Note skipped (no lead)" };
+      db.leadNote.add(lead.id, null, `${render(String(a.text), lead, task)} (${tag})`, "system");
+      return { ok: true, msg: "Note added" };
+    }
+  } catch (e) {
+    return { ok: false, msg: `${t.replace("_", " ")} failed: ${e instanceof Error ? e.message : "error"}` };
+  }
+  return { ok: "skip", msg: "Unknown action" };
+}
+
+async function execute(auto: Automation, ev: Event) {
+  const logId = db.automation.claim(auto.id, ev.key, ev.leadId);
+  if (!logId) return; // already handled
+  // Loop guard: automations that move leads between stages must not ping-pong forever
+  if (ev.leadId && db.automation.recentRunsForLead(ev.leadId, new Date(Date.now() - 10 * 60e3).toISOString()) > 8) {
+    db.automation.finish(logId, auto.id, "skipped", "Skipped: too many automation runs on this lead in 10 minutes");
+    return;
+  }
+  let lead = ev.leadId ? db.lead.findById(ev.leadId) : null;
+  const task = ev.taskId ? db.task.findById(ev.taskId) : null;
+  if (ev.leadId && !lead) { db.automation.finish(logId, auto.id, "skipped", "Lead no longer exists"); return; }
+
+  const steps: Step[] = [];
+  for (const a of auto.actions) {
+    steps.push(await runAction(a, auto, lead, task));
+    if (lead) lead = db.lead.findById(lead.id) ?? lead; // later steps see earlier changes
+  }
+  const failed = steps.some((s) => s.ok === false);
+  const none = steps.every((s) => s.ok === "skip");
+  db.automation.finish(logId, auto.id, failed ? "failed" : none ? "skipped" : "ok", steps.map((s) => s.msg).join(" · "));
+}
+
+let running = false;
+let lastPrune = 0;
+/** One pass over every enabled automation. Safe to call repeatedly. */
+export async function runAutomations() {
+  if (running) return;
+  running = true;
+  try {
+    for (const a of db.automation.list()) {
+      if (!a.enabled) continue;
+      for (const ev of findEvents(a)) await execute(a, ev);
+    }
+    if (Date.now() - lastPrune > 864e5) { lastPrune = Date.now(); db.automation.prune(); }
+  } finally {
+    running = false;
+  }
+}

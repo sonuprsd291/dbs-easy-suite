@@ -15,7 +15,7 @@ const PUBLIC_API = [
   "/api/brand", // logo image (shown on the login page and as the favicon)
 ];
 // Signed in, admin role only
-const ADMIN_PAGES = ["/settings", "/users"];
+const ADMIN_PAGES = ["/settings", "/users", "/automations"];
 
 const under = (path: string, list: string[]) => list.some((p) => path === p || path.startsWith(p + "/"));
 
