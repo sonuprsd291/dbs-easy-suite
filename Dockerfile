@@ -56,8 +56,10 @@ COPY --from=builder /app/node_modules/@paralleldrive ./node_modules/@paralleldri
 
 # DB directory (mounted as a volume). Schema is created automatically on first request.
 # Demo data is opt-in: docker compose exec crm node prisma/seed.mjs
-RUN mkdir -p /data
+RUN mkdir -p /data && chown -R node:node /data /app
 
+# Runs as the unprivileged "node" user; the entrypoint starts as root only to chown the /data volume
+# (older installs have root-owned data) and then drops privileges with setpriv.
 EXPOSE 3000
-
+ENTRYPOINT ["/app/scripts/docker-entrypoint.sh"]
 CMD ["node", "server.js"]

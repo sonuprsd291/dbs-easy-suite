@@ -26,7 +26,12 @@ export async function POST(req: NextRequest) {
   // Verify Meta's signature when an App Secret is configured
   const raw = await req.text();
   const { appSecret } = getWAConfig();
-  if (appSecret) {
+  if (!appSecret) {
+    // Without the App Secret anyone could forge messages, so refuse until it's saved
+    console.warn("[whatsapp] Webhook ignored: add the App Secret in Settings → WhatsApp so Meta's signature can be verified.");
+    return new Response("App Secret not configured", { status: 401 });
+  }
+  {
     const sig = req.headers.get("x-hub-signature-256") ?? "";
     const expected = "sha256=" + crypto.createHmac("sha256", appSecret).update(raw).digest("hex");
     const a = Buffer.from(sig);

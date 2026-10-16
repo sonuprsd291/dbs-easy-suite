@@ -120,18 +120,26 @@ const attempts = new Map<string, { count: number; first: number }>();
 const WINDOW_MS = 15 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
 
+/**
+ * The caller's IP. X-Forwarded-For can be forged by the client, but the reverse proxy
+ * appends the real address at the END, so we count from the right: TRUSTED_PROXY_HOPS
+ * proxies in front of the app (default 1, e.g. Traefik; use 2 for Cloudflare + Traefik).
+ */
 export function clientIp(req: NextRequest): string {
-  return req.headers.get("x-forwarded-for")?.split(",")[0].trim() || req.headers.get("x-real-ip") || "local";
+  const hops = Math.max(1, Number(process.env.TRUSTED_PROXY_HOPS) || 1);
+  const chain = (req.headers.get("x-forwarded-for") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (chain.length) return chain[Math.max(0, chain.length - hops)];
+  return req.headers.get("x-real-ip") || "local";
 }
 
-export function isRateLimited(key: string): boolean {
+export function isRateLimited(key: string, max = MAX_ATTEMPTS): boolean {
   const a = attempts.get(key);
   if (!a) return false;
   if (Date.now() - a.first > WINDOW_MS) {
     attempts.delete(key);
     return false;
   }
-  return a.count >= MAX_ATTEMPTS;
+  return a.count >= max;
 }
 
 export function recordFailure(key: string) {

@@ -10,11 +10,21 @@ import { createInboundLead, keyMatches } from "@/lib/inbound";
 import { getBrand } from "@/lib/config";
 import db from "@/lib/db";
 import { readBody } from "@/lib/tracking";
+import { clientIp, isRateLimited, recordFailure } from "@/lib/auth";
+
+/** Wrong-key guesses: 10 per 15 minutes per IP, on both POST and GET. */
+function keyRejected(req: NextRequest, key: string | null): NextResponse | null {
+  const k = `inbound|${clientIp(req)}`;
+  if (isRateLimited(k, 10)) return NextResponse.json({ error: "Too many attempts. Try again later." }, { status: 429 });
+  if (!keyMatches(key)) { recordFailure(k); return NextResponse.json({ error: "Invalid or missing API key" }, { status: 401 }); }
+  return null;
+}
 
 export async function POST(req: NextRequest) {
   const raw = await readBody(req);
   const key = req.headers.get("x-crm-key") || req.nextUrl.searchParams.get("key") || (typeof raw.key === "string" ? raw.key : null);
-  if (!keyMatches(key)) return NextResponse.json({ error: "Invalid or missing API key" }, { status: 401 });
+  const denied = keyRejected(req, key);
+  if (denied) return denied;
   try {
     const r = await createInboundLead(req, { trusted: true, raw });
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
@@ -28,7 +38,8 @@ export async function POST(req: NextRequest) {
 /** Connection check used by the WordPress plugin: 200 with the brand name if the key is valid. */
 export async function GET(req: NextRequest) {
   const key = req.headers.get("x-crm-key") || req.nextUrl.searchParams.get("key");
-  if (!keyMatches(key)) return NextResponse.json({ error: "Invalid or missing API key" }, { status: 401 });
+  const denied = keyRejected(req, key);
+  if (denied) return denied;
   return NextResponse.json({
     ok: true,
     brand: getBrand().name,

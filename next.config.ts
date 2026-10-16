@@ -11,6 +11,19 @@ const nextConfig: NextConfig = {
   experimental: {
     agentFeedback: true,
   },
+  async headers() {
+    const common = [
+      { key: "X-Content-Type-Options", value: "nosniff" },
+      { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+      { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
+      { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
+    ];
+    return [
+      { source: "/:path*", headers: common },
+      // Clickjacking protection everywhere except the lead form, which customers embed in their sites
+      { source: "/((?!form(?:/|$)).*)", headers: [{ key: "X-Frame-Options", value: "DENY" }] },
+    ];
+  },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

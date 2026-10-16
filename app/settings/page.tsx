@@ -62,7 +62,7 @@ const SECTIONS: SectionDef[] = [
       { key: "wa.phoneNumberId", label: "Phone Number ID", placeholder: "1234567890", hint: "Meta Developer → WhatsApp → API Setup" },
       { key: "wa.accessToken", label: "Access Token", sensitive: true, hint: "Permanent token from a Meta System User" },
       { key: "wa.verifyToken", label: "Verify Token", sensitive: true, hint: "Any random string — used to verify the webhook URL" },
-      { key: "wa.appSecret", label: "App Secret", sensitive: true, hint: "Meta Developer → App settings → Basic. Recommended: rejects fake webhook calls" },
+      { key: "wa.appSecret", label: "App Secret", sensitive: true, hint: "Required. Meta Developer → App settings → Basic. Messages are ignored until this is saved, so fake webhook calls can't get in" },
     ],
   },
   {
