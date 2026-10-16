@@ -11,3 +11,5 @@ prisma/dev.db-wal
 README.md
 docker-compose.yml
 Dockerfile
+updates
+updates-cron.log

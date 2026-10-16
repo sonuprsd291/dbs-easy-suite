@@ -50,3 +50,7 @@ prisma/dev.db-wal
 
 # generated WordPress plugin zip
 /public/downloads/
+
+# server updater (see scripts/crm-updater.sh)
+/updates/
+/updates-cron.log

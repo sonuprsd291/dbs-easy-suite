@@ -18,6 +18,8 @@ docker compose pull && docker compose up -d
 
 Database changes apply automatically on start and only ever add tables or columns.
 
+**One-click updates (installs built from git):** run `sudo bash scripts/install-updater.sh` once on the server. It adds a small cron job that checks GitHub every minute. Settings → General then shows what's new and an **Update now** button, which takes a backup and runs `git pull` + `docker compose up -d --build` on the host. The CRM container never gets access to Docker. Progress and errors: `updates/update.log` in the CRM folder. The cron user needs git access to the repo (the same one you use to `git pull`).
+
 **Before every update:** Settings → Data & logs → *Back up now* (or copy `/data/backups/` — one is made nightly).
 
 ## Rolling back

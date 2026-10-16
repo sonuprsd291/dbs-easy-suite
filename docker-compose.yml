@@ -12,6 +12,8 @@ services:
     volumes:
       # Persist SQLite database outside the container
       - crm-data:/data
+      # Lets the in-app "Update now" button talk to the host updater (scripts/crm-updater.sh)
+      - ./updates:/updates
     environment:
       # First admin (optional — otherwise create it at /setup on first visit)
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
