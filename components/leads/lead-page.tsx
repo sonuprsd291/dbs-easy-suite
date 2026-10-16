@@ -21,6 +21,7 @@ import { LeadFiles } from "./lead-files";
 import { LeadEmail } from "./lead-email";
 import { ChatPanel } from "@/components/inbox/chat-panel";
 import { LostReasonPrompt } from "@/components/pipeline/lost-reason";
+import { WhatsAppMenu } from "@/components/leads/whatsapp-menu";
 import { DateTimeField, formatDue } from "@/components/ui/datetime-field";
 
 type FullLead = Record<string, unknown> & {
@@ -257,11 +258,7 @@ export function LeadPage({ id }: { id: string }) {
                 {lead.phone && (
                   <Row icon={Phone}>
                     <a href={`tel:${lead.phone}`} className="hover:underline">{lead.phone}</a>
-                    {digits && (
-                      <a href={`https://wa.me/${digits}`} target="_blank" rel="noreferrer" title="Open WhatsApp" className="ml-2 inline-flex align-middle text-muted-foreground hover:text-green-600">
-                        <MessageSquare className="w-3.5 h-3.5" />
-                      </a>
-                    )}
+                    {digits && <WhatsAppMenu lead={lead as never} digits={digits} onSent={() => { void refreshCounts(); }} />}
                   </Row>
                 )}
                 {lead.email && <Row icon={Mail}><button type="button" onClick={() => setTab("email")} title="Send an email" className="hover:underline break-all text-left">{lead.email}</button></Row>}
