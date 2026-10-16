@@ -26,7 +26,10 @@ export function TasksView() {
   async function toggle(t: TaskRow) {
     setTasks((all) => all.filter((x) => x.id !== t.id));
     await fetch(`/api/tasks/${t.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done: true }) }).catch(() => {});
-    celebrate(["Nice one ✓", "Done and dusted ✓", "One less thing ✓", "Crushed it ✓"][Math.floor(Math.random() * 4)], false);
+    celebrate(["Nice one ✓", "Done and dusted ✓", "One less thing ✓", "Crushed it ✓"][Math.floor(Math.random() * 4)], false, {
+      label: "Undo",
+      run: async () => { await fetch(`/api/tasks/${t.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done: false }) }).catch(() => {}); load(); },
+    });
     load();
   }
   async function reschedule(t: TaskRow, dueAt: string | null) {
