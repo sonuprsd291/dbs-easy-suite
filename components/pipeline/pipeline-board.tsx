@@ -286,6 +286,12 @@ export function PipelineBoard() {
             <div className="relative flex-1 min-w-32 md:flex-none">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
               <Input
+                type="search"
+                name="lead-search"
+                autoComplete="off"
+                data-1p-ignore
+                data-lpignore="true"
+                aria-label="Search leads"
                 placeholder="Search leads..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
