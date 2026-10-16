@@ -174,3 +174,17 @@ body { -webkit-tap-highlight-color: transparent; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* ── Dashboard charts: validated categorical slots 1–2, one-hue sequential ramp, status red/green ── */
+.viz-root {
+  --s1: #2a78d6; --s2: #eb6834;
+  --q1: #cde2fb; --q2: #9ec5f4; --q3: #5598e7; --q4: #2a78d6; --q5: #184f95;
+  --up: #006300; --down: #d03b3b;
+  --grid: color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+.dark .viz-root {
+  --s1: #3987e5; --s2: #d95926;
+  --q1: #0d366b; --q2: #1c5cab; --q3: #2a78d6; --q4: #5598e7; --q5: #9ec5f4;
+  --up: #0ca30c; --down: #e66767;
+}
+.viz-root .tnum { font-variant-numeric: tabular-nums; }

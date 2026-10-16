@@ -180,6 +180,7 @@ function migrate(d: Database.Database) {
   }
   if (!leadCols.includes("assignedTo")) d.exec("ALTER TABLE Lead ADD COLUMN assignedTo TEXT");
   if (!cols("PushSubscription").includes("userId")) d.exec("ALTER TABLE PushSubscription ADD COLUMN userId TEXT");
+  if (!leadCols.includes("stageChangedAt")) d.exec("ALTER TABLE Lead ADD COLUMN stageChangedAt TEXT");
   if (!cols("Task").includes("remindedAt")) d.exec("ALTER TABLE Task ADD COLUMN remindedAt TEXT");
   if (!cols("Message").includes("mediaUrl")) d.exec("ALTER TABLE Message ADD COLUMN mediaUrl TEXT");
   // WhatsApp media (files are stored on disk, see lib/whatsapp.ts)
@@ -413,9 +414,10 @@ export const lead = {
     const values = Object.entries(data)
       .filter(([, v]) => v !== undefined)
       .map(([, v]) => v);
+    const stageMoved = data.stageId !== undefined && (db.prepare("SELECT stageId FROM Lead WHERE id = ?").get(id) as { stageId: string } | undefined)?.stageId !== data.stageId;
     db.prepare(
-      `UPDATE Lead SET ${fields.join(", ")}, updatedAt = ? WHERE id = ?`
-    ).run(...values, now, id);
+      `UPDATE Lead SET ${fields.join(", ")}${stageMoved ? ", stageChangedAt = ?" : ""}, updatedAt = ? WHERE id = ?`
+    ).run(...values, ...(stageMoved ? [now] : []), now, id);
     return db.prepare("SELECT * FROM Lead WHERE id = ?").get(id) as FullLead;
   },
 
@@ -1020,5 +1022,10 @@ export const notification = {
   },
 };
 
-export const db = { notification, leadNote, leadAttachment, task, stage, lead, conversation, message, pushSubscription, settings, user, conversionEvent, customField };
+/** Read-only SQL for reports (dashboard). */
+export function query<T = Record<string, unknown>>(sql: string, ...params: unknown[]): T[] {
+  return getDb().prepare(sql).all(...params) as T[];
+}
+
+export const db = { query, notification, leadNote, leadAttachment, task, stage, lead, conversation, message, pushSubscription, settings, user, conversionEvent, customField };
 export default db;
