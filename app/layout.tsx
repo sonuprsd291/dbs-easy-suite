@@ -12,6 +12,7 @@ export const metadata: Metadata = {
   title: brandName,
   description: "Manage leads and conversations",
   manifest: "/manifest.json",
+  icons: { icon: "/favicon.ico" },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
