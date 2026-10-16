@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, Columns3, MessageSquare, Phone, Plus, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Columns3, MessageSquare, Phone, Plus, Trash2, X } from "lucide-react";
 import { Dropdown } from "@/components/ui/dropdown";
 import { useTeam } from "@/components/auth/use-team";
 import { useCustomFields } from "@/components/custom-fields/custom-field-input";
@@ -25,9 +25,12 @@ interface Props {
   search: string;
   onOpenLead: (lead: Lead) => void;
   onMoveLead: (leadId: string, stageId: string) => void;
+  /** Called after a bulk change so the board can reload. */
+  onChanged: () => void;
+  isAdmin: boolean;
 }
 
-export function LeadList({ stages, search, onOpenLead, onMoveLead }: Props) {
+export function LeadList({ stages, search, onOpenLead, onMoveLead, onChanged, isAdmin }: Props) {
   const [stageFilter, setStageFilter] = useState<string>("all");
   const [limit, setLimit] = useState(50);
   const team = useTeam();
@@ -79,6 +82,33 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead }: Props) {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stages, search, stageFilter, sort, team, catalog]);
+
+  // ── bulk selection ──
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [confirmDel, setConfirmDel] = useState(false);
+  const [bulkError, setBulkError] = useState("");
+  // Selection only ever holds leads that still exist in the current view
+  const visibleIds = useMemo(() => new Set(rows.map((r) => r.id)), [rows]);
+  const picked = [...selected].filter((id) => visibleIds.has(id));
+  const pageRows = rows.slice(0, limit);
+  const allOnPage = pageRows.length > 0 && pageRows.every((r) => selected.has(r.id));
+  const toggleOne = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const toggleAll = () => setSelected((s) => { const n = new Set(s); if (allOnPage) pageRows.forEach((r) => n.delete(r.id)); else pageRows.forEach((r) => n.add(r.id)); return n; });
+  const clearSel = () => { setSelected(new Set()); setConfirmDel(false); setBulkError(""); };
+
+  async function bulk(payload: Record<string, unknown>) {
+    setBusy(true); setBulkError("");
+    const res = await fetch("/api/leads/bulk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: picked, ...payload }) }).catch(() => null);
+    setBusy(false);
+    if (!res || !res.ok) {
+      const d = res ? await res.json().catch(() => ({})) : {};
+      setBulkError(d.error || "Something went wrong. Try again.");
+      return;
+    }
+    clearSel();
+    onChanged();
+  }
 
   const counts = useMemo(() => Object.fromEntries(stages.map((s) => [s.id, s.leads.length])), [stages]);
   const total = stages.reduce((n, s) => n + s.leads.length, 0);
@@ -153,20 +183,55 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead }: Props) {
         <ColumnPicker catalog={catalog} cols={shownCols} onChange={saveCols} />
       </div>
 
+      {picked.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card px-3 py-2 shadow-sm" role="region" aria-label="Bulk actions">
+          <span className="text-sm font-medium tabular-nums mr-1">{picked.length} selected</span>
+          {!confirmDel ? (<>
+            <div className="w-40">
+              <Dropdown size="sm" aria-label="Move selected to stage" placeholder="Move to stage…" disabled={busy} value="" onChange={(v) => bulk({ action: "update", stageId: v })}
+                options={stages.map((st) => ({ value: st.id, label: st.name, color: st.color }))} menuWidth="content" />
+            </div>
+            <div className="w-40">
+              <Dropdown size="sm" aria-label="Assign selected to" placeholder="Assign to…" disabled={busy} value="" onChange={(v) => bulk({ action: "update", assignedTo: v === "__none" ? null : v })}
+                options={[{ value: "__none", label: "Unassigned" }, ...team.map((t) => ({ value: t.id, label: t.name }))]} menuWidth="content" />
+            </div>
+            {isAdmin && (
+              <button onClick={() => setConfirmDel(true)} disabled={busy} className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-50">
+                <Trash2 className="w-3.5 h-3.5" /> Delete
+              </button>
+            )}
+          </>) : (
+            <>
+              <span className="text-sm text-red-600 dark:text-red-400">Delete {picked.length} lead{picked.length === 1 ? "" : "s"} and their notes? This can’t be undone.</span>
+              <button onClick={() => bulk({ action: "delete" })} disabled={busy} className="h-7 px-2.5 rounded-md bg-red-600 hover:bg-red-700 text-white text-xs font-medium disabled:opacity-50">{busy ? "Deleting…" : "Yes, delete"}</button>
+              <button onClick={() => setConfirmDel(false)} disabled={busy} className="h-7 px-2.5 rounded-md border text-xs hover:bg-muted">Cancel</button>
+            </>
+          )}
+          {bulkError && <span className="text-xs text-red-600 dark:text-red-400">{bulkError}</span>}
+          <button onClick={clearSel} className="ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"><X className="w-3.5 h-3.5" /> Clear</button>
+        </div>
+      )}
+
       <div className="flex-1 min-h-0 overflow-auto rounded-xl border bg-card">
         <table className="w-full text-sm">
           <thead className="sticky top-0 z-10 bg-card">
             <tr className="border-b text-left text-muted-foreground">
+              <th className="pl-3 pr-0 py-2.5 w-8">
+                <input type="checkbox" checked={allOnPage} onChange={toggleAll} aria-label="Select all leads shown" className="w-4 h-4 accent-indigo-600 cursor-pointer align-middle" />
+              </th>
               {header("name", "Lead")}
               {shownCols.map((k) => header(k, defOf(k)?.label ?? k, k === "value" || defOf(k)?.type === "number"))}
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 && (
-              <tr><td colSpan={shownCols.length + 1} className="px-3 py-10 text-center text-muted-foreground">No leads match.</td></tr>
+              <tr><td colSpan={shownCols.length + 2} className="px-3 py-10 text-center text-muted-foreground">No leads match.</td></tr>
             )}
-            {rows.slice(0, limit).map((r) => (
-              <tr key={r.id} onClick={() => onOpenLead(r)} className="border-b last:border-0 hover:bg-muted/50 cursor-pointer">
+            {pageRows.map((r) => (
+              <tr key={r.id} onClick={() => onOpenLead(r)} className={`border-b last:border-0 hover:bg-muted/50 cursor-pointer ${selected.has(r.id) ? "bg-indigo-50/60 dark:bg-indigo-950/30" : ""}`}>
+                <td className="pl-3 pr-0 py-2.5 w-8" onClick={(e) => e.stopPropagation()}>
+                  <input type="checkbox" checked={selected.has(r.id)} onChange={() => toggleOne(r.id)} aria-label={`Select ${r.name}`} className="w-4 h-4 accent-indigo-600 cursor-pointer align-middle" />
+                </td>
                 <td className="px-3 py-2.5">
                   <div className="flex items-center gap-2 min-w-0">
                     <div className="w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-900 flex items-center justify-center shrink-0">
@@ -182,7 +247,7 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead }: Props) {
               </tr>
             ))}
             {rows.length > limit && (
-              <tr><td colSpan={shownCols.length + 1} className="px-3 py-3 text-center">
+              <tr><td colSpan={shownCols.length + 2} className="px-3 py-3 text-center">
                 <button onClick={() => setLimit((n) => n + 50)} className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline">
                   Show 50 more · {rows.length - limit} hidden
                 </button>

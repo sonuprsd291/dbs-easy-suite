@@ -291,7 +291,7 @@ export function PipelineBoard() {
           {loading ? (
             view === "list" ? <TableSkeleton /> : <BoardSkeleton />
           ) : view === "list" ? (
-            <LeadList stages={visibleStages} search={search} onOpenLead={openDetail} onMoveLead={moveLead} />
+            <LeadList stages={visibleStages} search={search} onOpenLead={openDetail} onMoveLead={moveLead} onChanged={fetchPipeline} isAdmin={isAdmin} />
           ) : (
             <DndContext
               sensors={sensors}
