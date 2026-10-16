@@ -12,6 +12,8 @@ function safeNext(): string {
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [needsCode, setNeedsCode] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -31,9 +33,14 @@ export default function LoginPage() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, ...(needsCode ? { code } : {}) }),
       });
       const data = await res.json().catch(() => ({}));
+      if (data.needsCode) {
+        setNeedsCode(true);
+        setError(data.error || null);
+        return;
+      }
       if (!res.ok) {
         setError(data.error || "Sign in failed");
         return;
@@ -50,6 +57,7 @@ export default function LoginPage() {
       <form onSubmit={submit} className="space-y-4">
         <FormField label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" autoFocus />
         <FormField label="Password" type="password" value={password} onChange={setPassword} autoComplete="current-password" />
+        {needsCode && <FormField label="6-digit code from your authenticator app" value={code} onChange={setCode} autoComplete="one-time-code" autoFocus />}
         {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
         <SubmitButton busy={busy}>Sign in</SubmitButton>
       </form>

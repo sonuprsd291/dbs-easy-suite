@@ -5,10 +5,11 @@ import {
   recordFailure, setSessionCookie, verifyPassword,
 } from "@/lib/auth";
 import { toPublicUser } from "@/lib/db";
+import { verifyTotp } from "@/lib/totp";
 
 export async function POST(req: NextRequest) {
   ensureBootstrapAdmin();
-  const { email, password } = await req.json().catch(() => ({}));
+  const { email, password, code } = await req.json().catch(() => ({}));
   if (typeof email !== "string" || typeof password !== "string" || !email || !password) {
     return NextResponse.json({ error: "Email and password are required" }, { status: 400 });
   }
@@ -29,6 +30,15 @@ export async function POST(req: NextRequest) {
   }
   if (!u.active) {
     return NextResponse.json({ error: "This account has been deactivated. Contact your admin." }, { status: 403 });
+  }
+
+  // Two-step sign-in: password was right, now ask for the authenticator code
+  if (u.totpEnabled && u.totpSecret) {
+    if (typeof code !== "string" || !code.trim()) return NextResponse.json({ needsCode: true });
+    if (!verifyTotp(u.id, u.totpSecret, code)) {
+      recordFailure(key); recordFailure(mailKey);
+      return NextResponse.json({ needsCode: true, error: "That code is wrong or expired" }, { status: 401 });
+    }
   }
 
   clearFailures(key); clearFailures(mailKey);

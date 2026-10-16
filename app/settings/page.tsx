@@ -10,6 +10,7 @@ import { UpdateCard } from "@/components/settings/updates";
 import { SetupChecklist, SetupGuide } from "@/components/settings/setup-guide";
 import { LeadAssignment } from "@/components/settings/lead-assignment";
 import { CustomFieldsManager } from "@/components/settings/custom-fields";
+import { AuditCard, BackupCard, DemoCard, ImportExportCard, MetaSyncCard, TemplatesCard } from "@/components/settings/data-tools";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -22,11 +23,12 @@ interface FieldDef {
   hint?: string;
 }
 
-type TabId = "general" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking";
+type TabId = "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking";
 
 const TABS: { id: TabId; label: string }[] = [
   { id: "general", label: "General" },
   { id: "assignment", label: "Lead assignment" },
+  { id: "data", label: "Data & logs" },
   { id: "meta", label: "Meta Ads" },
   { id: "google", label: "Google Ads" },
   { id: "whatsapp", label: "WhatsApp" },
@@ -73,6 +75,7 @@ const SECTIONS: SectionDef[] = [
     fields: [
       { key: "meta.appSecret", label: "App Secret", sensitive: true, hint: "Required. Meta Developer → App settings → Basic. Webhook calls are ignored until this is saved" },
       { key: "meta.leadVerifyToken", label: "Verify Token", sensitive: true, hint: "Any random string. Paste the same value into Meta when you add the webhook" },
+      { key: "meta.pageId", label: "Facebook Page ID (for catching missed leads)", hint: "Optional. Page → About → Page transparency → Page ID. Lets the CRM re-check Meta every 6 hours for any lead the webhook missed" },
       { key: "meta.leadsToken", label: "Leads Access Token (optional)", sensitive: true, hint: "Page or System User token with leads_retrieval + pages_show_list. Leave empty to reuse the Conversions API token below" },
     ],
   },
@@ -259,6 +262,8 @@ export default function SettingsPage() {
         {tab === "general" && <SetupChecklist values={values} onGo={(t) => pickTab(t as TabId)} />}
         {tab === "general" && <CustomFieldsManager />}
         {tab === "general" && <UpdateCard />}
+        {tab === "meta" && <MetaSyncCard />}
+        {tab === "data" && (<><BackupCard /><ImportExportCard /><TemplatesCard /><DemoCard /><AuditCard /></>)}
         {tab === "tracking" && (<><WebsiteTracking /><ConversionTools /></>)}
       </div>
     </div>

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
+import { audit } from "@/lib/audit";
 import { visibleLead } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 import { fireStageConversions } from "@/lib/conversions";
@@ -24,6 +25,7 @@ export async function POST(req: NextRequest) {
     if (auth.user.role !== "admin") return NextResponse.json({ error: "Only admins can delete leads" }, { status: 403 });
     let n = 0;
     for (const id of ids) if (db.lead.findById(id)) { db.lead.delete(id); n++; }
+    audit(auth.user.id, "lead.bulk_delete", `${n} leads`);
     return NextResponse.json({ ok: true, deleted: n });
   }
 

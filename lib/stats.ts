@@ -154,9 +154,34 @@ export function buildStats(o: Opts) {
   };
   const breakdown = { field: bk, rows: group(keyOfField, (k) => (k === "—" ? "Not set" : k)) };
 
+  // ── response time (new leads in range → first WhatsApp/email reply) + why leads were lost ──
+  const inScope = leads.filter((l) => inRange(l.createdAt, start, now + 1));
+  const mins = (l: Row) => Math.max(0, (Date.parse(String(l.firstResponseAt)) - Date.parse(l.createdAt)) / 60000);
+  const replied = inScope.filter((l) => l.firstResponseAt);
+  const byOwner = new Map<string, { name: string; total: number; n: number }>();
+  for (const l of replied) {
+    const k = l.assignedTo ?? "none";
+    const e = byOwner.get(k) ?? { name: l.assignedTo ? nameOf.get(l.assignedTo) ?? "?" : "Unassigned", total: 0, n: 0 };
+    e.total += mins(l); e.n++; byOwner.set(k, e);
+  }
+  const median = (a: number[]) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return Math.round(s[Math.floor(s.length / 2)]); };
+  const response = {
+    leads: inScope.length, replied: replied.length,
+    medianMinutes: median(replied.map(mins)),
+    within1h: replied.length ? Math.round((replied.filter((l) => mins(l) <= 60).length / replied.length) * 100) : null,
+    waiting: inScope.filter((l) => !l.firstResponseAt && !isWon(l) && !isLost(l)).length,
+    byOwner: [...byOwner.values()].map((e) => ({ name: e.name, avgMinutes: Math.round(e.total / e.n), replied: e.n })).sort((a, b) => a.avgMinutes - b.avgMinutes),
+  };
+  const lostMap = new Map<string, number>();
+  for (const l of leads.filter((x) => isLost(x) && inRange(closedAt(x), start, now + 1))) {
+    const r = String(l.lostReason || "").trim() || "No reason given";
+    lostMap.set(r, (lostMap.get(r) ?? 0) + 1);
+  }
+  const lostReasons = [...lostMap.entries()].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count).slice(0, 8);
+
   return {
     range: { days: o.days, from: new Date(start).toISOString(), unit },
-    kpis, series, stages: stageRows, sources, campaigns, team, heat, tasks: taskStats, whatsapp, breakdown,
+    kpis, series, stages: stageRows, sources, campaigns, team, heat, tasks: taskStats, whatsapp, breakdown, response, lostReasons,
   };
 }
 export type Stats = ReturnType<typeof buildStats>;

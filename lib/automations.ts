@@ -233,6 +233,8 @@ async function execute(auto: Automation, ev: Event) {
   let lead = ev.leadId ? db.lead.findById(ev.leadId) : null;
   const task = ev.taskId ? db.task.findById(ev.taskId) : null;
   if (ev.leadId && !lead) { db.automation.finish(logId, auto.id, "skipped", "Lead no longer exists"); return; }
+  // Sample leads never trigger emails, WhatsApp messages or notifications
+  if ((lead as { isDemo?: number } | null)?.isDemo) { db.automation.finish(logId, auto.id, "skipped", "Skipped: sample lead"); return; }
 
   const steps: Step[] = [];
   for (const a of auto.actions) {

@@ -115,6 +115,61 @@ function CalendarFeed() {
   );
 }
 
+function TwoStep() {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [setup, setSetup] = useState<{ secret: string; qr: string } | null>(null);
+  const [code, setCode] = useState("");
+  const [pw, setPw] = useState("");
+  const [asking, setAsking] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { fetch("/api/auth/2fa", { cache: "no-store" }).then((r) => r.json()).then((d) => setEnabled(!!d.enabled)).catch(() => setEnabled(false)); }, []);
+  async function call(body: Record<string, unknown>) {
+    setBusy(true); setMsg("");
+    const r = await fetch("/api/auth/2fa", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+    const d = await r?.json().catch(() => ({}));
+    setBusy(false);
+    if (!r?.ok) { setMsg(d?.error || "Something went wrong"); return null; }
+    return d;
+  }
+  async function start() { const d = await call({ action: "start" }); if (d) setSetup(d); }
+  async function enable() { if (await call({ action: "enable", code })) { setEnabled(true); setSetup(null); setCode(""); setMsg("Two-step sign-in is on."); } }
+  async function disable() { if (await call({ action: "disable", password: pw })) { setEnabled(false); setAsking(false); setPw(""); setMsg("Two-step sign-in is off."); } }
+  return (
+    <div className="rounded-xl border bg-card p-6 mb-6 space-y-3">
+      <div>
+        <h2 className="text-base font-semibold">Two-step sign-in</h2>
+        <p className="text-xs text-muted-foreground">Ask for a 6-digit code from an authenticator app (Google Authenticator, Authy, 1Password) after your password. Recommended for admins.</p>
+      </div>
+      {enabled === null ? <div className="skeleton h-9 rounded-lg" /> : enabled ? (
+        asking ? (
+          <div className="flex gap-2">
+            <input className={input} type="password" placeholder="Your password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
+            <button onClick={disable} disabled={busy || !pw} className="px-3 rounded-lg bg-red-600 text-white text-sm shrink-0 disabled:opacity-60">Turn off</button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-3"><span className="text-sm text-green-600">● On</span><button onClick={() => setAsking(true)} className="text-sm underline text-muted-foreground hover:text-foreground">Turn off</button></div>
+        )
+      ) : setup ? (
+        <div className="space-y-3">
+          <p className="text-sm">1. Scan this with your authenticator app (or type the key).</p>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={setup.qr} alt="QR code for your authenticator app" width={176} height={176} className="rounded-lg border bg-white p-1" />
+          <p className="text-xs text-muted-foreground break-all">Key: <span className="font-mono select-all">{setup.secret}</span></p>
+          <p className="text-sm">2. Enter the 6-digit code it shows.</p>
+          <div className="flex gap-2">
+            <input className={input} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" value={code} onChange={(e) => setCode(e.target.value)} maxLength={7} />
+            <button onClick={enable} disabled={busy || code.replace(/\s/g, "").length < 6} className="px-3 rounded-lg bg-indigo-600 text-white text-sm shrink-0 disabled:opacity-60">Turn on</button>
+          </div>
+        </div>
+      ) : (
+        <button onClick={start} disabled={busy} className="px-4 py-2 rounded-lg border text-sm hover:bg-muted disabled:opacity-60">Set up two-step sign-in</button>
+      )}
+      {msg && <p role="status" className="text-sm text-muted-foreground">{msg}</p>}
+    </div>
+  );
+}
+
 export default function AccountPage() {
   const { user, isAdmin } = useCurrentUser();
   const [current, setCurrent] = useState("");
@@ -150,6 +205,7 @@ export default function AccountPage() {
           </p>
           <EmailAlerts isAdmin={isAdmin} />
           <CalendarFeed />
+          <TwoStep />
           <form onSubmit={submit} className="rounded-xl border bg-card p-6 space-y-4">
             <h2 className="text-base font-semibold">Change password</h2>
             <input className={input} type="password" placeholder="Current password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />

@@ -136,6 +136,17 @@ export function Dashboard() {
               </div>
 
               <div className="grid gap-4 lg:grid-cols-2">
+                <ChartCard title="Response time" subtitle={data.response.replied ? `Median first reply ${fmtMins(data.response.medianMinutes)} · ${data.response.within1h}% replied within an hour · ${fmtInt(data.response.waiting)} still waiting` : `${fmtInt(data.response.waiting)} new leads waiting for a first reply`}
+                  table={{ head: ["Person", "Avg time to first reply", "Leads replied"], rows: data.response.byOwner.map((o) => [o.name, fmtMins(o.avgMinutes), o.replied]) }}>
+                  {data.response.byOwner.length ? <HBars rows={data.response.byOwner.map((o) => ({ label: o.name, value: o.avgMinutes, display: fmtMins(o.avgMinutes), note: `${o.replied} replied` }))} /> : <Empty>Counts the first WhatsApp or email you send to each new lead.</Empty>}
+                </ChartCard>
+                <ChartCard title="Why leads are lost" subtitle="Reasons recorded when a lead moves to a Lost stage"
+                  table={{ head: ["Reason", "Leads"], rows: data.lostReasons.map((r) => [r.reason, r.count]) }}>
+                  {data.lostReasons.length ? <HBars rows={data.lostReasons.map((r) => ({ label: r.reason, value: r.count }))} /> : <Empty>No lost leads in this period.</Empty>}
+                </ChartCard>
+              </div>
+
+              <div className="grid gap-4 lg:grid-cols-2">
                 <ChartCard title="Tasks" subtitle={`${fmtInt(data.tasks.doneInRange)} completed in this period`}
                   table={{ head: ["Open tasks", "Count"], rows: [["Overdue", data.tasks.overdue], ["Due today", data.tasks.dueToday], ["Upcoming", data.tasks.open - data.tasks.overdue - data.tasks.dueToday - data.tasks.noDate], ["No due date", data.tasks.noDate]] }}>
                   {data.tasks.open + data.tasks.doneInRange > 0 ? (
@@ -159,6 +170,14 @@ export function Dashboard() {
       </main>
     </div>
   );
+}
+
+function fmtMins(m: number | null) {
+  if (m === null) return "—";
+  if (m < 1) return "under a minute";
+  if (m < 60) return `${Math.round(m)} min`;
+  if (m < 1440) return `${(m / 60).toFixed(m < 600 ? 1 : 0)} h`;
+  return `${(m / 1440).toFixed(1)} days`;
 }
 
 function Skeleton() {

@@ -2,17 +2,19 @@
 
 import { RowsSkeleton } from "@/components/ui/skeletons";
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, Trash2, ArrowRightLeft } from "lucide-react";
+import { Loader2, Trash2, ArrowRightLeft, MessageCircle, CheckSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { fullDate, timeAgo } from "./time";
 
 type Note = { id: string; userId: string | null; userName: string | null; kind: "comment" | "system"; body: string; createdAt: string };
+type Extra = { id: string; at: string; type: "wa-in" | "wa-out" | "task"; text: string };
 
-/** Comments + automatic activity (stage moves). Newest first. */
+/** One timeline: comments, automatic activity, WhatsApp messages and tasks. Newest first. */
 export function LeadActivity({ leadId, refreshKey }: { leadId: string; refreshKey?: unknown }) {
   const { user } = useCurrentUser();
   const [notes, setNotes] = useState<Note[]>([]);
+  const [extras, setExtras] = useState<Extra[]>([]);
   const [loading, setLoading] = useState(true);
   const [text, setText] = useState("");
   const [posting, setPosting] = useState(false);
@@ -20,8 +22,24 @@ export function LeadActivity({ leadId, refreshKey }: { leadId: string; refreshKe
 
   const load = useCallback(async () => {
     try {
-      const r = await fetch(`/api/leads/${leadId}/comments`, { cache: "no-store" });
+      const [r, tasks, convs] = await Promise.all([
+        fetch(`/api/leads/${leadId}/comments`, { cache: "no-store" }),
+        fetch(`/api/tasks?leadId=${leadId}&status=all`, { cache: "no-store" }).then((x) => (x.ok ? x.json() : [])).catch(() => []),
+        fetch(`/api/whatsapp/conversations?leadId=${leadId}`, { cache: "no-store" }).then((x) => (x.ok ? x.json() : [])).catch(() => []),
+      ]);
       if (r.ok) setNotes(await r.json());
+      const ex: Extra[] = [];
+      for (const t of tasks as { id: string; title: string; createdAt: string; done: number; completedAt: string | null; assigneeName: string | null }[]) {
+        ex.push({ id: "t" + t.id, at: t.createdAt, type: "task", text: `Task added: ${t.title}${t.assigneeName ? ` (${t.assigneeName})` : ""}` });
+        if (t.done && t.completedAt) ex.push({ id: "d" + t.id, at: t.completedAt, type: "task", text: `Task done: ${t.title}` });
+      }
+      if (convs[0]) {
+        const c = await fetch(`/api/whatsapp/conversations/${convs[0].id}?limit=30`, { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+        for (const m of (c?.messages ?? []) as { id: string; direction: string; body: string | null; type: string; createdAt: string; mediaName?: string | null }[]) {
+          ex.push({ id: "m" + m.id, at: m.createdAt, type: m.direction === "inbound" ? "wa-in" : "wa-out", text: m.body || m.mediaName || `[${m.type}]` });
+        }
+      }
+      setExtras(ex);
     } finally { setLoading(false); }
   }, [leadId]);
   useEffect(() => { load(); }, [load, refreshKey]);
@@ -44,6 +62,12 @@ export function LeadActivity({ leadId, refreshKey }: { leadId: string; refreshKe
     const r = await fetch(`/api/leads/${leadId}/comments/${id}`, { method: "DELETE" }).catch(() => null);
     if (!r || !r.ok) load();
   }
+
+  // One timeline: comments, system events, WhatsApp messages and tasks, newest first
+  const feed = [
+    ...notes.map((n) => ({ kind: "note" as const, at: n.createdAt, n })),
+    ...extras.map((x) => ({ kind: "extra" as const, at: x.at, x })),
+  ].sort((a, b) => b.at.localeCompare(a.at)) as ({ kind: "note"; at: string; n: Note } | { kind: "extra"; at: string; x: Extra })[];
 
   return (
     <div className="space-y-5">
@@ -70,12 +94,26 @@ export function LeadActivity({ leadId, refreshKey }: { leadId: string; refreshKe
 
       {loading ? (
         <RowsSkeleton rows={3} />
-      ) : notes.length === 0 ? (
+      ) : notes.length + extras.length === 0 ? (
         <p className="text-sm text-muted-foreground text-center py-6">No activity yet.</p>
       ) : (
         <ol className="space-y-3">
-          {notes.map((n) =>
-            n.kind === "system" ? (
+          {feed.map((row) => {
+            if (row.kind === "extra") {
+              const x = row.x;
+              return (
+                <li key={x.id} className="flex items-start gap-2 text-xs text-muted-foreground pl-1">
+                  {x.type === "task" ? <CheckSquare className="w-3 h-3 shrink-0 mt-0.5" /> : <MessageCircle className={`w-3 h-3 shrink-0 mt-0.5 ${x.type === "wa-in" ? "text-green-600" : ""}`} />}
+                  <span className="min-w-0 break-words">
+                    {x.type === "wa-in" ? "Customer on WhatsApp: " : x.type === "wa-out" ? "You on WhatsApp: " : ""}
+                    <span className={x.type === "task" ? "" : "text-foreground"}>{x.text.slice(0, 220)}</span>
+                  </span>
+                  <span className="shrink-0" title={fullDate(x.at)}>· {timeAgo(x.at)}</span>
+                </li>
+              );
+            }
+            const n = row.n;
+            return n.kind === "system" ? (
               <li key={n.id} className="flex items-center gap-2 text-xs text-muted-foreground pl-1">
                 <ArrowRightLeft className="w-3 h-3 shrink-0" />
                 <span>{n.body}{n.userName ? ` · ${n.userName}` : ""}</span>
@@ -98,8 +136,8 @@ export function LeadActivity({ leadId, refreshKey }: { leadId: string; refreshKe
                 </div>
                 <p className="text-sm whitespace-pre-wrap break-words">{n.body}</p>
               </li>
-            )
-          )}
+            );
+          })}
         </ol>
       )}
     </div>

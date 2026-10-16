@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
+import { audit } from "@/lib/audit";
 import { requireAdmin } from "@/lib/auth";
 
 // Only these keys can be written from the UI
@@ -56,6 +57,8 @@ export async function POST(req: NextRequest) {
     }
     if (Object.keys(toSave).length) db.settings.setMany(toSave);
     for (const k of toClear) db.settings.delete(k);
+    const changed = [...Object.keys(toSave), ...toClear];
+    if (changed.length) audit(auth.user.id, "settings.update", changed.join(", "));
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("[settings POST]", err);

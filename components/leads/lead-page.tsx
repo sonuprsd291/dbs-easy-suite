@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Check, IndianRupee, Loader2, Mail, MessageSquare, Pencil, Phone, Building2, Trash2 } from "lucide-react";
+import { ArrowLeft, CalendarClock, Check, Copy, IndianRupee, Loader2, Mail, MessageSquare, Pencil, Phone, Building2, Trash2 } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Dropdown } from "@/components/ui/dropdown";
 import { useTeam } from "@/components/auth/use-team";
@@ -20,13 +20,15 @@ import { LeadTasks } from "./lead-tasks";
 import { LeadFiles } from "./lead-files";
 import { LeadEmail } from "./lead-email";
 import { ChatPanel } from "@/components/inbox/chat-panel";
+import { LostReasonPrompt } from "@/components/pipeline/lost-reason";
 
 type FullLead = Record<string, unknown> & {
   id: string; name: string; company: string | null; phone: string | null; email: string | null;
   value: number; source: "meta" | "google" | "whatsapp" | "form" | "manual"; stageId: string; createdAt: string;
   custom?: string | null; notes?: string | null; assignedTo?: string | null;
 };
-type StageRow = { id: string; name: string; color: string };
+type StageRow = { id: string; name: string; color: string; type?: string };
+type Dup = { id: string; name: string; phone: string | null; email: string | null };
 type Tab = "activity" | "whatsapp" | "email" | "tasks" | "files";
 
 export function LeadPage({ id }: { id: string }) {
@@ -44,6 +46,9 @@ export function LeadPage({ id }: { id: string }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [dupes, setDupes] = useState<Dup[]>([]);
+  const [askLost, setAskLost] = useState(false);
+  const [merging, setMerging] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -70,6 +75,9 @@ export function LeadPage({ id }: { id: string }) {
   }, [id]);
   useEffect(() => { refreshCounts(); }, [refreshCounts]);
   useEffect(() => {
+    fetch(`/api/leads/${id}/duplicates`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])).then(setDupes).catch(() => {});
+  }, [id]);
+  useEffect(() => {
     fetch(`/api/whatsapp/conversations?leadId=${id}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : []))
       .then((rows: { id: string }[]) => setConvId(rows[0]?.id ?? null))
@@ -94,7 +102,11 @@ export function LeadPage({ id }: { id: string }) {
   async function changeStage(stageId: string) {
     if (!lead || stageId === lead.stageId) return;
     setError("");
-    try { await patch({ stageId }); setActivityKey((k) => k + 1); } catch (e) { setError(e instanceof Error ? e.message : "Could not move lead"); }
+    try {
+      await patch({ stageId });
+      setActivityKey((k) => k + 1);
+      if (stages.find((s) => s.id === stageId)?.type === "lost") setAskLost(true);
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not move lead"); }
   }
 
   function startEdit() {
@@ -111,6 +123,21 @@ export function LeadPage({ id }: { id: string }) {
       setEditing(false);
     } catch (e) { setError(e instanceof Error ? e.message : "Could not save"); }
     finally { setSaving(false); }
+  }
+
+  async function setFollowUp(v: string) {
+    setError("");
+    // A date picked in the user's timezone: store 9:00 AM that day
+    try { await patch({ nextFollowUpAt: v ? new Date(`${v}T09:00:00`).toISOString() : null }); setActivityKey((k) => k + 1); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not save"); }
+  }
+
+  async function mergeInto(otherId: string) {
+    if (!confirm("Merge this lead into the other one? Notes, tasks, files and chats move over, and this lead is removed.")) return;
+    setMerging(true);
+    const r = await fetch(`/api/leads/${id}/merge`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ intoId: otherId }) }).catch(() => null);
+    if (r && r.ok) router.push(`/leads/${otherId}`);
+    else { setError("Could not merge"); setMerging(false); }
   }
 
   async function remove() {
@@ -151,6 +178,7 @@ export function LeadPage({ id }: { id: string }) {
 
   return shell(
     <div className="max-w-6xl mx-auto p-4 md:p-6">
+      {askLost && <LostReasonPrompt leadId={id} leadName={lead.name} onDone={() => { setAskLost(false); fetch(`/api/leads/${id}`, { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((l) => l && setLead(l)); setActivityKey((k) => k + 1); }} />}
       <Link href="/pipeline" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-4">
         <ArrowLeft className="w-4 h-4" /> Pipeline
       </Link>
@@ -184,6 +212,18 @@ export function LeadPage({ id }: { id: string }) {
         </div>
       </header>
       {error && <p className="text-sm text-red-500 mb-4">{error}</p>}
+      {dupes.length > 0 && (
+        <div role="status" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 p-3 text-sm flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Copy className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>Possible duplicate:</span>
+          {dupes.map((d) => (
+            <span key={d.id} className="inline-flex items-center gap-2">
+              <Link href={`/leads/${d.id}`} className="text-indigo-600 hover:underline">{d.name}</Link>
+              {isAdmin && <button onClick={() => mergeInto(d.id)} disabled={merging} className="text-xs underline text-muted-foreground hover:text-foreground">Merge into it</button>}
+            </span>
+          ))}
+        </div>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-[22rem_1fr] items-start">
         {/* Left: who they are */}
@@ -226,6 +266,23 @@ export function LeadPage({ id }: { id: string }) {
                 )}
                 {lead.email && <Row icon={Mail}><button type="button" onClick={() => setTab("email")} title="Send an email" className="hover:underline break-all text-left">{lead.email}</button></Row>}
                 {!lead.phone && !lead.email && <p className="text-muted-foreground">No phone or email yet.</p>}
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-xl border bg-card p-4 space-y-3">
+            <h2 className="text-xs font-medium text-muted-foreground uppercase tracking-wide inline-flex items-center gap-1.5"><CalendarClock className="w-3.5 h-3.5" /> Follow-up</h2>
+            <div className="flex items-center gap-2">
+              <input type="date" aria-label="Next follow-up date" className="flex-1 min-w-0 rounded-md border bg-background px-2.5 py-1.5 text-sm"
+                value={lead.nextFollowUpAt ? new Date(String(lead.nextFollowUpAt)).toLocaleDateString("en-CA") : ""}
+                onChange={(e) => setFollowUp(e.target.value)} />
+              {!!lead.nextFollowUpAt && <button onClick={() => setFollowUp("")} className="text-xs text-muted-foreground hover:text-foreground underline">Clear</button>}
+            </div>
+            {!!lead.nextFollowUpAt && Date.parse(String(lead.nextFollowUpAt)) < Date.now() - 864e5 / 2 && <p className="text-xs text-red-600">Overdue — shows on your Today page.</p>}
+            {stage?.type === "lost" && (
+              <div className="text-sm pt-1 border-t">
+                <p className="text-xs text-muted-foreground mb-1">Lost because</p>
+                <button onClick={() => setAskLost(true)} className="text-left hover:underline">{String(lead.lostReason || "") || <span className="text-muted-foreground">Not recorded — add a reason</span>}</button>
               </div>
             )}
           </section>

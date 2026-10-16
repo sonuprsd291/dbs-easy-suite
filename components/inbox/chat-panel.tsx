@@ -2,6 +2,7 @@
 
 import { ChatSkeleton } from "@/components/ui/skeletons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { TemplatePicker } from "@/components/leads/template-picker";
 import {
   AlertCircle, Check, CheckCheck, Clock, Download, FileText, Loader2, Paperclip, Send, X,
 } from "lucide-react";
@@ -251,6 +252,10 @@ export function ChatPanel({
                 </button>
               </div>
             )}
+            <div className="mb-1.5 pl-1">
+              <TemplatePicker channel="whatsapp" lead={{ name: conv?.lead?.name ?? conv?.name ?? "", company: conv?.lead?.company, phone: conv?.phone }}
+                onPick={(t) => { setText(t.body); setTimeout(() => taRef.current?.focus(), 0); }} />
+            </div>
             <div className="flex items-end gap-2">
               <input ref={fileRef} type="file" hidden onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ""; }} />
               <button onClick={() => fileRef.current?.click()} aria-label="Attach a file" title="Attach a photo, video, voice note or document"

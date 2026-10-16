@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
+import { canSeeLead } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 import { fireConversions } from "@/lib/conversions";
 import { leadAudience, notify } from "@/lib/notifications";
@@ -12,6 +13,11 @@ export async function POST(req: NextRequest) {
   const body = await req.json();
   if (typeof body.name !== "string" || !body.name.trim()) {
     return NextResponse.json({ error: "Name is required" }, { status: 400 });
+  }
+  // Warn before creating a second lead for the same person (client re-sends with force:true to override)
+  if (!body.force) {
+    const dups = db.lead.findDuplicates(body.phone, body.email).filter((l) => canSeeLead(auth.user, l));
+    if (dups.length) return NextResponse.json({ error: "A lead with this phone or email already exists", duplicates: dups.slice(0, 3).map((l) => ({ id: l.id, name: l.name, phone: l.phone, email: l.email })) }, { status: 409 });
   }
   let lead = db.lead.create({
     name: body.name,

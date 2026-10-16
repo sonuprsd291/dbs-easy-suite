@@ -13,6 +13,7 @@ type Row = {
   role: "admin" | "user";
   active: boolean;
   lastLoginAt: string | null;
+  totpEnabled?: boolean;
 };
 
 const input = "w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500";
@@ -77,10 +78,19 @@ export default function UsersPage() {
     if (pw) call(`/api/users/${r.id}`, "PATCH", { password: pw }, `Password reset for ${r.name}. They've been signed out.`);
   }
 
-  function remove(r: Row) {
-    if (window.confirm(`Delete ${r.name}? This can't be undone.`)) {
-      call(`/api/users/${r.id}`, "DELETE", undefined, `${r.name} deleted`);
-    }
+  // Deactivating or deleting someone: choose where their leads go first
+  const [leaving, setLeaving] = useState<{ row: Row; action: "deactivate" | "delete" } | null>(null);
+  const [moveTo, setMoveTo] = useState("");
+  async function confirmLeave() {
+    if (!leaving) return;
+    const { row, action } = leaving;
+    const ok = action === "delete"
+      ? await call(`/api/users/${row.id}?reassignTo=${encodeURIComponent(moveTo)}`, "DELETE", undefined, `${row.name} deleted${moveTo ? "; their leads were reassigned" : "; their leads are now unassigned"}`)
+      : await call(`/api/users/${row.id}`, "PATCH", { active: false, reassignTo: moveTo }, `${row.name} deactivated${moveTo ? "; their leads were reassigned" : "; their leads are now unassigned"}`);
+    if (ok) setLeaving(null);
+  }
+  function reset2fa(r: Row) {
+    if (window.confirm(`Turn off two-step sign-in for ${r.name}? Use this if they lost their phone.`)) call(`/api/users/${r.id}`, "PATCH", { resetTotp: true }, `Two-step sign-in reset for ${r.name}`);
   }
 
   return (
@@ -113,6 +123,20 @@ export default function UsersPage() {
               {busy ? "Adding…" : "Add member"}
             </button>
           </form>
+
+          {leaving && (
+            <div role="dialog" aria-label="Move leads" className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 p-5 space-y-3">
+              <p className="text-sm font-medium">{leaving.action === "delete" ? `Delete ${leaving.row.name}?` : `Deactivate ${leaving.row.name}?`} Who should get their leads?</p>
+              <div className="max-w-xs">
+                <Dropdown aria-label="Move leads to" value={moveTo} onChange={setMoveTo}
+                  options={[{ value: "", label: "Nobody (leave unassigned)" }, ...rows.filter((x) => x.active && x.id !== leaving.row.id).map((x) => ({ value: x.id, label: x.name }))]} />
+              </div>
+              <div className="flex gap-2">
+                <button onClick={confirmLeave} className={`px-4 py-2 rounded-lg text-white text-sm font-medium ${leaving.action === "delete" ? "bg-red-600 hover:bg-red-700" : "bg-indigo-600 hover:bg-indigo-700"}`}>{leaving.action === "delete" ? "Delete user" : "Deactivate"}</button>
+                <button onClick={() => setLeaving(null)} className="px-4 py-2 rounded-lg border text-sm">Cancel</button>
+              </div>
+            </div>
+          )}
 
           <div className="rounded-xl border bg-card overflow-x-auto">
             <table className="w-full text-sm">
@@ -151,7 +175,7 @@ export default function UsersPage() {
                       <td className="px-4 py-3">
                         <button
                           disabled={isMe}
-                          onClick={() => call(`/api/users/${r.id}`, "PATCH", { active: !r.active }, `${r.name} ${r.active ? "deactivated" : "reactivated"}`)}
+                          onClick={() => (r.active ? (setMoveTo(""), setLeaving({ row: r, action: "deactivate" })) : call(`/api/users/${r.id}`, "PATCH", { active: true }, `${r.name} reactivated`))}
                           className={`px-2 py-0.5 rounded-full text-xs font-medium disabled:cursor-not-allowed ${r.active ? "bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300" : "bg-muted text-muted-foreground"}`}
                           title={isMe ? "You can't deactivate yourself" : r.active ? "Click to deactivate" : "Click to reactivate"}
                         >
@@ -161,7 +185,8 @@ export default function UsersPage() {
                       <td className="px-4 py-3 text-muted-foreground whitespace-nowrap tabular-nums">{fmt(r.lastLoginAt)}</td>
                       <td className="px-4 py-3 text-right whitespace-nowrap space-x-3">
                         <button onClick={() => resetPassword(r)} className="text-indigo-600 hover:underline">Reset password</button>
-                        {!isMe && <button onClick={() => remove(r)} className="text-red-600 hover:underline">Delete</button>}
+                        {r.totpEnabled && !isMe && <button onClick={() => reset2fa(r)} className="text-indigo-600 hover:underline">Reset 2-step</button>}
+                        {!isMe && <button onClick={() => (setMoveTo(""), setLeaving({ row: r, action: "delete" }))} className="text-red-600 hover:underline">Delete</button>}
                       </td>
                     </tr>
                   );

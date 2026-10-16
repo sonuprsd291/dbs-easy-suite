@@ -170,6 +170,22 @@ const SCHEMA = `
     readAt TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_notif_user ON Notification(userId, createdAt);
+  CREATE TABLE IF NOT EXISTS AuditLog (
+    id TEXT PRIMARY KEY,
+    userId TEXT,
+    action TEXT NOT NULL,
+    detail TEXT,
+    createdAt TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_audit_time ON AuditLog(createdAt);
+  CREATE TABLE IF NOT EXISTS Template (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    channel TEXT NOT NULL DEFAULT 'any',   -- any | whatsapp | email
+    subject TEXT,
+    body TEXT NOT NULL,
+    createdAt TEXT NOT NULL
+  );
 `;
 
 /** Attribution + customer-match columns added to Lead (all nullable TEXT). */
@@ -210,6 +226,14 @@ function migrate(d: Database.Database) {
   }
   if (!leadCols.includes("assignedTo")) d.exec("ALTER TABLE Lead ADD COLUMN assignedTo TEXT");
   if (!cols("PushSubscription").includes("userId")) d.exec("ALTER TABLE PushSubscription ADD COLUMN userId TEXT");
+  for (const c of ["nextFollowUpAt", "lostReason", "firstResponseAt"]) {
+    if (!leadCols.includes(c)) d.exec(`ALTER TABLE Lead ADD COLUMN ${c} TEXT`);
+  }
+  if (!leadCols.includes("isDemo")) d.exec("ALTER TABLE Lead ADD COLUMN isDemo INTEGER NOT NULL DEFAULT 0");
+  const userCols = cols("User");
+  if (!userCols.includes("totpSecret")) d.exec("ALTER TABLE User ADD COLUMN totpSecret TEXT");
+  if (!userCols.includes("totpEnabled")) d.exec("ALTER TABLE User ADD COLUMN totpEnabled INTEGER NOT NULL DEFAULT 0");
+  d.exec("CREATE INDEX IF NOT EXISTS idx_lead_assigned ON Lead(assignedTo); CREATE INDEX IF NOT EXISTS idx_lead_stage ON Lead(stageId);");
   if (!leadCols.includes("stageChangedAt")) d.exec("ALTER TABLE Lead ADD COLUMN stageChangedAt TEXT");
   if (!cols("Task").includes("remindedAt")) d.exec("ALTER TABLE Task ADD COLUMN remindedAt TEXT");
   if (!cols("Message").includes("mediaUrl")) d.exec("ALTER TABLE Message ADD COLUMN mediaUrl TEXT");
@@ -276,6 +300,12 @@ export interface Lead {
   gclid: string | null;
   /** User id of the teammate who owns this lead (null = unassigned) */
   assignedTo: string | null;
+  /** When the next follow-up is due (ISO), set by the owner */
+  nextFollowUpAt?: string | null;
+  /** Why the lead was lost (set when moved to a Lost stage) */
+  lostReason?: string | null;
+  /** First time someone replied (WhatsApp/email/note) — drives response-time reports */
+  firstResponseAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -431,7 +461,7 @@ export const lead = {
 
   update(
     id: string,
-    data: Partial<Pick<Lead, "name" | "company" | "value" | "phone" | "email" | "stageId" | "assignedTo">>
+    data: Partial<Pick<Lead, "name" | "company" | "value" | "phone" | "email" | "stageId" | "assignedTo" | "nextFollowUpAt" | "lostReason" | "firstResponseAt">>
   ): FullLead {
     const db = getDb();
     const now = new Date().toISOString();
@@ -466,6 +496,53 @@ export const lead = {
       Object.keys(cur).length ? JSON.stringify(cur) : null, new Date().toISOString(), id
     );
     return lead.findById(id);
+  },
+
+  /** First human reply to a lead; used for response-time reports. */
+  markResponded(id: string) {
+    getDb().prepare("UPDATE Lead SET firstResponseAt = ? WHERE id = ? AND firstResponseAt IS NULL").run(new Date().toISOString(), id);
+  },
+
+  /** Leads sharing this phone (last 10 digits) or email. */
+  findDuplicates(phone?: string | null, email?: string | null, excludeId?: string): FullLead[] {
+    const out: FullLead[] = [];
+    const tail = (phone ?? "").replace(/\D/g, "").slice(-10);
+    const mail = (email ?? "").trim().toLowerCase();
+    if (tail.length < 7 && !mail) return out;
+    const rows = getDb().prepare("SELECT * FROM Lead WHERE phone IS NOT NULL OR email IS NOT NULL").all() as FullLead[];
+    for (const l of rows) {
+      if (l.id === excludeId) continue;
+      const samePhone = tail.length >= 7 && (l.phone ?? "").replace(/\D/g, "").slice(-10) === tail;
+      const sameMail = !!mail && (l.email ?? "").trim().toLowerCase() === mail;
+      if (samePhone || sameMail) out.push(l);
+    }
+    return out;
+  },
+
+  /** Fold `fromId` into `intoId`: history, tasks, files and chats move over; blank fields are filled; `fromId` is removed. */
+  merge(intoId: string, fromId: string) {
+    const d = getDb();
+    d.transaction(() => {
+      const a = d.prepare("SELECT * FROM Lead WHERE id = ?").get(intoId) as Record<string, unknown>;
+      const b = d.prepare("SELECT * FROM Lead WHERE id = ?").get(fromId) as Record<string, unknown>;
+      if (!a || !b) throw new Error("Lead not found");
+      const fill: string[] = [], vals: unknown[] = [];
+      for (const [k, v] of Object.entries(b)) {
+        if (["id", "createdAt", "updatedAt", "stageId", "name", "source"].includes(k)) continue;
+        if ((a[k] === null || a[k] === undefined || a[k] === "") && v !== null && v !== "") { fill.push(`${k} = ?`); vals.push(v); }
+      }
+      if (fill.length) d.prepare(`UPDATE Lead SET ${fill.join(", ")} WHERE id = ?`).run(...vals, intoId);
+      for (const t of ["LeadNote", "LeadAttachment", "Task", "Conversation"]) d.prepare(`UPDATE ${t} SET leadId = ? WHERE leadId = ?`).run(intoId, fromId);
+      d.prepare("UPDATE OR IGNORE MetaLead SET leadId = ? WHERE leadId = ?").run(intoId, fromId);
+      d.prepare("DELETE FROM ConversionEvent WHERE leadId = ?").run(fromId);
+      d.prepare("DELETE FROM Lead WHERE id = ?").run(fromId);
+    })();
+    getDb().prepare("INSERT INTO LeadNote (id, leadId, userId, kind, body, createdAt) VALUES (?, ?, NULL, 'system', 'Merged a duplicate lead into this one', ?)").run(createId(), intoId, new Date().toISOString());
+  },
+
+  /** Move every lead owned by `from` to `to` (null = unassign). Returns how many moved. */
+  reassignAll(from: string, to: string | null): number {
+    return getDb().prepare("UPDATE Lead SET assignedTo = ?, updatedAt = ? WHERE assignedTo = ?").run(to, new Date().toISOString(), from).changes;
   },
 
   delete(id: string) {
@@ -854,6 +931,8 @@ export interface User {
   name: string;
   email: string;
   passwordHash: string;
+  totpSecret?: string | null;
+  totpEnabled?: number;
   role: "admin" | "user";
   active: number;
   sessionVersion: number;
@@ -862,7 +941,7 @@ export interface User {
   updatedAt: string;
 }
 
-export type PublicUser = Omit<User, "passwordHash" | "sessionVersion" | "active"> & { active: boolean };
+export type PublicUser = Omit<User, "passwordHash" | "sessionVersion" | "active" | "totpSecret" | "totpEnabled"> & { active: boolean; totpEnabled: boolean };
 
 export function toPublicUser(u: User): PublicUser {
   return {
@@ -871,6 +950,7 @@ export function toPublicUser(u: User): PublicUser {
     email: u.email,
     role: u.role,
     active: !!u.active,
+    totpEnabled: !!u.totpEnabled,
     lastLoginAt: u.lastLoginAt,
     createdAt: u.createdAt,
     updatedAt: u.updatedAt,
@@ -927,6 +1007,10 @@ export const user = {
       getDb().prepare(`UPDATE User SET ${sets.join(", ")} WHERE id = ?`).run(...vals);
     }
     return user.findById(id);
+  },
+
+  setTotp(id: string, secret: string | null, enabled: boolean) {
+    getDb().prepare("UPDATE User SET totpSecret = ?, totpEnabled = ?, updatedAt = ? WHERE id = ?").run(secret, enabled ? 1 : 0, new Date().toISOString(), id);
   },
 
   touchLogin(id: string) {
@@ -1130,10 +1214,40 @@ export const automation = {
   prune() { getDb().prepare("DELETE FROM AutomationLog WHERE createdAt < ?").run(new Date(Date.now() - 90 * 864e5).toISOString()); },
 };
 
+export const auditLog = {
+  add(userId: string | null, action: string, detail?: string) {
+    getDb().prepare("INSERT INTO AuditLog (id, userId, action, detail, createdAt) VALUES (?, ?, ?, ?, ?)")
+      .run(createId(), userId, action, detail?.slice(0, 500) ?? null, new Date().toISOString());
+  },
+  list(limit = 200): { id: string; userId: string | null; userName: string | null; action: string; detail: string | null; createdAt: string }[] {
+    return getDb().prepare(
+      `SELECT a.*, u.name AS userName FROM AuditLog a LEFT JOIN User u ON u.id = a.userId ORDER BY a.createdAt DESC, a.rowid DESC LIMIT ?`).all(limit) as never;
+  },
+  prune() { getDb().prepare("DELETE FROM AuditLog WHERE createdAt < ?").run(new Date(Date.now() - 365 * 864e5).toISOString()); },
+};
+
+export interface TemplateRow { id: string; name: string; channel: "any" | "whatsapp" | "email"; subject: string | null; body: string; createdAt: string }
+export const template = {
+  list(): TemplateRow[] { return getDb().prepare("SELECT * FROM Template ORDER BY name COLLATE NOCASE").all() as TemplateRow[]; },
+  save(data: { id?: string; name: string; channel: string; subject?: string | null; body: string }): TemplateRow {
+    const d = getDb();
+    const id = data.id ?? createId();
+    if (data.id && d.prepare("SELECT 1 FROM Template WHERE id = ?").get(id)) {
+      d.prepare("UPDATE Template SET name = ?, channel = ?, subject = ?, body = ? WHERE id = ?").run(data.name, data.channel, data.subject ?? null, data.body, id);
+    } else {
+      d.prepare("INSERT INTO Template (id, name, channel, subject, body, createdAt) VALUES (?, ?, ?, ?, ?, ?)").run(id, data.name, data.channel, data.subject ?? null, data.body, new Date().toISOString());
+    }
+    return d.prepare("SELECT * FROM Template WHERE id = ?").get(id) as TemplateRow;
+  },
+  remove(id: string) { getDb().prepare("DELETE FROM Template WHERE id = ?").run(id); },
+};
+
 /** Read-only SQL for reports (dashboard). */
 export function query<T = Record<string, unknown>>(sql: string, ...params: unknown[]): T[] {
   return getDb().prepare(sql).all(...params) as T[];
 }
 
-export const db = { query, metaLead, automation, notification, leadNote, leadAttachment, task, stage, lead, conversation, message, pushSubscription, settings, user, conversionEvent, customField };
+export { getDb, DB_PATH };
+
+export const db = { auditLog, template, query, metaLead, automation, notification, leadNote, leadAttachment, task, stage, lead, conversation, message, pushSubscription, settings, user, conversionEvent, customField };
 export default db;

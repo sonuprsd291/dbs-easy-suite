@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import db, { toPublicUser } from "@/lib/db";
+import { audit } from "@/lib/audit";
 import { hashPassword, requireAdmin, validateEmail, validatePassword } from "@/lib/auth";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -36,6 +37,8 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     patch.passwordHash = hashPassword(body.password);
   }
 
+  if (body.resetTotp === true) { db.user.setTotp(id, null, false); audit(auth.user.id, "user.reset_2fa", target.email); patch.bumpSession = true; }
+
   // Never leave the CRM without an active admin
   const losesAdmin =
     target.role === "admin" && target.active &&
@@ -45,8 +48,11 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   }
 
   // Role change, deactivation or password reset signs the user out everywhere
-  patch.bumpSession = !!(patch.role || patch.active === false || patch.passwordHash);
+  patch.bumpSession = body.resetTotp === true || !!(patch.role || patch.active === false || patch.passwordHash);
   const updated = db.user.update(id, patch)!;
+  // Optionally hand the member's leads to someone else (or unassign them) when they leave
+  const moved = body.reassignTo !== undefined && (patch.active === false) ? db.lead.reassignAll(id, body.reassignTo ? String(body.reassignTo) : null) : 0;
+  audit(auth.user.id, "user.update", `${target.email}: ${Object.keys(patch).filter((k) => k !== "bumpSession").map((k) => (k === "passwordHash" ? "password reset" : k + "=" + String((patch as Record<string, unknown>)[k]))).join(", ")}${moved ? `; ${moved} leads reassigned` : ""}`);
   return NextResponse.json(toPublicUser(updated));
 }
 
@@ -60,6 +66,9 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
   if (target.role === "admin" && target.active && db.user.countActiveAdmins() <= 1) {
     return NextResponse.json({ error: "You can't delete the last active admin" }, { status: 400 });
   }
+  const reassignTo = req.nextUrl.searchParams.get("reassignTo");
+  const moved = reassignTo !== null ? db.lead.reassignAll(id, reassignTo || null) : db.lead.reassignAll(id, null);
   db.user.delete(id);
+  audit(auth.user.id, "user.delete", `${target.email}${moved ? `; ${moved} leads ${reassignTo ? "reassigned" : "unassigned"}` : ""}`);
   return NextResponse.json({ ok: true });
 }

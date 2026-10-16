@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import db, { toPublicUser } from "@/lib/db";
+import { audit } from "@/lib/audit";
 import { hashPassword, requireAdmin, validateEmail, validatePassword } from "@/lib/auth";
 
 export async function GET(req: NextRequest) {
@@ -25,5 +26,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "A user with this email already exists" }, { status: 409 });
   }
   const u = db.user.create({ name, email, passwordHash: hashPassword(password), role });
+  audit(auth.user.id, "user.create", `${u.email} (${u.role})`);
   return NextResponse.json(toPublicUser(u), { status: 201 });
 }

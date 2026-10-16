@@ -11,4 +11,21 @@ export async function register() {
   const auto = () => runAutomations().catch((e) => console.warn("[automations] run failed:", e));
   setTimeout(auto, 20_000);
   setInterval(auto, 30_000).unref();
+
+  // Nightly database backup (kept for 14 days); also prune old audit rows
+  const { backupIfDue } = await import("@/lib/backup");
+  const bk = () => backupIfDue().then(() => import("@/lib/audit")).then(async () => (await import("@/lib/db")).default.auditLog.prune()).catch((e) => console.warn("[backup] failed:", e));
+  setTimeout(bk, 60_000);
+  setInterval(bk, 3_600_000).unref();
+
+  // Meta Instant Forms safety net: every 6 hours, import any leads the webhook missed
+  const sync = async () => {
+    const { getSetting } = await import("@/lib/config");
+    if (!getSetting("meta.pageId", "META_PAGE_ID")) return;
+    const { syncMissedLeads } = await import("@/lib/meta-leads");
+    const r = await syncMissedLeads(3);
+    if (r.created) console.log(`[meta-sync] recovered ${r.created} missed leads`);
+  };
+  setTimeout(() => sync().catch((e) => console.warn("[meta-sync]", e instanceof Error ? e.message : e)), 120_000);
+  setInterval(() => sync().catch((e) => console.warn("[meta-sync]", e instanceof Error ? e.message : e)), 6 * 3_600_000).unref();
 }

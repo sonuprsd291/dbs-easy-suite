@@ -5,6 +5,7 @@ import { Check, Loader2, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { TemplatePicker } from "./template-picker";
 
 export function LeadEmail({ leadId, email, name, onSent }: { leadId: string; email: string; name: string; onSent: () => void }) {
   const [subject, setSubject] = useState("");
@@ -27,6 +28,7 @@ export function LeadEmail({ leadId, email, name, onSent }: { leadId: string; ema
   return (
     <div className="space-y-3 max-w-2xl">
       <p className="text-sm text-muted-foreground">To <span className="text-foreground font-medium break-all">{email}</span>. Replies go to your login email. Sent emails appear in Activity.</p>
+      <TemplatePicker channel="email" lead={{ name }} onPick={(t) => { if (t.subject) setSubject(t.subject); setBody(t.body); }} />
       <div className="space-y-1.5">
         <Label htmlFor="mail-subject">Subject</Label>
         <Input id="mail-subject" value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={200} />

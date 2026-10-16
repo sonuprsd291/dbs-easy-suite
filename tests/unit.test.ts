@@ -1,0 +1,79 @@
+import { test, before } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+// Isolated database for these tests (must be set before lib/db is imported)
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "crm-test-"));
+process.env.DB_PATH = path.join(dir, "test.db");
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+let parseCsv: any, toCsv: any, csvCell: any, newSecret: any, totpAt: any, verifyTotp: any, canSeeLead: any, canSeeTask: any, db: any, createBackup: any, listBackups: any;
+before(async () => {
+  ({ parseCsv, toCsv, csvCell } = await import("../lib/csv"));
+  ({ newSecret, totpAt, verifyTotp } = await import("../lib/totp"));
+  ({ canSeeLead, canSeeTask } = await import("../lib/access"));
+  db = (await import("../lib/db")).default;
+  ({ createBackup, listBackups } = await import("../lib/backup"));
+});
+
+test("csv: quotes, commas, newlines, BOM and semicolons", () => {
+  assert.deepEqual(parseCsv('﻿name,note\r\n"Doe, Jane","line1\nline2"\r\nBob,"say ""hi"""'), [["name", "note"], ["Doe, Jane", "line1\nline2"], ["Bob", 'say "hi"']]);
+  assert.deepEqual(parseCsv("a;b\n1;2"), [["a", "b"], ["1", "2"]]);
+});
+
+test("csv: export neutralises spreadsheet formulas but keeps phone numbers", () => {
+  assert.equal(csvCell("=HYPERLINK(\"x\")"), `"'=HYPERLINK(""x"")"`);
+  assert.equal(csvCell("+91 98765 43210"), "+91 98765 43210");
+  assert.equal(csvCell("a,b"), '"a,b"');
+  assert.ok(toCsv([["a"]]).startsWith("﻿"));
+});
+
+test("totp: matches RFC 6238 vector and blocks replay", () => {
+  // RFC 6238 test secret "12345678901234567890" in base32
+  const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+  assert.equal(totpAt(secret, Math.floor(59 / 30)), "287082");
+  const s = newSecret();
+  const now = Date.now();
+  const code = totpAt(s, Math.floor(now / 30000));
+  assert.equal(verifyTotp("u1", s, code, now), true);
+  assert.equal(verifyTotp("u1", s, code, now), false, "same code can't be used twice");
+  assert.equal(verifyTotp("u2", s, "000000", now), false);
+});
+
+test("access: members only see their own leads and tasks", () => {
+  const admin = { id: "a", role: "admin" }, me = { id: "m", role: "user" };
+  assert.equal(canSeeLead(admin, { assignedTo: null }), true);
+  assert.equal(canSeeLead(me, { assignedTo: "m" }), true);
+  assert.equal(canSeeLead(me, { assignedTo: "x" }), false);
+  assert.equal(canSeeLead(me, { assignedTo: null }), false, "unassigned leads are hidden from members");
+  assert.equal(canSeeTask(me, { leadId: null, assigneeId: "m" }), true);
+  assert.equal(canSeeTask(me, { leadId: null, assigneeId: "x", createdBy: "x" }), false);
+});
+
+test("leads: duplicates, merge, reassign", () => {
+  const stage = db.stage.first()!;
+  const a = db.lead.create({ name: "Asha", phone: "+91 98765 43210", email: "asha@example.com", stageId: stage.id });
+  const b = db.lead.create({ name: "Asha K", phone: "098765-43210", stageId: stage.id, company: "Acme" });
+  assert.equal(db.lead.findDuplicates("9876543210", null, a.id).length, 1);
+  assert.equal(db.lead.findDuplicates(null, "ASHA@example.com").length, 1);
+  assert.equal(db.lead.findDuplicates("12345", null).length, 0, "short numbers never match");
+  db.leadNote.add(b.id, null, "hello", "comment");
+  db.lead.merge(a.id, b.id);
+  assert.equal(db.lead.findById(b.id), null);
+  assert.equal(db.lead.findById(a.id)?.company, "Acme", "blank fields are filled from the merged lead");
+  assert.ok(db.leadNote.list(a.id).some((n: { body: string }) => n.body === "hello"));
+  db.lead.update(a.id, { assignedTo: "u-old" });
+  assert.equal(db.lead.reassignAll("u-old", "u-new"), 1);
+  assert.equal(db.lead.findById(a.id)?.assignedTo, "u-new");
+});
+
+test("backup: creates a restorable copy", async () => {
+  const b = await createBackup();
+  assert.ok(listBackups().some((x: { name: string }) => x.name === b.name));
+  const Database = (await import("better-sqlite3")).default;
+  const copy = new Database(path.join(dir, "backups", b.name), { readonly: true });
+  assert.ok((copy.prepare("SELECT COUNT(*) AS n FROM Lead").get() as { n: number }).n >= 1);
+  copy.close();
+});

@@ -31,6 +31,7 @@ import { useCustomFields as useCF } from "@/components/custom-fields/custom-fiel
 import { fieldDefs } from "@/lib/lead-fields";
 import { FilterBar, DEFAULT_FILTERS, matchesFilters, type Filters } from "./filter-bar";
 import { StageDialog } from "./stage-dialog";
+import { LostReasonPrompt } from "./lost-reason";
 import { CustomFieldInput, useCustomFields } from "@/components/custom-fields/custom-field-input";
 
 export type Lead = {
@@ -108,6 +109,12 @@ export function PipelineBoard() {
   }
 
   /** Move any lead to a stage (used by the list view). Reverts on failure. */
+  const [lostFor, setLostFor] = useState<{ id: string; name: string } | null>(null);
+  const [dupes, setDupes] = useState<{ id: string; name: string; phone: string | null; email: string | null }[]>([]);
+  const askIfLost = (leadId: string, name: string, stageId: string) => {
+    if (stages.find((s) => s.id === stageId)?.type === "lost") setLostFor({ id: leadId, name });
+  };
+
   async function moveLead(leadId: string, stageId: string) {
     const lead = stages.flatMap((s) => s.leads).find((l) => l.id === leadId);
     if (!lead || lead.stageId === stageId) return;
@@ -124,6 +131,7 @@ export function PipelineBoard() {
       body: JSON.stringify({ stageId }),
     }).catch(() => null);
     if (!res || !res.ok) setStages(snapshot);
+    else askIfLost(leadId, lead.name, stageId);
   }
 
   const fetchPipeline = useCallback(async () => {
@@ -161,6 +169,7 @@ export function PipelineBoard() {
   const totalLeads = visibleStages.flatMap((s) => s.leads).length;
 
   function openAddLead(stageId?: string) {
+    setDupes([]);
     setForm({ ...EMPTY_FORM, stageId: stageId ?? stages[0]?.id ?? "" });
     setCustomValues({});
     setShowAddLead(true);
@@ -201,26 +210,33 @@ export function PipelineBoard() {
     );
 
     try {
-      await fetch(`/api/leads/${activeLeadId}`, {
+      const r = await fetch(`/api/leads/${activeLeadId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ stageId: targetStage.id }),
       });
+      if (r.ok && targetStage.type === "lost") setLostFor({ id: activeLeadId, name: lead.name });
     } catch (e) {
       console.error("Failed to move lead", e);
       fetchPipeline();
     }
   }
 
-  async function handleAddLead(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleAddLead(e: React.FormEvent | null, force = false) {
+    e?.preventDefault();
     setSaving(true);
     try {
-      await fetch("/api/leads", {
+      const r = await fetch("/api/leads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, value: parseFloat(form.value) || 0, custom: customValues }),
+        body: JSON.stringify({ ...form, value: parseFloat(form.value) || 0, custom: customValues, force }),
       });
+      if (r.status === 409) {
+        const d = await r.json().catch(() => ({}));
+        setDupes(d.duplicates ?? []);
+        return;
+      }
+      setDupes([]);
       setShowAddLead(false);
       setForm(EMPTY_FORM);
       fetchPipeline();
@@ -341,6 +357,8 @@ export function PipelineBoard() {
         <StageDialog stage={stageDialog} stages={stages} onClose={() => setStageDialog(undefined)} onChanged={fetchPipeline} />
       )}
 
+      {lostFor && <LostReasonPrompt leadId={lostFor.id} leadName={lostFor.name} onDone={() => setLostFor(null)} />}
+
       {/* Add Lead Modal */}
       {showAddLead && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 fade-in-fast" onClick={() => setShowAddLead(false)}>
@@ -352,7 +370,18 @@ export function PipelineBoard() {
               </Button>
             </div>
 
-            <form onSubmit={handleAddLead} className="space-y-4">
+            <form onSubmit={(e) => handleAddLead(e)} className="space-y-4">
+              {dupes.length > 0 && (
+                <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 p-3 text-sm space-y-2">
+                  <p className="font-medium">This person may already be in your CRM:</p>
+                  <ul className="space-y-1">
+                    {dupes.map((d) => (
+                      <li key={d.id}><a href={`/leads/${d.id}`} className="text-indigo-600 hover:underline">{d.name}</a> <span className="text-muted-foreground text-xs">{d.phone || d.email}</span></li>
+                    ))}
+                  </ul>
+                  <button type="button" onClick={() => handleAddLead(null, true)} className="text-xs underline text-muted-foreground hover:text-foreground">Add as a new lead anyway</button>
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <div className="col-span-2 space-y-1.5">
                   <Label htmlFor="name">Name *</Label>

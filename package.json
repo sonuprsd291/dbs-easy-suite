@@ -10,7 +10,9 @@
     "seed": "node prisma/seed.mjs",
     "postinstall": "prisma generate",
     "predev": "node scripts/build-wp-plugin.mjs",
-    "prebuild": "node scripts/build-wp-plugin.mjs"
+    "prebuild": "node scripts/build-wp-plugin.mjs",
+    "test": "tsx --test tests/unit.test.ts",
+    "test:e2e": "node tests/e2e.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",
@@ -28,6 +30,7 @@
     "next": "16.4.0",
     "nodemailer": "^10.1.1",
     "prisma": "^5.22.0",
+    "qrcode": "^1.5.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "shadcn": "^4.21.4",
@@ -40,6 +43,7 @@
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^20",
     "@types/nodemailer": "^8.0.2",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/web-push": "^3.6.4",
@@ -47,6 +51,7 @@
     "eslint-config-next": "16.4.0",
     "tailwindcss": "^4",
     "ts-node": "^10.9.2",
+    "tsx": "^4.23.15",
     "typescript": "^5"
   }
 }
