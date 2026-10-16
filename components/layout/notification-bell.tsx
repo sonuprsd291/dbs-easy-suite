@@ -53,7 +53,7 @@ export function BellButton({ unread, onClick, className = "" }: { unread: number
 }
 
 /** The list itself, shown as a popover on desktop and a sheet above the tab bar on phones. */
-export function NotificationPanel({ items, unread, markRead, onClose }: { items: Item[]; unread: number; markRead: (id?: string) => void; onClose: () => void }) {
+export function NotificationPanel({ items, unread, markRead, onClose, anchor = "left" }: { items: Item[]; unread: number; markRead: (id?: string) => void; onClose: () => void; anchor?: "left" | "right" }) {
   const router = useRouter();
   const open = (n: Item) => {
     if (!n.readAt) markRead(n.id);
@@ -64,7 +64,7 @@ export function NotificationPanel({ items, unread, markRead, onClose }: { items:
     <div className="fixed inset-0 z-[60]" onClick={onClose}>
       <div
         role="dialog" aria-label="Notifications" onClick={(e) => e.stopPropagation()}
-        className="sheet-up md:animate-none absolute left-0 right-0 bottom-[var(--mobile-nav-h)] md:bottom-auto md:top-14 md:left-3 md:right-auto md:w-80 max-h-[70dvh] md:max-h-[28rem] flex flex-col rounded-t-2xl md:rounded-xl border bg-popover text-popover-foreground shadow-2xl"
+        className={`sheet-up md:animate-none absolute left-0 right-0 bottom-[var(--mobile-nav-h)] md:bottom-auto md:top-14 ${anchor === "right" ? "md:right-3 md:left-auto" : "md:left-3 md:right-auto"} md:w-80 max-h-[70dvh] md:max-h-[28rem] flex flex-col rounded-t-2xl md:rounded-xl border bg-popover text-popover-foreground shadow-2xl`}
       >
         <div className="flex items-center gap-2 px-4 py-3 border-b shrink-0">
           <h2 className="font-semibold text-sm mr-auto">Notifications</h2>

@@ -4,8 +4,21 @@ import { BoardSkeleton, TableSkeleton } from "@/components/ui/skeletons";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, KeyboardSensor, MouseSensor, TouchSensor, pointerWithin, rectIntersection, useSensor, useSensors } from "@dnd-kit/core";
-import { Plus, Search, Bell, X, Loader2, Phone, Columns3, List } from "lucide-react";
+import { Plus, Search, X, Loader2, Phone, Columns3, List } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
+import { BellButton, NotificationPanel, useNotifications } from "@/components/layout/notification-bell";
+
+/** Page-header bell: opens the same notification list as the sidebar bell (desktop only; phones use the More menu). */
+function HeaderBell() {
+  const n = useNotifications();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="hidden md:block">
+      <BellButton unread={n.unread} onClick={() => setOpen((o) => !o)} className="!p-2" />
+      {open && <NotificationPanel {...n} anchor="right" onClose={() => setOpen(false)} />}
+    </div>
+  );
+}
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -263,10 +276,7 @@ export function PipelineBoard() {
                 className="pl-8 h-8 w-full md:w-52 text-sm"
               />
             </div>
-            <Button variant="ghost" size="icon" className="hidden md:inline-flex h-8 w-8 relative">
-              <Bell className="w-4 h-4" />
-              <span className="absolute top-1 right-1 w-2 h-2 bg-indigo-600 rounded-full" />
-            </Button>
+            <HeaderBell />
             <Button size="sm" className="h-8 gap-1.5 bg-indigo-600 hover:bg-indigo-700" onClick={() => openAddLead()}>
               <Plus className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Add Lead</span>
