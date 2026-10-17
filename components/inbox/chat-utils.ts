@@ -2,6 +2,8 @@ export interface InboxLead { id: string; name: string; company: string | null; p
 
 export interface InboxMessage {
   id: string;
+  waMessageId?: string | null;
+  replyToWaId?: string | null;
   direction: "inbound" | "outbound";
   type: string;
   body: string | null;

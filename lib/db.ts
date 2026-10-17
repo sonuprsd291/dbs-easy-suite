@@ -240,6 +240,7 @@ function migrate(d: Database.Database) {
   if (!cols("Message").includes("mediaUrl")) d.exec("ALTER TABLE Message ADD COLUMN mediaUrl TEXT");
   // WhatsApp media (files are stored on disk, see lib/whatsapp.ts)
   const msgCols = cols("Message");
+  if (!msgCols.includes("replyToWaId")) d.exec("ALTER TABLE Message ADD COLUMN replyToWaId TEXT");
   for (const [c, t] of [["mediaId", "TEXT"], ["mediaMime", "TEXT"], ["mediaName", "TEXT"], ["mediaSize", "INTEGER"], ["mediaState", "TEXT"]] as const) {
     if (!msgCols.includes(c)) d.exec(`ALTER TABLE Message ADD COLUMN ${c} ${t}`);
   }
@@ -342,6 +343,8 @@ export interface Message {
   mediaName: string | null;
   mediaSize: number | null;
   mediaState: "pending" | "ready" | "failed" | null;
+  /** WhatsApp id of the message this one replies to */
+  replyToWaId?: string | null;
   status: string;
   createdAt: string;
 }
@@ -651,6 +654,12 @@ export const conversation = {
     );
   },
 
+  /** Mark a chat unread (shows a badge) or read. */
+  setUnread(id: string, unread: boolean) {
+    getDb().prepare("UPDATE Conversation SET unread = ?, updatedAt = ? WHERE id = ?")
+      .run(unread ? 1 : 0, new Date().toISOString(), id);
+  },
+
   linkLead(conversationId: string, leadId: string) {
     const db = getDb();
     db.prepare("UPDATE Conversation SET leadId = ?, updatedAt = ? WHERE id = ?").run(
@@ -681,14 +690,15 @@ export const message = {
     mediaName?: string | null;
     mediaSize?: number | null;
     mediaState?: "pending" | "ready" | "failed" | null;
+    replyToWaId?: string | null;
     status?: string;
   }): Message {
     const db = getDb();
     const id = createId();
     const now = new Date().toISOString();
     db.prepare(
-      `INSERT INTO Message (id, conversationId, waMessageId, direction, type, body, mediaUrl, mediaId, mediaMime, mediaName, mediaSize, mediaState, status, createdAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO Message (id, conversationId, waMessageId, direction, type, body, mediaUrl, mediaId, mediaMime, mediaName, mediaSize, mediaState, replyToWaId, status, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       data.conversationId,
@@ -702,6 +712,7 @@ export const message = {
       data.mediaName ?? null,
       data.mediaSize ?? null,
       data.mediaState ?? null,
+      data.replyToWaId ?? null,
       data.status ?? (data.direction === "outbound" ? "sent" : "delivered"),
       now
     );
@@ -711,6 +722,17 @@ export const message = {
       `UPDATE Conversation SET lastMsg = ?, lastMsgAt = ?, unread = unread + ?, updatedAt = ? WHERE id = ?`
     ).run(data.body || MEDIA_LABELS[data.type ?? "text"] || "Message", now, incUnread, now, data.conversationId);
     return db.prepare("SELECT * FROM Message WHERE id = ?").get(id) as Message;
+  },
+
+  /** Remove a message from the CRM (WhatsApp can't recall it from the customer's phone) and refresh the chat snippet. */
+  delete(id: string) {
+    const d = getDb();
+    const m = d.prepare("SELECT conversationId FROM Message WHERE id = ?").get(id) as { conversationId: string } | undefined;
+    if (!m) return;
+    d.prepare("DELETE FROM Message WHERE id = ?").run(id);
+    const last = d.prepare("SELECT body, type, createdAt FROM Message WHERE conversationId = ? ORDER BY createdAt DESC, rowid DESC LIMIT 1").get(m.conversationId) as { body: string | null; type: string; createdAt: string } | undefined;
+    d.prepare("UPDATE Conversation SET lastMsg = ?, lastMsgAt = ?, updatedAt = ? WHERE id = ?")
+      .run(last ? last.body || MEDIA_LABELS[last.type] || "Message" : null, last?.createdAt ?? null, new Date().toISOString(), m.conversationId);
   },
 
   findById(id: string): Message | null {

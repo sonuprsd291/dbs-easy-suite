@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TemplatePicker, fillTemplate } from "@/components/leads/template-picker";
 import { WaTemplateFields, type WaTpl } from "@/components/leads/wa-template-fields";
 import {
-  AlertCircle, Check, CheckCheck, Clock, Download, FileText, Loader2, Paperclip, Send, X,
+  AlertCircle, Check, CheckCheck, ChevronDown, Clock, Copy, Download, FileText, Loader2, Paperclip, Reply, Send, Trash2, X,
 } from "lucide-react";
 import {
   clockTime, dayKey, dayLabel, formatSize, messageText, replyWindow, type InboxLead, type InboxMessage,
@@ -63,13 +63,19 @@ export function ChatPanel({
   const stickRef = useRef(true);
   const activeId = useRef(conversationId);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  const onActivityRef = useRef(onActivity);
+  useEffect(() => { onActivityRef.current = onActivity; });
+  const [replyTo, setReplyTo] = useState<InboxMessage | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (peek = false) => {
     const id = activeId.current;
-    const res = await fetch(`/api/whatsapp/conversations/${id}?limit=${limitRef.current}`, { cache: "no-store" }).catch(() => null);
+    const url = `/api/whatsapp/conversations/${id}?limit=${limitRef.current}`;
+    const res = await fetch(peek ? `${url}&peek=1` : url, { cache: "no-store" }).catch(() => null);
     if (!res || !res.ok || activeId.current !== id) return;
     const data: ChatConversation = await res.json();
+    // a peek leaves unread chats unread; mark it read only while this chat is on screen
+    if (peek && data.unread > 0 && !document.hidden) fetch(url, { cache: "no-store" }).then(() => onActivityRef.current?.()).catch(() => {});
     setConv((prev) => {
       if (!prev || prev.id !== data.id) return data;
       const a = prev.messages, b = data.messages;
@@ -82,13 +88,13 @@ export function ChatPanel({
     activeId.current = conversationId;
     stickRef.current = true;
     limitRef.current = 60; setLimit(60);
-    setConv(null); setText(""); setFile(null); setError("");
+    setConv(null); setText(""); setFile(null); setError(""); setReplyTo(null);
     load();
     // refresh quickly while the tab is visible; stay quiet in the background
-    const t = setInterval(() => { if (!document.hidden) load(); }, 4000);
-    const onVisible = () => { if (!document.hidden) load(); };
+    const t = setInterval(() => { if (!document.hidden) load(true); }, 4000);
+    const onVisible = () => { if (!document.hidden) load(true); };
     document.addEventListener("visibilitychange", onVisible);
-    return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVisible); };
+    return () => { activeId.current = ""; clearInterval(t); document.removeEventListener("visibilitychange", onVisible); };
   }, [conversationId, load]);
 
   useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), 60000); return () => clearInterval(t); }, []);
@@ -155,7 +161,8 @@ export function ChatPanel({
     if (!conv || sending || (!text.trim() && !file)) return;
     const body = text.trim();
     const f = file;
-    setSending(true); setError(""); setText(""); setFile(null);
+    const reply = replyTo;
+    setSending(true); setError(""); setText(""); setFile(null); setReplyTo(null);
     if (taRef.current) taRef.current.style.height = "auto";
     stickRef.current = true;
     try {
@@ -165,23 +172,24 @@ export function ChatPanel({
         fd.append("conversationId", conv.id);
         fd.append("file", f);
         if (body) fd.append("caption", body);
+        if (reply?.waMessageId) fd.append("replyToWaId", reply.waMessageId);
         res = await fetch("/api/whatsapp/send", { method: "POST", body: fd });
       } else {
         res = await fetch("/api/whatsapp/send", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ conversationId: conv.id, text: body }),
+          body: JSON.stringify({ conversationId: conv.id, text: body, replyToWaId: reply?.waMessageId ?? undefined }),
         });
       }
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         setError(data.error || "Message not delivered");
-        setText(body); setFile(f); // keep the draft so nothing is lost
+        setText(body); setFile(f); setReplyTo(reply); // keep the draft so nothing is lost
       }
       await load();
       onActivity?.();
     } catch {
       setError("Could not reach the server");
-      setText(body); setFile(f);
+      setText(body); setFile(f); setReplyTo(reply);
     } finally { setSending(false); }
   }
 
@@ -231,7 +239,14 @@ export function ChatPanel({
                 <span className="text-[11px] font-medium px-3 py-1 rounded-lg bg-white/90 dark:bg-[#182229] text-muted-foreground shadow-sm">{item.label}</span>
               </div>
             ) : (
-              <Bubble key={item.msg.id} msg={item.msg} first={item.first} onOpenImage={setLightbox} onMediaLoad={onMediaLoad} />
+              <Bubble key={item.msg.id} msg={item.msg} first={item.first} onOpenImage={setLightbox} onMediaLoad={onMediaLoad}
+                quoted={item.msg.replyToWaId ? conv.messages.find((m) => m.waMessageId === item.msg.replyToWaId) ?? null : undefined}
+                who={conv.lead?.name ?? conv.name ?? "Customer"}
+                onReply={() => { setReplyTo(item.msg); taRef.current?.focus(); }}
+                onDelete={async () => {
+                  const r = await fetch(`/api/whatsapp/messages/${item.msg.id}`, { method: "DELETE" }).catch(() => null);
+                  if (r?.ok) { if (replyTo?.id === item.msg.id) setReplyTo(null); await load(); onActivity?.(); } else setError("Could not delete the message");
+                }} />
             )
           )}
         </div>
@@ -293,6 +308,15 @@ export function ChatPanel({
               <TemplatePicker channel="whatsapp" lead={{ name: conv?.lead?.name ?? conv?.name ?? "", company: conv?.lead?.company, phone: conv?.phone }}
                 onPick={(t) => { setText(t.body); setTimeout(() => taRef.current?.focus(), 0); }} />
             </div>
+            {replyTo && (
+              <div className="flex items-start gap-2 mb-2 rounded-lg border-l-4 border-green-500 bg-muted/60 pl-3 pr-1.5 py-1.5 text-xs">
+                <div className="flex-1 min-w-0">
+                  <p className="font-medium text-green-700 dark:text-green-400">{replyTo.direction === "outbound" ? "You" : conv.lead?.name ?? conv.name ?? "Customer"}</p>
+                  <p className="truncate text-muted-foreground">{messageText(replyTo)}</p>
+                </div>
+                <button onClick={() => setReplyTo(null)} aria-label="Cancel reply" className="p-1 rounded hover:bg-muted"><X className="w-3.5 h-3.5" /></button>
+              </div>
+            )}
             <div className="flex items-end gap-2">
               <input ref={fileRef} type="file" hidden onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ""; }} />
               <button onClick={() => fileRef.current?.click()} aria-label="Attach a file" title="Attach a photo, video, voice note or document"
@@ -379,12 +403,19 @@ function MediaView({ msg, onOpenImage, onLoad }: { msg: InboxMessage; onOpenImag
   );
 }
 
-function Bubble({ msg, first, onOpenImage, onMediaLoad }: { msg: InboxMessage; first: boolean; onOpenImage: (url: string) => void; onMediaLoad: () => void }) {
+function Bubble({ msg, first, onOpenImage, onMediaLoad, quoted, who, onReply, onDelete }: {
+  msg: InboxMessage; first: boolean; onOpenImage: (url: string) => void; onMediaLoad: () => void;
+  /** the message this one replies to: undefined = not a reply, null = not in the loaded history */
+  quoted?: InboxMessage | null; who: string; onReply: () => void; onDelete: () => void;
+}) {
+  const [menu, setMenu] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [copied, setCopied] = useState(false);
   const out = msg.direction === "outbound";
   const hasMedia = !!msg.mediaState;
   const caption = hasMedia ? msg.body : messageText(msg);
   return (
-    <div className={`flex ${out ? "justify-end" : "justify-start"} ${first ? "mt-2" : "mt-0.5"} ${Date.now() - new Date(msg.createdAt).getTime() < 8000 ? "bubble-in" : ""}`}>
+    <div className={`group flex ${out ? "justify-end" : "justify-start"} ${first ? "mt-2" : "mt-0.5"} ${Date.now() - new Date(msg.createdAt).getTime() < 8000 ? "bubble-in" : ""}`}>
       <div
         className={`relative max-w-[85%] md:max-w-[70%] ${hasMedia ? "p-1" : "px-3 pt-1.5 pb-1"} text-sm shadow-sm rounded-lg ${
           out
@@ -396,6 +427,43 @@ function Bubble({ msg, first, onOpenImage, onMediaLoad }: { msg: InboxMessage; f
           <span aria-hidden className={`absolute top-0 w-2 h-2.5 ${out ? "-right-2 text-[#d9fdd3] dark:text-[#005c4b]" : "-left-2 text-white dark:text-[#202c33]"}`}>
             <svg viewBox="0 0 8 10" className="w-full h-full fill-current">{out ? <path d="M0 0h8L0 10z" /> : <path d="M8 0H0l8 10z" />}</svg>
           </span>
+        )}
+        <button onClick={() => { setMenu((o) => !o); setConfirm(false); }} aria-label="Message options" aria-expanded={menu}
+          className={`absolute top-0.5 right-0.5 z-10 h-6 w-6 rounded-full flex items-center justify-center bg-inherit text-muted-foreground hover:text-foreground transition-opacity ${menu ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus:opacity-100"}`}>
+          <ChevronDown className="w-4 h-4" />
+        </button>
+        {menu && (
+          <>
+            <div className="fixed inset-0 z-20" onClick={() => setMenu(false)} />
+            <div role="menu" className={`absolute top-7 z-30 w-48 rounded-lg border bg-popover text-popover-foreground shadow-lg p-1 text-sm ${out ? "right-0" : "left-0"}`}>
+              {confirm ? (
+                <div className="p-2 space-y-2">
+                  <p className="text-xs">Delete from the CRM? It stays on the customer&apos;s phone.</p>
+                  <div className="flex gap-2">
+                    <button onClick={() => { setMenu(false); onDelete(); }} className="flex-1 h-7 rounded-md bg-red-600 text-white text-xs font-medium hover:bg-red-700">Delete</button>
+                    <button onClick={() => setConfirm(false)} className="flex-1 h-7 rounded-md border text-xs hover:bg-muted">Cancel</button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {msg.waMessageId && msg.status !== "failed" && (
+                    <button role="menuitem" onClick={() => { setMenu(false); onReply(); }} className="w-full flex items-center gap-2 px-3 py-2 rounded-md hover:bg-accent"><Reply className="w-4 h-4" /> Reply</button>
+                  )}
+                  {caption && (
+                    <button role="menuitem" onClick={() => { navigator.clipboard?.writeText(caption).then(() => { setCopied(true); setTimeout(() => { setCopied(false); setMenu(false); }, 700); }).catch(() => setMenu(false)); }}
+                      className="w-full flex items-center gap-2 px-3 py-2 rounded-md hover:bg-accent"><Copy className="w-4 h-4" /> {copied ? "Copied" : "Copy text"}</button>
+                  )}
+                  <button role="menuitem" onClick={() => setConfirm(true)} className="w-full flex items-center gap-2 px-3 py-2 rounded-md hover:bg-accent text-red-600 dark:text-red-400"><Trash2 className="w-4 h-4" /> Delete</button>
+                </>
+              )}
+            </div>
+          </>
+        )}
+        {quoted !== undefined && (
+          <div className="mb-1 rounded-md border-l-4 border-green-500 bg-black/5 dark:bg-white/10 px-2.5 py-1.5 text-xs">
+            <p className="font-medium text-green-700 dark:text-green-400">{quoted ? (quoted.direction === "outbound" ? "You" : who) : "Earlier message"}</p>
+            <p className="line-clamp-2 text-neutral-600 dark:text-neutral-300">{quoted ? messageText(quoted) : "Not in the loaded history"}</p>
+          </div>
         )}
         {hasMedia && <MediaView msg={msg} onOpenImage={onOpenImage} onLoad={onMediaLoad} />}
         {caption && <p className={`whitespace-pre-wrap break-words ${hasMedia ? "px-2 pt-1.5" : ""}`}>{linkify(caption)}</p>}

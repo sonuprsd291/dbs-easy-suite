@@ -22,17 +22,20 @@ export async function POST(req: NextRequest) {
   let conversationId: string | undefined;
   let text = "";
   let file: File | null = null;
+  let replyToWaId: string | null = null;
   let template: { name: string; language: string; params: string[] } | null = null;
   if ((req.headers.get("content-type") ?? "").includes("multipart/form-data")) {
     const form = await req.formData().catch(() => null);
     conversationId = form?.get("conversationId")?.toString();
     text = form?.get("caption")?.toString() ?? "";
+    replyToWaId = form?.get("replyToWaId")?.toString() || null;
     const f = form?.get("file");
     file = f && typeof f !== "string" ? f : null;
   } else {
     const body = await req.json().catch(() => ({}));
     conversationId = body.conversationId;
     text = typeof body.text === "string" ? body.text : "";
+    replyToWaId = typeof body.replyToWaId === "string" && body.replyToWaId ? body.replyToWaId : null;
     const t = body.template;
     if (t && typeof t.name === "string" && /^[a-z0-9_]{1,120}$/.test(t.name)) {
       template = {
@@ -67,6 +70,7 @@ export async function POST(req: NextRequest) {
       const payload: Record<string, unknown> = {
         messaging_product: "whatsapp", recipient_type: "individual", to: conv.phone,
       };
+      if (replyToWaId && !template) payload.context = { message_id: replyToWaId };
       if (template) {
         payload.type = "template";
         payload.template = {
@@ -111,7 +115,7 @@ export async function POST(req: NextRequest) {
 
   const msg = db.message.create({
     conversationId, waMessageId, direction: "outbound",
-    type: kind, body: text.trim() || null, status,
+    type: kind, body: text.trim() || null, status, replyToWaId: template ? null : replyToWaId,
     ...(buf ? { mediaMime: mime, mediaName: fileName, mediaSize: buf.length, mediaState: "ready" as const } : {}),
   });
   if (buf) {

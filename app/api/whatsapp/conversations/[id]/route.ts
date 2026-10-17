@@ -11,7 +11,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const limit = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(limitParam, 1000) : undefined;
   const conv = db.conversation.findById(id, limit);
   if (!conv || !canSeeLead(auth.user, conv.lead)) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  db.conversation.markRead(id);
+  // Polling passes peek=1 so a chat marked unread stays unread until it is opened again
+  if (new URL(req.url).searchParams.get("peek") !== "1") db.conversation.markRead(id);
   return NextResponse.json(conv);
 }
 
@@ -27,6 +28,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (!visibleLead(auth.user, String(body.leadId))) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
     db.conversation.linkLead(id, body.leadId);
   }
+  if (typeof body.unread === "boolean") db.conversation.setUnread(id, body.unread);
   const conv = db.conversation.findById(id);
   return NextResponse.json(conv);
 }

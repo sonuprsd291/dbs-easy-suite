@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
-import { Search, Phone, MessageSquare, ArrowLeft, ExternalLink, PanelRight } from "lucide-react";
+import { Search, Phone, MessageSquare, ArrowLeft, ExternalLink, EyeOff, MailOpen, PanelRight } from "lucide-react";
 import { ConversationListSkeleton } from "@/components/ui/skeletons";
 import { Sidebar } from "@/components/layout/sidebar";
 import { LinkLeadMenu } from "./link-lead-menu";
@@ -65,6 +65,12 @@ export function InboxView() {
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVisible); };
   }, [fetchConversations]);
 
+  async function setUnread(id: string, unread: boolean) {
+    setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, unread: unread ? Math.max(c.unread, 1) : 0 } : c)));
+    await fetch(`/api/whatsapp/conversations/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ unread }) }).catch(() => {});
+    fetchConversations();
+  }
+
   function openConversation(conv: Conversation) {
     setSelectedId(conv.id);
     setConversations((prev) => prev.map((c) => (c.id === conv.id ? { ...c, unread: 0 } : c)));
@@ -122,7 +128,8 @@ export function InboxView() {
               const name = displayName(conv);
               const active = selectedId === conv.id;
               return (
-                <button key={conv.id} onClick={() => openConversation(conv)}
+                <div key={conv.id} className="group relative">
+                <button onClick={() => openConversation(conv)}
                   className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors border-b border-border/40 ${active ? "bg-accent" : "hover:bg-muted/60"}`}>
                   <Avatar seed={conv.waId} label={name} />
                   <div className="flex-1 min-w-0">
@@ -139,6 +146,12 @@ export function InboxView() {
                     {conv.lead && <span className="text-[11px] text-indigo-600 dark:text-indigo-400 truncate block mt-0.5">● {conv.lead.name}</span>}
                   </div>
                 </button>
+                <button onClick={() => setUnread(conv.id, conv.unread === 0)}
+                  title={conv.unread > 0 ? "Mark as read" : "Mark as unread"} aria-label={conv.unread > 0 ? "Mark as read" : "Mark as unread"}
+                  className="absolute right-3 top-9 h-6 w-6 rounded-full border bg-background text-muted-foreground hover:text-foreground items-center justify-center hidden group-hover:flex focus:flex">
+                  {conv.unread > 0 ? <MailOpen className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                </button>
+                </div>
               );
             })
           )}
@@ -195,6 +208,10 @@ export function InboxView() {
                         await Promise.all([reload(), fetchConversations()]);
                       }} />
                     )}
+                    <button onClick={async () => { await setUnread(conv.id, true); setSelectedId(null); }} title="Mark as unread" aria-label="Mark as unread"
+                      className="h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground">
+                      <EyeOff className="w-4 h-4" />
+                    </button>
                     <button onClick={() => togglePanel(!panelOpen)} title={panelOpen ? "Hide customer details" : "Show customer details"} aria-label="Toggle customer details" aria-pressed={panelOpen}
                       className={`h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-muted ${panelOpen ? "text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950" : "text-muted-foreground hover:text-foreground"}`}>
                       <PanelRight className="w-4 h-4" />

@@ -5,13 +5,14 @@ import Link from "next/link";
 import { ExternalLink, Loader2, Plus, X } from "lucide-react";
 import { useTeam } from "@/components/auth/use-team";
 import { useCurrentUser } from "@/components/auth/use-current-user";
+import { LeadCustomFields } from "@/components/pipeline/lead-custom-fields";
 import { formatPhone } from "./chat-utils";
 import type { ChatConversation } from "./chat-panel";
 
 interface Stage { id: string; name: string; color: string }
 interface FullLead {
   id: string; name: string; company: string | null; phone: string | null; email: string | null;
-  value: number; stageId: string; assignedTo: string | null; tags?: string | null;
+  value: number; stageId: string; assignedTo: string | null; tags?: string | null; custom?: string | null;
 }
 
 const field = "w-full h-8 px-2.5 rounded-md border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500";
@@ -178,6 +179,8 @@ export function ContactPanel({ conv, onChanged, onClose }: { conv: ChatConversat
               <div><label className={label} htmlFor="cp-e">Email</label><input id="cp-e" type="email" className={field} value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value })} onBlur={() => draft.email !== (lead.email ?? "") && patch({ email: draft.email.trim() || null })} /></div>
               <div><label className={label} htmlFor="cp-v">Deal value (₹)</label><input id="cp-v" inputMode="numeric" className={field} value={draft.value} onChange={(e) => setDraft({ ...draft, value: e.target.value.replace(/[^\d]/g, "") })} onBlur={() => Number(draft.value || 0) !== lead.value && patch({ value: Number(draft.value || 0) })} /></div>
             </div>
+
+            <LeadCustomFields lead={lead} onSaved={(u) => { setLead(u as unknown as FullLead); onChanged(); }} />
           </>
         )}
       </div>

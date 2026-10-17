@@ -118,6 +118,7 @@ async function handleInbound(msg: WAMessage, contact?: WAContact) {
   const saved = db.message.create({
     conversationId: conv.id, waMessageId: msg.id, direction: "inbound", type, body: text,
     mediaId, mediaMime, mediaName, mediaState: mediaId ? "pending" : null, status: "delivered",
+    replyToWaId: msg.context?.id ?? null,
   });
 
   // The person becomes a lead (or is matched to the lead they already are)
@@ -144,6 +145,7 @@ interface WAMessage {
   from: string;
   type: string;
   timestamp: string;
+  context?: { id?: string };
   text?: { body: string };
   image?: WAMedia;
   video?: WAMedia;
