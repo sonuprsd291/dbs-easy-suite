@@ -368,13 +368,26 @@ export function ChatPanel({
 }
 
 function MediaView({ msg, onOpenImage, onLoad }: { msg: InboxMessage; onOpenImage: (url: string) => void; onLoad: () => void }) {
+  const [retrying, setRetrying] = useState(false);
   const url = `/api/whatsapp/media/${msg.id}`;
   const mime = (msg.mediaMime ?? "").toLowerCase();
   if (msg.mediaState === "pending") {
     return <div className="flex items-center gap-2 text-xs text-muted-foreground py-6 px-8"><Loader2 className="w-4 h-4 animate-spin" /> Loading…</div>;
   }
   if (msg.mediaState === "failed") {
-    return <div className="flex items-center gap-2 text-xs text-muted-foreground py-2"><AlertCircle className="w-4 h-4" /> This file couldn&apos;t be loaded</div>;
+    return (
+      <div className="flex items-center gap-2 text-xs text-muted-foreground py-2">
+        <AlertCircle className="w-4 h-4" /> This file couldn&apos;t be loaded
+        {msg.direction === "inbound" && (
+          <button type="button" disabled={retrying} className="underline underline-offset-2 hover:text-foreground disabled:opacity-60"
+            onClick={async () => {
+              setRetrying(true);
+              try { await fetch(`/api/whatsapp/media/${msg.id}?retry=1`); } catch { /* the poll shows the result */ }
+              setRetrying(false); onLoad();
+            }}>{retrying ? "Retrying…" : "Retry"}</button>
+        )}
+      </div>
+    );
   }
   if (msg.type === "image" || msg.type === "sticker") {
     return (
