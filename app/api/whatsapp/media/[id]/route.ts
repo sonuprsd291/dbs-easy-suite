@@ -26,7 +26,18 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   const mime = (db.message.findById(id)?.mediaMime ?? "application/octet-stream").split(";")[0].trim();
   const size = fs.statSync(file).size;
   const inline = INLINE.test(mime);
-  const name = msg.mediaName ?? `${msg.type}-${id.slice(0, 6)}`;
+  const EXT: Record<string, string> = {
+    "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp", "application/pdf": "pdf",
+    "video/mp4": "mp4", "video/3gpp": "3gp", "video/webm": "webm", "audio/ogg": "ogg", "audio/mpeg": "mp3", "audio/aac": "aac",
+    "audio/mp4": "m4a", "audio/amr": "amr", "audio/webm": "webm", "text/plain": "txt", "text/csv": "csv", "application/zip": "zip",
+    "application/msword": "doc", "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+    "application/vnd.ms-excel": "xls", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+    "application/vnd.ms-powerpoint": "ppt", "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
+  };
+  // Photos and voice notes arrive without a name: build one with the right extension so the OS knows what it is
+  let name = msg.mediaName ?? `${msg.type}-${id.slice(0, 6)}`;
+  const ext = EXT[mime];
+  if (ext && !/\.[A-Za-z0-9]{1,5}$/.test(name)) name = `${name}.${ext}`;
   const headers: Record<string, string> = {
     "Content-Type": inline ? mime : "application/octet-stream",
     "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(name)}`,
