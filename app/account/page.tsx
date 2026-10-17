@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Sidebar } from "@/components/layout/sidebar";
 import { useCurrentUser } from "@/components/auth/use-current-user";
+import { PushCard } from "@/components/settings/push-card";
 
 const input = "w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500";
 
@@ -203,6 +204,7 @@ export default function AccountPage() {
           <p className="text-muted-foreground text-sm mb-8">
             {user ? `${user.name} · ${user.email} · ${user.role === "admin" ? "Admin" : "User"}` : "…"}
           </p>
+          <PushCard />
           <EmailAlerts isAdmin={isAdmin} />
           <CalendarFeed />
           <TwoStep />

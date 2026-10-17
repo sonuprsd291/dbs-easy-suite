@@ -20,25 +20,38 @@ export async function notify(to: string[] | "all", n: NotifyInput, exceptUserId?
     if (ids.length === 0) return;
     for (const id of ids) db.notification.add(id, n);
 
-    ensurePushKeys();
-    const cfg = getPushConfig();
-    if (!cfg.publicKey || !cfg.privateKey) return;
-    webpush.setVapidDetails(cfg.email || "mailto:admin@example.com", cfg.publicKey, cfg.privateKey);
-    const payload = JSON.stringify({ title: n.title, body: n.body ?? "", url: n.url ?? "/" });
-    await Promise.allSettled(
-      db.pushSubscription.findForUsers(ids).map(async (sub) => {
-        try {
-          await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload);
-        } catch (err) {
-          const status = (err as { statusCode?: number })?.statusCode;
-          if (status === 410 || status === 404) db.pushSubscription.delete(sub.endpoint);
-          else console.warn("[push] send failed:", err);
-        }
-      })
-    );
+    await pushToUsers(ids, { title: n.title, body: n.body ?? "", url: n.url ?? "/", kind: n.kind });
   } catch (err) {
     console.warn("[notify] failed:", err instanceof Error ? err.message : err);
   }
+}
+
+export type PushResult = { device: string; ok: boolean; status?: number; error?: string };
+
+/** Sends a push to every device of these people and says what happened on each. Dead devices are cleaned up. */
+export async function pushToUsers(userIds: string[], msg: { title: string; body: string; url: string; kind: string }): Promise<PushResult[]> {
+  ensurePushKeys();
+  const cfg = getPushConfig();
+  if (!cfg.publicKey || !cfg.privateKey) return [];
+  // the contact must be a mailto: or https: URL, or sending throws before anything leaves the server
+  const raw = (cfg.email || "").trim();
+  const subject = /^(mailto:|https?:\/\/)/i.test(raw) ? raw : raw.includes("@") ? `mailto:${raw}` : "mailto:admin@example.com";
+  webpush.setVapidDetails(subject, cfg.publicKey, cfg.privateKey);
+  const payload = JSON.stringify(msg);
+  return Promise.all(
+    db.pushSubscription.findForUsers(userIds).map(async (sub): Promise<PushResult> => {
+      const device = (() => { try { return new URL(sub.endpoint).hostname; } catch { return "device"; } })();
+      try {
+        await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, { TTL: 3600, urgency: "high" });
+        return { device, ok: true };
+      } catch (err) {
+        const status = (err as { statusCode?: number })?.statusCode;
+        if (status === 410 || status === 404) db.pushSubscription.delete(sub.endpoint);
+        else console.warn("[push] send failed:", status, err instanceof Error ? err.message : err);
+        return { device, ok: false, status, error: (err as { body?: string })?.body?.slice(0, 160) || (err instanceof Error ? err.message : "failed") };
+      }
+    })
+  );
 }
 
 /** Tells each assignee about open tasks that have come due. Called every minute by instrumentation.ts. */

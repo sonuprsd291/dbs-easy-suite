@@ -5,12 +5,14 @@ import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
 import { CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { useSidebarCollapsed } from "./use-sidebar-collapsed";
+import { enablePush, getPushState } from "@/lib/push-client";
+import { celebrate } from "@/lib/celebrate";
 
 const NAV = [
   { icon: CalendarCheck, label: "Today", href: "/today", admin: false },
@@ -22,13 +24,6 @@ const NAV = [
   { icon: Users, label: "Team", href: "/users", admin: true },
   { icon: Settings, label: "Settings", href: "/settings", admin: true },
 ];
-
-function urlBase64ToUint8Array(base64String: string): Uint8Array {
-  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
-  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
-  const rawData = atob(base64);
-  return Uint8Array.from([...rawData].map((c) => c.charCodeAt(0)));
-}
 
 export function Sidebar() {
   const pathname = usePathname();
@@ -47,32 +42,17 @@ export function Sidebar() {
   const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
   const activeIdx = pendingIdx >= 0 ? pendingIdx : navItems.findIndex((n) => isOn(n.href));
 
-  useEffect(() => {
-    if (!("Notification" in window)) { setNotifState("unsupported"); return; }
-    setNotifState(Notification.permission as "default" | "granted" | "denied");
+  // "on" means this device really has a push subscription, not just that the browser permission was granted
+  const refreshPush = useCallback(async () => {
+    const { state } = await getPushState();
+    setNotifState(state === "on" ? "granted" : state === "off" ? "default" : state);
   }, []);
+  useEffect(() => { refreshPush(); }, [refreshPush]);
 
   async function enableNotifications() {
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
-    const perm = await Notification.requestPermission();
-    setNotifState(perm as "default" | "granted" | "denied");
-    if (perm !== "granted") return;
-    try {
-      const reg = await navigator.serviceWorker.ready;
-      const vapidKey = vapidPublicKey;
-      if (!vapidKey) return;
-      const sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(vapidKey).buffer as ArrayBuffer,
-      });
-      await fetch("/api/push/subscribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(sub.toJSON()),
-      });
-    } catch (err) {
-      console.warn("[push] subscribe failed:", err);
-    }
+    const r = await enablePush(vapidPublicKey ?? "");
+    await refreshPush();
+    celebrate(r.ok ? "Notifications are on for this device" : r.error, false);
   }
 
   return (
