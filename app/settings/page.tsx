@@ -10,6 +10,7 @@ import { ConversionTools } from "@/components/settings/conversion-tools";
 import { WebsiteTracking } from "@/components/settings/website-tracking";
 import { UpdateCard } from "@/components/settings/updates";
 import { SetupChecklist, SetupGuide } from "@/components/settings/setup-guide";
+import { GoalsCard } from "@/components/settings/goals-card";
 import { LeadAssignment } from "@/components/settings/lead-assignment";
 import { CustomFieldsManager } from "@/components/settings/custom-fields";
 import { WhatsAppTemplatesCard } from "@/components/settings/wa-templates";
@@ -26,13 +27,14 @@ interface FieldDef {
   hint?: string;
 }
 
-type TabId = "account" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking";
+type TabId = "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking";
 
 const GROUPS: { id: string; label: string; blurb: string; items: { id: TabId; label: string }[] }[] = [
   { id: "account", label: "Account", blurb: "Your install, security and team", items: [{ id: "account", label: "Workspace" }] },
   { id: "business", label: "Business", blurb: "How your CRM looks and works", items: [
     { id: "general", label: "Branding & fields" },
     { id: "assignment", label: "Lead assignment" },
+    { id: "goals", label: "Goals & rewards" },
   ] },
   { id: "integrations", label: "Integrations", blurb: "Ads, WhatsApp, email and your website", items: [
     { id: "meta", label: "Meta Ads" },
@@ -302,6 +304,7 @@ export default function SettingsPage() {
         {tab === "general" && <SetupChecklist values={values} onGo={(t) => pickTab(t as TabId)} />}
         {tab === "general" && <CustomFieldsManager />}
         {tab === "account" && <AccountPane />}
+        {tab === "goals" && <GoalsCard />}
         {tab === "meta" && <MetaSyncCard />}
         {tab === "whatsapp" && <WhatsAppTemplatesCard />}
         {tab === "data" && (<><BackupCard /><ImportExportCard /><TemplatesCard /><DemoCard /><AuditCard /></>)}

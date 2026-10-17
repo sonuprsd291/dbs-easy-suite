@@ -1,3 +1,4 @@
+import { announceWin } from "@/lib/game";
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { audit } from "@/lib/audit";
@@ -66,6 +67,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const to = db.stage.findById(lead.stageId)?.name ?? lead.stageId;
     db.leadNote.add(id, auth.user.id, `Moved from ${from} to ${to}`, "system");
     fireStageConversions(lead).catch((e) => console.warn("[conversions]", e));
+    // Streaks, points and the team shout-out when a deal closes
+    db.activity.add(auth.user.id, "stage", id);
+    if (db.stage.findById(lead.stageId)?.type === "won" && db.stage.findById(before.stageId)?.type !== "won") {
+      db.activity.add(lead.assignedTo ?? auth.user.id, "win", id, lead.value ?? 0);
+      const winner = db.user.findById(lead.assignedTo ?? auth.user.id);
+      if (winner) announceWin({ id: auth.user.id, name: winner.name }, { id, name: lead.name, value: lead.value }).catch(() => {});
+    }
   }
   return NextResponse.json(db.lead.findById(id) ?? lead);
 }

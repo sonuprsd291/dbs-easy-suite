@@ -33,7 +33,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Could not send the email" }, { status: 502 });
   }
-  db.lead.markResponded(id);
+  db.lead.markResponded(id, auth.user.id);
   db.leadNote.add(id, auth.user.id, `Emailed ${lead.email} — “${subj}”\n\n${text.slice(0, 1000)}`, "comment");
   return NextResponse.json({ ok: true }, { status: 201 });
 }

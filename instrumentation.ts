@@ -6,6 +6,11 @@ export async function register() {
   setTimeout(tick, 15_000);
   setInterval(tick, 60_000).unref();
 
+  // Morning and evening summaries (once per person per day, in the team timezone)
+  const digest = () => import("@/lib/game").then((m) => m.sendDigests()).catch((e) => console.warn("[digest] failed:", e));
+  setTimeout(digest, 45_000);
+  setInterval(digest, 60_000).unref();
+
   // Automations: look for new events (new leads, stage moves, idle leads, overdue tasks) every 30 seconds
   const { runAutomations } = await import("@/lib/automations");
   const auto = () => runAutomations().catch((e) => console.warn("[automations] run failed:", e));

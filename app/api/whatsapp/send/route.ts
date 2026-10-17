@@ -122,6 +122,6 @@ export async function POST(req: NextRequest) {
     fs.mkdirSync(path.dirname(waMediaPath(msg.id)), { recursive: true });
     fs.writeFileSync(waMediaPath(msg.id), buf);
   }
-  if (!error && conv.leadId) db.lead.markResponded(conv.leadId);
+  if (!error && conv.leadId) db.lead.markResponded(conv.leadId, auth.user.id);
   return NextResponse.json({ ...msg, error }, { status: error ? 502 : 201 });
 }

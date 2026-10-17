@@ -21,6 +21,6 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const r = await sendWhatsAppText(lead.phone, `[Template ${name}] ${values.join(" | ")}`, { name, language, params: values });
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: 502 });
   db.leadNote.add(lead.id, auth.user.id, `WhatsApp template “${name}” sent`, "system");
-  db.lead.markResponded(lead.id);
+  db.lead.markResponded(lead.id, auth.user.id);
   return NextResponse.json({ ok: true });
 }

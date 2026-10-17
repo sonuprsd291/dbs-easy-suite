@@ -231,6 +231,16 @@ CREATE TABLE IF NOT EXISTS Contact (
   createdAt TEXT NOT NULL,
   updatedAt TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS Activity (
+  id TEXT PRIMARY KEY,
+  userId TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  leadId TEXT,
+  value REAL,
+  createdAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_activity_user ON Activity(userId, createdAt);
+CREATE INDEX IF NOT EXISTS idx_activity_time ON Activity(createdAt);
 CREATE TABLE IF NOT EXISTS Company (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -614,6 +624,22 @@ export const contact = {
   },
 };
 
+export const activity = {
+  /** Something a person did that counts towards streaks and the leaderboard: reply | fast | task | win | stage */
+  add(userId: string, kind: "reply" | "fast" | "task" | "win" | "stage", leadId?: string | null, value?: number | null) {
+    try {
+      getDb().prepare("INSERT INTO Activity (id, userId, kind, leadId, value, createdAt) VALUES (?,?,?,?,?,?)")
+        .run(createId(), userId, kind, leadId ?? null, value ?? null, new Date().toISOString());
+    } catch (e) { console.warn("[activity]", e); }
+  },
+  since(iso: string): { userId: string; kind: string; leadId: string | null; value: number | null; createdAt: string }[] {
+    return getDb().prepare("SELECT userId, kind, leadId, value, createdAt FROM Activity WHERE createdAt >= ? ORDER BY createdAt ASC").all(iso) as never;
+  },
+  forUser(userId: string): { kind: string; value: number | null; createdAt: string }[] {
+    return getDb().prepare("SELECT kind, value, createdAt FROM Activity WHERE userId = ? ORDER BY createdAt ASC").all(userId) as never;
+  },
+};
+
 export const company = {
   /** Companies on contacts this user can see (admins: all), with contact counts. */
   list(user: { id: string; role: string }, q = "") {
@@ -759,9 +785,15 @@ export const lead = {
   },
   markFollowUpReminded(id: string) { getDb().prepare("UPDATE Lead SET followUpRemindedAt = ? WHERE id = ?").run(new Date().toISOString(), id); },
 
-  /** First human reply to a lead; used for response-time reports. */
-  markResponded(id: string) {
-    getDb().prepare("UPDATE Lead SET firstResponseAt = ? WHERE id = ? AND firstResponseAt IS NULL").run(new Date().toISOString(), id);
+  /** First human reply to a lead; used for response-time reports. With `userId`, the reply also counts towards streaks and points. */
+  markResponded(id: string, userId?: string | null) {
+    const d = getDb();
+    const now = new Date().toISOString();
+    const first = d.prepare("UPDATE Lead SET firstResponseAt = ? WHERE id = ? AND firstResponseAt IS NULL").run(now, id).changes > 0;
+    if (!userId) return;
+    const l = d.prepare("SELECT createdAt FROM Lead WHERE id = ?").get(id) as { createdAt: string } | undefined;
+    activity.add(userId, "reply", id);
+    if (first && l && Date.parse(now) - Date.parse(l.createdAt) <= 5 * 60000) activity.add(userId, "fast", id);
   },
 
   /** Leads sharing this phone (last 10 digits) or email. */
@@ -1547,5 +1579,5 @@ export function query<T = Record<string, unknown>>(sql: string, ...params: unkno
 
 export { getDb, DB_PATH };
 
-export const db = { auditLog, template, query, metaLead, automation, notification, leadNote, leadAttachment, task, stage, lead, contact, company, conversation, message, pushSubscription, settings, user, conversionEvent, customField };
+export const db = { auditLog, template, query, metaLead, automation, notification, leadNote, leadAttachment, task, stage, lead, contact, company, activity, conversation, message, pushSubscription, settings, user, conversionEvent, customField };
 export default db;

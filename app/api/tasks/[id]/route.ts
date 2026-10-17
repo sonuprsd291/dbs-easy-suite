@@ -30,6 +30,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   if (typeof body.done === "boolean") patch.done = body.done;
   const before = db.task.findById(id);
   const updated = db.task.update(id, patch);
+  if (patch.done === true && before && !before.done) db.activity.add(auth.user.id, "task", before.leadId);
   if (updated && patch.assigneeId && patch.assigneeId !== before?.assigneeId) {
     notify([patch.assigneeId], { kind: "task", title: "Task assigned to you", body: `${updated.title}${updated.leadName ? ` · ${updated.leadName}` : ""}`, url: updated.leadId ? `/leads/${updated.leadId}` : "/tasks" }, auth.user.id);
   }

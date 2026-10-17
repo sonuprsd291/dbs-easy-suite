@@ -6,6 +6,7 @@ import { CalendarClock, CheckSquare, MessageCircle, Sparkles, UserX } from "luci
 import { Sidebar } from "@/components/layout/sidebar";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { timeAgo } from "./time";
+import { GamePanel } from "@/components/game/game-panel";
 import { formatDue } from "@/components/ui/datetime-field";
 
 type L = { id: string; name: string; phone: string | null; company: string | null; stage: string; nextFollowUpAt: string | null; createdAt: string };
@@ -50,6 +51,7 @@ export function TodayView() {
             <h1 className="text-xl font-semibold">{greeting}{user ? `, ${user.name.split(" ")[0]}` : ""} 👋</h1>
             <p className="text-sm text-muted-foreground">{dateLabel ? `${dateLabel} · ` : ""}what needs you right now · press <kbd className="rounded border px-1 text-[11px]">?</kbd> for shortcuts</p>
           </header>
+          <GamePanel isAdmin={isAdmin} />
           {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
           {!data && !error && <div className="grid gap-4 md:grid-cols-2">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-40 rounded-xl" />)}</div>}
           {data && !data.followUps.length && !data.tasks.length && !data.unread.length && !data.untouched.length && (
