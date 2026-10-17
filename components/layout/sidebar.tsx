@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -14,12 +14,13 @@ import { useSidebarCollapsed } from "./use-sidebar-collapsed";
 import { enablePush, getPushState } from "@/lib/push-client";
 import { celebrate } from "@/lib/celebrate";
 
-const NAV = [
+const NAV: { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean }[] = [
   { icon: CalendarCheck, label: "Today", href: "/today", admin: false },
   { icon: LayoutDashboard, label: "Dashboard", href: "/dashboard", admin: false },
   { icon: Kanban, label: "Pipeline", href: "/pipeline", admin: false },
   { icon: ListChecks, label: "Tasks", href: "/tasks", admin: false },
   { icon: MessageSquare, label: "WhatsApp", href: "/inbox", admin: false },
+  { icon: BookUser, label: "Contacts", href: "/contacts", admin: false, more: true },
   { icon: Zap, label: "Automations", href: "/automations", admin: true },
   { icon: Users, label: "Team", href: "/users", admin: true },
   { icon: Settings, label: "Settings", href: "/settings", admin: true },
@@ -222,9 +223,9 @@ function MobileNav({
     if (href) setPending(href);
   }
 
-  const tabs = NAV.filter((n) => !n.admin && (n.href !== "/inbox" || whatsappEnabled));
+  const tabs = NAV.filter((n) => !n.admin && !n.more && (n.href !== "/inbox" || whatsappEnabled));
   const isActive = (href: string) => pathname.startsWith(href) || (href === "/pipeline" && pathname.startsWith("/leads"));
-  const moreActive = NAV.filter((n) => n.admin).some((n) => pathname.startsWith(n.href)) || pathname.startsWith("/account");
+  const moreActive = NAV.filter((n) => n.admin || n.more).some((n) => pathname.startsWith(n.href)) || pathname.startsWith("/account");
 
   // The highlight follows the finger straight away; it doesn't wait for the page to load
   const pendingIdx = pending ? tabs.findIndex((t) => t.href === pending) : -1;
@@ -253,7 +254,7 @@ function MobileNav({
               <BellButton unread={notifs.unread} onClick={() => { closeSheet(); setBellOpen(true); }} className="p-2" />
               <button onClick={closeSheet} className="p-2 rounded-full hover:bg-muted" aria-label="Close"><X className="w-4 h-4" /></button>
             </div>
-            {NAV.filter((n) => n.admin && isAdmin).map(({ icon: Icon, label, href }) => (
+            {NAV.filter((n) => (n.admin && isAdmin) || n.more).map(({ icon: Icon, label, href }) => (
               <Link key={href} href={href} onClick={() => tap()} className="flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent active:bg-accent">
                 <Icon className="w-4 h-4" /> {label}
               </Link>

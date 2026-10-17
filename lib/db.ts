@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import path from "path";
 import fs from "fs";
 import { createId } from "@paralleldrive/cuid2";
+import { cleanTags } from "./tags";
 
 const DB_PATH = process.env.DB_PATH || path.join(process.cwd(), "prisma", "dev.db");
 /** Uploaded lead files live beside the database (in Docker: the /data volume). */
@@ -215,8 +216,28 @@ const DEFAULT_STAGES = [
   ["lost", "Lost", "#ef4444", 5, "lost"],
 ] as const;
 
+const CONTACT_SCHEMA = `
+CREATE TABLE IF NOT EXISTS Contact (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  phone TEXT,
+  phoneKey TEXT,
+  email TEXT,
+  emailKey TEXT,
+  company TEXT,
+  labels TEXT,
+  notes TEXT,
+  createdBy TEXT,
+  createdAt TEXT NOT NULL,
+  updatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_contact_phone ON Contact(phoneKey);
+CREATE INDEX IF NOT EXISTS idx_contact_email ON Contact(emailKey);
+`;
+
 function migrate(d: Database.Database) {
   d.exec(SCHEMA);
+  d.exec(CONTACT_SCHEMA);
   // Columns added after the first release
   const cols = (t: string) =>
     (d.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
@@ -234,6 +255,8 @@ function migrate(d: Database.Database) {
     d.exec("ALTER TABLE Notification ADD COLUMN count INTEGER NOT NULL DEFAULT 1");
   }
   if (!leadCols.includes("tags")) d.exec("ALTER TABLE Lead ADD COLUMN tags TEXT");
+  if (!leadCols.includes("contactId")) d.exec("ALTER TABLE Lead ADD COLUMN contactId TEXT");
+  d.exec("CREATE INDEX IF NOT EXISTS idx_lead_contact ON Lead(contactId)");
   if (!leadCols.includes("isDemo")) d.exec("ALTER TABLE Lead ADD COLUMN isDemo INTEGER NOT NULL DEFAULT 0");
   const userCols = cols("User");
   if (!userCols.includes("totpSecret")) d.exec("ALTER TABLE User ADD COLUMN totpSecret TEXT");
@@ -260,6 +283,14 @@ function migrate(d: Database.Database) {
     const ins = d.prepare("INSERT OR IGNORE INTO Stage (id, name, color, position, type) VALUES (?, ?, ?, ?, ?)");
     for (const s of DEFAULT_STAGES) ins.run(...s);
     d.prepare("INSERT OR REPLACE INTO Settings (key, value) VALUES ('pipeline.seeded', '1')").run();
+  }
+  // One-time: give every existing lead a contact
+  if (!d.prepare("SELECT value FROM Settings WHERE key = 'contacts.backfilled'").get()) {
+    d.transaction(() => {
+      const rows = d.prepare("SELECT * FROM Lead ORDER BY createdAt ASC").all() as FullLead[];
+      for (const l of rows) { try { ensureContact(d, l); } catch (e) { console.warn("[contacts] backfill", e); } }
+      d.prepare("INSERT OR REPLACE INTO Settings (key, value) VALUES ('contacts.backfilled', '1')").run();
+    })();
   }
 }
 
@@ -314,6 +345,8 @@ export interface Lead {
   tags?: string | null;
   /** First time someone replied (WhatsApp/email/note) — drives response-time reports */
   firstResponseAt?: string | null;
+  /** The master Contact this lead belongs to */
+  contactId?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -421,6 +454,131 @@ export const stage = {
   },
 };
 
+// --------------- Contact ---------------
+
+export interface Contact {
+  id: string; name: string; phone: string | null; phoneKey: string | null; email: string | null; emailKey: string | null;
+  company: string | null; labels: string | null; notes: string | null; createdBy: string | null; createdAt: string; updatedAt: string;
+}
+export type ContactRow = Contact & { leadCount: number };
+
+export const DEFAULT_CONTACT_LABELS = ["Customer", "Prospect", "Lead", "Partner", "Vendor"];
+
+const phoneKeyOf = (p: string | null | undefined) => { const t = (p ?? "").replace(/\D/g, "").slice(-10); return t.length >= 7 ? t : null; };
+const emailKeyOf = (e: string | null | undefined) => { const t = (e ?? "").trim().toLowerCase(); return t.includes("@") ? t : null; };
+const labelsOf = (raw: string | null | undefined): string[] => { try { return raw ? cleanTags(JSON.parse(raw)) : []; } catch { return []; } };
+const hasLabel = (ls: string[], l: string) => ls.some((x) => x.toLowerCase() === l.toLowerCase());
+
+function findContactMatch(d: Database.Database, phone?: string | null, email?: string | null): Contact | null {
+  const pk = phoneKeyOf(phone), ek = emailKeyOf(email);
+  if (pk) { const r = d.prepare("SELECT * FROM Contact WHERE phoneKey = ? ORDER BY createdAt ASC").get(pk) as Contact | undefined; if (r) return r; }
+  if (ek) { const r = d.prepare("SELECT * FROM Contact WHERE emailKey = ? ORDER BY createdAt ASC").get(ek) as Contact | undefined; if (r) return r; }
+  return null;
+}
+
+/** Link a lead to its contact (creating one if needed), fill blanks, and keep Lead → Prospect → Customer labels in step with the pipeline. */
+function ensureContact(d: Database.Database, l: FullLead): string {
+  const now = new Date().toISOString();
+  const stageType = (d.prepare("SELECT type FROM Stage WHERE id = ?").get(l.stageId) as { type: string } | undefined)?.type ?? "open";
+  let c = l.contactId ? (d.prepare("SELECT * FROM Contact WHERE id = ?").get(l.contactId) as Contact | undefined) ?? null : null;
+  if (!c) c = findContactMatch(d, l.phone, l.email);
+  if (!c) {
+    const id = createId();
+    d.prepare("INSERT INTO Contact (id, name, phone, phoneKey, email, emailKey, company, labels, createdBy, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+      .run(id, l.name, l.phone, phoneKeyOf(l.phone), l.email, emailKeyOf(l.email), l.company, JSON.stringify(["Lead"]), l.assignedTo ?? null, l.createdAt ?? now, now);
+    c = d.prepare("SELECT * FROM Contact WHERE id = ?").get(id) as Contact;
+  }
+  let labels = labelsOf(c.labels);
+  if (!labels.length) labels = ["Lead"];
+  if (stageType === "won") {
+    labels = labels.filter((x) => !["lead", "prospect"].includes(x.toLowerCase()));
+    if (!hasLabel(labels, "Customer")) labels.push("Customer");
+  } else if (stageType === "qualified" && !hasLabel(labels, "Customer") && !hasLabel(labels, "Prospect")) {
+    labels = labels.filter((x) => x.toLowerCase() !== "lead");
+    labels.push("Prospect");
+  }
+  const fill = (cur: string | null, v: string | null | undefined) => (cur && cur.trim() ? cur : v || cur);
+  const phone = fill(c.phone, l.phone), email = fill(c.email, l.email), company = fill(c.company, l.company);
+  d.prepare("UPDATE Contact SET phone=?, phoneKey=?, email=?, emailKey=?, company=?, labels=?, updatedAt=? WHERE id=?")
+    .run(phone, phoneKeyOf(phone), email, emailKeyOf(email), company, JSON.stringify(cleanTags(labels)), now, c.id);
+  if (l.contactId !== c.id) d.prepare("UPDATE Lead SET contactId = ? WHERE id = ?").run(c.id, l.id);
+  return c.id;
+}
+
+export const contact = {
+  /** Contacts a user may see: admins all; members those on their own leads or that they added. */
+  list(user: { id: string; role: string }, opts: { label?: string; q?: string; limit?: number; offset?: number } = {}) {
+    const d = getDb();
+    const admin = user.role === "admin";
+    const rows = d.prepare(
+      `SELECT c.*, (SELECT COUNT(*) FROM Lead l WHERE l.contactId = c.id) AS leadCount FROM Contact c
+       WHERE (? = 1 OR c.createdBy = ? OR c.id IN (SELECT contactId FROM Lead WHERE assignedTo = ? AND contactId IS NOT NULL))
+       ORDER BY c.updatedAt DESC`).all(admin ? 1 : 0, user.id, user.id) as ContactRow[];
+    const counts: Record<string, number> = {};
+    for (const r of rows) for (const l of labelsOf(r.labels)) counts[l] = (counts[l] ?? 0) + 1;
+    const q = (opts.q ?? "").trim().toLowerCase();
+    const qDigits = q.replace(/\D/g, "");
+    let out = rows;
+    if (opts.label) out = out.filter((r) => hasLabel(labelsOf(r.labels), opts.label!));
+    if (q) out = out.filter((r) => [r.name, r.email, r.company, r.phone].some((v) => (v ?? "").toLowerCase().includes(q)) || (qDigits.length >= 3 && (r.phoneKey ?? "").includes(qDigits)));
+    const total = out.length;
+    const offset = Math.max(0, opts.offset ?? 0), limit = Math.min(Math.max(opts.limit ?? 100, 1), 500);
+    return { contacts: out.slice(offset, offset + limit), total, all: rows.length, counts };
+  },
+
+  findById(id: string): ContactRow | null {
+    return (getDb().prepare("SELECT c.*, (SELECT COUNT(*) FROM Lead l WHERE l.contactId = c.id) AS leadCount FROM Contact c WHERE c.id = ?").get(id) as ContactRow) ?? null;
+  },
+
+  findMatch(phone?: string | null, email?: string | null): Contact | null { return findContactMatch(getDb(), phone, email); },
+
+  /** Add a contact by hand. If the phone/email already belongs to someone, that contact is returned instead. */
+  create(data: { name: string; phone?: string | null; email?: string | null; company?: string | null; notes?: string | null; labels?: string[]; createdBy?: string | null }): { contact: Contact; existing: boolean } {
+    const d = getDb();
+    const match = findContactMatch(d, data.phone, data.email);
+    if (match) return { contact: match, existing: true };
+    const id = createId(), now = new Date().toISOString();
+    d.prepare("INSERT INTO Contact (id, name, phone, phoneKey, email, emailKey, company, labels, notes, createdBy, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
+      .run(id, data.name, data.phone || null, phoneKeyOf(data.phone), data.email || null, emailKeyOf(data.email), data.company || null,
+        JSON.stringify(cleanTags(data.labels ?? [])), data.notes || null, data.createdBy ?? null, now, now);
+    return { contact: d.prepare("SELECT * FROM Contact WHERE id = ?").get(id) as Contact, existing: false };
+  },
+
+  update(id: string, data: { name?: string; phone?: string | null; email?: string | null; company?: string | null; notes?: string | null; labels?: string[] }): Contact | null {
+    const d = getDb();
+    const cur = d.prepare("SELECT * FROM Contact WHERE id = ?").get(id) as Contact | undefined;
+    if (!cur) return null;
+    const phone = data.phone !== undefined ? data.phone || null : cur.phone;
+    const email = data.email !== undefined ? data.email || null : cur.email;
+    d.prepare("UPDATE Contact SET name=?, phone=?, phoneKey=?, email=?, emailKey=?, company=?, notes=?, labels=?, updatedAt=? WHERE id=?")
+      .run(data.name ?? cur.name, phone, phoneKeyOf(phone), email, emailKeyOf(email),
+        data.company !== undefined ? data.company || null : cur.company,
+        data.notes !== undefined ? data.notes || null : cur.notes,
+        data.labels ? JSON.stringify(cleanTags(data.labels)) : cur.labels, new Date().toISOString(), id);
+    return d.prepare("SELECT * FROM Contact WHERE id = ?").get(id) as Contact;
+  },
+
+  /** Leads linked to a contact (oldest first). */
+  linkedLeads(contactId: string): FullLead[] {
+    return getDb().prepare("SELECT * FROM Lead WHERE contactId = ? ORDER BY createdAt DESC").all(contactId) as FullLead[];
+  },
+
+  /** Link a lead (by id) to its contact, creating the contact if needed. */
+  ensureForLead(leadId: string): string | null {
+    const d = getDb();
+    const l = d.prepare("SELECT * FROM Lead WHERE id = ?").get(leadId) as FullLead | undefined;
+    return l ? ensureContact(d, l) : null;
+  },
+
+  delete(id: string) {
+    const d = getDb();
+    d.transaction(() => {
+      d.prepare("UPDATE Lead SET contactId = NULL WHERE contactId = ?").run(id);
+      d.prepare("DELETE FROM Contact WHERE id = ?").run(id);
+    })();
+  },
+};
+
 // --------------- Lead ---------------
 
 export const lead = {
@@ -466,6 +624,8 @@ export const lead = {
     }
     const cols = Object.keys(row);
     db.prepare(`INSERT INTO Lead (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(...cols.map((c) => row[c]));
+    const created = db.prepare("SELECT * FROM Lead WHERE id = ?").get(id) as FullLead;
+    try { ensureContact(db, created); } catch (e) { console.warn("[contacts] link failed", e); }
     return db.prepare("SELECT * FROM Lead WHERE id = ?").get(id) as FullLead;
   },
 
@@ -488,6 +648,10 @@ export const lead = {
     db.prepare(
       `UPDATE Lead SET ${fields.join(", ")}${stageMoved ? ", stageChangedAt = ?" : ""}, updatedAt = ? WHERE id = ?`
     ).run(...values, ...(stageMoved ? [now] : []), now, id);
+    const updated = db.prepare("SELECT * FROM Lead WHERE id = ?").get(id) as FullLead;
+    if (stageMoved || ["name", "phone", "email", "company"].some((k) => k in data)) {
+      try { ensureContact(db, updated); } catch (e) { console.warn("[contacts] link failed", e); }
+    }
     return db.prepare("SELECT * FROM Lead WHERE id = ?").get(id) as FullLead;
   },
 
@@ -1304,5 +1468,5 @@ export function query<T = Record<string, unknown>>(sql: string, ...params: unkno
 
 export { getDb, DB_PATH };
 
-export const db = { auditLog, template, query, metaLead, automation, notification, leadNote, leadAttachment, task, stage, lead, conversation, message, pushSubscription, settings, user, conversionEvent, customField };
+export const db = { auditLog, template, query, metaLead, automation, notification, leadNote, leadAttachment, task, stage, lead, contact, conversation, message, pushSubscription, settings, user, conversionEvent, customField };
 export default db;
