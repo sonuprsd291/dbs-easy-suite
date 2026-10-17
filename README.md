@@ -218,7 +218,7 @@ Google only accepts click conversions up to 90 days after the click, and Meta on
 
 After setting your WhatsApp credentials, configure the webhook in Meta Developer Console:
 
-- **URL:** `https://crm.yourdomain.com/api/wa/webhook`
+- **URL:** `https://crm.yourdomain.com/api/whatsapp/webhook`
 - **Verify Token:** the value you set in Settings → WhatsApp → Verify Token
 - Also set **App Secret** (Meta App → Settings → Basic) in Settings → WhatsApp. The CRM then rejects webhook calls that aren't signed by Meta.
 
