@@ -229,6 +229,7 @@ function migrate(d: Database.Database) {
   for (const c of ["nextFollowUpAt", "lostReason", "firstResponseAt", "followUpRemindedAt"]) {
     if (!leadCols.includes(c)) d.exec(`ALTER TABLE Lead ADD COLUMN ${c} TEXT`);
   }
+  if (!leadCols.includes("tags")) d.exec("ALTER TABLE Lead ADD COLUMN tags TEXT");
   if (!leadCols.includes("isDemo")) d.exec("ALTER TABLE Lead ADD COLUMN isDemo INTEGER NOT NULL DEFAULT 0");
   const userCols = cols("User");
   if (!userCols.includes("totpSecret")) d.exec("ALTER TABLE User ADD COLUMN totpSecret TEXT");
@@ -304,6 +305,8 @@ export interface Lead {
   nextFollowUpAt?: string | null;
   /** Why the lead was lost (set when moved to a Lost stage) */
   lostReason?: string | null;
+  /** Labels, stored as a JSON array of strings */
+  tags?: string | null;
   /** First time someone replied (WhatsApp/email/note) — drives response-time reports */
   firstResponseAt?: string | null;
   createdAt: string;
@@ -461,7 +464,7 @@ export const lead = {
 
   update(
     id: string,
-    data: Partial<Pick<Lead, "name" | "company" | "value" | "phone" | "email" | "stageId" | "assignedTo" | "nextFollowUpAt" | "lostReason" | "firstResponseAt"> & { followUpRemindedAt: string | null }>
+    data: Partial<Pick<Lead, "name" | "company" | "value" | "phone" | "email" | "stageId" | "assignedTo" | "nextFollowUpAt" | "lostReason" | "firstResponseAt" | "tags"> & { followUpRemindedAt: string | null }>
   ): FullLead {
     const db = getDb();
     const now = new Date().toISOString();

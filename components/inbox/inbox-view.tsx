@@ -2,11 +2,12 @@
 
 import { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
-import { Search, Phone, MessageSquare, ArrowLeft, ExternalLink, Loader2 } from "lucide-react";
+import { Search, Phone, MessageSquare, ArrowLeft, ExternalLink, PanelRight } from "lucide-react";
 import { ConversationListSkeleton } from "@/components/ui/skeletons";
 import { Sidebar } from "@/components/layout/sidebar";
 import { LinkLeadMenu } from "./link-lead-menu";
 import { ChatPanel } from "./chat-panel";
+import { ContactPanel } from "./contact-panel";
 import { avatarColor, formatLeft, formatPhone, initial, listTime, replyWindow, type InboxLead } from "./chat-utils";
 
 interface Conversation {
@@ -37,6 +38,17 @@ export function InboxView() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "unread">("all");
+  const [panelOpen, setPanelOpen] = useState(false);
+  useEffect(() => {
+    try {
+      const v = localStorage.getItem("crm.inbox.details");
+      setPanelOpen(v === null ? window.innerWidth >= 1280 : v === "1");
+    } catch { setPanelOpen(window.innerWidth >= 1280); }
+  }, []);
+  function togglePanel(open: boolean) {
+    setPanelOpen(open);
+    try { localStorage.setItem("crm.inbox.details", open ? "1" : "0"); } catch {}
+  }
 
   const fetchConversations = useCallback(async () => {
     try {
@@ -147,6 +159,10 @@ export function InboxView() {
           <ChatPanel
             conversationId={selectedId}
             onActivity={fetchConversations}
+            aside={(conv, reload) => panelOpen ? (
+              <ContactPanel conv={conv} onClose={() => togglePanel(false)}
+                onChanged={async () => { await Promise.all([reload(), fetchConversations()]); }} />
+            ) : null}
             header={(conv, reload) => {
               const win = replyWindow(conv.messages, conv.lastInboundAt);
               return (
@@ -179,6 +195,10 @@ export function InboxView() {
                         await Promise.all([reload(), fetchConversations()]);
                       }} />
                     )}
+                    <button onClick={() => togglePanel(!panelOpen)} title={panelOpen ? "Hide customer details" : "Show customer details"} aria-label="Toggle customer details" aria-pressed={panelOpen}
+                      className={`h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-muted ${panelOpen ? "text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950" : "text-muted-foreground hover:text-foreground"}`}>
+                      <PanelRight className="w-4 h-4" />
+                    </button>
                     <a href={`tel:+${conv.phone.replace(/\D/g, "")}`} title="Call" aria-label="Call"
                       className="h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground">
                       <Phone className="w-4 h-4" />

@@ -4,12 +4,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X } from "lucide-react";
+import { CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
+import { useSidebarCollapsed } from "./use-sidebar-collapsed";
 
 const NAV = [
   { icon: CalendarCheck, label: "Today", href: "/today", admin: false },
@@ -38,6 +39,7 @@ export function Sidebar() {
   const notifs = useNotifications();
   const [bellOpen, setBellOpen] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useSidebarCollapsed();
   useEffect(() => { setPending(null); }, [pathname]);
 
   const navItems = NAV.filter((n) => (!n.admin || isAdmin) && (n.href !== "/inbox" || whatsappEnabled));
@@ -77,12 +79,13 @@ export function Sidebar() {
     <>
     <MobileNav notifs={notifs} pathname={pathname} isAdmin={isAdmin} user={user} brandColor={brandColor} brandName={brandName} whatsappEnabled={whatsappEnabled}
       notifState={notifState} enableNotifications={enableNotifications} />
-    <aside className="hidden md:flex w-56 shrink-0 bg-background border-r flex-col h-full">
-      <div className="p-4 border-b">
-        <div className="flex items-center gap-2">
+    <aside className={`hidden md:flex ${collapsed ? "w-16" : "w-56"} shrink-0 bg-background border-r flex-col h-full transition-[width] duration-200`}>
+      <div className={`border-b ${collapsed ? "p-3" : "p-4"}`}>
+        <div className={`flex items-center gap-2 ${collapsed ? "flex-col" : ""}`}>
           <div
             className="w-7 h-7 rounded-lg flex items-center justify-center overflow-hidden shrink-0"
             style={{ backgroundColor: logoUrl ? "transparent" : brandColor }}
+            title={collapsed ? brandName : undefined}
           >
             {logoUrl ? (
               <img src={logoUrl} alt={brandName} className="w-full h-full object-contain" />
@@ -90,8 +93,12 @@ export function Sidebar() {
               <span className="text-white text-xs font-bold">{brandName[0]?.toUpperCase()}</span>
             )}
           </div>
-          <span className="font-semibold text-sm mr-auto">{brandName}</span>
+          {!collapsed && <span className="font-semibold text-sm mr-auto truncate">{brandName}</span>}
           <BellButton unread={notifs.unread} onClick={() => setBellOpen((o) => !o)} />
+          <button onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground">
+            {collapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+          </button>
         </div>
         {bellOpen && <NotificationPanel {...notifs} onClose={() => setBellOpen(false)} />}
       </div>
@@ -114,42 +121,44 @@ export function Sidebar() {
                 href={href}
                 onClick={() => setPending(href)}
                 aria-current={on ? "page" : undefined}
-                className={`group relative w-full h-9 mb-1 flex items-center gap-3 px-3 rounded-lg text-sm transition-all duration-200 active:scale-[0.98] ${
+                title={collapsed ? label : undefined}
+                aria-label={label}
+                className={`group relative w-full h-9 mb-1 flex items-center ${collapsed ? "justify-center" : "gap-3 px-3"} rounded-lg text-sm transition-all duration-200 active:scale-[0.98] ${
                   on
                     ? "text-indigo-700 dark:text-indigo-300 font-medium"
                     : "text-muted-foreground hover:bg-accent/70 hover:text-foreground"
                 }`}
               >
                 <Icon className={`w-4 h-4 transition-transform duration-200 group-hover:scale-110 ${pending === href ? "animate-pulse" : ""}`} />
-                <span className="transition-transform duration-200 group-hover:translate-x-0.5">{label}</span>
+                {!collapsed && <span className="transition-transform duration-200 group-hover:translate-x-0.5">{label}</span>}
               </Link>
             );
           })}
         </div>
 
-        <UpdateNotice className="mb-2" />
+        {!collapsed && <UpdateNotice className="mb-2" />}
         {notifState !== "unsupported" && notifState !== "granted" && (
           <button
             onClick={enableNotifications}
             disabled={notifState === "denied"}
-            className="w-full h-9 flex items-center gap-3 px-3 rounded-lg text-sm transition-all duration-200 active:scale-[0.98] text-muted-foreground hover:bg-accent/70 hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed"
+            className={`w-full h-9 flex items-center ${collapsed ? "justify-center" : "gap-3 px-3"} rounded-lg text-sm transition-all duration-200 active:scale-[0.98] text-muted-foreground hover:bg-accent/70 hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed`}
             title={notifState === "denied" ? "Notifications blocked — enable in browser settings" : "Get notified on new leads"}
           >
             <Bell className="w-4 h-4" />
-            {notifState === "denied" ? "Notifications blocked" : "Enable notifications"}
+            {!collapsed && (notifState === "denied" ? "Notifications blocked" : "Enable notifications")}
           </button>
         )}
         {notifState === "granted" && (
-          <div className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-green-600 dark:text-green-400">
+          <div className={`flex items-center ${collapsed ? "justify-center" : "gap-3 px-3"} py-2 rounded-lg text-sm text-green-600 dark:text-green-400`} title="Notifications on">
             <Bell className="w-4 h-4" />
-            Notifications on
+            {!collapsed && "Notifications on"}
           </div>
         )}
       </nav>
 
       <div className="p-3 border-t relative">
         {menuOpen && (
-          <div className="pop-in origin-bottom absolute bottom-full left-3 right-3 mb-2 rounded-lg border bg-popover shadow-lg p-1 text-sm z-20">
+          <div className={`pop-in origin-bottom absolute bottom-full left-3 mb-2 ${collapsed ? "w-56" : "right-3"} rounded-lg border bg-popover shadow-lg p-1 text-sm z-20`}>
             <div className="px-2 pt-1.5 pb-2">
               <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1.5">Theme</div>
               <ThemeToggle />
@@ -179,7 +188,8 @@ export function Sidebar() {
         )}
         <button
           onClick={() => setMenuOpen((o) => !o)}
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-accent text-sm"
+          className={`w-full flex items-center ${collapsed ? "justify-center" : "gap-2 px-3"} py-2 rounded-lg hover:bg-accent text-sm`}
+          title={collapsed ? user?.name : undefined}
         >
           <div
             className="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
@@ -187,7 +197,7 @@ export function Sidebar() {
           >
             <span className="text-white text-xs font-medium">{user ? (user.name?.[0] || "?").toUpperCase() : ""}</span>
           </div>
-          {user ? (
+          {collapsed ? null : user ? (
             <div className="flex-1 min-w-0 text-left fade-in-fast">
               <div className="text-sm truncate">{user.name}</div>
               <div className="text-[11px] text-muted-foreground capitalize">{user.role}</div>

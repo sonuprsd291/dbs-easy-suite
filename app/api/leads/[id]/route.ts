@@ -5,6 +5,7 @@ import { visibleLead } from "@/lib/access";
 import { requireAdmin, requireUser } from "@/lib/auth";
 import { fireStageConversions } from "@/lib/conversions";
 import { notify } from "@/lib/notifications";
+import { cleanTags } from "@/lib/tags";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = requireUser(req);
@@ -38,6 +39,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     ...(body.email !== undefined && { email: body.email }),
     ...(body.assignedTo !== undefined && { assignedTo: assignee }),
     ...(body.nextFollowUpAt !== undefined && { followUpRemindedAt: null, nextFollowUpAt: body.nextFollowUpAt && !isNaN(Date.parse(body.nextFollowUpAt)) ? new Date(body.nextFollowUpAt).toISOString() : null }),
+    ...(body.tags !== undefined && { tags: cleanTags(body.tags).length ? JSON.stringify(cleanTags(body.tags)) : null }),
     ...(body.lostReason !== undefined && { lostReason: typeof body.lostReason === "string" && body.lostReason.trim() ? body.lostReason.trim().slice(0, 200) : null }),
   });
   // Moving out of a Lost stage clears the reason

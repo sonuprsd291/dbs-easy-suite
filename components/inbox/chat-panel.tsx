@@ -39,10 +39,12 @@ function Ticks({ status }: { status: string }) {
  * Used by the inbox and by the lead page. `header` renders above the messages.
  */
 export function ChatPanel({
-  conversationId, header, onActivity, compact,
+  conversationId, header, aside, onActivity, compact,
 }: {
   conversationId: string;
   header?: (conv: ChatConversation, reload: () => Promise<void>) => React.ReactNode;
+  /** Rendered to the right of the thread (e.g. the customer details panel) */
+  aside?: (conv: ChatConversation, reload: () => Promise<void>) => React.ReactNode;
   onActivity?: () => void;
   compact?: boolean;
 }) {
@@ -203,6 +205,7 @@ export function ChatPanel({
   }
 
   return (
+    <div className="flex flex-1 min-h-0 min-w-0">
     <div
       className="flex-1 flex flex-col min-h-0 min-w-0 relative"
       onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(true); } }}
@@ -334,6 +337,8 @@ export function ChatPanel({
           <img src={lightbox} alt="" className="max-w-full max-h-full object-contain rounded" onClick={(e) => e.stopPropagation()} />
         </div>
       )}
+    </div>
+    {aside?.(conv, load)}
     </div>
   );
 }
