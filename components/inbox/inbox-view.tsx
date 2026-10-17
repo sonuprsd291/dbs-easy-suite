@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
 import { Search, Phone, MessageSquare, ArrowLeft, ExternalLink, EyeOff, MailOpen, PanelRight } from "lucide-react";
 import { ConversationListSkeleton } from "@/components/ui/skeletons";
@@ -71,7 +71,22 @@ export function InboxView() {
     fetchConversations();
   }
 
+  // On a phone a chat replaces the list, so the browser/phone Back button should return to the list, not leave the WhatsApp tab
+  const pushed = useRef(false);
+  useEffect(() => {
+    const onPop = () => { pushed.current = false; setSelectedId(null); };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  const closeChat = useCallback(() => {
+    if (pushed.current) history.back(); else setSelectedId(null);
+  }, []);
+
   function openConversation(conv: Conversation) {
+    if (window.matchMedia("(max-width: 767px)").matches && !pushed.current) {
+      history.pushState({ ...(history.state ?? {}), crmChat: true }, "");
+      pushed.current = true;
+    }
     setSelectedId(conv.id);
     setConversations((prev) => prev.map((c) => (c.id === conv.id ? { ...c, unread: 0 } : c)));
   }
@@ -180,7 +195,7 @@ export function InboxView() {
               const win = replyWindow(conv.messages, conv.lastInboundAt);
               return (
                 <div className="px-3 md:px-4 py-2.5 border-b bg-card flex items-center gap-3">
-                  <button onClick={() => setSelectedId(null)} className="md:hidden p-1.5 -ml-1 rounded-full hover:bg-muted" aria-label="Back to chats">
+                  <button onClick={closeChat} className="md:hidden p-1.5 -ml-1 rounded-full hover:bg-muted" aria-label="Back to chats">
                     <ArrowLeft className="w-5 h-5" />
                   </button>
                   <Avatar seed={conv.waId} label={displayName(conv)} size={38} />
@@ -208,7 +223,7 @@ export function InboxView() {
                         await Promise.all([reload(), fetchConversations()]);
                       }} />
                     )}
-                    <button onClick={async () => { await setUnread(conv.id, true); setSelectedId(null); }} title="Mark as unread" aria-label="Mark as unread"
+                    <button onClick={async () => { await setUnread(conv.id, true); closeChat(); }} title="Mark as unread" aria-label="Mark as unread"
                       className="h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground">
                       <EyeOff className="w-4 h-4" />
                     </button>
