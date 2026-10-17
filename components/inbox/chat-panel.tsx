@@ -258,7 +258,7 @@ export function ChatPanel({
         </div>
       )}
 
-      <div className="border-t bg-card px-3 md:px-4 py-3">
+      <div className="border-t bg-card px-3 md:px-4 py-3 shrink-0">
         {win && !win.open ? (
           <div className="flex items-start gap-2.5 text-sm rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 px-4 py-3">
             <Clock className="w-4 h-4 mt-0.5 shrink-0" />

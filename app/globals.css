@@ -140,9 +140,14 @@ h1, h2, h3, h4, h5, h6 {
   height: 100dvh;
 }
 @media (max-width: 767px) {
+  /* Pinned between the top of the screen and the tab bar, so the page itself can never scroll
+     and a tall address bar or keyboard can't push the message box behind the tab bar */
   .app-shell {
-    height: calc(100vh - var(--mobile-nav-h));
-    height: calc(100dvh - var(--mobile-nav-h));
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    bottom: var(--mobile-nav-h);
+    height: auto;
+    overflow: hidden;
   }
   /* 16px inputs stop iOS from zooming the page on focus */
   input, textarea, select { font-size: 16px !important; }
