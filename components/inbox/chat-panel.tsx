@@ -1,7 +1,7 @@
 "use client";
 
 import { ChatSkeleton } from "@/components/ui/skeletons";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { TemplatePicker, fillTemplate } from "@/components/leads/template-picker";
 import { WaTemplateFields, type WaTpl } from "@/components/leads/wa-template-fields";
 import {
@@ -429,6 +429,19 @@ function Bubble({ msg, first, onOpenImage, onMediaLoad, quoted, who, onReply, on
   const caption = hasMedia ? msg.body : messageText(msg);
   const canReply = !!msg.waMessageId && msg.status !== "failed";
 
+  // Open the options upward when there isn't room below (e.g. the last message above the composer)
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  const [up, setUp] = useState(false);
+  useLayoutEffect(() => {
+    if (!menu || !bubbleRef.current) return;
+    let sc: HTMLElement | null = bubbleRef.current.parentElement;
+    while (sc && !/(auto|scroll)/.test(getComputedStyle(sc).overflowY)) sc = sc.parentElement;
+    const r = bubbleRef.current.getBoundingClientRect();
+    const box = sc ? sc.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+    const below = box.bottom - r.top - 28, above = r.top - box.top;
+    setUp(below < 190 && above > below);
+  }, [menu]);
+
   // Touch gestures: swipe right = reply, press and hold = options
   const [dx, setDx] = useState(0);
   const g = useRef({ x: 0, y: 0, mode: "" as "" | "h" | "v", timer: 0 as unknown as ReturnType<typeof setTimeout>, held: false, moved: false });
@@ -477,6 +490,7 @@ function Bubble({ msg, first, onOpenImage, onMediaLoad, quoted, who, onReply, on
         </span>
       )}
       <div
+        ref={bubbleRef}
         style={{ transform: dx ? `translateX(${dx}px)` : undefined, transition: dx ? "none" : "transform 180ms ease-out" }}
         className={`relative max-w-[85%] md:max-w-[70%] ${hasMedia ? "p-1" : "px-3 pt-1.5 pb-1"} text-sm shadow-sm rounded-lg ${
           out
@@ -496,7 +510,7 @@ function Bubble({ msg, first, onOpenImage, onMediaLoad, quoted, who, onReply, on
         {menu && (
           <>
             <div className="fixed inset-0 z-20" onClick={() => setMenu(false)} />
-            <div role="menu" className={`absolute top-7 z-30 w-48 rounded-lg border bg-popover text-popover-foreground shadow-lg p-1 text-sm ${out ? "right-0" : "left-0"}`}>
+            <div role="menu" className={`absolute ${up ? "bottom-full mb-1" : "top-7"} z-30 w-48 rounded-lg border bg-popover text-popover-foreground shadow-lg p-1 text-sm ${out ? "right-0" : "left-0"}`}>
               {confirm ? (
                 <div className="p-2 space-y-2">
                   <p className="text-xs">Delete from the CRM? It stays on the customer&apos;s phone.</p>
