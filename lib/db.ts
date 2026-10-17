@@ -231,6 +231,18 @@ CREATE TABLE IF NOT EXISTS Contact (
   createdAt TEXT NOT NULL,
   updatedAt TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS Company (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  nameKey TEXT NOT NULL,
+  website TEXT,
+  phone TEXT,
+  email TEXT,
+  notes TEXT,
+  createdAt TEXT NOT NULL,
+  updatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_company_key ON Company(nameKey);
 CREATE INDEX IF NOT EXISTS idx_contact_phone ON Contact(phoneKey);
 CREATE INDEX IF NOT EXISTS idx_contact_email ON Contact(emailKey);
 `;
@@ -238,6 +250,7 @@ CREATE INDEX IF NOT EXISTS idx_contact_email ON Contact(emailKey);
 function migrate(d: Database.Database) {
   d.exec(SCHEMA);
   d.exec(CONTACT_SCHEMA);
+  if (!(d.prepare("PRAGMA table_info(Contact)").all() as { name: string }[]).some((c) => c.name === "companyId")) d.exec("ALTER TABLE Contact ADD COLUMN companyId TEXT");
   // Columns added after the first release
   const cols = (t: string) =>
     (d.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
@@ -283,6 +296,13 @@ function migrate(d: Database.Database) {
     const ins = d.prepare("INSERT OR IGNORE INTO Stage (id, name, color, position, type) VALUES (?, ?, ?, ?, ?)");
     for (const s of DEFAULT_STAGES) ins.run(...s);
     d.prepare("INSERT OR REPLACE INTO Settings (key, value) VALUES ('pipeline.seeded', '1')").run();
+  }
+  if (!d.prepare("SELECT value FROM Settings WHERE key = 'companies.backfilled'").get()) {
+    d.transaction(() => {
+      const cs = d.prepare("SELECT id, company FROM Contact WHERE company IS NOT NULL AND company != ''").all() as { id: string; company: string }[];
+      for (const c of cs) d.prepare("UPDATE Contact SET companyId = ? WHERE id = ?").run(companyFor(d, c.company), c.id);
+      d.prepare("INSERT OR REPLACE INTO Settings (key, value) VALUES ('companies.backfilled', '1')").run();
+    })();
   }
   // One-time: give every existing lead a contact
   if (!d.prepare("SELECT value FROM Settings WHERE key = 'contacts.backfilled'").get()) {
@@ -458,7 +478,7 @@ export const stage = {
 
 export interface Contact {
   id: string; name: string; phone: string | null; phoneKey: string | null; email: string | null; emailKey: string | null;
-  company: string | null; labels: string | null; notes: string | null; createdBy: string | null; createdAt: string; updatedAt: string;
+  company: string | null; companyId: string | null; labels: string | null; notes: string | null; createdBy: string | null; createdAt: string; updatedAt: string;
 }
 export type ContactRow = Contact & { leadCount: number };
 
@@ -468,6 +488,20 @@ const phoneKeyOf = (p: string | null | undefined) => { const t = (p ?? "").repla
 const emailKeyOf = (e: string | null | undefined) => { const t = (e ?? "").trim().toLowerCase(); return t.includes("@") ? t : null; };
 const labelsOf = (raw: string | null | undefined): string[] => { try { return raw ? cleanTags(JSON.parse(raw)) : []; } catch { return []; } };
 const hasLabel = (ls: string[], l: string) => ls.some((x) => x.toLowerCase() === l.toLowerCase());
+
+export interface Company { id: string; name: string; nameKey: string; website: string | null; phone: string | null; email: string | null; notes: string | null; createdAt: string; updatedAt: string }
+const companyKeyOf = (n: string | null | undefined) => (n ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+
+/** Find a company by name (case-insensitive) or create it. */
+function companyFor(d: Database.Database, name: string | null | undefined): string | null {
+  const key = companyKeyOf(name);
+  if (!key) return null;
+  const hit = d.prepare("SELECT id FROM Company WHERE nameKey = ?").get(key) as { id: string } | undefined;
+  if (hit) return hit.id;
+  const id = createId(), now = new Date().toISOString();
+  d.prepare("INSERT INTO Company (id, name, nameKey, createdAt, updatedAt) VALUES (?,?,?,?,?)").run(id, (name ?? "").trim().replace(/\s+/g, " ").slice(0, 200), key, now, now);
+  return id;
+}
 
 function findContactMatch(d: Database.Database, phone?: string | null, email?: string | null): Contact | null {
   const pk = phoneKeyOf(phone), ek = emailKeyOf(email);
@@ -499,8 +533,8 @@ function ensureContact(d: Database.Database, l: FullLead): string {
   }
   const fill = (cur: string | null, v: string | null | undefined) => (cur && cur.trim() ? cur : v || cur);
   const phone = fill(c.phone, l.phone), email = fill(c.email, l.email), company = fill(c.company, l.company);
-  d.prepare("UPDATE Contact SET phone=?, phoneKey=?, email=?, emailKey=?, company=?, labels=?, updatedAt=? WHERE id=?")
-    .run(phone, phoneKeyOf(phone), email, emailKeyOf(email), company, JSON.stringify(cleanTags(labels)), now, c.id);
+  d.prepare("UPDATE Contact SET phone=?, phoneKey=?, email=?, emailKey=?, company=?, companyId=?, labels=?, updatedAt=? WHERE id=?")
+    .run(phone, phoneKeyOf(phone), email, emailKeyOf(email), company, c.companyId ?? companyFor(d, company), JSON.stringify(cleanTags(labels)), now, c.id);
   if (l.contactId !== c.id) d.prepare("UPDATE Lead SET contactId = ? WHERE id = ?").run(c.id, l.id);
   return c.id;
 }
@@ -538,8 +572,8 @@ export const contact = {
     const match = findContactMatch(d, data.phone, data.email);
     if (match) return { contact: match, existing: true };
     const id = createId(), now = new Date().toISOString();
-    d.prepare("INSERT INTO Contact (id, name, phone, phoneKey, email, emailKey, company, labels, notes, createdBy, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
-      .run(id, data.name, data.phone || null, phoneKeyOf(data.phone), data.email || null, emailKeyOf(data.email), data.company || null,
+    d.prepare("INSERT INTO Contact (id, name, phone, phoneKey, email, emailKey, company, companyId, labels, notes, createdBy, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      .run(id, data.name, data.phone || null, phoneKeyOf(data.phone), data.email || null, emailKeyOf(data.email), data.company || null, companyFor(d, data.company),
         JSON.stringify(cleanTags(data.labels ?? [])), data.notes || null, data.createdBy ?? null, now, now);
     return { contact: d.prepare("SELECT * FROM Contact WHERE id = ?").get(id) as Contact, existing: false };
   },
@@ -550,9 +584,10 @@ export const contact = {
     if (!cur) return null;
     const phone = data.phone !== undefined ? data.phone || null : cur.phone;
     const email = data.email !== undefined ? data.email || null : cur.email;
-    d.prepare("UPDATE Contact SET name=?, phone=?, phoneKey=?, email=?, emailKey=?, company=?, notes=?, labels=?, updatedAt=? WHERE id=?")
+    const company = data.company !== undefined ? data.company || null : cur.company;
+    d.prepare("UPDATE Contact SET name=?, phone=?, phoneKey=?, email=?, emailKey=?, company=?, companyId=?, notes=?, labels=?, updatedAt=? WHERE id=?")
       .run(data.name ?? cur.name, phone, phoneKeyOf(phone), email, emailKeyOf(email),
-        data.company !== undefined ? data.company || null : cur.company,
+        company, data.company !== undefined ? companyFor(d, company) : cur.companyId,
         data.notes !== undefined ? data.notes || null : cur.notes,
         data.labels ? JSON.stringify(cleanTags(data.labels)) : cur.labels, new Date().toISOString(), id);
     return d.prepare("SELECT * FROM Contact WHERE id = ?").get(id) as Contact;
@@ -576,6 +611,50 @@ export const contact = {
       d.prepare("UPDATE Lead SET contactId = NULL WHERE contactId = ?").run(id);
       d.prepare("DELETE FROM Contact WHERE id = ?").run(id);
     })();
+  },
+};
+
+export const company = {
+  /** Companies on contacts this user can see (admins: all), with contact counts. */
+  list(user: { id: string; role: string }, q = "") {
+    const admin = user.role === "admin";
+    const rows = getDb().prepare(
+      `SELECT co.*, (SELECT COUNT(*) FROM Contact c WHERE c.companyId = co.id) AS contactCount FROM Company co
+       WHERE (? = 1 OR co.id IN (SELECT c.companyId FROM Contact c WHERE c.companyId IS NOT NULL AND (c.createdBy = ? OR c.id IN (SELECT contactId FROM Lead WHERE assignedTo = ? AND contactId IS NOT NULL))))
+       ORDER BY co.name COLLATE NOCASE`).all(admin ? 1 : 0, user.id, user.id) as (Company & { contactCount: number })[];
+    const t = q.trim().toLowerCase();
+    return t ? rows.filter((r) => [r.name, r.website, r.email, r.phone].some((v) => (v ?? "").toLowerCase().includes(t))) : rows;
+  },
+  findById(id: string): Company | null { return (getDb().prepare("SELECT * FROM Company WHERE id = ?").get(id) as Company) ?? null; },
+  contacts(id: string): Contact[] { return getDb().prepare("SELECT * FROM Contact WHERE companyId = ? ORDER BY name COLLATE NOCASE").all(id) as Contact[]; },
+  create(data: { name: string; website?: string | null; phone?: string | null; email?: string | null; notes?: string | null }): { company: Company; existing: boolean } {
+    const d = getDb();
+    const key = companyKeyOf(data.name);
+    const hit = d.prepare("SELECT * FROM Company WHERE nameKey = ?").get(key) as Company | undefined;
+    if (hit) return { company: hit, existing: true };
+    const id = createId(), now = new Date().toISOString();
+    d.prepare("INSERT INTO Company (id, name, nameKey, website, phone, email, notes, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?,?,?)")
+      .run(id, data.name.trim().replace(/\s+/g, " "), key, data.website || null, data.phone || null, data.email || null, data.notes || null, now, now);
+    return { company: d.prepare("SELECT * FROM Company WHERE id = ?").get(id) as Company, existing: false };
+  },
+  update(id: string, data: { name?: string; website?: string | null; phone?: string | null; email?: string | null; notes?: string | null }): Company | null {
+    const d = getDb();
+    const cur = d.prepare("SELECT * FROM Company WHERE id = ?").get(id) as Company | undefined;
+    if (!cur) return null;
+    const name = data.name ? data.name.trim().replace(/\s+/g, " ") : cur.name;
+    const dup = d.prepare("SELECT id FROM Company WHERE nameKey = ? AND id != ?").get(companyKeyOf(name), id);
+    if (dup) throw new Error("Another company already has that name");
+    d.transaction(() => {
+      d.prepare("UPDATE Company SET name=?, nameKey=?, website=?, phone=?, email=?, notes=?, updatedAt=? WHERE id=?")
+        .run(name, companyKeyOf(name), data.website !== undefined ? data.website || null : cur.website, data.phone !== undefined ? data.phone || null : cur.phone,
+          data.email !== undefined ? data.email || null : cur.email, data.notes !== undefined ? data.notes || null : cur.notes, new Date().toISOString(), id);
+      d.prepare("UPDATE Contact SET company = ? WHERE companyId = ?").run(name, id);
+    })();
+    return d.prepare("SELECT * FROM Company WHERE id = ?").get(id) as Company;
+  },
+  delete(id: string) {
+    const d = getDb();
+    d.transaction(() => { d.prepare("UPDATE Contact SET companyId = NULL WHERE companyId = ?").run(id); d.prepare("DELETE FROM Company WHERE id = ?").run(id); })();
   },
 };
 
@@ -1468,5 +1547,5 @@ export function query<T = Record<string, unknown>>(sql: string, ...params: unkno
 
 export { getDb, DB_PATH };
 
-export const db = { auditLog, template, query, metaLead, automation, notification, leadNote, leadAttachment, task, stage, lead, contact, conversation, message, pushSubscription, settings, user, conversionEvent, customField };
+export const db = { auditLog, template, query, metaLead, automation, notification, leadNote, leadAttachment, task, stage, lead, contact, company, conversation, message, pushSubscription, settings, user, conversionEvent, customField };
 export default db;

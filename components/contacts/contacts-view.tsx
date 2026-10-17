@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Plus, Search, X, MessageSquare, Phone, Mail, Building2, Trash2 } from "lucide-react";
+import { Plus, Search, X, MessageSquare, Phone, Mail, Building2, Trash2, Globe } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { RowsSkeleton } from "@/components/ui/skeletons";
 import { useCurrentUser } from "@/components/auth/use-current-user";
@@ -47,6 +47,7 @@ export function ContactsView() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const seq = useRef(0);
+  const [tab, setTab] = useState<"people" | "companies">("people");
 
   const load = useCallback(async () => {
     const n = ++seq.current;
@@ -60,6 +61,20 @@ export function ContactsView() {
   }, [label, q]);
   useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [load, q]);
 
+  if (tab === "companies") {
+    return (
+      <div className="app-shell bg-background">
+        <Sidebar />
+        <main className="flex-1 min-w-0 overflow-y-auto">
+          <div className="max-w-5xl mx-auto p-4 md:p-8">
+            <Header tab={tab} setTab={setTab} onAdd={() => {}} />
+            <CompaniesPane isAdmin={user?.role === "admin"} />
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   const chips = [...new Set([...defaults, ...Object.keys(counts)])];
 
   return (
@@ -67,15 +82,7 @@ export function ContactsView() {
       <Sidebar />
       <main className="flex-1 min-w-0 overflow-y-auto">
         <div className="max-w-5xl mx-auto p-4 md:p-8">
-          <div className="flex items-center justify-between gap-3 mb-4">
-            <div>
-              <h1 className="text-2xl font-bold">Contacts</h1>
-              <p className="text-sm text-muted-foreground">Everyone you deal with. Every new lead is added here automatically.</p>
-            </div>
-            <button onClick={() => setAdding(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-foreground text-background px-3 py-2 text-sm font-medium shrink-0">
-              <Plus className="w-4 h-4" /> Add contact
-            </button>
-          </div>
+          <Header tab={tab} setTab={setTab} onAdd={() => setAdding(true)} />
 
           <div className="flex gap-2 overflow-x-auto pb-2 -mx-1 px-1">
             {[{ key: "", name: "Everyone", n: all }, ...chips.map((c) => ({ key: c, name: c, n: counts[c] ?? 0 }))].map((c) => (
@@ -116,6 +123,148 @@ export function ContactsView() {
         <ContactPanel id={openId} isAdmin={user?.role === "admin"} suggestions={chips}
           onClose={() => { setOpenId(null); setAdding(false); }} onChanged={load} onCreated={(id) => { setAdding(false); setOpenId(id); load(); }} />
       )}
+    </div>
+  );
+}
+
+function Header({ tab, setTab, onAdd }: { tab: "people" | "companies"; setTab: (t: "people" | "companies") => void; onAdd: () => void }) {
+  return (
+    <div className="mb-4 space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">Contacts</h1>
+          <p className="text-sm text-muted-foreground">Everyone and every company you deal with. New leads are added automatically.</p>
+        </div>
+        {tab === "people" && (
+          <button onClick={onAdd} className="inline-flex items-center gap-1.5 rounded-lg bg-foreground text-background px-3 py-2 text-sm font-medium shrink-0">
+            <Plus className="w-4 h-4" /> Add contact
+          </button>
+        )}
+      </div>
+      <div className="inline-flex rounded-lg border p-0.5 text-sm">
+        {([["people", "People"], ["companies", "Companies"]] as const).map(([k, n]) => (
+          <button key={k} onClick={() => setTab(k)} className={`px-3 py-1 rounded-md ${tab === k ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground"}`}>{n}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+interface CompanyRow { id: string; name: string; website: string | null; phone: string | null; email: string | null; notes: string | null; contactCount: number }
+
+function CompaniesPane({ isAdmin }: { isAdmin: boolean }) {
+  const [rows, setRows] = useState<CompanyRow[]>([]);
+  const [q, setQ] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [open, setOpen] = useState<string | "new" | null>(null);
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch(`/api/companies${q ? `?q=${encodeURIComponent(q)}` : ""}`, { cache: "no-store" });
+      if (r.ok) setRows(await r.json());
+    } finally { setLoading(false); }
+  }, [q]);
+  useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [load, q]);
+  return (
+    <>
+      <div className="flex gap-2 mb-3">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search companies" className="w-full rounded-lg border bg-card pl-9 pr-3 py-2 text-sm" />
+        </div>
+        <button onClick={() => setOpen("new")} className="inline-flex items-center gap-1.5 rounded-lg bg-foreground text-background px-3 py-2 text-sm font-medium shrink-0"><Plus className="w-4 h-4" /> Add company</button>
+      </div>
+      {loading ? <RowsSkeleton rows={4} /> : rows.length === 0 ? (
+        <p className="text-center text-muted-foreground py-16">{q ? "No companies match." : "No companies yet. They appear when a lead or contact has a company name."}</p>
+      ) : (
+        <ul className="divide-y rounded-xl border bg-card">
+          {rows.map((c) => (
+            <li key={c.id}>
+              <button onClick={() => setOpen(c.id)} className="w-full text-left px-4 py-3 flex items-center gap-3 hover:bg-muted/50">
+                <Building2 className="w-4 h-4 text-muted-foreground shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium truncate">{c.name}</div>
+                  <div className="text-xs text-muted-foreground truncate">{[c.website, c.phone, c.email].filter(Boolean).join(" · ") || "No details"}</div>
+                </div>
+                <span className="text-xs text-muted-foreground tabular-nums shrink-0">{c.contactCount} {c.contactCount === 1 ? "contact" : "contacts"}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && <CompanyPanel id={open === "new" ? null : open} isAdmin={isAdmin} onClose={() => setOpen(null)} onChanged={load} onCreated={(id) => { setOpen(id); load(); }} />}
+    </>
+  );
+}
+
+function CompanyPanel({ id, isAdmin, onClose, onChanged, onCreated }: { id: string | null; isAdmin: boolean; onClose: () => void; onChanged: () => void; onCreated: (id: string) => void }) {
+  const [f, setF] = useState({ name: "", website: "", phone: "", email: "", notes: "" });
+  const [people, setPeople] = useState<{ id: string; name: string; phone: string | null; email: string | null; labels: string | null }[]>([]);
+  const [msg, setMsg] = useState("");
+  useEffect(() => {
+    setMsg("");
+    if (!id) return;
+    fetch(`/api/companies/${id}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((x) => {
+      if (!x) return;
+      const c = x.company;
+      setF({ name: c.name, website: c.website ?? "", phone: c.phone ?? "", email: c.email ?? "", notes: c.notes ?? "" });
+      setPeople(x.contacts);
+    });
+  }, [id]);
+  async function save() {
+    if (!f.name.trim()) { setMsg("Name is required"); return; }
+    const r = await fetch(id ? `/api/companies/${id}` : "/api/companies", { method: id ? "PATCH" : "POST", headers: json, body: JSON.stringify(f) });
+    const x = await r.json().catch(() => ({}));
+    if (!r.ok) { setMsg(x.error ?? "Couldn't save"); return; }
+    if (!id) onCreated(x.company.id); else { setMsg("Saved"); onChanged(); }
+  }
+  async function remove() {
+    if (!id || !confirm("Delete this company? Its contacts stay, they just lose the link.")) return;
+    await fetch(`/api/companies/${id}`, { method: "DELETE" });
+    onChanged(); onClose();
+  }
+  const inp = (k: keyof typeof f, label: string, Icon: typeof Phone) => (
+    <label className="block">
+      <span className="text-xs text-muted-foreground flex items-center gap-1 mb-1"><Icon className="w-3 h-3" /> {label}</span>
+      <input value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} className="w-full rounded-lg border bg-background px-3 py-2 text-sm" />
+    </label>
+  );
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/40" onClick={onClose}>
+      <aside onClick={(e) => e.stopPropagation()} className="w-full max-w-md h-full bg-card border-l overflow-y-auto p-4 md:p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">{id ? "Company" : "New company"}</h2>
+          <button onClick={onClose} className="p-2 rounded-full hover:bg-muted" aria-label="Close"><X className="w-4 h-4" /></button>
+        </div>
+        {inp("name", "Name", Building2)}
+        {inp("website", "Website", Globe)}
+        {inp("phone", "Phone", Phone)}
+        {inp("email", "Email", Mail)}
+        <label className="block">
+          <span className="text-xs text-muted-foreground mb-1 block">Notes</span>
+          <textarea value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} rows={3} className="w-full rounded-lg border bg-background px-3 py-2 text-sm" />
+        </label>
+        <div className="flex items-center gap-2">
+          <button onClick={save} className="rounded-lg bg-foreground text-background px-4 py-2 text-sm font-medium">{id ? "Save" : "Add company"}</button>
+          {id && isAdmin && <button onClick={remove} className="rounded-lg border px-3 py-2 text-sm text-red-600 inline-flex items-center gap-1"><Trash2 className="w-3.5 h-3.5" /> Delete</button>}
+          {msg && <span className="text-xs text-muted-foreground">{msg}</span>}
+        </div>
+        {id && (
+          <div className="space-y-2 pt-2 border-t">
+            <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wide">People · {people.length}</h3>
+            {people.length === 0 ? <p className="text-sm text-muted-foreground">No contacts linked.</p> : (
+              <ul className="space-y-1.5">
+                {people.map((p) => (
+                  <li key={p.id} className="rounded-lg border px-3 py-2 text-sm">
+                    <div className="font-medium truncate">{p.name}</div>
+                    <div className="text-xs text-muted-foreground truncate">{[p.phone, p.email].filter(Boolean).join(" · ")}</div>
+                    <div className="flex flex-wrap gap-1 mt-1">{parse(p.labels).map((l) => <LabelChip key={l} l={l} />)}</div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </aside>
     </div>
   );
 }
