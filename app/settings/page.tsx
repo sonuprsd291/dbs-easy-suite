@@ -2,6 +2,8 @@
 
 import { FormSkeleton } from "@/components/ui/skeletons";
 import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { refreshPublicConfig } from "@/components/auth/use-public-config";
 import { ConversionTools } from "@/components/settings/conversion-tools";
@@ -24,18 +26,25 @@ interface FieldDef {
   hint?: string;
 }
 
-type TabId = "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking";
+type TabId = "account" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking";
 
-const TABS: { id: TabId; label: string }[] = [
-  { id: "general", label: "General" },
-  { id: "assignment", label: "Lead assignment" },
-  { id: "data", label: "Data & logs" },
-  { id: "meta", label: "Meta Ads" },
-  { id: "google", label: "Google Ads" },
-  { id: "whatsapp", label: "WhatsApp" },
-  { id: "notifications", label: "Notifications" },
-  { id: "tracking", label: "Website & tracking" },
+const GROUPS: { id: string; label: string; blurb: string; items: { id: TabId; label: string }[] }[] = [
+  { id: "account", label: "Account", blurb: "Your install, security and team", items: [{ id: "account", label: "Workspace" }] },
+  { id: "business", label: "Business", blurb: "How your CRM looks and works", items: [
+    { id: "general", label: "Branding & fields" },
+    { id: "assignment", label: "Lead assignment" },
+  ] },
+  { id: "integrations", label: "Integrations", blurb: "Ads, WhatsApp, email and your website", items: [
+    { id: "meta", label: "Meta Ads" },
+    { id: "google", label: "Google Ads" },
+    { id: "whatsapp", label: "WhatsApp" },
+    { id: "notifications", label: "Email & push" },
+    { id: "tracking", label: "Website & tracking" },
+  ] },
+  { id: "data", label: "Data", blurb: "Backups, import/export and logs", items: [{ id: "data", label: "Data & logs" }] },
 ];
+const TABS = GROUPS.flatMap((g) => g.items);
+const groupOf = (t: TabId) => GROUPS.find((g) => g.items.some((i) => i.id === t)) ?? GROUPS[1];
 
 const TAB_OF: Record<string, TabId> = { brand: "general", whatsapp: "whatsapp", meta: "meta", meta_leads: "meta", google: "google", email: "notifications", push: "notifications" };
 
@@ -141,7 +150,7 @@ export default function SettingsPage() {
   const [saved, setSaved] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<TabId>("general");
+  const [tab, setTab] = useState<TabId>("account");
 
   useEffect(() => {
     const h = window.location.hash.slice(1) as TabId;
@@ -197,22 +206,51 @@ export default function SettingsPage() {
     }
   }
 
+  const group = groupOf(tab);
   const content = loading ? (
     <FormSkeleton blocks={3} />
   ) : (
-    <div className="page flex-1 overflow-y-auto p-6 md:p-8 max-w-3xl mx-auto w-full">
+    <div className="page flex-1 overflow-y-auto">
+     <div className="max-w-5xl mx-auto w-full p-4 md:p-8">
       <h1 className="text-2xl font-bold mb-1">Settings</h1>
-      <p className="text-muted-foreground text-sm mb-8">
-        Configure integrations and branding. Values saved here override environment variables.
-      </p>
+      <p className="text-muted-foreground text-sm mb-6">Values saved here override environment variables.</p>
 
-      <div role="tablist" aria-label="Settings" className="flex gap-1 overflow-x-auto -mx-1 px-1 pb-2 mb-6 border-b">
-        {TABS.map((t) => (
-          <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => pickTab(t.id)}
-            className={`px-3 py-1.5 rounded-lg text-sm whitespace-nowrap transition-colors ${tab === t.id ? "bg-foreground text-background font-medium" : "text-muted-foreground hover:text-foreground hover:bg-muted"}`}>
-            {t.label}
-          </button>
+      {/* Category switcher (phones: segmented row; desktop: left rail below) */}
+      <div className="md:hidden mb-4 space-y-3">
+        <div role="tablist" aria-label="Settings category" className="grid grid-cols-4 gap-1 rounded-xl border p-1 bg-card">
+          {GROUPS.map((g) => (
+            <button key={g.id} role="tab" aria-selected={group.id === g.id} onClick={() => pickTab(g.items[0].id)}
+              className={`py-1.5 rounded-lg text-xs font-medium ${group.id === g.id ? "bg-foreground text-background" : "text-muted-foreground"}`}>{g.label}</button>
+          ))}
+        </div>
+        {group.items.length > 1 && (
+          <div className="flex gap-1 overflow-x-auto -mx-1 px-1 pb-1">
+            {group.items.map((t) => (
+              <button key={t.id} onClick={() => pickTab(t.id)}
+                className={`px-3 py-1.5 rounded-lg text-sm whitespace-nowrap ${tab === t.id ? "bg-muted font-medium" : "text-muted-foreground"}`}>{t.label}</button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="md:grid md:grid-cols-[200px_minmax(0,1fr)] md:gap-8">
+      <nav aria-label="Settings" className="hidden md:block sticky top-0 self-start space-y-5">
+        {GROUPS.map((g) => (
+          <div key={g.id}>
+            <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground px-3 mb-1">{g.label}</div>
+            {g.items.map((t) => (
+              <button key={t.id} onClick={() => pickTab(t.id)} aria-current={tab === t.id ? "page" : undefined}
+                className={`w-full text-left px-3 py-1.5 rounded-lg text-sm transition-colors ${tab === t.id ? "bg-foreground text-background font-medium" : "text-muted-foreground hover:text-foreground hover:bg-muted"}`}>
+                {t.label}
+              </button>
+            ))}
+          </div>
         ))}
+      </nav>
+      <div className="min-w-0">
+      <div className="mb-5">
+        <h2 className="text-lg font-semibold">{TABS.find((t) => t.id === tab)?.label}</h2>
+        <p className="text-sm text-muted-foreground">{group.blurb}</p>
       </div>
 
       <div key={tab} className="space-y-8 fade-in-fast">
@@ -263,12 +301,15 @@ export default function SettingsPage() {
         ))}
         {tab === "general" && <SetupChecklist values={values} onGo={(t) => pickTab(t as TabId)} />}
         {tab === "general" && <CustomFieldsManager />}
-        {tab === "general" && <UpdateCard />}
+        {tab === "account" && <AccountPane />}
         {tab === "meta" && <MetaSyncCard />}
         {tab === "whatsapp" && <WhatsAppTemplatesCard />}
         {tab === "data" && (<><BackupCard /><ImportExportCard /><TemplatesCard /><DemoCard /><AuditCard /></>)}
         {tab === "tracking" && (<><WebsiteTracking /><ConversionTools /></>)}
       </div>
+      </div>
+      </div>
+     </div>
     </div>
   );
 
@@ -277,6 +318,27 @@ export default function SettingsPage() {
       <Sidebar />
       {content}
     </div>
+  );
+}
+
+// ── Account / workspace ───────────────────────────────────────────────────────
+
+function AccountPane() {
+  const link = "flex items-center justify-between rounded-xl border bg-card px-4 py-3 hover:bg-muted/50";
+  return (
+    <>
+      <UpdateCard />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Link href="/account" className={link}>
+          <div><div className="text-sm font-medium">Your account</div><div className="text-xs text-muted-foreground">Password, two-step sign-in, this device&apos;s notifications</div></div>
+          <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+        </Link>
+        <Link href="/users" className={link}>
+          <div><div className="text-sm font-medium">Team</div><div className="text-xs text-muted-foreground">Add people and choose what they can see</div></div>
+          <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+        </Link>
+      </div>
+    </>
   );
 }
 
