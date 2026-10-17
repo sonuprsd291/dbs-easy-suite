@@ -119,7 +119,7 @@ export async function fireMetaCAPI(lead: Lead, event: ConversionEventName): Prom
   if (isCrm) {
     // Meta's CRM / conversion-leads format
     customData.event_source = "crm";
-    customData.lead_event_source = getBrand().name || "SMB CRM";
+    customData.lead_event_source = getBrand().name || "DBS EasyCRM";
   }
   if (event === "converted") {
     // Purchase requires value + currency, even when the deal value is unknown

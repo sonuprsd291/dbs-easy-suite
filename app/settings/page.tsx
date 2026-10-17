@@ -52,7 +52,7 @@ const SECTIONS: SectionDef[] = [
     title: "Branding",
     description: "Customize the name, color, and logo shown throughout the CRM.",
     fields: [
-      { key: "brand.name", label: "Business name", placeholder: "SMB CRM" },
+      { key: "brand.name", label: "Business name", placeholder: "DBS EasyCRM" },
       { key: "brand.color", label: "Brand color", type: "color", placeholder: "#6366f1" },
       { key: "brand.logoUrl", label: "Logo URL (or upload above)", type: "url", placeholder: "https://yourdomain.com/logo.png", hint: "Optional — leave blank to use initials" },
       { key: "brand.supportEmail", label: "Support email", type: "email", placeholder: "support@yourdomain.com" },

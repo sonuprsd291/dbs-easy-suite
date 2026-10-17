@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 export type PublicConfig = { brandName: string; brandColor: string; logoUrl: string; vapidPublicKey: string; whatsappEnabled: boolean };
 
 const FALLBACK: PublicConfig = {
-  brandName: process.env.NEXT_PUBLIC_BRAND_NAME || "SMB CRM",
+  brandName: process.env.NEXT_PUBLIC_BRAND_NAME || "DBS EasyCRM",
   brandColor: process.env.NEXT_PUBLIC_BRAND_COLOR || "#6366f1",
   logoUrl: process.env.NEXT_PUBLIC_BRAND_LOGO_URL || "",
   vapidPublicKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "",

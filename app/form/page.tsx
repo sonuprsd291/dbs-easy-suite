@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || "SMB CRM";
+const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || "DBS EasyCRM";
 const brandColor = process.env.NEXT_PUBLIC_BRAND_COLOR || "#6366f1";
 
 export default function LeadFormPage() {

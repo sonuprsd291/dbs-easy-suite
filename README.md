@@ -1,4 +1,4 @@
-# SMB CRM
+# DBS EasyCRM
 
 A self-hosted, white-label CRM for small businesses. Built with Next.js, SQLite, and WhatsApp Cloud API.
 

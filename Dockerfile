@@ -21,7 +21,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
 # Build args passed at image-build time become NEXT_PUBLIC_ env vars
-ARG NEXT_PUBLIC_BRAND_NAME="SMB CRM"
+ARG NEXT_PUBLIC_BRAND_NAME="DBS EasyCRM"
 ARG NEXT_PUBLIC_BRAND_COLOR="#6366f1"
 ARG NEXT_PUBLIC_VAPID_PUBLIC_KEY=""
 ARG NEXT_PUBLIC_BRAND_LOGO_URL=""
