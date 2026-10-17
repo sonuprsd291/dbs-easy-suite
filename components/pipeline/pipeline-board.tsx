@@ -5,7 +5,7 @@ import { BoardSkeleton, TableSkeleton } from "@/components/ui/skeletons";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, KeyboardSensor, MouseSensor, TouchSensor, pointerWithin, rectIntersection, useSensor, useSensors } from "@dnd-kit/core";
-import { Plus, Search, X, Loader2, Phone, Columns3, List } from "lucide-react";
+import { Plus, Search, X, Loader2, Phone, Columns3, List, RefreshCw } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { BellButton, NotificationPanel, useNotifications } from "@/components/layout/notification-bell";
 
@@ -66,6 +66,7 @@ export function PipelineBoard() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [showAddLead, setShowAddLead] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const router = useRouter();
@@ -311,6 +312,10 @@ export function PipelineBoard() {
                 className="pl-8 h-8 w-full md:w-52 text-sm"
               />
             </div>
+            <button type="button" onClick={async () => { setRefreshing(true); await fetchPipeline(); setTimeout(() => setRefreshing(false), 400); }}
+              title="Refresh" aria-label="Refresh pipeline" className="h-8 w-8 inline-flex items-center justify-center rounded-md border text-muted-foreground hover:text-foreground hover:bg-muted">
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
+            </button>
             <HeaderBell />
             <Button size="sm" className="h-8 gap-1.5 bg-indigo-600 hover:bg-indigo-700" onClick={() => openAddLead()}>
               <Plus className="w-3.5 h-3.5" />
