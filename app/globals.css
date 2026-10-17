@@ -193,3 +193,8 @@ body { -webkit-tap-highlight-color: transparent; }
   --up: #0ca30c; --down: #e66767;
 }
 .viz-root .tnum { font-variant-numeric: tabular-nums; }
+
+/* Chat bubbles: on touch screens, long-press opens our menu instead of the browser's text selection */
+@media (pointer: coarse) {
+  .msg-bubble { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+}

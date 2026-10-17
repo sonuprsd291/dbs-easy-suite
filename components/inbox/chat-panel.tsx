@@ -427,9 +427,57 @@ function Bubble({ msg, first, onOpenImage, onMediaLoad, quoted, who, onReply, on
   const out = msg.direction === "outbound";
   const hasMedia = !!msg.mediaState;
   const caption = hasMedia ? msg.body : messageText(msg);
+  const canReply = !!msg.waMessageId && msg.status !== "failed";
+
+  // Touch gestures: swipe right = reply, press and hold = options
+  const [dx, setDx] = useState(0);
+  const g = useRef({ x: 0, y: 0, mode: "" as "" | "h" | "v", timer: 0 as unknown as ReturnType<typeof setTimeout>, held: false, moved: false });
+  const clearTimer = () => clearTimeout(g.current.timer);
+  const onDown = (e: React.PointerEvent) => {
+    if (e.pointerType === "mouse") return;
+    const s = g.current;
+    s.x = e.clientX; s.y = e.clientY; s.mode = ""; s.held = false; s.moved = false;
+    clearTimer();
+    s.timer = setTimeout(() => {
+      s.held = true;
+      try { navigator.vibrate?.(15); } catch { /* not supported */ }
+      setMenu(true); setConfirm(false); setDx(0);
+    }, 450);
+  };
+  const onMove = (e: React.PointerEvent) => {
+    if (e.pointerType === "mouse") return;
+    const s = g.current;
+    const mx = e.clientX - s.x, my = e.clientY - s.y;
+    if (!s.mode && (Math.abs(mx) > 8 || Math.abs(my) > 8)) {
+      s.mode = Math.abs(mx) > Math.abs(my) * 1.4 ? "h" : "v";
+      clearTimer();
+    }
+    if (s.mode === "h" && canReply && !s.held) {
+      s.moved = true;
+      setDx(Math.max(0, Math.min(mx, 90)));
+    }
+  };
+  const onUp = () => {
+    clearTimer();
+    const s = g.current;
+    if (s.mode === "h" && canReply && dx >= 56) { try { navigator.vibrate?.(10); } catch { /* not supported */ } onReply(); }
+    setDx(0);
+  };
   return (
-    <div className={`group flex ${out ? "justify-end" : "justify-start"} ${first ? "mt-2" : "mt-0.5"} ${Date.now() - new Date(msg.createdAt).getTime() < 8000 ? "bubble-in" : ""}`}>
+    <div
+      onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => { clearTimer(); setDx(0); }}
+      onContextMenu={(e) => { e.preventDefault(); setMenu(true); setConfirm(false); }}
+      onClickCapture={(e) => { if (g.current.held || g.current.moved) { e.stopPropagation(); e.preventDefault(); g.current.held = false; g.current.moved = false; } }}
+      style={{ touchAction: "pan-y" }}
+      className={`msg-bubble group relative flex ${out ? "justify-end" : "justify-start"} ${first ? "mt-2" : "mt-0.5"} ${Date.now() - new Date(msg.createdAt).getTime() < 8000 ? "bubble-in" : ""}`}>
+      {dx > 0 && (
+        <span aria-hidden className="absolute left-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-black/10 dark:bg-white/15 flex items-center justify-center text-neutral-600 dark:text-neutral-200"
+          style={{ opacity: Math.min(1, dx / 56), transform: `translateY(-50%) scale(${dx >= 56 ? 1.1 : 0.8})` }}>
+          <Reply className="w-4 h-4" />
+        </span>
+      )}
       <div
+        style={{ transform: dx ? `translateX(${dx}px)` : undefined, transition: dx ? "none" : "transform 180ms ease-out" }}
         className={`relative max-w-[85%] md:max-w-[70%] ${hasMedia ? "p-1" : "px-3 pt-1.5 pb-1"} text-sm shadow-sm rounded-lg ${
           out
             ? `bg-[#d9fdd3] dark:bg-[#005c4b] text-neutral-900 dark:text-neutral-50 ${first ? "rounded-tr-none" : ""}`
@@ -459,7 +507,7 @@ function Bubble({ msg, first, onOpenImage, onMediaLoad, quoted, who, onReply, on
                 </div>
               ) : (
                 <>
-                  {msg.waMessageId && msg.status !== "failed" && (
+                  {canReply && (
                     <button role="menuitem" onClick={() => { setMenu(false); onReply(); }} className="w-full flex items-center gap-2 px-3 py-2 rounded-md hover:bg-accent"><Reply className="w-4 h-4" /> Reply</button>
                   )}
                   {caption && (
