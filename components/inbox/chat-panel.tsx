@@ -2,7 +2,8 @@
 
 import { ChatSkeleton } from "@/components/ui/skeletons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { TemplatePicker } from "@/components/leads/template-picker";
+import { TemplatePicker, fillTemplate } from "@/components/leads/template-picker";
+import { WaTemplateFields, type WaTpl } from "@/components/leads/wa-template-fields";
 import {
   AlertCircle, Check, CheckCheck, Clock, Download, FileText, Loader2, Paperclip, Send, X,
 } from "lucide-react";
@@ -126,6 +127,26 @@ export function ChatPanel({
     if (!f) return;
     if (f.size > MAX_MB * 1024 * 1024) { setError(`${f.name} is larger than ${MAX_MB} MB`); return; }
     setError(""); setFile(f);
+  }
+
+  const [tplOpen, setTplOpen] = useState(false);
+  const [tpl, setTpl] = useState<WaTpl>({ name: "", language: "en", params: [] });
+  async function sendTemplate() {
+    if (!conv || sending || !tpl.name) return;
+    const who = { name: conv.lead?.name ?? conv.name ?? "", company: conv.lead?.company, phone: conv.phone };
+    setSending(true); setError("");
+    stickRef.current = true;
+    try {
+      const res = await fetch("/api/whatsapp/send", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversationId: conv.id, template: { ...tpl, params: tpl.params.map((p) => fillTemplate(p, who)) } }),
+      });
+      if (!res.ok) setError((await res.json().catch(() => ({}))).error || "Template not delivered");
+      else { setTplOpen(false); setTpl({ name: "", language: "en", params: [] }); }
+      await load();
+      onActivity?.();
+    } catch { setError("Could not reach the server"); }
+    finally { setSending(false); }
   }
 
   async function send() {
@@ -252,7 +273,20 @@ export function ChatPanel({
                 </button>
               </div>
             )}
-            <div className="mb-1.5 pl-1">
+            {tplOpen && (
+              <div className="mb-2 rounded-xl border bg-card p-3 space-y-2">
+                <p className="text-xs font-medium">Send an approved template <span className="text-muted-foreground font-normal">· works even after the 24-hour window</span></p>
+                <WaTemplateFields field="w-full rounded-md border bg-background px-2 py-1.5 text-sm" value={tpl} onChange={setTpl} />
+                <div className="flex gap-2">
+                  <button onClick={sendTemplate} disabled={!tpl.name || sending} className="rounded-lg bg-green-600 text-white px-3 py-1.5 text-sm font-medium disabled:opacity-50">{sending ? "Sending…" : "Send template"}</button>
+                  <button onClick={() => setTplOpen(false)} className="rounded-lg border px-3 py-1.5 text-sm hover:bg-muted">Cancel</button>
+                </div>
+              </div>
+            )}
+            <div className="mb-1.5 pl-1 flex items-center gap-2 flex-wrap">
+              <button type="button" onClick={() => setTplOpen((o) => !o)} className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-muted">
+                <FileText className="w-3.5 h-3.5" /> Send template
+              </button>
               <TemplatePicker channel="whatsapp" lead={{ name: conv?.lead?.name ?? conv?.name ?? "", company: conv?.lead?.company, phone: conv?.phone }}
                 onPick={(t) => { setText(t.body); setTimeout(() => taRef.current?.focus(), 0); }} />
             </div>

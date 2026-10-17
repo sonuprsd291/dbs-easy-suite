@@ -5,6 +5,7 @@ import db from "@/lib/db";
 import { canSeeLead } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 import { getWAConfig, META_GRAPH_VERSION } from "@/lib/config";
+import { listWaTemplates } from "@/lib/wa-templates";
 import { MAX_WA_FILE_BYTES, uploadMedia, waKindForFile, waMediaPath } from "@/lib/whatsapp";
 
 const WA_API_URL = `https://graph.facebook.com/${META_GRAPH_VERSION}`;
@@ -21,6 +22,7 @@ export async function POST(req: NextRequest) {
   let conversationId: string | undefined;
   let text = "";
   let file: File | null = null;
+  let template: { name: string; language: string; params: string[] } | null = null;
   if ((req.headers.get("content-type") ?? "").includes("multipart/form-data")) {
     const form = await req.formData().catch(() => null);
     conversationId = form?.get("conversationId")?.toString();
@@ -31,9 +33,16 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     conversationId = body.conversationId;
     text = typeof body.text === "string" ? body.text : "";
+    const t = body.template;
+    if (t && typeof t.name === "string" && /^[a-z0-9_]{1,120}$/.test(t.name)) {
+      template = {
+        name: t.name, language: typeof t.language === "string" && t.language ? t.language.slice(0, 10) : "en",
+        params: (Array.isArray(t.params) ? t.params : []).slice(0, 10).map((x: unknown) => String(x ?? "").slice(0, 300)),
+      };
+    }
   }
 
-  if (!file && !text.trim()) return NextResponse.json({ error: "Message is empty" }, { status: 400 });
+  if (!file && !template && !text.trim()) return NextResponse.json({ error: "Message is empty" }, { status: 400 });
   if (file && file.size > MAX_WA_FILE_BYTES) {
     return NextResponse.json({ error: `Files can be up to ${MAX_WA_FILE_BYTES / 1024 / 1024} MB` }, { status: 413 });
   }
@@ -58,7 +67,16 @@ export async function POST(req: NextRequest) {
       const payload: Record<string, unknown> = {
         messaging_product: "whatsapp", recipient_type: "individual", to: conv.phone,
       };
-      if (buf && mime && fileName) {
+      if (template) {
+        payload.type = "template";
+        payload.template = {
+          name: template.name, language: { code: template.language },
+          ...(template.params.length ? { components: [{ type: "body", parameters: template.params.map((v) => ({ type: "text", text: v || "-" })) }] } : {}),
+        };
+        // Show the real message text in the chat when we can look it up
+        const tpl = (await listWaTemplates().catch(() => [])).find((x) => x.name === template!.name && x.language === template!.language);
+        text = tpl ? tpl.body.replace(/\{\{\s*(\d+)\s*\}\}/g, (_m, n: string) => template!.params[Number(n) - 1] ?? "") : `[Template ${template.name}] ${template.params.join(" | ")}`;
+      } else if (buf && mime && fileName) {
         const id = await uploadMedia(buf, mime, fileName);
         payload.type = kind;
         payload[kind] = {
