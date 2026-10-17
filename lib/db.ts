@@ -229,6 +229,10 @@ function migrate(d: Database.Database) {
   for (const c of ["nextFollowUpAt", "lostReason", "firstResponseAt", "followUpRemindedAt"]) {
     if (!leadCols.includes(c)) d.exec(`ALTER TABLE Lead ADD COLUMN ${c} TEXT`);
   }
+  if (!cols("Notification").includes("groupKey")) {
+    d.exec("ALTER TABLE Notification ADD COLUMN groupKey TEXT");
+    d.exec("ALTER TABLE Notification ADD COLUMN count INTEGER NOT NULL DEFAULT 1");
+  }
   if (!leadCols.includes("tags")) d.exec("ALTER TABLE Lead ADD COLUMN tags TEXT");
   if (!leadCols.includes("isDemo")) d.exec("ALTER TABLE Lead ADD COLUMN isDemo INTEGER NOT NULL DEFAULT 0");
   const userCols = cols("User");
@@ -1147,12 +1151,22 @@ export const task = {
   markReminded(id: string) { getDb().prepare("UPDATE Task SET remindedAt = ? WHERE id = ?").run(new Date().toISOString(), id); },
 };
 
-export interface AppNotification { id: string; userId: string; kind: string; title: string; body: string; url: string | null; createdAt: string; readAt: string | null }
+export interface AppNotification { id: string; userId: string; kind: string; title: string; body: string; url: string | null; createdAt: string; readAt: string | null; count?: number; groupKey?: string | null }
 
 export const notification = {
-  add(userId: string, n: { kind: string; title: string; body?: string; url?: string | null }) {
-    getDb().prepare("INSERT INTO Notification (id, userId, kind, title, body, url, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(createId(), userId, n.kind, n.title.slice(0, 200), (n.body ?? "").slice(0, 500), n.url ?? null, new Date().toISOString());
+  /** With `group`, repeated events (e.g. several messages in one chat) fold into a single unread item with a count. */
+  add(userId: string, n: { kind: string; title: string; body?: string; url?: string | null; group?: string }) {
+    if (n.group) {
+      const cur = getDb().prepare("SELECT id, count FROM Notification WHERE userId = ? AND groupKey = ? AND readAt IS NULL").get(userId, n.group) as { id: string; count: number } | undefined;
+      if (cur) {
+        const count = cur.count + 1;
+        getDb().prepare("UPDATE Notification SET count = ?, title = ?, body = ?, url = ?, createdAt = ? WHERE id = ?")
+          .run(count, n.title.slice(0, 200), `${count} new messages · ${n.body ?? ""}`.slice(0, 500), n.url ?? null, new Date().toISOString(), cur.id);
+        return;
+      }
+    }
+    getDb().prepare("INSERT INTO Notification (id, userId, kind, title, body, url, createdAt, groupKey) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(createId(), userId, n.kind, n.title.slice(0, 200), (n.body ?? "").slice(0, 500), n.url ?? null, new Date().toISOString(), n.group ?? null);
     // keep the list small: newest 100 per person
     getDb().prepare("DELETE FROM Notification WHERE userId = ? AND id NOT IN (SELECT id FROM Notification WHERE userId = ? ORDER BY createdAt DESC LIMIT 100)").run(userId, userId);
   },
@@ -1161,6 +1175,14 @@ export const notification = {
   },
   unreadCount(userId: string): number {
     return (getDb().prepare("SELECT COUNT(*) AS c FROM Notification WHERE userId = ? AND readAt IS NULL").get(userId) as { c: number }).c;
+  },
+  /** Unread items per kind, e.g. { message: 3 } = three chats with new messages */
+  unreadByKind(userId: string): Record<string, number> {
+    const rows = getDb().prepare("SELECT kind, COUNT(*) AS c FROM Notification WHERE userId = ? AND readAt IS NULL GROUP BY kind").all(userId) as { kind: string; c: number }[];
+    return Object.fromEntries(rows.map((r) => [r.kind, r.c]));
+  },
+  markGroupRead(userId: string, group: string) {
+    getDb().prepare("UPDATE Notification SET readAt = ? WHERE userId = ? AND groupKey = ? AND readAt IS NULL").run(new Date().toISOString(), userId, group);
   },
   markRead(userId: string, id?: string) {
     const now = new Date().toISOString();

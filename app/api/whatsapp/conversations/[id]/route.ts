@@ -12,7 +12,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const conv = db.conversation.findById(id, limit);
   if (!conv || !canSeeLead(auth.user, conv.lead)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   // Polling passes peek=1 so a chat marked unread stays unread until it is opened again
-  if (new URL(req.url).searchParams.get("peek") !== "1") db.conversation.markRead(id);
+  if (new URL(req.url).searchParams.get("peek") !== "1") { db.conversation.markRead(id); db.notification.markGroupRead(auth.user.id, `chat:${id}`); }
   return NextResponse.json(conv);
 }
 
@@ -28,7 +28,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (!visibleLead(auth.user, String(body.leadId))) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
     db.conversation.linkLead(id, body.leadId);
   }
-  if (typeof body.unread === "boolean") db.conversation.setUnread(id, body.unread);
+  if (typeof body.unread === "boolean") { db.conversation.setUnread(id, body.unread); if (!body.unread) db.notification.markGroupRead(auth.user.id, `chat:${id}`); }
   const conv = db.conversation.findById(id);
   return NextResponse.json(conv);
 }

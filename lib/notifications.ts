@@ -2,7 +2,7 @@ import webpush from "web-push";
 import db from "@/lib/db";
 import { ensurePushKeys, getPushConfig } from "@/lib/config";
 
-export type NotifyInput = { kind: "lead" | "message" | "assigned" | "task"; title: string; body?: string; url?: string };
+export type NotifyInput = { kind: "lead" | "message" | "assigned" | "task"; title: string; body?: string; url?: string; group?: string };
 
 /** Who should hear about a lead: its owner if it has one, otherwise the admins (members only see their own leads). */
 export function leadAudience(lead: { assignedTo?: string | null }): string[] | "all" {

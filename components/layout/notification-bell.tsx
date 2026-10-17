@@ -21,6 +21,7 @@ export function useNotifications() {
   const router = useRouter();
   const [items, setItems] = useState<Item[]>([]);
   const [unread, setUnread] = useState(0);
+  const [badges, setBadges] = useState<Record<string, number>>({});
   const seen = useRef<Set<string> | null>(null);
   const load = useCallback(async () => {
     try {
@@ -29,15 +30,15 @@ export function useNotifications() {
       const d = await r.json();
       // tell the person about anything that arrived while the CRM is open (not on first load)
       if (seen.current) {
-        const fresh = (d.items as Item[]).filter((n) => !n.readAt && !seen.current!.has(n.id));
+        const fresh = (d.items as Item[]).filter((n) => !n.readAt && !seen.current!.has(`${n.id}@${n.createdAt}`));
         if (fresh.length && document.visibilityState === "visible") {
           const n = fresh[0];
           celebrate(fresh.length > 1 ? `${n.title} and ${fresh.length - 1} more` : `${n.title}${n.body ? `: ${n.body}` : ""}`.slice(0, 90), false,
             n.url ? { label: "Open", run: () => router.push(n.url!) } : undefined);
         }
       }
-      seen.current = new Set((d.items as Item[]).map((n) => n.id));
-      setItems(d.items); setUnread(d.unread);
+      seen.current = new Set((d.items as Item[]).map((n) => `${n.id}@${n.createdAt}`));
+      setItems(d.items); setUnread(d.unread); setBadges(d.badges ?? {});
     } catch { /* offline: keep what we have */ }
   }, []);
   useEffect(() => {
@@ -52,7 +53,7 @@ export function useNotifications() {
     setUnread((u) => (id ? Math.max(0, u - 1) : 0));
     await fetch("/api/notifications", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(id ? { id } : {}) }).catch(() => {});
   }, []);
-  return { items, unread, markRead, reload: load };
+  return { items, unread, badges, markRead, reload: load };
 }
 
 export function BellButton({ unread, onClick, className = "" }: { unread: number; onClick: () => void; className?: string }) {
@@ -80,7 +81,7 @@ function dayGroup(iso: string): string {
 }
 
 /** The list itself, shown as a popover on desktop and a sheet above the tab bar on phones. */
-export function NotificationPanel({ items, unread, markRead, onClose, anchor = "left" }: { items: Item[]; unread: number; markRead: (id?: string) => void; onClose: () => void; anchor?: "left" | "right" }) {
+export function NotificationPanel({ items, unread, markRead, onClose, anchor = "left" }: { items: Item[]; unread: number; badges?: Record<string, number>; markRead: (id?: string) => void; onClose: () => void; anchor?: "left" | "right" }) {
   const router = useRouter();
   const [tab, setTab] = useState<"all" | "unread">("all");
   const open = (n: Item) => {

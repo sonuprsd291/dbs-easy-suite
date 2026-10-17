@@ -109,8 +109,14 @@ export function Sidebar() {
                     : "text-muted-foreground hover:bg-accent/70 hover:text-foreground"
                 }`}
               >
-                <Icon className={`w-4 h-4 transition-transform duration-200 group-hover:scale-110 ${pending === href ? "animate-pulse" : ""}`} />
+                <span className="relative">
+                  <Icon className={`w-4 h-4 transition-transform duration-200 group-hover:scale-110 ${pending === href ? "animate-pulse" : ""}`} />
+                  {collapsed && href === "/inbox" && notifs.badges["message"] > 0 && <span className="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-green-500 ring-2 ring-background" />}
+                </span>
                 {!collapsed && <span className="transition-transform duration-200 group-hover:translate-x-0.5">{label}</span>}
+                {!collapsed && href === "/inbox" && notifs.badges["message"] > 0 && (
+                  <span className="ml-auto min-w-5 h-5 px-1.5 rounded-full bg-green-500 text-white text-[11px] font-semibold flex items-center justify-center">{notifs.badges["message"] > 99 ? "99+" : notifs.badges["message"]}</span>
+                )}
               </Link>
             );
           })}
@@ -297,8 +303,11 @@ function MobileNav({
           return (
             <Link key={href} href={href} onClick={() => tap(href)} aria-current={on ? "page" : undefined}
               className={`group flex-1 flex flex-col items-center justify-center gap-0.5 text-[11px] transition-all active:scale-90 ${on ? "text-indigo-600 dark:text-indigo-400 font-medium" : "text-muted-foreground"}`}>
-              <span className={`px-4 py-1 rounded-full transition-all duration-300 ${on ? "bg-indigo-100 dark:bg-indigo-950 -translate-y-0.5" : "group-active:bg-muted"} ${pending === href ? "animate-pulse" : ""}`}>
+              <span className={`relative px-4 py-1 rounded-full transition-all duration-300 ${on ? "bg-indigo-100 dark:bg-indigo-950 -translate-y-0.5" : "group-active:bg-muted"} ${pending === href ? "animate-pulse" : ""}`}>
                 <Icon className={`w-5 h-5 transition-transform duration-300 ${on ? "scale-110" : ""}`} />
+                {href === "/inbox" && (notifs.badges["message"] ?? 0) > 0 && (
+                  <span aria-label={`${notifs.badges["message"]} chats with new messages`} className="absolute -top-0.5 right-1.5 min-w-4 h-4 px-1 rounded-full bg-green-500 text-white text-[10px] font-semibold flex items-center justify-center ring-2 ring-background">{notifs.badges["message"] > 9 ? "9+" : notifs.badges["message"]}</span>
+                )}
               </span>
               {label}
             </Link>

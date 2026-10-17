@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth";
 export async function GET(req: NextRequest) {
   const auth = requireUser(req);
   if ("error" in auth) return auth.error;
-  return NextResponse.json({ items: db.notification.list(auth.user.id), unread: db.notification.unreadCount(auth.user.id) });
+  return NextResponse.json({ items: db.notification.list(auth.user.id), unread: db.notification.unreadCount(auth.user.id), badges: db.notification.unreadByKind(auth.user.id) });
 }
 
 /** Marks one notification (or all, when no id is sent) as read. */
