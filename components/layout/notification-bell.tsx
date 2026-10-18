@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Bell, BellRing, CheckCheck, Clock, MessageCircle, UserCheck, UserPlus, X } from "lucide-react";
+import { Bell, BellRing, CheckCheck, Clock, MessageCircle, UserCheck, UserPlus, Volume2, VolumeX, X } from "lucide-react";
 import Link from "next/link";
 import { celebrate } from "@/lib/celebrate";
+import { installSoundUnlock, playAlert, setSoundOn, soundOn } from "@/lib/sound";
 
 type Item = { id: string; kind: string; title: string; body: string; url: string | null; createdAt: string; readAt: string | null };
 
@@ -31,6 +32,9 @@ export function useNotifications() {
       // tell the person about anything that arrived while the CRM is open (not on first load)
       if (seen.current) {
         const fresh = (d.items as Item[]).filter((n) => !n.readAt && !seen.current!.has(`${n.id}@${n.createdAt}`));
+        // sound for new leads and messages, even if this tab is in the background
+        if (fresh.some((n) => /^New (WhatsApp )?lead/i.test(n.title))) playAlert("lead");
+        else if (fresh.some((n) => n.kind === "message")) playAlert("message");
         if (fresh.length && document.visibilityState === "visible") {
           const n = fresh[0];
           celebrate(fresh.length > 1 ? `${n.title} and ${fresh.length - 1} more` : `${n.title}${n.body ? `: ${n.body}` : ""}`.slice(0, 90), false,
@@ -42,8 +46,9 @@ export function useNotifications() {
     } catch { /* offline: keep what we have */ }
   }, []);
   useEffect(() => {
+    installSoundUnlock();
     load();
-    const t = setInterval(load, 15000);
+    const t = setInterval(load, 8000);
     const onVis = () => { if (document.visibilityState === "visible") load(); };
     document.addEventListener("visibilitychange", onVis);
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVis); };
@@ -84,6 +89,8 @@ function dayGroup(iso: string): string {
 export function NotificationPanel({ items, unread, markRead, onClose, anchor = "left" }: { items: Item[]; unread: number; badges?: Record<string, number>; markRead: (id?: string) => void; onClose: () => void; anchor?: "left" | "right" }) {
   const router = useRouter();
   const [tab, setTab] = useState<"all" | "unread">("all");
+  const [sound, setSound] = useState(true);
+  useEffect(() => setSound(soundOn()), []);
   const open = (n: Item) => {
     if (!n.readAt) markRead(n.id);
     onClose();
@@ -99,6 +106,9 @@ export function NotificationPanel({ items, unread, markRead, onClose, anchor = "
       >
         <div className="flex items-center gap-2 px-4 pt-3 pb-2 shrink-0">
           <h2 className="font-semibold text-base mr-auto">Notifications</h2>
+          <button onClick={() => { const n = !sound; setSound(n); setSoundOn(n); if (n) playAlert("lead"); }} aria-label={sound ? "Mute alert sounds" : "Turn on alert sounds"} title={sound ? "Sound on" : "Sound off"} className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground">
+            {sound ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+          </button>
           {unread > 0 && (
             <button onClick={() => markRead()} className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"><CheckCheck className="w-3.5 h-3.5" /> Mark all read</button>
           )}
