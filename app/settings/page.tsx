@@ -10,6 +10,7 @@ import { ConversionTools } from "@/components/settings/conversion-tools";
 import { WebsiteTracking } from "@/components/settings/website-tracking";
 import { UpdateCard } from "@/components/settings/updates";
 import { SetupChecklist, SetupGuide } from "@/components/settings/setup-guide";
+import { SoundCard } from "@/components/settings/sound-card";
 import { GoalsCard } from "@/components/settings/goals-card";
 import { LeadAssignment } from "@/components/settings/lead-assignment";
 import { CustomFieldsManager } from "@/components/settings/custom-fields";
@@ -331,6 +332,7 @@ function AccountPane() {
   return (
     <>
       <UpdateCard />
+      <SoundCard />
       <div className="grid gap-3 sm:grid-cols-2">
         <Link href="/account" className={link}>
           <div><div className="text-sm font-medium">Your account</div><div className="text-xs text-muted-foreground">Password, two-step sign-in, this device&apos;s notifications</div></div>

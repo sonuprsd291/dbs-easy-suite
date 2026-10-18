@@ -35,13 +35,22 @@ function tone(c: AudioContext, freq: number, start: number, dur: number, vol = 0
   o.start(start); o.stop(start + dur + 0.05);
 }
 
-/** lead = bright three-note rise; message = soft double blip. */
-export function playAlert(kind: "lead" | "message") {
+let custom = "";
+/** The team's own alert sound (Settings → Account), or "" to use the built-in chimes. */
+export function setCustomSound(url: string) { custom = url || ""; }
+
+/** With a custom sound, every alert plays it. Otherwise: lead = bright three-note rise; message = soft double blip; task = single ping. */
+export function playAlert(kind: "lead" | "message" | "task") {
   if (!soundOn()) return;
+  if (custom) {
+    try { const a = new Audio(custom); a.volume = 1; a.play().catch(() => {}); } catch { /* blocked until first tap */ }
+    return;
+  }
   const c = audio();
   if (!c || c.state === "suspended" && !unlocked) return;
   c.resume().catch(() => {});
   const t = c.currentTime + 0.02;
   if (kind === "lead") { tone(c, 784, t, 0.22); tone(c, 988, t + 0.15, 0.22); tone(c, 1319, t + 0.30, 0.42, 0.22); }
+  else if (kind === "task") tone(c, 988, t, 0.35, 0.16);
   else { tone(c, 880, t, 0.14, 0.12); tone(c, 880, t + 0.16, 0.2, 0.12); }
 }

@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { Bell, BellRing, CheckCheck, Clock, MessageCircle, UserCheck, UserPlus, Volume2, VolumeX, X } from "lucide-react";
 import Link from "next/link";
 import { celebrate } from "@/lib/celebrate";
-import { installSoundUnlock, playAlert, setSoundOn, soundOn } from "@/lib/sound";
+import { installSoundUnlock, playAlert, setCustomSound, setSoundOn, soundOn } from "@/lib/sound";
+import { usePublicConfig } from "@/components/auth/use-public-config";
 
 type Item = { id: string; kind: string; title: string; body: string; url: string | null; createdAt: string; readAt: string | null };
 
@@ -24,6 +25,8 @@ export function useNotifications() {
   const [unread, setUnread] = useState(0);
   const [badges, setBadges] = useState<Record<string, number>>({});
   const seen = useRef<Set<string> | null>(null);
+  const { soundUrl } = usePublicConfig();
+  useEffect(() => setCustomSound(soundUrl), [soundUrl]);
   const load = useCallback(async () => {
     try {
       const r = await fetch("/api/notifications", { cache: "no-store" });
@@ -32,9 +35,11 @@ export function useNotifications() {
       // tell the person about anything that arrived while the CRM is open (not on first load)
       if (seen.current) {
         const fresh = (d.items as Item[]).filter((n) => !n.readAt && !seen.current!.has(`${n.id}@${n.createdAt}`));
-        // sound for new leads and messages, even if this tab is in the background
-        if (fresh.some((n) => /^New (WhatsApp )?lead/i.test(n.title))) playAlert("lead");
-        else if (fresh.some((n) => n.kind === "message")) playAlert("message");
+        // sound for every important alert, even if this tab is in the background (not for "deal won" cheers)
+        const loud = fresh.filter((n) => !/won a deal/i.test(n.title));
+        if (loud.some((n) => /^New (WhatsApp )?lead/i.test(n.title))) playAlert("lead");
+        else if (loud.some((n) => n.kind === "message")) playAlert("message");
+        else if (loud.length) playAlert("task");
         if (fresh.length && document.visibilityState === "visible") {
           const n = fresh[0];
           celebrate(fresh.length > 1 ? `${n.title} and ${fresh.length - 1} more` : `${n.title}${n.body ? `: ${n.body}` : ""}`.slice(0, 90), false,
