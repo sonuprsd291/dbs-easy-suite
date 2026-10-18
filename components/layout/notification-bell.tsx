@@ -6,6 +6,7 @@ import { Bell, BellRing, CheckCheck, Clock, MessageCircle, UserCheck, UserPlus, 
 import Link from "next/link";
 import { celebrate } from "@/lib/celebrate";
 import { installSoundUnlock, playAlert, setCustomSound, setSoundOn, soundOn } from "@/lib/sound";
+import { LIVE_EVENT } from "@/components/layout/use-live-refresh";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 
 type Item = { id: string; kind: string; title: string; body: string; url: string | null; createdAt: string; readAt: string | null };
@@ -36,6 +37,7 @@ export function useNotifications() {
       if (seen.current) {
         const fresh = (d.items as Item[]).filter((n) => !n.readAt && !seen.current!.has(`${n.id}@${n.createdAt}`));
         // sound for every important alert, even if this tab is in the background (not for "deal won" cheers)
+        if (fresh.length) window.dispatchEvent(new Event(LIVE_EVENT));
         const loud = fresh.filter((n) => !/won a deal/i.test(n.title));
         if (loud.some((n) => /^New (WhatsApp )?lead/i.test(n.title))) playAlert("lead");
         else if (loud.some((n) => n.kind === "message")) playAlert("message");

@@ -3,6 +3,7 @@
 import { celebrate } from "@/lib/celebrate";
 import { BoardSkeleton, TableSkeleton } from "@/components/ui/skeletons";
 import { useState, useEffect, useCallback, useMemo } from "react";
+import { useLiveRefresh } from "@/components/layout/use-live-refresh";
 import { useRouter } from "next/navigation";
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, KeyboardSensor, MouseSensor, TouchSensor, pointerWithin, rectIntersection, useSensor, useSensors } from "@dnd-kit/core";
 import { Plus, Search, X, Loader2, Phone, Columns3, List, RefreshCw } from "lucide-react";
@@ -152,6 +153,8 @@ export function PipelineBoard() {
   }, []);
 
   useEffect(() => { fetchPipeline(); }, [fetchPipeline]);
+  // New leads and teammates' moves appear without a reload (not while dragging or editing)
+  useLiveRefresh(fetchPipeline, !!activeId || showAddLead || stageDialog !== undefined || !!lostFor);
 
   // Mouse: start dragging after 6px so a click still opens the lead.
   // Touch: press and hold briefly so the board can still scroll.

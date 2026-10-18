@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { CalendarClock, CheckSquare, MessageCircle, Sparkles, UserX } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { timeAgo } from "./time";
+import { useLiveRefresh } from "@/components/layout/use-live-refresh";
 import { GamePanel } from "@/components/game/game-panel";
 import { formatDue } from "@/components/ui/datetime-field";
 
@@ -33,11 +34,13 @@ export function TodayView() {
   const [dateLabel, setDateLabel] = useState("");
   const [greeting, setGreeting] = useState("Today");
 
-  useEffect(() => {
+  const load = useCallback(() => {
     fetch(`/api/today?tz=${-new Date().getTimezoneOffset()}`, { cache: "no-store" })
-      .then(async (r) => { if (!r.ok) throw new Error(); setData(await r.json()); const h = new Date().getHours(); setGreeting(h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"); setDateLabel(new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })); })
+      .then(async (r) => { if (!r.ok) throw new Error(); setData(await r.json()); const h = new Date().getHours(); setGreeting(h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"); setDateLabel(new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })); setError(""); })
       .catch(() => setError("Could not load your day"));
   }, []);
+  useEffect(() => { load(); }, [load]);
+  useLiveRefresh(load);
 
   const overdue = (iso: string | null) => !!iso && Date.parse(iso) < Date.now();
   const row = "flex items-center gap-3 px-4 py-2.5 hover:bg-muted/50 text-sm min-w-0";
