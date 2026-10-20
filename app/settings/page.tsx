@@ -10,6 +10,7 @@ import { ConversionTools } from "@/components/settings/conversion-tools";
 import { WebsiteTracking } from "@/components/settings/website-tracking";
 import { UpdateCard } from "@/components/settings/updates";
 import { SetupChecklist, SetupGuide } from "@/components/settings/setup-guide";
+import { ModulesCard } from "@/components/settings/modules-card";
 import { SoundCard } from "@/components/settings/sound-card";
 import { GoalsCard } from "@/components/settings/goals-card";
 import { LeadAssignment } from "@/components/settings/lead-assignment";
@@ -332,6 +333,7 @@ function AccountPane() {
   return (
     <>
       <UpdateCard />
+      <ModulesCard />
       <SoundCard />
       <div className="grid gap-3 sm:grid-cols-2">
         <Link href="/account" className={link}>

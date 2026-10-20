@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { MODULE_IDS } from "@/lib/modules";
 
-export type PublicConfig = { brandName: string; brandColor: string; logoUrl: string; soundUrl: string; vapidPublicKey: string; whatsappEnabled: boolean };
+export type PublicConfig = { brandName: string; brandColor: string; logoUrl: string; soundUrl: string; vapidPublicKey: string; whatsappEnabled: boolean; modules: string[] };
 
 const FALLBACK: PublicConfig = {
   brandName: process.env.NEXT_PUBLIC_BRAND_NAME || "DBS EasyCRM",
@@ -11,6 +12,7 @@ const FALLBACK: PublicConfig = {
   soundUrl: "",
   vapidPublicKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "",
   whatsappEnabled: false,
+  modules: MODULE_IDS,
 };
 
 let cache: Promise<PublicConfig> | null = null;

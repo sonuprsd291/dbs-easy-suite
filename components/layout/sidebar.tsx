@@ -13,15 +13,16 @@ import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { useSidebarCollapsed } from "./use-sidebar-collapsed";
 import { enablePush, getPushState } from "@/lib/push-client";
 import { celebrate } from "@/lib/celebrate";
+import { moduleOn } from "@/lib/modules";
 
-const NAV: { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean }[] = [
-  { icon: CalendarCheck, label: "Today", href: "/today", admin: false },
-  { icon: LayoutDashboard, label: "Dashboard", href: "/dashboard", admin: false },
-  { icon: Kanban, label: "Pipeline", href: "/pipeline", admin: false },
-  { icon: ListChecks, label: "Tasks", href: "/tasks", admin: false },
-  { icon: MessageSquare, label: "WhatsApp", href: "/inbox", admin: false },
+const NAV: { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string }[] = [
+  { icon: CalendarCheck, label: "Today", href: "/today", admin: false, module: "crm" },
+  { icon: LayoutDashboard, label: "Dashboard", href: "/dashboard", admin: false, module: "crm" },
+  { icon: Kanban, label: "Pipeline", href: "/pipeline", admin: false, module: "crm" },
+  { icon: ListChecks, label: "Tasks", href: "/tasks", admin: false, module: "crm" },
+  { icon: MessageSquare, label: "WhatsApp", href: "/inbox", admin: false, module: "crm" },
   { icon: BookUser, label: "Contacts", href: "/contacts", admin: false, more: true },
-  { icon: Zap, label: "Automations", href: "/automations", admin: true },
+  { icon: Zap, label: "Automations", href: "/automations", admin: true, module: "crm" },
   { icon: Users, label: "Team", href: "/users", admin: true },
   { icon: Settings, label: "Settings", href: "/settings", admin: true },
 ];
@@ -29,7 +30,7 @@ const NAV: { icon: typeof Zap; label: string; href: string; admin: boolean; more
 export function Sidebar() {
   const pathname = usePathname();
   const [notifState, setNotifState] = useState<"default" | "granted" | "denied" | "unsupported">("default");
-  const { brandName, brandColor, logoUrl, vapidPublicKey, whatsappEnabled } = usePublicConfig();
+  const { brandName, brandColor, logoUrl, vapidPublicKey, whatsappEnabled, modules } = usePublicConfig();
   const { user, isAdmin } = useCurrentUser();
   const [menuOpen, setMenuOpen] = useState(false);
   const notifs = useNotifications();
@@ -38,7 +39,7 @@ export function Sidebar() {
   const [collapsed, setCollapsed] = useSidebarCollapsed();
   useEffect(() => { setPending(null); }, [pathname]);
 
-  const navItems = NAV.filter((n) => (!n.admin || isAdmin) && (n.href !== "/inbox" || whatsappEnabled));
+  const navItems = NAV.filter((n) => moduleOn(modules, n.module) && (!n.admin || isAdmin) && (n.href !== "/inbox" || whatsappEnabled));
   const isOn = (href: string) => pathname.startsWith(href) || (href === "/pipeline" && pathname.startsWith("/leads"));
   const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
   const activeIdx = pendingIdx >= 0 ? pendingIdx : navItems.findIndex((n) => isOn(n.href));
@@ -208,6 +209,7 @@ function MobileNav({
   notifs: ReturnType<typeof useNotifications>; pathname: string; isAdmin: boolean; user: { name?: string; role?: string } | null | undefined;
   brandColor: string; brandName: string; whatsappEnabled: boolean; notifState: NotifState; enableNotifications: () => void;
 }) {
+  const { modules } = usePublicConfig();
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
@@ -223,9 +225,9 @@ function MobileNav({
     if (href) setPending(href);
   }
 
-  const tabs = NAV.filter((n) => !n.admin && !n.more && (n.href !== "/inbox" || whatsappEnabled));
+  const tabs = NAV.filter((n) => moduleOn(modules, n.module) && !n.admin && !n.more && (n.href !== "/inbox" || whatsappEnabled));
   const isActive = (href: string) => pathname.startsWith(href) || (href === "/pipeline" && pathname.startsWith("/leads"));
-  const moreActive = NAV.filter((n) => n.admin || n.more).some((n) => pathname.startsWith(n.href)) || pathname.startsWith("/account");
+  const moreActive = NAV.filter((n) => moduleOn(modules, n.module) && (n.admin || n.more)).some((n) => pathname.startsWith(n.href)) || pathname.startsWith("/account");
 
   // The highlight follows the finger straight away; it doesn't wait for the page to load
   const pendingIdx = pending ? tabs.findIndex((t) => t.href === pending) : -1;
@@ -254,7 +256,7 @@ function MobileNav({
               <BellButton unread={notifs.unread} onClick={() => { closeSheet(); setBellOpen(true); }} className="p-2" />
               <button onClick={closeSheet} className="p-2 rounded-full hover:bg-muted" aria-label="Close"><X className="w-4 h-4" /></button>
             </div>
-            {NAV.filter((n) => (n.admin && isAdmin) || n.more).map(({ icon: Icon, label, href }) => (
+            {NAV.filter((n) => moduleOn(modules, n.module) && ((n.admin && isAdmin) || n.more)).map(({ icon: Icon, label, href }) => (
               <Link key={href} href={href} onClick={() => tap()} className="flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent active:bg-accent">
                 <Icon className="w-4 h-4" /> {label}
               </Link>

@@ -1,5 +1,6 @@
 import { NextResponse, connection } from "next/server";
 import db from "@/lib/db";
+import { parseEnabled } from "@/lib/modules";
 import { ensurePushKeys, getBrand, getPushConfig, getWAConfig } from "@/lib/config";
 
 /** Public, non-secret config needed before login (branding) and for push. */
@@ -13,6 +14,7 @@ export async function GET() {
     logoUrl: b.logoUrl,
     soundUrl: db.settings.get("sound.url") || "",
     vapidPublicKey: getPushConfig().publicKey,
+    modules: parseEnabled(db.settings.get("modules.enabled")),
     whatsappEnabled: !!(getWAConfig().phoneNumberId && getWAConfig().accessToken),
   });
 }
