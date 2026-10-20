@@ -3,6 +3,7 @@ import path from "path";
 import fs from "fs";
 import { createId } from "@paralleldrive/cuid2";
 import { cleanTags } from "./tags";
+import { allEmails, allPhones, cleanExtras, emailKey as leadEmailKey, parseList, phoneKey as leadPhoneKey } from "./lead-contacts";
 
 const DB_PATH = process.env.DB_PATH || path.join(process.cwd(), "prisma", "dev.db");
 /** Uploaded lead files live beside the database (in Docker: the /data volume). */
@@ -268,6 +269,7 @@ function migrate(d: Database.Database) {
   for (const c of ["notes", "utmSource", "utmMedium", "utmCampaign", "utmContent", "utmTerm", "fbclid", "gclid", ...LEAD_TRACKING_COLUMNS]) {
     if (!leadCols.includes(c)) d.exec(`ALTER TABLE Lead ADD COLUMN ${c} TEXT`);
   }
+  for (const c of ["extraPhones", "extraEmails"]) if (!leadCols.includes(c)) d.exec(`ALTER TABLE Lead ADD COLUMN ${c} TEXT`);
   if (!leadCols.includes("assignedTo")) d.exec("ALTER TABLE Lead ADD COLUMN assignedTo TEXT");
   if (!cols("PushSubscription").includes("userId")) d.exec("ALTER TABLE PushSubscription ADD COLUMN userId TEXT");
   for (const c of ["nextFollowUpAt", "lostReason", "firstResponseAt", "followUpRemindedAt"]) {
@@ -355,6 +357,9 @@ export interface Lead {
   value: number;
   phone: string | null;
   email: string | null;
+  /** JSON arrays of additional numbers / addresses */
+  extraPhones?: string | null;
+  extraEmails?: string | null;
   source: string;
   stageId: string;
   notes: string | null;
@@ -693,10 +698,10 @@ export const lead = {
 
   /** Existing lead whose phone ends with the same last 10 digits (ignores +91, spaces, dashes). */
   findByPhone(phone: string): FullLead | null {
-    const tail = phone.replace(/\D/g, "").slice(-10);
+    const tail = leadPhoneKey(phone);
     if (tail.length < 7) return null;
-    const rows = getDb().prepare("SELECT * FROM Lead WHERE phone IS NOT NULL ORDER BY createdAt ASC").all() as FullLead[];
-    return rows.find((l) => (l.phone ?? "").replace(/\D/g, "").slice(-10) === tail) ?? null;
+    const rows = getDb().prepare("SELECT * FROM Lead WHERE phone IS NOT NULL OR extraPhones IS NOT NULL ORDER BY createdAt ASC").all() as FullLead[];
+    return rows.find((l) => allPhones(l).some((p) => leadPhoneKey(p) === tail)) ?? null;
   },
 
   create(
@@ -736,7 +741,7 @@ export const lead = {
 
   update(
     id: string,
-    data: Partial<Pick<Lead, "name" | "company" | "value" | "phone" | "email" | "stageId" | "assignedTo" | "nextFollowUpAt" | "lostReason" | "firstResponseAt" | "tags"> & { followUpRemindedAt: string | null }>
+    data: Partial<Pick<Lead, "name" | "company" | "value" | "phone" | "email" | "extraPhones" | "extraEmails" | "stageId" | "assignedTo" | "nextFollowUpAt" | "lostReason" | "firstResponseAt" | "tags"> & { followUpRemindedAt: string | null }>
   ): FullLead {
     const db = getDb();
     const now = new Date().toISOString();
@@ -797,16 +802,16 @@ export const lead = {
   },
 
   /** Leads sharing this phone (last 10 digits) or email. */
-  findDuplicates(phone?: string | null, email?: string | null, excludeId?: string): FullLead[] {
+  findDuplicates(phone?: string | null, email?: string | null, excludeId?: string, extraPhones: string[] = [], extraEmails: string[] = []): FullLead[] {
     const out: FullLead[] = [];
-    const tail = (phone ?? "").replace(/\D/g, "").slice(-10);
-    const mail = (email ?? "").trim().toLowerCase();
-    if (tail.length < 7 && !mail) return out;
-    const rows = getDb().prepare("SELECT * FROM Lead WHERE phone IS NOT NULL OR email IS NOT NULL").all() as FullLead[];
+    const tails = [phone, ...extraPhones].map(leadPhoneKey).filter((t) => t.length >= 7);
+    const mails = [email, ...extraEmails].map(leadEmailKey).filter(Boolean);
+    if (!tails.length && !mails.length) return out;
+    const rows = getDb().prepare("SELECT * FROM Lead WHERE phone IS NOT NULL OR email IS NOT NULL OR extraPhones IS NOT NULL OR extraEmails IS NOT NULL").all() as FullLead[];
     for (const l of rows) {
       if (l.id === excludeId) continue;
-      const samePhone = tail.length >= 7 && (l.phone ?? "").replace(/\D/g, "").slice(-10) === tail;
-      const sameMail = !!mail && (l.email ?? "").trim().toLowerCase() === mail;
+      const samePhone = allPhones(l).some((p) => tails.includes(leadPhoneKey(p)));
+      const sameMail = allEmails(l).some((m) => mails.includes(leadEmailKey(m)));
       if (samePhone || sameMail) out.push(l);
     }
     return out;
@@ -825,6 +830,11 @@ export const lead = {
         if ((a[k] === null || a[k] === undefined || a[k] === "") && v !== null && v !== "") { fill.push(`${k} = ?`); vals.push(v); }
       }
       if (fill.length) d.prepare(`UPDATE Lead SET ${fill.join(", ")} WHERE id = ?`).run(...vals, intoId);
+      // Keep every number and address from both leads
+      const ap = a.phone as string | null, ae = a.email as string | null;
+      const mp = cleanExtras([...parseList(a.extraPhones as string | null), ...parseList(b.extraPhones as string | null), b.phone], "phone", ap);
+      const me = cleanExtras([...parseList(a.extraEmails as string | null), ...parseList(b.extraEmails as string | null), b.email], "email", ae);
+      d.prepare("UPDATE Lead SET extraPhones = ?, extraEmails = ? WHERE id = ?").run(mp.length ? JSON.stringify(mp) : null, me.length ? JSON.stringify(me) : null, intoId);
       for (const t of ["LeadNote", "LeadAttachment", "Task", "Conversation"]) d.prepare(`UPDATE ${t} SET leadId = ? WHERE leadId = ?`).run(intoId, fromId);
       d.prepare("UPDATE OR IGNORE MetaLead SET leadId = ? WHERE leadId = ?").run(intoId, fromId);
       d.prepare("DELETE FROM ConversionEvent WHERE leadId = ?").run(fromId);

@@ -1,3 +1,4 @@
+import { cleanExtras } from "@/lib/lead-contacts";
 import { announceWin } from "@/lib/game";
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
@@ -38,6 +39,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     ...(body.value !== undefined && { value: body.value }),
     ...(body.phone !== undefined && { phone: body.phone }),
     ...(body.email !== undefined && { email: body.email }),
+    ...(body.extraPhones !== undefined && { extraPhones: (() => { const l = cleanExtras(body.extraPhones, "phone", body.phone !== undefined ? body.phone : before.phone); return l.length ? JSON.stringify(l) : null; })() }),
+    ...(body.extraEmails !== undefined && { extraEmails: (() => { const l = cleanExtras(body.extraEmails, "email", body.email !== undefined ? body.email : before.email); return l.length ? JSON.stringify(l) : null; })() }),
     ...(body.assignedTo !== undefined && { assignedTo: assignee }),
     ...(body.nextFollowUpAt !== undefined && { followUpRemindedAt: null, nextFollowUpAt: body.nextFollowUpAt && !isNaN(Date.parse(body.nextFollowUpAt)) ? new Date(body.nextFollowUpAt).toISOString() : null }),
     ...(body.tags !== undefined && { tags: cleanTags(body.tags).length ? JSON.stringify(cleanTags(body.tags)) : null }),

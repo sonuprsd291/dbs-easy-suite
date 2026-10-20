@@ -17,7 +17,7 @@ export function LeadEmail({ leadId, email, name, onSent }: { leadId: string; ema
   async function send() {
     setSending(true); setError(""); setSent(false);
     try {
-      const r = await fetch(`/api/leads/${leadId}/email`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subject, body }) });
+      const r = await fetch(`/api/leads/${leadId}/email`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subject, body, to: email }) });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Could not send the email");
       setSent(true); setSubject(""); setBody(`Hi ${name.split(" ")[0]},\n\n`);
       onSent();

@@ -4,7 +4,7 @@ import { celebrate } from "@/lib/celebrate";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CalendarClock, Check, Copy, IndianRupee, Loader2, Mail, MessageSquare, Pencil, Phone, Building2, Trash2 } from "lucide-react";
+import { ArrowLeft, CalendarClock, Check, Copy, IndianRupee, Loader2, Mail, MessageSquare, Pencil, Phone, Building2, Trash2, Plus, X } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Dropdown } from "@/components/ui/dropdown";
 import { useTeam } from "@/components/auth/use-team";
@@ -20,6 +20,7 @@ import { LeadActivity } from "./lead-activity";
 import { LeadTasks } from "./lead-tasks";
 import { LeadFiles } from "./lead-files";
 import { LeadEmail } from "./lead-email";
+import { parseList } from "@/lib/lead-contacts";
 import { ChatPanel } from "@/components/inbox/chat-panel";
 import { LostReasonPrompt } from "@/components/pipeline/lost-reason";
 import { WhatsAppMenu } from "@/components/leads/whatsapp-menu";
@@ -28,7 +29,7 @@ import { DateTimeField, formatDue } from "@/components/ui/datetime-field";
 type FullLead = Record<string, unknown> & {
   id: string; name: string; company: string | null; phone: string | null; email: string | null;
   value: number; source: "meta" | "google" | "whatsapp" | "form" | "manual"; stageId: string; createdAt: string;
-  custom?: string | null; notes?: string | null; assignedTo?: string | null;
+  custom?: string | null; notes?: string | null; assignedTo?: string | null; extraPhones?: string | null; extraEmails?: string | null;
 };
 type StageRow = { id: string; name: string; color: string; type?: string };
 type Dup = { id: string; name: string; phone: string | null; email: string | null };
@@ -46,6 +47,9 @@ export function LeadPage({ id }: { id: string }) {
   const [activityKey, setActivityKey] = useState(0);
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({ name: "", company: "", phone: "", email: "", value: "" });
+  const [extraPhones, setExtraPhones] = useState<string[]>([]);
+  const [extraEmails, setExtraEmails] = useState<string[]>([]);
+  const [mailTo, setMailTo] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [deleting, setDeleting] = useState(false);
@@ -117,6 +121,7 @@ export function LeadPage({ id }: { id: string }) {
   function startEdit() {
     if (!lead) return;
     setForm({ name: lead.name, company: lead.company ?? "", phone: lead.phone ?? "", email: lead.email ?? "", value: String(lead.value ?? 0) });
+    setExtraPhones(parseList(lead.extraPhones)); setExtraEmails(parseList(lead.extraEmails));
     setError(""); setEditing(true);
   }
 
@@ -124,7 +129,7 @@ export function LeadPage({ id }: { id: string }) {
     if (!form.name.trim()) { setError("Name is required"); return; }
     setSaving(true); setError("");
     try {
-      await patch({ name: form.name, company: form.company, phone: form.phone, email: form.email, value: parseFloat(form.value) || 0 });
+      await patch({ name: form.name, company: form.company, phone: form.phone, email: form.email, extraPhones: extraPhones.filter((x) => x.trim()), extraEmails: extraEmails.filter((x) => x.trim()), value: parseFloat(form.value) || 0 });
       setEditing(false);
     } catch (e) { setError(e instanceof Error ? e.message : "Could not save"); }
     finally { setSaving(false); }
@@ -245,6 +250,9 @@ export function LeadPage({ id }: { id: string }) {
                   <div key={k} className="space-y-1.5">
                     <Label>{label}</Label>
                     <Input type={k === "value" ? "number" : k === "email" ? "email" : "text"} value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
+                    {(k === "phone" || k === "email") && (
+                      <ExtraList kind={k} values={k === "phone" ? extraPhones : extraEmails} onChange={k === "phone" ? setExtraPhones : setExtraEmails} />
+                    )}
                   </div>
                 ))}
                 <div className="flex gap-2 pt-1">
@@ -264,7 +272,19 @@ export function LeadPage({ id }: { id: string }) {
                     {digits && <WhatsAppMenu lead={lead as never} digits={digits} onSent={() => { void refreshCounts(); }} />}
                   </Row>
                 )}
-                {lead.email && <Row icon={Mail}><button type="button" onClick={() => setTab("email")} title="Send an email" className="hover:underline break-all text-left">{lead.email}</button></Row>}
+                {parseList(lead.extraPhones).map((p) => {
+                  const dg = p.replace(/\D/g, "");
+                  return (
+                    <Row key={p} icon={Phone}>
+                      <a href={`tel:${p}`} className="hover:underline">{p}</a>
+                      {dg && <WhatsAppMenu lead={lead as never} digits={dg} onSent={() => { void refreshCounts(); }} />}
+                    </Row>
+                  );
+                })}
+                {lead.email && <Row icon={Mail}><button type="button" onClick={() => { setMailTo(null); setTab("email"); }} title="Send an email" className="hover:underline break-all text-left">{lead.email}</button></Row>}
+                {parseList(lead.extraEmails).map((m) => (
+                  <Row key={m} icon={Mail}><button type="button" onClick={() => { setMailTo(m); setTab("email"); }} title="Send an email" className="hover:underline break-all text-left">{m}</button></Row>
+                ))}
                 {!lead.phone && !lead.email && <p className="text-muted-foreground">No phone or email yet.</p>}
               </div>
             )}
@@ -303,7 +323,7 @@ export function LeadPage({ id }: { id: string }) {
             {tab === "whatsapp" && convId && (
               <div className="flex flex-col h-[max(420px,min(620px,calc(100vh-240px)))] rounded-lg border overflow-hidden"><ChatPanel conversationId={convId} compact /></div>
             )}
-            {tab === "email" && lead.email && <LeadEmail leadId={id} email={lead.email} name={lead.name} onSent={() => setActivityKey((k) => k + 1)} />}
+            {tab === "email" && lead.email && <LeadEmail key={mailTo ?? lead.email} leadId={id} email={mailTo ?? lead.email} name={lead.name} onSent={() => setActivityKey((k) => k + 1)} />}
             {tab === "tasks" && <LeadTasks leadId={id} onChanged={refreshCounts} />}
             {tab === "files" && <LeadFiles leadId={id} onChanged={refreshCounts} />}
           </div>
@@ -318,6 +338,26 @@ function Row({ icon: Icon, children }: { icon: React.ComponentType<{ className?:
     <div className="flex items-start gap-3 min-w-0">
       <Icon className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" />
       <div className="min-w-0">{children}</div>
+    </div>
+  );
+}
+
+
+/** Extra phone numbers or email addresses under the main field, with add and remove. */
+function ExtraList({ kind, values, onChange }: { kind: "phone" | "email"; values: string[]; onChange: (v: string[]) => void }) {
+  const noun = kind === "phone" ? "number" : "email";
+  return (
+    <div className="space-y-1.5">
+      {values.map((v, i) => (
+        <div key={i} className="flex items-center gap-1.5">
+          <Input type={kind === "email" ? "email" : "tel"} value={v} placeholder={kind === "phone" ? "Another number" : "Another email"} aria-label={`Extra ${noun} ${i + 1}`}
+            onChange={(e) => onChange(values.map((x, j) => (j === i ? e.target.value : x)))} />
+          <button type="button" onClick={() => onChange(values.filter((_, j) => j !== i))} aria-label={`Remove ${noun}`} className="p-2 rounded-lg text-muted-foreground hover:bg-muted hover:text-red-600"><X className="w-4 h-4" /></button>
+        </div>
+      ))}
+      {values.length < 10 && (
+        <button type="button" onClick={() => onChange([...values, ""])} className="text-xs text-indigo-600 hover:underline inline-flex items-center gap-1"><Plus className="w-3 h-3" /> Add another {noun}</button>
+      )}
     </div>
   );
 }
