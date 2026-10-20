@@ -3,7 +3,7 @@ import path from "path";
 import fs from "fs";
 import { createId } from "@paralleldrive/cuid2";
 import { cleanTags } from "./tags";
-import { allEmails, allPhones, cleanExtras, emailKey as leadEmailKey, parseList, phoneKey as leadPhoneKey } from "./lead-contacts";
+import { allEmails, allPhones, cleanExtras, emailKey as leadEmailKey, parseEntries, phoneKey as leadPhoneKey } from "./lead-contacts";
 
 const DB_PATH = process.env.DB_PATH || path.join(process.cwd(), "prisma", "dev.db");
 /** Uploaded lead files live beside the database (in Docker: the /data volume). */
@@ -269,7 +269,7 @@ function migrate(d: Database.Database) {
   for (const c of ["notes", "utmSource", "utmMedium", "utmCampaign", "utmContent", "utmTerm", "fbclid", "gclid", ...LEAD_TRACKING_COLUMNS]) {
     if (!leadCols.includes(c)) d.exec(`ALTER TABLE Lead ADD COLUMN ${c} TEXT`);
   }
-  for (const c of ["extraPhones", "extraEmails"]) if (!leadCols.includes(c)) d.exec(`ALTER TABLE Lead ADD COLUMN ${c} TEXT`);
+  for (const c of ["extraPhones", "extraEmails", "phoneLabel", "emailLabel"]) if (!leadCols.includes(c)) d.exec(`ALTER TABLE Lead ADD COLUMN ${c} TEXT`);
   if (!leadCols.includes("assignedTo")) d.exec("ALTER TABLE Lead ADD COLUMN assignedTo TEXT");
   if (!cols("PushSubscription").includes("userId")) d.exec("ALTER TABLE PushSubscription ADD COLUMN userId TEXT");
   for (const c of ["nextFollowUpAt", "lostReason", "firstResponseAt", "followUpRemindedAt"]) {
@@ -360,6 +360,9 @@ export interface Lead {
   /** JSON arrays of additional numbers / addresses */
   extraPhones?: string | null;
   extraEmails?: string | null;
+  /** Personal / Business / Home / Other for the main phone and email */
+  phoneLabel?: string | null;
+  emailLabel?: string | null;
   source: string;
   stageId: string;
   notes: string | null;
@@ -741,7 +744,7 @@ export const lead = {
 
   update(
     id: string,
-    data: Partial<Pick<Lead, "name" | "company" | "value" | "phone" | "email" | "extraPhones" | "extraEmails" | "stageId" | "assignedTo" | "nextFollowUpAt" | "lostReason" | "firstResponseAt" | "tags"> & { followUpRemindedAt: string | null }>
+    data: Partial<Pick<Lead, "name" | "company" | "value" | "phone" | "email" | "extraPhones" | "extraEmails" | "phoneLabel" | "emailLabel" | "stageId" | "assignedTo" | "nextFollowUpAt" | "lostReason" | "firstResponseAt" | "tags"> & { followUpRemindedAt: string | null }>
   ): FullLead {
     const db = getDb();
     const now = new Date().toISOString();
@@ -832,8 +835,8 @@ export const lead = {
       if (fill.length) d.prepare(`UPDATE Lead SET ${fill.join(", ")} WHERE id = ?`).run(...vals, intoId);
       // Keep every number and address from both leads
       const ap = a.phone as string | null, ae = a.email as string | null;
-      const mp = cleanExtras([...parseList(a.extraPhones as string | null), ...parseList(b.extraPhones as string | null), b.phone], "phone", ap);
-      const me = cleanExtras([...parseList(a.extraEmails as string | null), ...parseList(b.extraEmails as string | null), b.email], "email", ae);
+      const mp = cleanExtras([...parseEntries(a.extraPhones as string | null), ...parseEntries(b.extraPhones as string | null), { v: b.phone, label: b.phoneLabel }], "phone", ap);
+      const me = cleanExtras([...parseEntries(a.extraEmails as string | null), ...parseEntries(b.extraEmails as string | null), { v: b.email, label: b.emailLabel }], "email", ae);
       d.prepare("UPDATE Lead SET extraPhones = ?, extraEmails = ? WHERE id = ?").run(mp.length ? JSON.stringify(mp) : null, me.length ? JSON.stringify(me) : null, intoId);
       for (const t of ["LeadNote", "LeadAttachment", "Task", "Conversation"]) d.prepare(`UPDATE ${t} SET leadId = ? WHERE leadId = ?`).run(intoId, fromId);
       d.prepare("UPDATE OR IGNORE MetaLead SET leadId = ? WHERE leadId = ?").run(intoId, fromId);
