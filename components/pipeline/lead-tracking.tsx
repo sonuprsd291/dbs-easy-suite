@@ -4,7 +4,7 @@ import { useState } from "react";
 
 const GROUPS: { title: string; fields: [string, string][] }[] = [
   {
-    title: "Campaign",
+    title: "Ad details",
     fields: [
       ["utmSource", "Source"], ["utmMedium", "Medium"], ["utmCampaign", "Campaign"], ["utmId", "Campaign ID"],
       ["adGroup", "Ad group / set"], ["adGroupId", "Ad group ID"], ["ad", "Ad"], ["adId", "Ad ID"],

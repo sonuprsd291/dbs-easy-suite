@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { prettyValue } from "@/lib/pretty-value";
 import { CustomFieldInput, useCustomFields, type CustomFieldDef as Field } from "@/components/custom-fields/custom-field-input";
 
 function parse(json: unknown): Record<string, string> {
@@ -20,9 +21,10 @@ export function LeadCustomFields({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [showEmpty, setShowEmpty] = useState(false);
   const values = parse(lead.custom);
 
-  useEffect(() => { setEditing(false); }, [lead.id]);
+  useEffect(() => { setEditing(false); setShowEmpty(false); }, [lead.id]);
 
   if (fields.length === 0) return null;
 
@@ -53,7 +55,7 @@ export function LeadCustomFields({
       const d = new Date(v);
       return isNaN(d.getTime()) ? v : d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
     }
-    return <span className="whitespace-pre-wrap break-words">{v}</span>;
+    return <span className="whitespace-pre-wrap break-words">{prettyValue(v)}</span>;
   };
 
   return (
@@ -84,14 +86,34 @@ export function LeadCustomFields({
           })}
         </div>
       ) : (
-        <dl className="grid grid-cols-[7.5rem_1fr] gap-x-2 gap-y-1.5 text-xs">
-          {fields.map((f) => (
-            <div key={f.key} className="contents">
-              <dt className="text-muted-foreground">{f.label}</dt>
-              <dd className="min-w-0">{values[f.key] ? display(f, values[f.key]) : <span className="text-muted-foreground">—</span>}</dd>
-            </div>
-          ))}
-        </dl>
+        <>
+          {/* Different forms ask different questions, so only show what this lead actually answered */}
+          {(() => {
+            const filled = fields.filter((f) => values[f.key]);
+            const shown = showEmpty ? fields : filled;
+            const hidden = fields.length - filled.length;
+            return (
+              <>
+                {shown.length === 0 && <p className="text-xs text-muted-foreground">Nothing filled in yet.</p>}
+                {shown.length > 0 && (
+                  <dl className="grid grid-cols-[7.5rem_1fr] gap-x-2 gap-y-1.5 text-xs">
+                    {shown.map((f) => (
+                      <div key={f.key} className="contents">
+                        <dt className="text-muted-foreground">{f.label}</dt>
+                        <dd className="min-w-0">{values[f.key] ? display(f, values[f.key]) : <span className="text-muted-foreground">—</span>}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+                {hidden > 0 && (
+                  <button onClick={() => setShowEmpty((o) => !o)} className="text-xs text-muted-foreground hover:underline">
+                    {showEmpty ? "Hide empty fields" : `Show ${hidden} empty field${hidden === 1 ? "" : "s"}`}
+                  </button>
+                )}
+              </>
+            );
+          })()}
+        </>
       )}
     </div>
   );

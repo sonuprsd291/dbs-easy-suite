@@ -1,5 +1,6 @@
 "use client";
 
+import { prettyValue } from "@/lib/pretty-value";
 import { useRef } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -43,7 +44,7 @@ export function LeadCardView({ lead, lifted }: { lead: Lead; lifted?: boolean })
   const digits = (lead.phone || "").replace(/\D/g, "");
   const owner = useTeam().find((t) => t.id === lead.assignedTo);
   const { view, fields } = useCardView();
-  const extras = view.extra.map((key) => { const def = fields.find((f) => f.key === key); const raw = getValue(lead as unknown as Record<string, unknown>, key); if (!def || !raw) return null; return { key, label: def.label, value: def.type === "date" && !isNaN(Date.parse(raw)) ? new Date(raw).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : raw }; }).filter((x): x is { key: string; label: string; value: string } => !!x);
+  const extras = view.extra.map((key) => { const def = fields.find((f) => f.key === key); const raw = getValue(lead as unknown as Record<string, unknown>, key); if (!def || !raw) return null; return { key, label: def.label, value: def.type === "date" && !isNaN(Date.parse(raw)) ? new Date(raw).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : prettyValue(raw) }; }).filter((x): x is { key: string; label: string; value: string } => !!x);
   return (
     <div
       className={`bg-card rounded-lg border p-3 select-none fade-in-fast transition-shadow ${
