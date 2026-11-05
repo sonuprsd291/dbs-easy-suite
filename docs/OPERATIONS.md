@@ -4,28 +4,32 @@ Everything lives in one folder (`/data` in Docker): the SQLite database, uploade
 
 ## Updating
 
-Git install (`/opt/smb-crm`):
+Client installs follow **releases** (tags like `v1.2.3`), never raw `main`.
 
 ```bash
-cd /opt/smb-crm && git pull && docker compose up -d --build
+cd /opt/smb-crm
+bash scripts/doctor.sh      # optional: checks config, GitHub access, disk, backups
+bash scripts/update.sh      # newest release: backs up the database, switches version, rebuilds, health-checks
 ```
 
-Image install (GHCR): set the version in `deploy/docker-compose.yml`, then
+`bash scripts/update.sh v1.2.3` installs a specific release (this is also how you roll back). Don't run plain `git pull` on a release install: it sits on a tag, not a branch.
 
-```bash
-docker compose pull && docker compose up -d
-```
+If it says it can't reach GitHub, the repo is private and the server has no key yet: run `bash scripts/setup-deploy-key.sh` once, add the printed key as a read-only **Deploy key** in the repo's settings, and run it again. (Git only tries default key names, so the script also points this folder at the key.)
+
+Image install (GHCR): set the version in `deploy/docker-compose.yml`, then `docker compose pull && docker compose up -d`.
 
 Database changes apply automatically on start and only ever add tables or columns.
 
-**One-click updates (installs built from git):** run `sudo bash scripts/install-updater.sh` once on the server. It adds a small cron job that checks GitHub every minute. Settings → General then shows what's new and an **Update now** button, which takes a backup and runs `git pull` + `docker compose up -d --build` on the host. The CRM container never gets access to Docker. Progress and errors: `updates/update.log` in the CRM folder. The cron user needs git access to the repo (the same one you use to `git pull`).
+**One-click updates:** run `sudo bash scripts/install-updater.sh` once. A cron job checks GitHub every minute; Settings → General then shows what's new in the newest release and an **Update now** button, which runs `scripts/update.sh` (with a backup first). The container never gets access to Docker. Progress and errors: `updates/update.log`. To follow `main` instead of releases (your own instance only), add `CRM_UPDATE_CHANNEL=main` to `.env`.
 
-**Before every update:** Settings → Data & logs → *Back up now* (or copy `/data/backups/` — one is made nightly).
+**Before every update** `update.sh` backs up the database itself into `/data/backups/` (visible in Settings → Data & logs).
 
 ## Rolling back
 
-1. Put the previous version back (`git checkout <tag-or-commit>` then `docker compose up -d --build`, or the previous image tag).
-2. Only if the new version changed data in a way you want to undo: restore the backup taken before the update (below).
+```bash
+bash scripts/update.sh v1.2.2     # the version you were on (update.sh printed it)
+```
+Only if the new version changed data in a way you want to undo, restore the backup taken just before the update (see Restoring).
 
 ## Backups
 
@@ -35,7 +39,7 @@ Database changes apply automatically on start and only ever add tables or column
 
   ```bash
   # crontab -e   (runs at 03:30)
-  30 3 * * * rclone copy /var/lib/docker/volumes/smb-crm_data/_data/backups remote:crm-backups --max-age 2d
+  30 3 * * * rclone copy /var/lib/docker/volumes/smb-crm_crm-data/_data/backups remote:crm-backups --max-age 2d
   ```
   Find the real path with `docker volume inspect`. Uploaded files (`/data/uploads`) and WhatsApp media (`/data/wa-media`) are not inside the database copies — copy those folders too if the files matter.
 
@@ -44,9 +48,9 @@ Database changes apply automatically on start and only ever add tables or column
 ```bash
 cd /opt/smb-crm
 docker compose down
-# replace the database with the backup (volume path as above)
-cp /path/to/crm-20260101-0300.db <data-volume>/dev.db   # use your DB_PATH file name
-rm -f <data-volume>/dev.db-wal <data-volume>/dev.db-shm
+# replace the database with the backup (the data volume is `<folder>_crm-data`: find it with `docker volume ls`, path with `docker volume inspect`)
+cp /path/to/crm-20260101-0300.db <data-volume>/crm.db   # DB_PATH is /data/crm.db
+rm -f <data-volume>/crm.db-wal <data-volume>/crm.db-shm
 docker compose up -d
 ```
 
@@ -64,6 +68,7 @@ Another admin: Team → *Reset password*. Otherwise set `ADMIN_EMAIL` / `ADMIN_P
 
 ## Checks after an update
 
+* `bash scripts/doctor.sh` shows no ✗.
 * `https://your-crm/login` loads and you can sign in.
 * Settings → Data & logs shows a recent backup.
 * Send yourself a test lead from the website form; it appears on the board and in notifications.
