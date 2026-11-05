@@ -10,6 +10,8 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["*.trycloudflare.com", "*.ngrok-free.app", "*.ngrok.app", "*.loca.lt"],
   experimental: {
     agentFeedback: true,
+    // Lead files allow 15 MB; without this Next cuts every request body off at 10 MB and larger uploads fail
+    proxyClientMaxBodySize: "20mb",
   },
   async headers() {
     const common = [

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Database, Download, FileUp, History, Loader2, RefreshCw, Trash2, FileText, FlaskConical } from "lucide-react";
+import { Database, Download, FileUp, History, Loader2, RefreshCw, Trash2, FileText, FlaskConical, ListChecks } from "lucide-react";
 import { parseCsv } from "@/lib/csv";
 import { useTeam } from "@/components/auth/use-team";
 import { loadTemplates, type Template } from "@/components/leads/template-picker";
@@ -281,6 +281,71 @@ export function MetaSyncCard() {
         <div className="mr-auto"><h2 className="text-base font-semibold">Catch up on missed Instant Form leads</h2>
           <p className="text-sm text-muted-foreground mt-0.5">If the CRM was offline or the webhook failed, this asks Meta for the last 14 days of leads and adds any that are missing. It also runs by itself every 6 hours once a Page ID is saved above.</p></div>
         <button onClick={go} disabled={busy} className={btn}>{busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />} Fetch missed leads</button>
+      </div>
+      {msg && <p role="status" className="text-sm">{msg}</p>}
+    </div>
+  );
+}
+
+
+type MapRow = { name: string; label: string; sample: string; count: number; saved: string | null; auto: string | null };
+type MapTarget = { value: string; label: string; group: string };
+
+/** Choose which CRM field each Instant Form question fills, and re-file answers on leads that already came in. */
+export function MetaMappingCard() {
+  const [rows, setRows] = useState<MapRow[] | null>(null);
+  const [targets, setTargets] = useState<MapTarget[]>([]);
+  const [map, setMap] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState("");
+  async function load() {
+    const r = await fetch("/api/meta/leads/mapping").catch(() => null);
+    if (!r?.ok) { setRows([]); return; }
+    const d = await r.json();
+    setRows(d.questions); setTargets(d.targets);
+    setMap(Object.fromEntries((d.questions as MapRow[]).filter((q) => q.saved).map((q) => [q.name, q.saved as string])));
+  }
+  useEffect(() => { void load(); }, []);
+  async function save(apply: boolean) {
+    setBusy(apply ? "apply" : "save"); setMsg("");
+    const r = await fetch("/api/meta/leads/mapping", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ map }) }).catch(() => null);
+    if (!r?.ok) { setBusy(""); setMsg("Could not save"); return; }
+    if (apply) {
+      const a = await fetch("/api/meta/leads/mapping/apply", { method: "POST" }).then((x) => x.json()).catch(() => null);
+      setMsg(a ? `Saved. Filed ${a.moved} answers on ${a.leads} existing leads.` : "Saved, but filing existing leads failed");
+    } else setMsg("Saved. New leads will use these choices.");
+    setBusy(""); void load();
+  }
+  const sel = "h-9 w-full rounded-lg border bg-background px-2 text-sm";
+  return (
+    <div className={card}>
+      <div className="flex items-start gap-3">
+        <ListChecks className="w-5 h-5 text-indigo-600 mt-0.5 shrink-0" />
+        <div className="mr-auto"><h2 className="text-base font-semibold">Instant Form field mapping</h2>
+          <p className="text-sm text-muted-foreground mt-0.5">Choose which CRM field each form question fills. Name, phone and email are matched for you. Questions that match a custom field by name are filled automatically too; use this to fix the rest. Create custom fields under Business → Custom fields first.</p></div>
+      </div>
+      {rows === null ? <p className="text-sm text-muted-foreground">Loading questions…</p>
+        : rows.length === 0 ? <p className="text-sm text-muted-foreground">No extra questions seen yet. They show up here after the first lead with custom questions arrives, or once your Page ID and leads token are saved above.</p>
+        : (
+          <ul className="divide-y rounded-lg border">
+            {rows.map((q) => (
+              <li key={q.name} className="grid gap-2 px-3 py-3 sm:grid-cols-[1fr_14rem] sm:items-center">
+                <div className="min-w-0">
+                  <div className="text-sm font-medium break-words">{q.label}</div>
+                  <div className="text-xs text-muted-foreground break-words">{q.sample ? `e.g. “${q.sample.slice(0, 60)}”` : q.name}{q.count ? ` · ${q.count} leads not filed` : ""}</div>
+                </div>
+                <select value={map[q.name] ?? ""} onChange={(e) => setMap((m) => { const n = { ...m }; if (e.target.value) n[q.name] = e.target.value; else delete n[q.name]; return n; })} className={sel} aria-label={`Field for ${q.label}`}>
+                  <option value="">{q.auto ? "Automatic (matched by name)" : "Automatic (not matched)"}</option>
+                  {["Built-in", "Custom fields"].map((g) => <optgroup key={g} label={g}>{targets.filter((t) => t.group === g).map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</optgroup>)}
+                  <option value="ignore">Don&apos;t save this answer</option>
+                </select>
+              </li>
+            ))}
+          </ul>
+        )}
+      <div className="flex flex-wrap items-center gap-2">
+        <button onClick={() => save(false)} disabled={!!busy || !rows?.length} className={btn}>{busy === "save" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null} Save mapping</button>
+        <button onClick={() => save(true)} disabled={!!busy || rows === null} className={btn}>{busy === "apply" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null} Save and fix existing leads</button>
       </div>
       {msg && <p role="status" className="text-sm">{msg}</p>}
     </div>

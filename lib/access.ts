@@ -7,6 +7,11 @@ export function canSeeLead(user: Who, lead: { assignedTo: string | null } | null
   return !!lead && (user.role === "admin" || lead.assignedTo === user.id);
 }
 
+/** Chats: admins see every chat (including ones not linked to a lead yet); members only chats on leads assigned to them. */
+export function canSeeConversation(user: Who, conv: { lead: { assignedTo: string | null } | null } | null | undefined): boolean {
+  return !!conv && (user.role === "admin" || canSeeLead(user, conv.lead));
+}
+
 /** The lead if this user may see it, otherwise null (callers answer 404 so ids can't be probed). */
 export function visibleLead(user: Who, id: string | null | undefined): FullLead | null {
   if (!id) return null;

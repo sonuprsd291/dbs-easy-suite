@@ -65,7 +65,9 @@ export async function remindDueTasks() {
   }
   for (const t of db.task.dueUnreminded(new Date().toISOString())) {
     db.task.markReminded(t.id);
-    const to: string[] | "all" = t.assigneeId ? [t.assigneeId] : "all";
+    // Nobody assigned: tell whoever owns the lead (or the admins), never every member. Members can't open other people's leads.
+    const lead = t.leadId ? db.lead.findById(t.leadId) : null;
+    const to: string[] | "all" = t.assigneeId ? [t.assigneeId] : leadAudience(lead ?? {});
     await notify(to, {
       kind: "task",
       title: "Task due",

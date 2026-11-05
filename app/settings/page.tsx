@@ -16,7 +16,7 @@ import { GoalsCard } from "@/components/settings/goals-card";
 import { LeadAssignment } from "@/components/settings/lead-assignment";
 import { CustomFieldsManager } from "@/components/settings/custom-fields";
 import { WhatsAppTemplatesCard } from "@/components/settings/wa-templates";
-import { AuditCard, BackupCard, DemoCard, ImportExportCard, MetaSyncCard, TemplatesCard } from "@/components/settings/data-tools";
+import { AuditCard, BackupCard, DemoCard, ImportExportCard, MetaMappingCard, MetaSyncCard, TemplatesCard } from "@/components/settings/data-tools";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -307,7 +307,7 @@ export default function SettingsPage() {
         {tab === "general" && <CustomFieldsManager />}
         {tab === "account" && <AccountPane />}
         {tab === "goals" && <GoalsCard />}
-        {tab === "meta" && <MetaSyncCard />}
+        {tab === "meta" && <><MetaMappingCard /><MetaSyncCard /></>}
         {tab === "whatsapp" && <WhatsAppTemplatesCard />}
         {tab === "data" && (<><BackupCard /><ImportExportCard /><TemplatesCard /><DemoCard /><AuditCard /></>)}
         {tab === "tracking" && (<><WebsiteTracking /><ConversionTools /></>)}

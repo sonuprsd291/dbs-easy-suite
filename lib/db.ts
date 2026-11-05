@@ -768,6 +768,9 @@ export const lead = {
     return db.prepare("SELECT * FROM Lead WHERE id = ?").get(id) as FullLead;
   },
 
+  /** Replace the "other form fields" blob (JSON) of a lead. */
+  setExtra(id: string, json: string | null) { getDb().prepare("UPDATE Lead SET extra = ? WHERE id = ?").run(json, id); },
+
   /** Merge custom-field values into a lead. Empty string / null removes a value. */
   setCustom(id: string, values: Record<string, unknown>): FullLead | null {
     const d = getDb();

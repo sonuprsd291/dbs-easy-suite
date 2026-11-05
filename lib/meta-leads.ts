@@ -7,6 +7,7 @@
 import db from "./db";
 import { getSetting, META_GRAPH_VERSION } from "./config";
 import { createLeadFromRaw } from "./inbound";
+import { getFieldMap, targetFor } from "./meta-fieldmap";
 
 const GRAPH = `${process.env.META_GRAPH_BASE || "https://graph.facebook.com"}/${META_GRAPH_VERSION}`;
 
@@ -50,16 +51,23 @@ export async function importLeadgen(leadgenId: string): Promise<"created" | "dup
     }
 
     const raw: Record<string, unknown> = {};
+    const map = getFieldMap();
+    const customRaw: Record<string, string> = {};
     for (const f of l.field_data ?? []) {
       const v = (f.values ?? []).join(", ").trim();
       if (!v) continue;
       const k = f.name.toLowerCase();
-      if (k === "full_name") raw.name = v;
+      const t = targetFor(f.name, map);
+      if (t === "ignore") continue;
+      if (t?.startsWith("custom:")) customRaw[t.slice(7)] = v;
+      else if (t === "name" || t === "phone" || t === "email" || t === "company") raw[t] = t === "phone" ? v.replace(/^p:/i, "") : v;
+      else if (k === "full_name") raw.name = v;
       else if (k === "phone_number" || k === "phone") raw.phone = v.replace(/^p:/i, "");
       else if (k === "work_email" || k === "email") raw.email = v;
       else if (k === "company_name") raw.company = v;
       else raw[f.name] = v;
     }
+    if (Object.keys(customRaw).length) raw.custom = customRaw;
     Object.assign(raw, {
       source: "meta",
       utm_source: l.platform === "ig" ? "instagram" : "facebook",

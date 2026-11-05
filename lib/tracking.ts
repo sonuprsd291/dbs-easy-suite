@@ -71,6 +71,24 @@ const IGNORE = /^(_?wp|_?wpnonce|g-recaptcha|recaptcha|cf-turnstile|h-captcha|is
 const normKey = (k: string) =>
   k.trim().toLowerCase().replace(/[\s\-.\[\]()]+/g, "_").replace(/^_+|_+$/g, "");
 
+const squash = (k: string) => k.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/**
+ * Finds the CRM custom field a form question belongs to. Tries the exact key/label, then ignores all
+ * punctuation and spacing, then allows a long question that Meta (or a form plugin) has cut short.
+ */
+export function matchCustomField(name: string, fields: { key: string; label: string }[]): string | undefined {
+  const n = normKey(name), q = squash(name);
+  if (!q) return undefined;
+  for (const cf of fields) if (normKey(cf.key) === n || normKey(cf.label) === n) return cf.key;
+  for (const cf of fields) if (squash(cf.key) === q || squash(cf.label) === q) return cf.key;
+  if (q.length >= 15) {
+    const hits = fields.filter((cf) => { const l = squash(cf.label); return l.length >= 15 && (l.startsWith(q) || q.startsWith(l)); });
+    if (hits.length === 1) return hits[0].key;
+  }
+  return undefined;
+}
+
 /** Read JSON, urlencoded, multipart, or JSON-in-text (sendBeacon) bodies. */
 export async function readBody(req: NextRequest): Promise<Record<string, unknown>> {
   const ct = req.headers.get("content-type") || "";
@@ -135,11 +153,6 @@ export function normaliseInbound(
   customFields: { key: string; label: string }[] = []
 ) {
   // CRM custom fields match by their key or their label ("Website or Instagram Link")
-  const customByName = new Map<string, string>();
-  for (const cf of customFields) {
-    customByName.set(normKey(cf.key), cf.key);
-    customByName.set(normKey(cf.label), cf.key);
-  }
   const custom: Record<string, string> = {};
 
   // Explicit { custom: { key|label: value } } object (sent by the WordPress plugin)
@@ -148,7 +161,7 @@ export function normaliseInbound(
   void _c;
   if (explicit) {
     for (const [k, v] of Object.entries(explicit)) {
-      const key = customByName.get(normKey(k));
+      const key = matchCustomField(k, customFields);
       if (key && v !== null && v !== undefined && String(v).trim()) custom[key] = String(v).trim().slice(0, 5000);
     }
   }
@@ -164,8 +177,8 @@ export function normaliseInbound(
       if (!f[field]) f[field] = v;
     } else if (nk === "first_touch") {
       // handled below
-    } else if (customByName.has(nk)) {
-      const key = customByName.get(nk)!;
+    } else if (matchCustomField(k, customFields)) {
+      const key = matchCustomField(k, customFields)!;
       if (!custom[key]) custom[key] = v;
     } else if (!IGNORE.test(nk) && !/^input_\d+(_\d+)?$/.test(nk)) {
       extra[k] = v;

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 import db from "@/lib/db";
-import { canSeeLead } from "@/lib/access";
+import { canSeeConversation } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 import { getWAConfig, META_GRAPH_VERSION } from "@/lib/config";
 import { listWaTemplates } from "@/lib/wa-templates";
@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: `Files can be up to ${MAX_WA_FILE_BYTES / 1024 / 1024} MB` }, { status: 413 });
   }
   const conv = conversationId ? db.conversation.findById(conversationId) : null;
-  if (!conv || !conversationId || !canSeeLead(auth.user, conv.lead)) return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
+  if (!conv || !conversationId || !canSeeConversation(auth.user, conv)) return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
 
   const { phoneNumberId, accessToken } = getWAConfig();
   let waMessageId: string | null = null;
