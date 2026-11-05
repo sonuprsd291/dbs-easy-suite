@@ -92,7 +92,7 @@ export async function importLeadgen(leadgenId: string): Promise<"created" | "dup
  * Safety net: asks Meta for recent leads on every form of the Page and imports any the webhook missed.
  * Needs the Page ID (Settings → Meta Instant Forms) and a token with leads_retrieval.
  */
-export async function syncMissedLeads(days = 7): Promise<{ checked: number; created: number; errors: number }> {
+export async function syncMissedLeads(days = 7, from?: string): Promise<{ checked: number; created: number; errors: number }> {
   const { token } = getLeadAdsConfig();
   const pageId = getSetting("meta.pageId", "META_PAGE_ID");
   if (!token || !pageId) throw new Error("Add your Facebook Page ID and the leads token in Settings → Meta Instant Forms first");
@@ -100,7 +100,9 @@ export async function syncMissedLeads(days = 7): Promise<{ checked: number; crea
   let pageToken = token;
   try { const t = await graph<{ access_token?: string }>(`${encodeURIComponent(pageId)}?fields=access_token`, token); if (t.access_token) pageToken = t.access_token; } catch { /* use the saved token as is */ }
 
-  const since = Math.floor((Date.now() - Math.min(Math.max(days, 1), 90) * 864e5) / 1000);
+  // Either a start date (YYYY-MM-DD, at most a year back) or the last N days
+  const fromMs = from && /^\d{4}-\d{2}-\d{2}$/.test(from) ? Date.parse(`${from}T00:00:00Z`) : NaN;
+  const since = Math.floor((Number.isFinite(fromMs) ? Math.max(fromMs, Date.now() - 366 * 864e5) : Date.now() - Math.min(Math.max(days, 1), 90) * 864e5) / 1000);
   type Page<T> = { data?: T[]; paging?: { cursors?: { after?: string }; next?: string } };
   const all = async <T,>(path: string): Promise<T[]> => {
     const out: T[] = [];
@@ -118,8 +120,11 @@ export async function syncMissedLeads(days = 7): Promise<{ checked: number; crea
   let checked = 0, created = 0, errors = 0;
   const filtering = encodeURIComponent(JSON.stringify([{ field: "time_created", operator: "GREATER_THAN", value: since }]));
   for (const f of forms) {
-    const leads = await all<{ id: string }>(`${encodeURIComponent(f.id)}/leads?fields=id&limit=100&filtering=${filtering}`);
+    const leads = await all<{ id: string; created_time?: string }>(`${encodeURIComponent(f.id)}/leads?fields=id,created_time&limit=100&filtering=${filtering}`);
     for (const l of leads) {
+      // Don't rely on Meta honouring the filter: skip anything older than the start date
+      const t = l.created_time ? Date.parse(l.created_time) : NaN;
+      if (Number.isFinite(t) && t < since * 1000) continue;
       checked++;
       try { if ((await importLeadgen(l.id)) === "created") created++; } catch (e) { errors++; console.warn("[meta-sync]", e instanceof Error ? e.message : e); }
     }

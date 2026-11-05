@@ -267,20 +267,25 @@ export function DemoCard() {
 export function MetaSyncCard() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  // Default: the 1st of last month, so "this month and last month"
+  const [from, setFrom] = useState(() => { const n = new Date(); return new Date(Date.UTC(n.getFullYear(), n.getMonth() - 1, 1)).toISOString().slice(0, 10); });
   async function go() {
     setBusy(true); setMsg("");
-    const r = await fetch("/api/meta/leads/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ days: 14 }) }).catch(() => null);
+    const r = await fetch("/api/meta/leads/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ from }) }).catch(() => null);
     const d = await r?.json().catch(() => ({}));
     setBusy(false);
-    setMsg(r?.ok ? `Checked ${d.checked} leads from the last 14 days · ${d.created} were missing and are now in the CRM${d.errors ? ` · ${d.errors} failed` : ""}.` : d?.error || "Could not reach Meta");
+    setMsg(r?.ok ? `Checked ${d.checked} leads from ${from} onwards · ${d.created} were missing and are now in the CRM${d.errors ? ` · ${d.errors} failed` : ""}.` : d?.error || "Could not reach Meta");
   }
   return (
     <div className={card}>
       <div className="flex items-start gap-3">
         <RefreshCw className="w-5 h-5 text-indigo-600 mt-0.5 shrink-0" />
         <div className="mr-auto"><h2 className="text-base font-semibold">Catch up on missed Instant Form leads</h2>
-          <p className="text-sm text-muted-foreground mt-0.5">If the CRM was offline or the webhook failed, this asks Meta for the last 14 days of leads and adds any that are missing. It also runs by itself every 6 hours once a Page ID is saved above.</p></div>
-        <button onClick={go} disabled={busy} className={btn}>{busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />} Fetch missed leads</button>
+          <p className="text-sm text-muted-foreground mt-0.5">If the CRM was offline or the webhook failed, this asks Meta for every lead created on or after the date below (up to a year back) and adds any that are missing. It also runs by itself every 6 hours once a Page ID is saved above.</p>
+          <label className="mt-2 flex items-center gap-2 text-sm">From date
+            <input type="date" value={from} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setFrom(e.target.value)} className="rounded-md border bg-background px-2 py-1 text-sm" />
+          </label></div>
+        <button onClick={go} disabled={busy || !from} className={btn}>{busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />} Fetch missed leads</button>
       </div>
       {msg && <p role="status" className="text-sm">{msg}</p>}
     </div>
