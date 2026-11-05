@@ -46,7 +46,7 @@ export function LeadPage({ id }: { id: string }) {
   const [convId, setConvId] = useState<string | null>(null);
   const [activityKey, setActivityKey] = useState(0);
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({ name: "", company: "", phone: "", email: "", address: "", value: "" });
+  const [form, setForm] = useState({ name: "", company: "", phone: "", email: "", address: "", city: "", state: "", zip: "", value: "" });
   const [extraPhones, setExtraPhones] = useState<Entry[]>([]);
   const [extraEmails, setExtraEmails] = useState<Entry[]>([]);
   const [labels, setLabels] = useState({ phone: "", email: "" });
@@ -121,7 +121,7 @@ export function LeadPage({ id }: { id: string }) {
 
   function startEdit() {
     if (!lead) return;
-    setForm({ name: lead.name, company: lead.company ?? "", phone: lead.phone ?? "", email: lead.email ?? "", address: String(lead.address ?? ""), value: String(lead.value ?? 0) });
+    setForm({ name: lead.name, company: lead.company ?? "", phone: lead.phone ?? "", email: lead.email ?? "", address: String(lead.address ?? ""), city: String(lead.city ?? ""), state: String(lead.state ?? ""), zip: String(lead.zip ?? ""), value: String(lead.value ?? 0) });
     setExtraPhones(parseEntries(lead.extraPhones)); setExtraEmails(parseEntries(lead.extraEmails)); setLabels({ phone: lead.phoneLabel ?? "", email: lead.emailLabel ?? "" });
     setError(""); setEditing(true);
   }
@@ -130,7 +130,7 @@ export function LeadPage({ id }: { id: string }) {
     if (!form.name.trim()) { setError("Name is required"); return; }
     setSaving(true); setError("");
     try {
-      await patch({ name: form.name, company: form.company, phone: form.phone, email: form.email, address: form.address, phoneLabel: labels.phone, emailLabel: labels.email, extraPhones: extraPhones.filter((x) => x.v.trim()), extraEmails: extraEmails.filter((x) => x.v.trim()), value: parseFloat(form.value) || 0 });
+      await patch({ name: form.name, company: form.company, phone: form.phone, email: form.email, address: form.address, city: form.city, state: form.state, zip: form.zip, phoneLabel: labels.phone, emailLabel: labels.email, extraPhones: extraPhones.filter((x) => x.v.trim()), extraEmails: extraEmails.filter((x) => x.v.trim()), value: parseFloat(form.value) || 0 });
       setEditing(false);
     } catch (e) { setError(e instanceof Error ? e.message : "Could not save"); }
     finally { setSaving(false); }
@@ -247,7 +247,7 @@ export function LeadPage({ id }: { id: string }) {
             </div>
             {editing ? (
               <div className="space-y-3">
-                {([["name", "Name"], ["company", "Company"], ["phone", "Phone"], ["email", "Email"], ["address", "Address"], ["value", "Deal value (₹)"]] as const).map(([k, label]) => (
+                {([["name", "Name"], ["company", "Company"], ["phone", "Phone"], ["email", "Email"], ["address", "Address"], ["city", "City"], ["state", "State"], ["zip", "PIN / ZIP"], ["value", "Deal value (₹)"]] as const).map(([k, label]) => (
                   <div key={k} className="space-y-1.5">
                     <Label>{label}</Label>
                     <div className="flex items-center gap-1.5">
@@ -289,8 +289,12 @@ export function LeadPage({ id }: { id: string }) {
                 {parseEntries(lead.extraEmails).map(({ v: m, label }) => (
                   <Row key={m} icon={Mail}><button type="button" onClick={() => { setMailTo(m); setTab("email"); }} title="Send an email" className="hover:underline break-all text-left">{m}</button><Tag label={label} /></Row>
                 ))}
-                {!!lead.address && <Row icon={MapPin}><span className="whitespace-pre-wrap break-words">{String(lead.address)}</span></Row>}
-                {!lead.phone && !lead.email && !lead.address && <p className="text-muted-foreground">No phone or email yet.</p>}
+                {(() => {
+                  const area = [lead.city, lead.state, lead.zip, lead.country].map((x) => String(x ?? "").trim()).filter(Boolean).join(", ");
+                  const lines = [String(lead.address ?? "").trim(), area].filter(Boolean);
+                  return lines.length > 0 ? <Row icon={MapPin}><span className="whitespace-pre-wrap break-words">{lines.join("\n")}</span></Row> : null;
+                })()}
+                {!lead.phone && !lead.email && !lead.address && !lead.city && <p className="text-muted-foreground">No phone or email yet.</p>}
               </div>
             )}
           </section>

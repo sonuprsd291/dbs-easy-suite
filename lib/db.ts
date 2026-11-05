@@ -745,7 +745,7 @@ export const lead = {
 
   update(
     id: string,
-    data: Partial<Pick<Lead, "name" | "company" | "value" | "phone" | "email" | "extraPhones" | "extraEmails" | "phoneLabel" | "emailLabel" | "stageId" | "assignedTo" | "nextFollowUpAt" | "lostReason" | "firstResponseAt" | "tags"> & { followUpRemindedAt: string | null; address: string | null }>
+    data: Partial<Pick<Lead, "name" | "company" | "value" | "phone" | "email" | "extraPhones" | "extraEmails" | "phoneLabel" | "emailLabel" | "stageId" | "assignedTo" | "nextFollowUpAt" | "lostReason" | "firstResponseAt" | "tags"> & { followUpRemindedAt: string | null } & Partial<Record<"address" | "city" | "state" | "zip", string | null>>>
   ): FullLead {
     const db = getDb();
     const now = new Date().toISOString();
