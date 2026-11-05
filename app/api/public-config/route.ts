@@ -14,6 +14,7 @@ export async function GET() {
     logoUrl: b.logoUrl,
     soundUrl: db.settings.get("sound.url") || "",
     vapidPublicKey: getPushConfig().publicKey,
+    cardView: db.settings.get("board.cardView") || "",
     modules: parseEnabled(db.settings.get("modules.enabled")),
     whatsappEnabled: !!(getWAConfig().phoneNumberId && getWAConfig().accessToken),
   });

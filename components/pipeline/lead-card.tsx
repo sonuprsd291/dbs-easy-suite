@@ -6,6 +6,8 @@ import { CSS } from "@dnd-kit/utilities";
 import { Phone, MessageSquare, GripVertical } from "lucide-react";
 import { Lead } from "./pipeline-board";
 import { useTeam, initials } from "@/components/auth/use-team";
+import { useCardView } from "./card-view";
+import { getValue } from "@/lib/lead-fields";
 
 export const SOURCE_COLORS: Record<Lead["source"], string> = {
   meta: "bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300",
@@ -40,6 +42,8 @@ const noDrag = {
 export function LeadCardView({ lead, lifted }: { lead: Lead; lifted?: boolean }) {
   const digits = (lead.phone || "").replace(/\D/g, "");
   const owner = useTeam().find((t) => t.id === lead.assignedTo);
+  const { view, fields } = useCardView();
+  const extras = view.extra.map((key) => { const def = fields.find((f) => f.key === key); const raw = getValue(lead as unknown as Record<string, unknown>, key); if (!def || !raw) return null; return { key, label: def.label, value: def.type === "date" && !isNaN(Date.parse(raw)) ? new Date(raw).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : raw }; }).filter((x): x is { key: string; label: string; value: string } => !!x);
   return (
     <div
       className={`bg-card rounded-lg border p-3 select-none fade-in-fast transition-shadow ${
@@ -56,17 +60,19 @@ export function LeadCardView({ lead, lifted }: { lead: Lead; lifted?: boolean })
               </div>
               <div className="min-w-0">
                 <p className="text-sm font-medium truncate">{lead.name}</p>
-                {lead.company && <p className="text-xs text-muted-foreground truncate">{lead.company}</p>}
+                {view.company && lead.company && <p className="text-xs text-muted-foreground truncate">{lead.company}</p>}
               </div>
             </div>
-            <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full shrink-0 ${SOURCE_COLORS[lead.source] ?? SOURCE_COLORS.manual}`}>
-              {SOURCE_LABELS[lead.source] ?? lead.source}
-            </span>
+            {view.source && (
+              <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full shrink-0 ${SOURCE_COLORS[lead.source] ?? SOURCE_COLORS.manual}`}>
+                {SOURCE_LABELS[lead.source] ?? lead.source}
+              </span>
+            )}
           </div>
 
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-semibold">{formatValue(lead.value)}</span>
-            {digits && (
+          {(view.value || (view.actions && digits)) && <div className="flex items-center justify-between">
+            {view.value ? <span className="text-sm font-semibold">{formatValue(lead.value)}</span> : <span />}
+            {view.actions && digits && (
               <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                 <a {...noDrag} href={`tel:${lead.phone}`} title="Call" className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors">
                   <Phone className="w-3 h-3" />
@@ -76,18 +82,31 @@ export function LeadCardView({ lead, lifted }: { lead: Lead; lifted?: boolean })
                 </a>
               </div>
             )}
-          </div>
+          </div>}
 
-          <div className="flex items-center justify-between mt-1">
-            <p className="text-[10px] text-muted-foreground">
-              Added {new Date(lead.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
-            </p>
-            {owner ? (
+          {extras.length > 0 && (
+            <dl className="mt-2 space-y-0.5 border-t pt-2">
+              {extras.map((x) => (
+                <div key={x.key} className="text-xs min-w-0" title={`${x.label}: ${x.value}`}>
+                  <dt className="inline text-muted-foreground">{x.label.replace(/\?$/, "")}: </dt>
+                  <dd className="inline break-words line-clamp-2">{x.value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+
+          {(view.date || view.owner) && <div className="flex items-center justify-between mt-1">
+            {view.date ? (
+              <p className="text-[10px] text-muted-foreground">
+                Added {new Date(lead.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+              </p>
+            ) : <span />}
+            {view.owner && (owner ? (
               <span title={`Owner: ${owner.name}`} className="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-700 text-[9px] font-semibold flex items-center justify-center">{initials(owner.name)}</span>
             ) : (
               <span className="text-[10px] text-amber-600 dark:text-amber-400">Unassigned</span>
-            )}
-          </div>
+            ))}
+          </div>}
         </div>
       </div>
     </div>

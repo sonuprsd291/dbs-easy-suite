@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PipelineColumn } from "./pipeline-column";
+import { CardViewMenu } from "./card-view";
 import { LeadCardView } from "./lead-card";
 import { LeadList } from "./lead-list";
 import { useCurrentUser } from "@/components/auth/use-current-user";
@@ -319,6 +320,7 @@ export function PipelineBoard() {
               title="Refresh" aria-label="Refresh pipeline" className="h-8 w-8 inline-flex items-center justify-center rounded-md border text-muted-foreground hover:text-foreground hover:bg-muted">
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
             </button>
+            {view === "board" && <CardViewMenu />}
             <HeaderBell />
             <Button size="sm" className="h-8 gap-1.5 bg-indigo-600 hover:bg-indigo-700" onClick={() => openAddLead()}>
               <Plus className="w-3.5 h-3.5" />
