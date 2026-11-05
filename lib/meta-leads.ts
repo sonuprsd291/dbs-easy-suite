@@ -36,10 +36,10 @@ async function graph<T>(path: string, token: string): Promise<T> {
 const formNames = new Map<string, string>();
 
 /** Fetch one lead from Meta and store it. Safe to call twice for the same id. */
-export async function importLeadgen(leadgenId: string): Promise<"created" | "duplicate"> {
+export async function importLeadgen(leadgenId: string, opts: { revive?: boolean } = {}): Promise<"created" | "duplicate"> {
   const { token } = getLeadAdsConfig();
   if (!token) throw new Error("No Meta access token saved (Settings → Meta Ads)");
-  if (!db.metaLead.claim(leadgenId)) return "duplicate";
+  if (!db.metaLead.claim(leadgenId, opts.revive)) return "duplicate";
   try {
     const l = await graph<GraphLead>(
       `${encodeURIComponent(leadgenId)}?fields=id,created_time,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,is_organic,platform,field_data`, token);
@@ -92,7 +92,7 @@ export async function importLeadgen(leadgenId: string): Promise<"created" | "dup
  * Safety net: asks Meta for recent leads on every form of the Page and imports any the webhook missed.
  * Needs the Page ID (Settings → Meta Instant Forms) and a token with leads_retrieval.
  */
-export async function syncMissedLeads(days = 7, from?: string): Promise<{ checked: number; created: number; errors: number; fixed: number }> {
+export async function syncMissedLeads(days = 7, from?: string, revive = false): Promise<{ checked: number; created: number; errors: number; fixed: number }> {
   const { token } = getLeadAdsConfig();
   const pageId = getSetting("meta.pageId", "META_PAGE_ID");
   if (!token || !pageId) throw new Error("Add your Facebook Page ID and the leads token in Settings → Meta Instant Forms first");
@@ -127,7 +127,7 @@ export async function syncMissedLeads(days = 7, from?: string): Promise<{ checke
       if (Number.isFinite(t) && t < since * 1000) continue;
       checked++;
       try {
-        if ((await importLeadgen(l.id)) === "created") created++;
+        if ((await importLeadgen(l.id, { revive })) === "created") created++;
         else if (l.created_time && db.metaLead.fixDate(l.id, l.created_time)) fixed++; // already here: correct a wrong "added" date
       } catch (e) { errors++; console.warn("[meta-sync]", e instanceof Error ? e.message : e); }
     }

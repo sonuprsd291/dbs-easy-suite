@@ -1487,8 +1487,11 @@ export const notification = {
 
 export const metaLead = {
   /** Reserve a leadgen id. False means we already have it (Meta retries webhooks). */
-  claim(leadgenId: string): boolean {
-    return getDb().prepare("INSERT OR IGNORE INTO MetaLead (leadgenId, createdAt) VALUES (?, ?)").run(leadgenId, new Date().toISOString()).changes > 0;
+  claim(leadgenId: string, revive = false): boolean {
+    const d = getDb();
+    // A lead that was deleted in the CRM stays "seen" (so automatic syncs don't bring it back), unless the admin asks to fetch it again
+    if (revive) d.prepare("DELETE FROM MetaLead WHERE leadgenId = ? AND leadId IS NOT NULL AND leadId NOT IN (SELECT id FROM Lead)").run(leadgenId);
+    return d.prepare("INSERT OR IGNORE INTO MetaLead (leadgenId, createdAt) VALUES (?, ?)").run(leadgenId, new Date().toISOString()).changes > 0;
   },
   link(leadgenId: string, leadId: string) { getDb().prepare("UPDATE MetaLead SET leadId = ? WHERE leadgenId = ?").run(leadId, leadgenId); },
   /** Give an already-imported lead the time Meta says it was created. True if it changed. */

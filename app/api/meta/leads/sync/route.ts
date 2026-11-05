@@ -8,7 +8,7 @@ export async function POST(req: NextRequest) {
   if ("error" in auth) return auth.error;
   const body = await req.json().catch(() => ({}));
   try {
-    const r = await syncMissedLeads(Number(body.days) || 7, typeof body.from === "string" ? body.from : undefined);
+    const r = await syncMissedLeads(Number(body.days) || 7, typeof body.from === "string" ? body.from : undefined, true); // manual fetch also brings back leads deleted in the CRM
     audit(auth.user.id, "meta.sync", `${r.created} new of ${r.checked} checked`);
     return NextResponse.json(r);
   } catch (e) {
