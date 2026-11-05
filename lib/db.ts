@@ -769,6 +769,14 @@ export const lead = {
     return db.prepare("SELECT * FROM Lead WHERE id = ?").get(id) as FullLead;
   },
 
+  /** Fill customer-data columns (city, state, zip, country) only where they are still empty. */
+  fillContact(id: string, values: Partial<Record<"city" | "state" | "zip" | "country", string>>) {
+    for (const [k, v] of Object.entries(values)) {
+      if (!["city", "state", "zip", "country"].includes(k) || !v) continue;
+      getDb().prepare(`UPDATE Lead SET ${k} = ? WHERE id = ? AND (${k} IS NULL OR ${k} = '')`).run(v, id);
+    }
+  },
+
   /** Replace the "other form fields" blob (JSON) of a lead. */
   setExtra(id: string, json: string | null) { getDb().prepare("UPDATE Lead SET extra = ? WHERE id = ?").run(json, id); },
 

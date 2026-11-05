@@ -11,6 +11,7 @@ import { matchCustomField } from "./tracking";
 
 export const BUILTIN_TARGETS = [
   { value: "name", label: "Name" }, { value: "phone", label: "Phone" }, { value: "email", label: "Email" }, { value: "company", label: "Company" },
+  { value: "city", label: "City" }, { value: "state", label: "State" }, { value: "zip", label: "PIN / ZIP" }, { value: "country", label: "Country" },
 ] as const;
 
 export function getFieldMap(): Record<string, string> {
@@ -74,7 +75,7 @@ export function applyToExistingLeads(): { leads: number; moved: number; ignored:
   for (const l of db.query<{ id: string; extra: string; name: string; phone: string | null; email: string | null; company: string | null }>("SELECT id, extra, name, phone, email, company FROM Lead WHERE source = 'meta' AND extra IS NOT NULL")) {
     let extra: Record<string, string>;
     try { extra = JSON.parse(l.extra); } catch { continue; }
-    const custom: Record<string, string> = {}; const patch: Record<string, string> = {};
+    const custom: Record<string, string> = {}; const patch: Record<string, string> = {}; const contact: Record<string, string> = {};
     let touched = false;
     for (const [q, v] of Object.entries({ ...extra })) {
       const t = targetFor(q, map) ?? (matchCustomField(q, fields) ? `custom:${matchCustomField(q, fields)}` : null);
@@ -82,6 +83,7 @@ export function applyToExistingLeads(): { leads: number; moved: number; ignored:
       if (t === "ignore") { delete extra[q]; ignored++; touched = true; continue; }
       if (t.startsWith("custom:")) custom[t.slice(7)] = String(v);
       else if ((t === "phone" && !l.phone) || (t === "email" && !l.email) || (t === "company" && !l.company) || t === "name") patch[t] = String(v);
+      else if (t === "city" || t === "state" || t === "zip" || t === "country") contact[t] = String(v);
       else continue;
       delete extra[q]; moved++; touched = true;
     }
@@ -89,6 +91,7 @@ export function applyToExistingLeads(): { leads: number; moved: number; ignored:
     leads++;
     if (Object.keys(custom).length) db.lead.setCustom(l.id, custom);
     if (Object.keys(patch).length) db.lead.update(l.id, patch);
+    if (Object.keys(contact).length) db.lead.fillContact(l.id, contact);
     db.lead.setExtra(l.id, Object.keys(extra).length ? JSON.stringify(extra) : null);
   }
   return { leads, moved, ignored };
