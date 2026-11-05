@@ -65,7 +65,7 @@ export async function createInboundLead(req: NextRequest, opts: { trusted: boole
 export async function createLeadFromRaw(
   raw: Record<string, unknown>,
   ctx: { ip?: string | null; userAgent?: string | null; referer?: string | null } = {},
-  opts: { skipLeadEvent?: boolean } = {}
+  opts: { skipLeadEvent?: boolean; createdAt?: string } = {}
 ): Promise<InboundResult> {
   const n = normaliseInbound(raw, ctx, db.customField.findAll());
   if (n.honeypot) return { ok: true, id: "ignored", spam: true }; // pretend success to bots
@@ -75,9 +75,11 @@ export async function createLeadFromRaw(
 
   const { honeypot: _h, ...data } = n;
   void _h;
-  const lead = autoAssign(db.lead.create({ ...data, name: data.name.trim().slice(0, 200), stageId: db.stage.first()?.id ?? "new" }));
+  const lead = autoAssign(db.lead.create({ ...data, name: data.name.trim().slice(0, 200), stageId: db.stage.first()?.id ?? "new", createdAt: opts.createdAt }));
 
   if (!opts.skipLeadEvent) fireConversions(lead).catch((e) => console.warn("[conversions]", e));
+  // Catching up on old leads shouldn't buzz everyone's phone or inbox for each one
+  if (opts.createdAt && Date.now() - Date.parse(opts.createdAt) > 864e5) return { ok: true, id: lead.id };
   notify(leadAudience(lead), {
     kind: lead.assignedTo ? "assigned" : "lead",
     title: lead.assignedTo ? "New lead assigned to you" : "New lead",

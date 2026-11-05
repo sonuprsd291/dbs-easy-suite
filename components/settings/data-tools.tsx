@@ -274,7 +274,7 @@ export function MetaSyncCard() {
     const r = await fetch("/api/meta/leads/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ from }) }).catch(() => null);
     const d = await r?.json().catch(() => ({}));
     setBusy(false);
-    setMsg(r?.ok ? `Checked ${d.checked} leads from ${from} onwards · ${d.created} were missing and are now in the CRM${d.errors ? ` · ${d.errors} failed` : ""}.` : d?.error || "Could not reach Meta");
+    setMsg(r?.ok ? `Checked ${d.checked} leads from ${from} onwards · ${d.created} were missing and are now in the CRM${d.fixed ? ` · ${d.fixed} had their date corrected` : ""}${d.errors ? ` · ${d.errors} failed` : ""}.` : d?.error || "Could not reach Meta");
   }
   return (
     <div className={card}>

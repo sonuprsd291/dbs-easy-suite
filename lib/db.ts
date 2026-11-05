@@ -708,7 +708,7 @@ export const lead = {
   },
 
   create(
-    data: { name: string; value?: number; source?: string; stageId?: string; assignedTo?: string | null } & Partial<
+    data: { name: string; value?: number; source?: string; stageId?: string; assignedTo?: string | null; createdAt?: string } & Partial<
       Record<
         | "company" | "phone" | "email" | "notes"
         | "utmSource" | "utmMedium" | "utmCampaign" | "utmContent" | "utmTerm" | "fbclid" | "gclid"
@@ -727,7 +727,8 @@ export const lead = {
       source: data.source ?? "manual",
       stageId: data.stageId ?? "new",
       ...(data.assignedTo ? { assignedTo: data.assignedTo } : {}),
-      createdAt: now,
+      // A lead imported later (e.g. from Meta) keeps the time it was really created
+      createdAt: data.createdAt && !Number.isNaN(Date.parse(data.createdAt)) ? new Date(data.createdAt).toISOString() : now,
       updatedAt: now,
     };
     const textCols = ["company", "phone", "email", "notes", "utmSource", "utmMedium", "utmCampaign", "utmContent", "utmTerm", "fbclid", "gclid", ...LEAD_TRACKING_COLUMNS];
@@ -1490,6 +1491,17 @@ export const metaLead = {
     return getDb().prepare("INSERT OR IGNORE INTO MetaLead (leadgenId, createdAt) VALUES (?, ?)").run(leadgenId, new Date().toISOString()).changes > 0;
   },
   link(leadgenId: string, leadId: string) { getDb().prepare("UPDATE MetaLead SET leadId = ? WHERE leadgenId = ?").run(leadId, leadgenId); },
+  /** Give an already-imported lead the time Meta says it was created. True if it changed. */
+  fixDate(leadgenId: string, createdAt: string): boolean {
+    const d = getDb();
+    const m = d.prepare("SELECT leadId FROM MetaLead WHERE leadgenId = ?").get(leadgenId) as { leadId: string | null } | undefined;
+    if (!m?.leadId) return false;
+    const l = d.prepare("SELECT createdAt FROM Lead WHERE id = ?").get(m.leadId) as { createdAt: string } | undefined;
+    const t = Date.parse(createdAt);
+    if (!l || Number.isNaN(t) || Math.abs(Date.parse(l.createdAt) - t) < 5 * 60 * 1000) return false;
+    d.prepare("UPDATE Lead SET createdAt = ? WHERE id = ?").run(new Date(t).toISOString(), m.leadId);
+    return true;
+  },
   /** Let a failed fetch be retried when Meta re-sends it. */
   release(leadgenId: string) { getDb().prepare("DELETE FROM MetaLead WHERE leadgenId = ? AND leadId IS NULL").run(leadgenId); },
 };

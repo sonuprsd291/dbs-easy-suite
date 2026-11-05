@@ -77,7 +77,7 @@ export async function importLeadgen(leadgenId: string): Promise<"created" | "dup
       leadgen_id: leadgenId, campaign_id: l.campaign_id, meta_form_id: l.form_id,
     });
     // Meta's own lead already counts as the "Lead" event; qualified/won are still sent when the stage changes
-    const r = await createLeadFromRaw(raw, {}, { skipLeadEvent: true });
+    const r = await createLeadFromRaw(raw, {}, { skipLeadEvent: true, createdAt: l.created_time });
     if (!r.ok) throw new Error(r.error);
     db.metaLead.link(leadgenId, r.id);
     db.leadNote.add(r.id, null, `Came in through the Meta Instant Form${formName ? ` “${formName}”` : ""}${l.campaign_name ? ` · campaign “${l.campaign_name}”` : ""}`, "system");
@@ -92,7 +92,7 @@ export async function importLeadgen(leadgenId: string): Promise<"created" | "dup
  * Safety net: asks Meta for recent leads on every form of the Page and imports any the webhook missed.
  * Needs the Page ID (Settings → Meta Instant Forms) and a token with leads_retrieval.
  */
-export async function syncMissedLeads(days = 7, from?: string): Promise<{ checked: number; created: number; errors: number }> {
+export async function syncMissedLeads(days = 7, from?: string): Promise<{ checked: number; created: number; errors: number; fixed: number }> {
   const { token } = getLeadAdsConfig();
   const pageId = getSetting("meta.pageId", "META_PAGE_ID");
   if (!token || !pageId) throw new Error("Add your Facebook Page ID and the leads token in Settings → Meta Instant Forms first");
@@ -117,7 +117,7 @@ export async function syncMissedLeads(days = 7, from?: string): Promise<{ checke
   };
 
   const forms = await all<{ id: string }>(`${encodeURIComponent(pageId)}/leadgen_forms?fields=id&limit=100`);
-  let checked = 0, created = 0, errors = 0;
+  let checked = 0, created = 0, errors = 0, fixed = 0;
   const filtering = encodeURIComponent(JSON.stringify([{ field: "time_created", operator: "GREATER_THAN", value: since }]));
   for (const f of forms) {
     const leads = await all<{ id: string; created_time?: string }>(`${encodeURIComponent(f.id)}/leads?fields=id,created_time&limit=100&filtering=${filtering}`);
@@ -126,8 +126,11 @@ export async function syncMissedLeads(days = 7, from?: string): Promise<{ checke
       const t = l.created_time ? Date.parse(l.created_time) : NaN;
       if (Number.isFinite(t) && t < since * 1000) continue;
       checked++;
-      try { if ((await importLeadgen(l.id)) === "created") created++; } catch (e) { errors++; console.warn("[meta-sync]", e instanceof Error ? e.message : e); }
+      try {
+        if ((await importLeadgen(l.id)) === "created") created++;
+        else if (l.created_time && db.metaLead.fixDate(l.id, l.created_time)) fixed++; // already here: correct a wrong "added" date
+      } catch (e) { errors++; console.warn("[meta-sync]", e instanceof Error ? e.message : e); }
     }
   }
-  return { checked, created, errors };
+  return { checked, created, errors, fixed };
 }
