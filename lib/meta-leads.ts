@@ -60,7 +60,7 @@ export async function importLeadgen(leadgenId: string, opts: { revive?: boolean 
       const t = targetFor(f.name, map);
       if (t === "ignore") continue;
       if (t?.startsWith("custom:")) customRaw[t.slice(7)] = v;
-      else if (t === "name" || t === "phone" || t === "email" || t === "company" || t === "city" || t === "state" || t === "zip" || t === "country") raw[t] = t === "phone" ? v.replace(/^p:/i, "") : v;
+      else if (t === "name" || t === "phone" || t === "email" || t === "company" || t === "address" || t === "city" || t === "state" || t === "zip" || t === "country") raw[t] = t === "phone" ? v.replace(/^p:/i, "") : v;
       else if (k === "full_name") raw.name = v;
       else if (k === "phone_number" || k === "phone") raw.phone = v.replace(/^p:/i, "");
       else if (k === "work_email" || k === "email") raw.email = v;

@@ -54,9 +54,9 @@ function save(v: CardView | null) {
 // Fields that already have a place on the card, so they aren't offered again
 const BASE = new Set(["name", "company", "value", "source", "createdAt"]);
 const GROUPS: { title: string; match: (f: FieldDef) => boolean }[] = [
-  { title: "Contact", match: (f) => ["phone", "email", "city", "state", "country", "zip"].includes(f.key) },
+  { title: "Contact", match: (f) => ["phone", "email", "address", "city", "state", "country", "zip"].includes(f.key) },
   { title: "Custom fields", match: (f) => !!f.custom },
-  { title: "Ads and tracking", match: (f) => !f.custom && !["phone", "email", "city", "state", "country", "zip"].includes(f.key) },
+  { title: "Ads and tracking", match: (f) => !f.custom && !["phone", "email", "address", "city", "state", "country", "zip"].includes(f.key) },
 ];
 
 export function CardViewMenu() {

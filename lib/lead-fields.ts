@@ -30,6 +30,7 @@ export const BUILTIN_FIELDS: FieldDef[] = [
   { key: "utmTerm", label: "UTM term / keyword", type: "text" },
   { key: "formName", label: "Form name", type: "text" },
   { key: "landingPage", label: "Landing page", type: "text" },
+  { key: "address", label: "Address", type: "text" },
   { key: "city", label: "City", type: "text" },
   { key: "state", label: "State", type: "text" },
   { key: "country", label: "Country", type: "text" },

@@ -23,6 +23,7 @@ const ALIASES: Record<LeadField, string[]> = {
   company: ["company", "company_name", "business", "business_name", "organization", "organisation"],
   notes: ["message", "notes", "comments", "comment", "your_message", "enquiry", "inquiry", "requirement", "description"],
   value: ["value", "deal_value", "lead_value"],
+  address: ["address", "street_address", "street", "address_line_1", "address_line1", "full_address", "your_address", "delivery_address", "postal_address"],
   city: ["city", "ct", "town"],
   state: ["state", "st", "region", "province"],
   zip: ["zip", "zp", "zipcode", "zip_code", "postal_code", "postcode", "pincode", "pin_code"],
@@ -240,7 +241,7 @@ export function isReservedKey(key: string): boolean {
 
 /** Field reference shown in Settings so site owners know what to send. */
 export const INBOUND_FIELD_DOCS: { group: string; keys: string[] }[] = [
-  { group: "Contact", keys: ["name", "first_name", "last_name", "email", "phone", "company", "message", "city", "state", "zip", "country", "value"] },
+  { group: "Contact", keys: ["name", "first_name", "last_name", "email", "phone", "company", "message", "address", "city", "state", "zip", "country", "value"] },
   { group: "Campaign", keys: ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_id", "utm_adgroup", "utm_ad", "adgroup_id", "ad_id", "placement", "network", "device", "matchtype"] },
   { group: "Click & browser IDs", keys: ["gclid", "gbraid", "wbraid", "fbclid", "fbc", "fbp", "ttclid", "msclkid"] },
   { group: "Context", keys: ["landing_page", "referrer", "user_agent", "client_ip", "event_id", "form_name", "first_touch"] },

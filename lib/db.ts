@@ -199,7 +199,7 @@ export const LEAD_TRACKING_COLUMNS = [
   // context
   "landingPage", "referrer", "userAgent", "clientIp", "pixelEventId", "formName", "firstTouch",
   // customer data for ad matching
-  "firstName", "lastName", "city", "state", "zip", "country",
+  "firstName", "lastName", "address", "city", "state", "zip", "country",
   // any other submitted fields, as JSON
   "extra",
   // values for admin-defined custom fields, as JSON { key: value }
@@ -745,7 +745,7 @@ export const lead = {
 
   update(
     id: string,
-    data: Partial<Pick<Lead, "name" | "company" | "value" | "phone" | "email" | "extraPhones" | "extraEmails" | "phoneLabel" | "emailLabel" | "stageId" | "assignedTo" | "nextFollowUpAt" | "lostReason" | "firstResponseAt" | "tags"> & { followUpRemindedAt: string | null }>
+    data: Partial<Pick<Lead, "name" | "company" | "value" | "phone" | "email" | "extraPhones" | "extraEmails" | "phoneLabel" | "emailLabel" | "stageId" | "assignedTo" | "nextFollowUpAt" | "lostReason" | "firstResponseAt" | "tags"> & { followUpRemindedAt: string | null; address: string | null }>
   ): FullLead {
     const db = getDb();
     const now = new Date().toISOString();
@@ -770,9 +770,9 @@ export const lead = {
   },
 
   /** Fill customer-data columns (city, state, zip, country) only where they are still empty. */
-  fillContact(id: string, values: Partial<Record<"city" | "state" | "zip" | "country", string>>) {
+  fillContact(id: string, values: Partial<Record<"address" | "city" | "state" | "zip" | "country", string>>) {
     for (const [k, v] of Object.entries(values)) {
-      if (!["city", "state", "zip", "country"].includes(k) || !v) continue;
+      if (!["address", "city", "state", "zip", "country"].includes(k) || !v) continue;
       getDb().prepare(`UPDATE Lead SET ${k} = ? WHERE id = ? AND (${k} IS NULL OR ${k} = '')`).run(v, id);
     }
   },

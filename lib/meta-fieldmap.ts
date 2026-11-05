@@ -11,7 +11,7 @@ import { matchCustomField } from "./tracking";
 
 export const BUILTIN_TARGETS = [
   { value: "name", label: "Name" }, { value: "phone", label: "Phone" }, { value: "email", label: "Email" }, { value: "company", label: "Company" },
-  { value: "city", label: "City" }, { value: "state", label: "State" }, { value: "zip", label: "PIN / ZIP" }, { value: "country", label: "Country" },
+  { value: "address", label: "Address" }, { value: "city", label: "City" }, { value: "state", label: "State" }, { value: "zip", label: "PIN / ZIP" }, { value: "country", label: "Country" },
 ] as const;
 
 export function getFieldMap(): Record<string, string> {
@@ -64,7 +64,7 @@ export async function listQuestions(): Promise<MappingRow[]> {
       }
     } catch { /* optional */ }
   }
-  return [...rows.values()].filter((r) => !/^(full_name|first_name|last_name|phone_number|phone|email|work_email|company_name|city|state|zip_code|country)$/i.test(r.name)).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  return [...rows.values()].filter((r) => !/^(full_name|first_name|last_name|phone_number|phone|email|work_email|company_name|street_address|address|city|state|zip_code|country)$/i.test(r.name)).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
 /** Move answers that were stored in "Other form fields" into the fields they belong to (using saved choices and automatic matching). */
@@ -83,7 +83,7 @@ export function applyToExistingLeads(): { leads: number; moved: number; ignored:
       if (t === "ignore") { delete extra[q]; ignored++; touched = true; continue; }
       if (t.startsWith("custom:")) custom[t.slice(7)] = String(v);
       else if ((t === "phone" && !l.phone) || (t === "email" && !l.email) || (t === "company" && !l.company) || t === "name") patch[t] = String(v);
-      else if (t === "city" || t === "state" || t === "zip" || t === "country") contact[t] = String(v);
+      else if (t === "address" || t === "city" || t === "state" || t === "zip" || t === "country") contact[t] = String(v);
       else continue;
       delete extra[q]; moved++; touched = true;
     }

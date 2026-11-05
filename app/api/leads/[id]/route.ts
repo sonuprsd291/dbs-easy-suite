@@ -39,6 +39,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     ...(body.value !== undefined && { value: body.value }),
     ...(body.phone !== undefined && { phone: body.phone }),
     ...(body.email !== undefined && { email: body.email }),
+    ...(body.address !== undefined && { address: typeof body.address === "string" && body.address.trim() ? body.address.trim().slice(0, 300) : null }),
     ...(body.phoneLabel !== undefined && { phoneLabel: cleanLabel(body.phoneLabel) ?? null }),
     ...(body.emailLabel !== undefined && { emailLabel: cleanLabel(body.emailLabel) ?? null }),
     ...(body.extraPhones !== undefined && { extraPhones: (() => { const l = cleanExtras(body.extraPhones, "phone", body.phone !== undefined ? body.phone : before.phone); return l.length ? JSON.stringify(l) : null; })() }),

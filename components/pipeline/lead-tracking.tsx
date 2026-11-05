@@ -28,7 +28,7 @@ const GROUPS: { title: string; fields: [string, string][] }[] = [
   },
   {
     title: "Contact details",
-    fields: [["firstName", "First name"], ["lastName", "Last name"], ["city", "City"], ["state", "State"], ["zip", "PIN / ZIP"], ["country", "Country"]],
+    fields: [["firstName", "First name"], ["lastName", "Last name"], ["address", "Address"], ["city", "City"], ["state", "State"], ["zip", "PIN / ZIP"], ["country", "Country"]],
   },
 ];
 
