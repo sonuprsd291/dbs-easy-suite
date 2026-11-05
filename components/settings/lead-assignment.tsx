@@ -74,6 +74,7 @@ export function LeadAssignment() {
   }
 
   async function applyNow() {
+    if (!confirm("Run your saved rules on every open lead that has no owner? Won and lost leads are skipped.")) return;
     setMsg(null);
     const r = await fetch("/api/leads/assign-unassigned", { method: "POST" });
     const d = r.ok ? await r.json() : null;
