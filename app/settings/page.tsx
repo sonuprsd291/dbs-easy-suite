@@ -14,6 +14,7 @@ import { ModulesCard } from "@/components/settings/modules-card";
 import { SoundCard } from "@/components/settings/sound-card";
 import { GoalsCard } from "@/components/settings/goals-card";
 import { LeadAssignment } from "@/components/settings/lead-assignment";
+import { FieldRules } from "@/components/settings/field-rules";
 import { CustomFieldsManager } from "@/components/settings/custom-fields";
 import { WhatsAppTemplatesCard } from "@/components/settings/wa-templates";
 import { AuditCard, BackupCard, DemoCard, ImportExportCard, MetaMappingCard, MetaSyncCard, TemplatesCard } from "@/components/settings/data-tools";
@@ -304,7 +305,7 @@ export default function SettingsPage() {
           </div>
         ))}
         {tab === "general" && <SetupChecklist values={values} onGo={(t) => pickTab(t as TabId)} />}
-        {tab === "general" && <CustomFieldsManager />}
+        {tab === "general" && <><CustomFieldsManager /><FieldRules /></>}
         {tab === "account" && <AccountPane />}
         {tab === "goals" && <GoalsCard />}
         {tab === "meta" && <><MetaMappingCard /><MetaSyncCard /></>}

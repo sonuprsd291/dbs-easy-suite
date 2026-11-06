@@ -6,6 +6,7 @@ import { fireConversions } from "./conversions";
 import { leadAudience, notify } from "./notifications";
 import { emailTeam } from "./notify";
 import { autoAssign } from "./assign";
+import { applyFieldRules } from "./field-rules";
 import { normaliseInbound, readBody } from "./tracking";
 
 export type InboundResult =
@@ -75,7 +76,7 @@ export async function createLeadFromRaw(
 
   const { honeypot: _h, ...data } = n;
   void _h;
-  const lead = autoAssign(db.lead.create({ ...data, name: data.name.trim().slice(0, 200), stageId: db.stage.first()?.id ?? "new", createdAt: opts.createdAt }));
+  const lead = autoAssign(applyFieldRules(db.lead.create({ ...data, name: data.name.trim().slice(0, 200), stageId: db.stage.first()?.id ?? "new", createdAt: opts.createdAt })));
 
   if (!opts.skipLeadEvent) fireConversions(lead).catch((e) => console.warn("[conversions]", e));
   // Catching up on old leads shouldn't buzz everyone's phone or inbox for each one

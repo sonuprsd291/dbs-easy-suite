@@ -6,6 +6,7 @@ import { fireConversions } from "@/lib/conversions";
 import { leadAudience, notify } from "@/lib/notifications";
 import { emailTeam } from "@/lib/notify";
 import { autoAssign } from "@/lib/assign";
+import { applyFieldRules } from "@/lib/field-rules";
 
 export async function POST(req: NextRequest) {
   const auth = requireUser(req);
@@ -35,7 +36,7 @@ export async function POST(req: NextRequest) {
     const values = Object.fromEntries(Object.entries(body.custom as Record<string, unknown>).filter(([k]) => allowed.has(k)));
     if (Object.keys(values).length) lead = db.lead.setCustom(lead.id, values) ?? lead;
   }
-  lead = autoAssign(lead, auth.user.id);
+  lead = autoAssign(applyFieldRules(lead), auth.user.id);
   fireConversions(lead).catch((e) => console.warn("[conversions]", e));
   notify(leadAudience(lead), { kind: lead.assignedTo ? "assigned" : "lead", title: lead.assignedTo ? "New lead assigned to you" : "New lead", body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}`, url: `/leads/${lead.id}` }, auth.user.id);
   emailTeam("lead", { subject: `New lead: ${lead.name}`, lines: [`New lead: ${lead.name}`, ...(lead.phone ? [`Phone: ${lead.phone}`] : []), ...(lead.email ? [`Email: ${lead.email}`] : [])], path: `/leads/${lead.id}` });
