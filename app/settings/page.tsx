@@ -17,6 +17,7 @@ import { LeadAssignment } from "@/components/settings/lead-assignment";
 import { FieldRules } from "@/components/settings/field-rules";
 import { CustomFieldsManager } from "@/components/settings/custom-fields";
 import { WhatsAppTemplatesCard } from "@/components/settings/wa-templates";
+import { WhatsAppProfileCard } from "@/components/settings/wa-profile";
 import { AuditCard, BackupCard, DemoCard, ImportExportCard, MetaMappingCard, MetaSyncCard, TemplatesCard } from "@/components/settings/data-tools";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -309,7 +310,7 @@ export default function SettingsPage() {
         {tab === "account" && <AccountPane />}
         {tab === "goals" && <GoalsCard />}
         {tab === "meta" && <><MetaMappingCard /><MetaSyncCard /></>}
-        {tab === "whatsapp" && <WhatsAppTemplatesCard />}
+        {tab === "whatsapp" && <><WhatsAppProfileCard /><WhatsAppTemplatesCard /></>}
         {tab === "data" && (<><BackupCard /><ImportExportCard /><TemplatesCard /><DemoCard /><AuditCard /></>)}
         {tab === "tracking" && (<><WebsiteTracking /><ConversionTools /></>)}
       </div>
