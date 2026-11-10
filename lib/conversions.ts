@@ -185,6 +185,86 @@ async function getGoogleAccessToken(): Promise<string | null> {
 /** Google wants "yyyy-mm-dd hh:mm:ss+00:00". */
 const googleTime = (d: Date) => d.toISOString().replace("T", " ").replace(/\.\d{3}Z$/, "+00:00");
 
+/**
+ * Google's current upload route (the Data Manager API). New Google Ads API users can no longer
+ * use ConversionUploadService.UploadClickConversions. Needs the Data Manager API enabled on the
+ * Cloud project and an OAuth token with the https://www.googleapis.com/auth/datamanager scope.
+ */
+async function uploadViaDataManager(a: {
+  lead: Lead; event: ConversionEventName; cfg: ReturnType<typeof getGoogleConfig>; action: string;
+  customerId: string; click: Record<string, string> | null; accessToken: string; validateOnly: boolean;
+}): Promise<Result> {
+  const { lead, event, cfg, action, customerId, click, accessToken, validateOnly } = a;
+  const actionId = action.replace(/^.*conversionActions\//, "").replace(/\D/g, "");
+  const loginId = (cfg.loginCustomerId || "").replace(/\D/g, "") || customerId;
+  const when = event === "lead" ? new Date(lead.createdAt) : new Date();
+
+  const userIdentifiers: Record<string, unknown>[] = [];
+  if (lead.email) userIdentifiers.push({ emailAddress: sha256(normEmail(lead.email, true)) });
+  const ph = lead.phone ? normPhoneDigits(lead.phone) : null;
+  if (ph) userIdentifiers.push({ phoneNumber: sha256(`+${ph}`) });
+  const { fn, ln } = nameParts(lead);
+  if (fn && ln && lead.zip) {
+    userIdentifiers.push({
+      address: {
+        givenName: sha256(normText(fn)),
+        familyName: sha256(normText(ln)),
+        regionCode: countryCode(lead.country),
+        postalCode: lead.zip.replace(/\s/g, ""),
+      },
+    });
+  }
+
+  const ev: Record<string, unknown> = {
+    eventTimestamp: when.toISOString(),
+    transactionId: `${lead.id}-${event}`, // Google dedupes on this
+    eventSource: "WEB",
+  };
+  if (click) ev.adIdentifiers = click;
+  if (userIdentifiers.length) ev.userData = { userIdentifiers };
+  if (event === "converted" && lead.value > 0) {
+    ev.conversionValue = lead.value;
+    ev.currency = cfg.currency || "INR";
+  }
+
+  try {
+    const res = await fetch("https://datamanager.googleapis.com/v1/events:ingest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({
+        destinations: [{
+          operatingAccount: { accountType: "GOOGLE_ADS", accountId: customerId },
+          loginAccount: { accountType: "GOOGLE_ADS", accountId: loginId },
+          productDestinationId: actionId,
+        }],
+        encoding: "HEX",
+        consent: { adUserData: "CONSENT_GRANTED", adPersonalization: "CONSENT_GRANTED" },
+        events: [ev],
+        validateOnly,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const e = json.error ?? {};
+      let msg: string = e.message ?? `HTTP ${res.status}`;
+      const violation = (e.details ?? []).flatMap((d: { fieldViolations?: { description?: string }[] }) => d.fieldViolations ?? [])[0]?.description;
+      if (violation) msg += ` — ${violation}`;
+      if (res.status === 403 && /scope|insufficient/i.test(JSON.stringify(e))) {
+        msg = msg.replace(/\.+$/, "") + ". Generate a new Refresh Token with the scope https://www.googleapis.com/auth/datamanager and enable the Data Manager API on your Google Cloud project";
+      }
+      return { status: "failed", detail: msg };
+    }
+    const match = click ? Object.keys(click)[0] : "enhanced (email/phone)";
+    if (validateOnly) return { status: "sent", detail: `${event} · validated by Google (nothing recorded)` };
+    return {
+      status: "sent",
+      detail: `${event}${ev.conversionValue ? ` ${ev.currency} ${lead.value}` : ""} · matched by ${match}`,
+    };
+  } catch (err) {
+    return { status: "failed", detail: String(err) };
+  }
+}
+
 export async function fireGoogleConversion(
   lead: Lead,
   event: ConversionEventName,
@@ -193,7 +273,10 @@ export async function fireGoogleConversion(
   const cfg = getGoogleConfig();
   const action =
     event === "lead" ? cfg.conversionAction : event === "qualified" ? cfg.qualifiedConversionAction : cfg.convertedConversionAction;
-  if (!cfg.developerToken || !cfg.customerId) return { status: "skipped", detail: "Google Ads developer token / customer ID not set" };
+  const legacy = process.env.GOOGLE_ADS_UPLOAD_METHOD === "legacy";
+  if (!cfg.customerId || (legacy && !cfg.developerToken)) {
+    return { status: "skipped", detail: legacy ? "Google Ads developer token / customer ID not set" : "Google Ads customer ID not set" };
+  }
   if (!action) return { status: "skipped", detail: `No Google conversion action set for "${event}"` };
 
   const identifiers: Record<string, unknown>[] = [];
@@ -224,6 +307,7 @@ export async function fireGoogleConversion(
   if (!accessToken) return { status: "failed", detail: "Could not get a Google access token — check OAuth settings" };
 
   const customerId = cfg.customerId.replace(/\D/g, "");
+  if (!legacy) return uploadViaDataManager({ lead, event, cfg, action, customerId, click, accessToken, validateOnly: !!opts.validateOnly });
   const conversionAction = action.startsWith("customers/") ? action : `customers/${customerId}/conversionActions/${action.replace(/\D/g, "")}`;
   // The lead event happened when the lead was created; stage events happen now
   const when = event === "lead" ? new Date(lead.createdAt) : new Date();

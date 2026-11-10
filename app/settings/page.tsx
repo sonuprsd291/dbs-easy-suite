@@ -115,7 +115,7 @@ const SECTIONS: SectionDef[] = [
     title: "Google Ads Conversions",
     description: "Uploads Lead, Qualified and Converted as offline conversions. Matches by gclid, or by hashed email/phone (enhanced conversions for leads).",
     fields: [
-      { key: "google.developerToken", label: "Developer Token", sensitive: true, hint: "Google Ads → Tools → API Center" },
+      { key: "google.developerToken", label: "Developer Token (optional)", sensitive: true, hint: "Not needed any more — uploads use Google's Data Manager API. Only for the old upload route" },
       { key: "google.customerId", label: "Customer ID", placeholder: "1234567890", hint: "Digits only, no dashes" },
       { key: "google.loginCustomerId", label: "Manager (MCC) Customer ID", placeholder: "Only if the account above is under a manager account", hint: "Digits only. Fixes \"User doesn't have permission to access customer\" when your Google login has access through a manager account" },
       { key: "google.conversionAction", label: "Lead — Conversion Action ID", placeholder: "1234567890", hint: "Goals → Conversions → open the action → the ctId number in the URL. Leave blank to skip" },
@@ -124,7 +124,7 @@ const SECTIONS: SectionDef[] = [
       { key: "google.currency", label: "Currency code", placeholder: "INR", hint: "Used for deal values sent to both Google and Meta" },
       { key: "google.clientId", label: "OAuth Client ID", hint: "Google Cloud → APIs & Services → Credentials" },
       { key: "google.clientSecret", label: "OAuth Client Secret", sensitive: true },
-      { key: "google.refreshToken", label: "OAuth Refresh Token", sensitive: true, hint: "Generate at developers.google.com/oauthplayground with adwords scope" },
+      { key: "google.refreshToken", label: "OAuth Refresh Token", sensitive: true, hint: "Generate at developers.google.com/oauthplayground with the scope https://www.googleapis.com/auth/datamanager" },
     ],
   },
   {
