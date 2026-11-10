@@ -1,0 +1,173 @@
+/**
+ * WhatsApp Business app coexistence: the same number runs on the phone and in the CRM.
+ *  - `history`: the chat history the business chose to share, sent in chunks right after onboarding (only once)
+ *  - `smb_message_echoes`: messages the team sends from the phone's WhatsApp Business app
+ *  - `smb_app_state_sync`: the phone's contacts (names)
+ * Synced messages keep their original time, never raise unread counts, never notify, and never create leads
+ * (a chat is only linked to a lead that already has the same phone number).
+ */
+import db from "./db";
+import type { Referral } from "./whatsapp";
+
+interface WAMedia { id: string; mime_type?: string; caption?: string; filename?: string }
+export interface WAMessage {
+  to?: string;
+  history_context?: { status?: string };
+  id: string;
+  from: string;
+  type: string;
+  timestamp: string;
+  context?: { id?: string };
+  text?: { body: string };
+  image?: WAMedia;
+  video?: WAMedia;
+  audio?: WAMedia;
+  sticker?: WAMedia;
+  document?: WAMedia;
+  location?: { latitude: number; longitude: number; name?: string; address?: string };
+  contacts?: { name?: { formatted_name?: string }; phones?: { phone?: string }[] }[];
+  button?: { text?: string };
+  interactive?: {
+    button_reply?: { id: string; title: string };
+    list_reply?: { id: string; title: string };
+  };
+  referral?: Referral;
+}
+
+export interface WAContact {
+  wa_id: string;
+  profile: { name: string };
+}
+
+export interface WAStatus {
+  id: string;
+  recipient_id: string;
+  status: "sent" | "delivered" | "read" | "failed";
+  timestamp: string;
+}
+
+export function parseContent(msg: WAMessage): { type: string; text: string | null; mediaId: string | null; mediaMime: string | null; mediaName: string | null } {
+  let type = msg.type;
+  let text: string | null = null;
+  let mediaId: string | null = null;
+  let mediaMime: string | null = null;
+  let mediaName: string | null = null;
+
+  switch (msg.type) {
+    case "text":
+      text = msg.text?.body ?? null;
+      break;
+    case "image": case "video": case "audio": case "document": case "sticker": {
+      const m = msg[msg.type];
+      mediaId = m?.id ?? null;
+      mediaMime = m?.mime_type ?? null;
+      mediaName = (msg.type === "document" ? msg.document?.filename : null) ?? null;
+      text = m?.caption ?? null;
+      break;
+    }
+    case "location": {
+      const l = msg.location;
+      const maps = l ? `https://maps.google.com/?q=${l.latitude},${l.longitude}` : "";
+      text = [l?.name, l?.address, maps].filter(Boolean).join("\n") || null;
+      break;
+    }
+    case "contacts":
+      text = (msg.contacts ?? []).map((c) => [c.name?.formatted_name, c.phones?.[0]?.phone].filter(Boolean).join(" · ")).join("\n") || null;
+      break;
+    case "button":
+      text = msg.button?.text ?? null; type = "text";
+      break;
+    case "interactive":
+      text = msg.interactive?.button_reply?.title ?? msg.interactive?.list_reply?.title ?? null; type = "text";
+      break;
+    default:
+      text = "This message type isn't supported yet. Open WhatsApp to view it."; type = "text";
+  }
+  return { type, text, mediaId, mediaMime, mediaName };
+}
+
+const digits = (s: string | undefined | null) => (s ?? "").replace(/\D/g, "");
+const iso = (ts: string | number | undefined): string | undefined => {
+  const n = Number(ts);
+  if (!Number.isFinite(n) || n <= 0) return undefined;
+  const d = new Date(n < 1e12 ? n * 1000 : n);
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+};
+const STATUS: Record<string, string> = { sent: "sent", pending: "sent", delivered: "delivered", read: "read", played: "read", error: "failed", failed: "failed" };
+
+/** Saves one synced message into the customer's chat; returns false if it was already there or can't be stored. */
+function saveSynced(customer: string, fromBusiness: boolean, msg: WAMessage, status?: string): boolean {
+  const waId = digits(customer);
+  if (waId.length < 8 || !msg.id || db.message.existsByWaId(msg.id)) return false;
+  const conv = db.conversation.upsertByWaId({ waId, phone: waId });
+  if (!conv.leadId) {
+    const lead = db.lead.findByPhone(conv.phone);
+    if (lead) { db.conversation.linkLead(conv.id, lead.id); db.leadNote.add(lead.id, null, "WhatsApp chat linked to this lead", "system"); }
+  }
+  const c = parseContent(msg);
+  if (msg.type === "reaction") return false;
+  db.message.create({
+    conversationId: conv.id, waMessageId: msg.id, direction: fromBusiness ? "outbound" : "inbound", type: c.type, body: c.text,
+    mediaId: c.mediaId, mediaMime: c.mediaMime, mediaName: c.mediaName, mediaState: c.mediaId ? "pending" : null,
+    status: STATUS[(status ?? "").toLowerCase()] ?? (fromBusiness ? "sent" : "delivered"),
+    replyToWaId: msg.context?.id ?? null, createdAt: iso(msg.timestamp), quiet: true,
+  });
+  return true;
+}
+
+interface HistoryValue {
+  metadata?: { display_phone_number?: string };
+  history?: {
+    metadata?: { phase?: number | string; chunk_order?: number; progress?: number | string };
+    threads?: { id?: string; messages?: WAMessage[] }[];
+    errors?: { code?: number; title?: string; message?: string; error_data?: { details?: string } }[];
+  }[];
+}
+
+/** One call of the chat-history import. Progress is saved so Settings → WhatsApp can show how far it got. */
+export function handleHistory(value: HistoryValue) {
+  const own = digits(value.metadata?.display_phone_number);
+  const prev = (k: string) => Number(db.settings.get(k) || 0) || 0;
+  let saved = 0, chats = 0;
+  const upd: Record<string, string> = { "wa.history.lastAt": new Date().toISOString() };
+
+  for (const h of value.history ?? []) {
+    if (h.errors?.length) {
+      const e = h.errors[0];
+      upd["wa.history.error"] = `${e.title ?? "History not shared"}: ${e.error_data?.details ?? e.message ?? ""}`.trim().slice(0, 300);
+      continue;
+    }
+    if (h.metadata?.phase !== undefined) upd["wa.history.phase"] = String(h.metadata.phase);
+    if (h.metadata?.progress !== undefined) upd["wa.history.progress"] = String(h.metadata.progress);
+    for (const t of h.threads ?? []) {
+      let any = false;
+      for (const m of t.messages ?? []) {
+        // sent by the business when "from" is our own number; otherwise it came from the customer
+        const fromBusiness = !!own && digits(m.from) === own;
+        const customer = t.id || (fromBusiness ? m.to : m.from) || "";
+        try { if (saveSynced(customer, fromBusiness, m, m.history_context?.status)) { saved++; any = true; } }
+        catch (e) { console.warn("[whatsapp history] message skipped:", e instanceof Error ? e.message : e); }
+      }
+      if (any) chats++;
+    }
+  }
+  if (saved) { upd["wa.history.messages"] = String(prev("wa.history.messages") + saved); upd["wa.history.chats"] = String(prev("wa.history.chats") + chats); delete upd["wa.history.error"]; }
+  db.settings.setMany(upd);
+}
+
+/** Messages the team sent from the WhatsApp Business app on the phone. */
+export function handleEchoes(value: { message_echoes?: WAMessage[] }) {
+  for (const m of value.message_echoes ?? []) saveSynced(m.to ?? "", true, m, "sent");
+}
+
+/** The phone's contact names: used to name chats that have no name yet. */
+export function handleStateSync(value: { state_sync?: { type?: string; action?: string; contact?: { full_name?: string; first_name?: string; phone_number?: string } }[] }) {
+  for (const s of value.state_sync ?? []) {
+    if (s.type !== "contact" || s.action === "remove") continue;
+    const name = (s.contact?.full_name || s.contact?.first_name || "").trim();
+    const waId = digits(s.contact?.phone_number);
+    if (!name || waId.length < 8) continue;
+    const conv = db.conversation.findByWaId(waId);
+    if (conv && !conv.name) db.conversation.upsertByWaId({ waId, phone: conv.phone, name });
+  }
+}

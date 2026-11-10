@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import db from "@/lib/db";
 import { getWAConfig } from "@/lib/config";
-import { downloadMedia, ensureLeadForConversation, type Referral } from "@/lib/whatsapp";
+import { downloadMedia, ensureLeadForConversation } from "@/lib/whatsapp";
+import { handleEchoes, handleHistory, handleStateSync, parseContent, type WAContact, type WAMessage, type WAStatus } from "@/lib/wa-sync";
 import { fireConversions } from "@/lib/conversions";
 import { leadAudience, notify } from "@/lib/notifications";
 import { emailTeam } from "@/lib/notify";
@@ -48,6 +49,12 @@ export async function POST(req: NextRequest) {
       for (const change of entry?.changes ?? []) {
         const value = change?.value;
         if (!value) continue;
+        // Coexistence: the WhatsApp Business app on the phone shares its history and the messages sent from it
+        try {
+          if (change.field === "history") { handleHistory(value); continue; }
+          if (change.field === "smb_message_echoes") { handleEchoes(value); continue; }
+          if (change.field === "smb_app_state_sync") { handleStateSync(value); continue; }
+        } catch (e) { console.error(`WA ${change.field} error:`, e); continue; }
         const messages: WAMessage[] = value.messages ?? [];
         const contacts: WAContact[] = value.contacts ?? [];
         const statuses: WAStatus[] = value.statuses ?? [];
@@ -78,42 +85,7 @@ async function handleInbound(msg: WAMessage, contact?: WAContact) {
   const name = contact?.profile?.name ?? null;
   const conv = db.conversation.upsertByWaId({ waId, phone: waId, name });
 
-  let type = msg.type;
-  let text: string | null = null;
-  let mediaId: string | null = null;
-  let mediaMime: string | null = null;
-  let mediaName: string | null = null;
-
-  switch (msg.type) {
-    case "text":
-      text = msg.text?.body ?? null;
-      break;
-    case "image": case "video": case "audio": case "document": case "sticker": {
-      const m = msg[msg.type];
-      mediaId = m?.id ?? null;
-      mediaMime = m?.mime_type ?? null;
-      mediaName = (msg.type === "document" ? msg.document?.filename : null) ?? null;
-      text = m?.caption ?? null;
-      break;
-    }
-    case "location": {
-      const l = msg.location;
-      const maps = l ? `https://maps.google.com/?q=${l.latitude},${l.longitude}` : "";
-      text = [l?.name, l?.address, maps].filter(Boolean).join("\n") || null;
-      break;
-    }
-    case "contacts":
-      text = (msg.contacts ?? []).map((c) => [c.name?.formatted_name, c.phones?.[0]?.phone].filter(Boolean).join(" · ")).join("\n") || null;
-      break;
-    case "button":
-      text = msg.button?.text ?? null; type = "text";
-      break;
-    case "interactive":
-      text = msg.interactive?.button_reply?.title ?? msg.interactive?.list_reply?.title ?? null; type = "text";
-      break;
-    default:
-      text = "This message type isn't supported yet. Open WhatsApp to view it."; type = "text";
-  }
+  const { type, text, mediaId, mediaMime, mediaName } = parseContent(msg);
 
   const saved = db.message.create({
     conversationId: conv.id, waMessageId: msg.id, direction: "inbound", type, body: text,
@@ -136,40 +108,4 @@ async function handleInbound(msg: WAMessage, contact?: WAContact) {
 
   // Save the file in the background; Meta's download link only lives a few minutes
   if (mediaId) downloadMedia(saved.id).catch(() => {});
-}
-
-// ----- Types -----
-interface WAMedia { id: string; mime_type?: string; caption?: string; filename?: string }
-interface WAMessage {
-  id: string;
-  from: string;
-  type: string;
-  timestamp: string;
-  context?: { id?: string };
-  text?: { body: string };
-  image?: WAMedia;
-  video?: WAMedia;
-  audio?: WAMedia;
-  sticker?: WAMedia;
-  document?: WAMedia;
-  location?: { latitude: number; longitude: number; name?: string; address?: string };
-  contacts?: { name?: { formatted_name?: string }; phones?: { phone?: string }[] }[];
-  button?: { text?: string };
-  interactive?: {
-    button_reply?: { id: string; title: string };
-    list_reply?: { id: string; title: string };
-  };
-  referral?: Referral;
-}
-
-interface WAContact {
-  wa_id: string;
-  profile: { name: string };
-}
-
-interface WAStatus {
-  id: string;
-  recipient_id: string;
-  status: "sent" | "delivered" | "read" | "failed";
-  timestamp: string;
 }

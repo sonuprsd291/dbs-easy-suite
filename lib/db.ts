@@ -996,10 +996,14 @@ export const message = {
     mediaState?: "pending" | "ready" | "failed" | null;
     replyToWaId?: string | null;
     status?: string;
+    /** original time of a synced (history / phone-sent) message */
+    createdAt?: string;
+    /** synced messages don't raise the unread count */
+    quiet?: boolean;
   }): Message {
     const db = getDb();
     const id = createId();
-    const now = new Date().toISOString();
+    const now = data.createdAt ?? new Date().toISOString();
     db.prepare(
       `INSERT INTO Message (id, conversationId, waMessageId, direction, type, body, mediaUrl, mediaId, mediaMime, mediaName, mediaSize, mediaState, replyToWaId, status, createdAt)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -1021,10 +1025,11 @@ export const message = {
       now
     );
     // Update conversation snippet + unread count
-    const incUnread = data.direction === "inbound" ? 1 : 0;
+    const incUnread = data.direction === "inbound" && !data.quiet ? 1 : 0;
+    // an older synced message must not replace a newer chat snippet
     db.prepare(
-      `UPDATE Conversation SET lastMsg = ?, lastMsgAt = ?, unread = unread + ?, updatedAt = ? WHERE id = ?`
-    ).run(data.body || MEDIA_LABELS[data.type ?? "text"] || "Message", now, incUnread, now, data.conversationId);
+      `UPDATE Conversation SET lastMsg = ?, lastMsgAt = ?, unread = unread + ?, updatedAt = ? WHERE id = ? AND (lastMsgAt IS NULL OR lastMsgAt <= ?)`
+    ).run(data.body || MEDIA_LABELS[data.type ?? "text"] || "Message", now, incUnread, now, data.conversationId, now);
     return db.prepare("SELECT * FROM Message WHERE id = ?").get(id) as Message;
   },
 

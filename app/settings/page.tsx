@@ -18,6 +18,7 @@ import { FieldRules } from "@/components/settings/field-rules";
 import { CustomFieldsManager } from "@/components/settings/custom-fields";
 import { WhatsAppTemplatesCard } from "@/components/settings/wa-templates";
 import { WhatsAppProfileCard } from "@/components/settings/wa-profile";
+import { WhatsAppHistoryCard } from "@/components/settings/wa-history";
 import { AuditCard, BackupCard, DemoCard, ImportExportCard, MetaMappingCard, MetaSyncCard, TemplatesCard } from "@/components/settings/data-tools";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -310,7 +311,7 @@ export default function SettingsPage() {
         {tab === "account" && <AccountPane />}
         {tab === "goals" && <GoalsCard />}
         {tab === "meta" && <><MetaMappingCard /><MetaSyncCard /></>}
-        {tab === "whatsapp" && <><WhatsAppProfileCard /><WhatsAppTemplatesCard /></>}
+        {tab === "whatsapp" && <><WhatsAppProfileCard /><WhatsAppHistoryCard /><WhatsAppTemplatesCard /></>}
         {tab === "data" && (<><BackupCard /><ImportExportCard /><TemplatesCard /><DemoCard /><AuditCard /></>)}
         {tab === "tracking" && (<><WebsiteTracking /><ConversionTools /></>)}
       </div>

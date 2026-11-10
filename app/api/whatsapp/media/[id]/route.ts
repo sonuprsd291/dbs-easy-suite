@@ -20,7 +20,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
 
   const file = waMediaPath(id);
   // The download may still be running, or the server restarted before it finished: try once now
-  if (!fs.existsSync(file) && msg.mediaId && msg.direction === "inbound") await downloadMedia(id);
+  if (!fs.existsSync(file) && msg.mediaId) await downloadMedia(id); // history and phone-sent files are fetched the first time they are opened
   if (!fs.existsSync(file)) return NextResponse.json({ error: "File is not available" }, { status: 404 });
 
   const mime = (db.message.findById(id)?.mediaMime ?? "application/octet-stream").split(";")[0].trim();
