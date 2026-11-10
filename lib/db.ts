@@ -1524,7 +1524,7 @@ export const metaLead = {
 
 // --------------- Automations ---------------
 
-export type AutomationTrigger = "new_lead" | "stage_changed" | "lead_idle" | "task_overdue";
+export type AutomationTrigger = "new_lead" | "stage_changed" | "lead_idle" | "task_overdue" | "lead_replied" | "followup_due" | "lead_unassigned" | "no_response";
 export interface Automation {
   id: string; name: string; enabled: boolean; trigger: AutomationTrigger;
   config: Record<string, unknown>; actions: Record<string, unknown>[];
@@ -1570,18 +1570,21 @@ export const automation = {
       .run(id, automationId, eventKey, leadId, new Date().toISOString());
     return r.changes ? id : null;
   },
+  /** The event didn't pass the automation's "Only when…" filters: remember it (so it isn't looked at again) without logging a run. */
+  noMatch(logId: string) { getDb().prepare("UPDATE AutomationLog SET status='nomatch' WHERE id=?").run(logId); },
   finish(logId: string, automationId: string, status: "ok" | "failed" | "skipped", message: string) {
     const now = new Date().toISOString();
     getDb().prepare("UPDATE AutomationLog SET status=?, message=? WHERE id=?").run(status, message.slice(0, 500), logId);
     getDb().prepare("UPDATE Automation SET runCount = runCount + 1, lastRunAt = ? WHERE id = ?").run(now, automationId);
   },
   recentRunsForLead(leadId: string, sinceIso: string): number {
-    return (getDb().prepare("SELECT COUNT(*) n FROM AutomationLog WHERE leadId = ? AND createdAt > ?").get(leadId, sinceIso) as { n: number }).n;
+    return (getDb().prepare("SELECT COUNT(*) n FROM AutomationLog WHERE leadId = ? AND createdAt > ? AND status != 'nomatch'").get(leadId, sinceIso) as { n: number }).n;
   },
   logs(limit = 60): { id: string; automationId: string; automationName: string; leadId: string | null; leadName: string | null; status: string; message: string | null; createdAt: string }[] {
     return getDb().prepare(
       `SELECT g.id, g.automationId, a.name AS automationName, g.leadId, l.name AS leadName, g.status, g.message, g.createdAt
        FROM AutomationLog g JOIN Automation a ON a.id = g.automationId LEFT JOIN Lead l ON l.id = g.leadId
+       WHERE g.status != 'nomatch'
        ORDER BY g.createdAt DESC LIMIT ?`).all(limit) as never;
   },
   /** Old log rows are pruned so the table can't grow forever. */

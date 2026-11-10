@@ -6,9 +6,10 @@ import { AlertCircle, CheckCircle2, MinusCircle, Pencil, Plus, Trash2, X, Zap } 
 import { Sidebar } from "@/components/layout/sidebar";
 import { Dropdown } from "@/components/ui/dropdown";
 import { useTeam } from "@/components/auth/use-team";
+import { COND_FIELDS, COND_OPS, describeCond, type Cond } from "@/lib/automation-fields";
 
 type Obj = Record<string, unknown>;
-type Trigger = "new_lead" | "stage_changed" | "lead_idle" | "task_overdue";
+type Trigger = "new_lead" | "stage_changed" | "lead_idle" | "task_overdue" | "lead_replied" | "followup_due" | "lead_unassigned" | "no_response";
 type Action = Obj & { type: string };
 interface Automation { id: string; name: string; enabled: boolean; trigger: Trigger; config: Obj; actions: Action[]; runCount: number; lastRunAt: string | null }
 interface Log { id: string; automationName: string; leadId: string | null; leadName: string | null; status: string; message: string | null; createdAt: string }
@@ -20,7 +21,14 @@ const TRIGGER_LABEL: Record<Trigger, string> = {
   stage_changed: "A lead moves to a stage",
   lead_idle: "A lead has had no activity for a while",
   task_overdue: "A task becomes overdue",
+  lead_replied: "A lead sends a WhatsApp message",
+  followup_due: "A lead's follow-up date arrives",
+  lead_unassigned: "A new lead still has no owner after a while",
+  no_response: "A new lead still hasn't been contacted after a while",
 };
+const MINUTE_TRIGGERS: Trigger[] = ["lead_unassigned", "no_response"];
+const defaultConfig = (t: Trigger, keep: Cond[] = []): Obj =>
+  t === "task_overdue" ? {} : { source: "", conditions: keep, ...(t === "lead_idle" ? { days: 5, stageIds: [] } : MINUTE_TRIGGERS.includes(t) ? { minutes: 10 } : {}) };
 const SOURCES = [["", "Any source"], ["meta", "Meta Ads"], ["google", "Google Ads"], ["whatsapp", "WhatsApp"], ["form", "Website form"], ["manual", "Added manually"]];
 const ACTION_LABEL: Record<string, string> = {
   assign: "Assign an owner", move_stage: "Move to a stage", create_task: "Create a task",
@@ -96,12 +104,17 @@ export function AutomationsPage() {
   const userName = (id: unknown) => team.find((u) => u.id === id)?.name ?? "a teammate";
 
   function summary(a: Automation): string {
-    const c = a.config as { stageId?: string; days?: number; source?: string };
+    const c = a.config as { stageId?: string; days?: number; source?: string; minutes?: number; conditions?: Cond[] };
+    const only = c.conditions?.length ? ` (only when ${c.conditions.map((x) => describeCond(x)).join(" and ")})` : "";
     const src = c.source ? ` from ${SOURCES.find((s) => s[0] === c.source)?.[1]}` : "";
     const when =
       a.trigger === "new_lead" ? `a new lead arrives${src}` :
       a.trigger === "stage_changed" ? `a lead${src} moves to ${c.stageId ? stageName(c.stageId) : "any stage"}` :
-      a.trigger === "lead_idle" ? `a lead${src} has no activity for ${c.days} day${c.days === 1 ? "" : "s"}` : "a task becomes overdue";
+      a.trigger === "lead_idle" ? `a lead${src} has no activity for ${c.days} day${c.days === 1 ? "" : "s"}` :
+      a.trigger === "lead_replied" ? `a lead${src} sends a WhatsApp message` :
+      a.trigger === "followup_due" ? `a lead${src}'s follow-up date arrives` :
+      a.trigger === "lead_unassigned" ? `a new lead${src} still has no owner after ${c.minutes} min` :
+      a.trigger === "no_response" ? `a new lead${src} isn't contacted within ${c.minutes} min` : "a task becomes overdue";
     const then = a.actions.map((x) => {
       switch (x.type) {
         case "assign": return x.mode === "user" ? `assign to ${userName(x.userId)}` : "assign round-robin";
@@ -113,7 +126,7 @@ export function AutomationsPage() {
         default: return "add a note";
       }
     });
-    return `When ${when}, ${then.join(", then ")}.`;
+    return `When ${when}${only}, ${then.join(", then ")}.`;
   }
 
   async function toggle(a: Automation) {
@@ -209,7 +222,12 @@ function Editor({ draft, stages, team, onClose, onSaved }: { draft: Draft; stage
   const [d, setD] = useState<Draft>(draft);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const cfg = d.config as { source?: string; stageId?: string; days?: number; stageIds?: string[] };
+  const cfg = d.config as { source?: string; stageId?: string; days?: number; stageIds?: string[]; minutes?: number; conditions?: Cond[] };
+  const conds = cfg.conditions ?? [];
+  const [custom, setCustom] = useState<{ key: string; label: string }[]>([]);
+  useEffect(() => { fetch("/api/custom-fields").then((r) => (r.ok ? r.json() : [])).then(setCustom).catch(() => {}); }, []);
+  const setCond = (i: number, patch: Partial<Cond>) => setCfg({ conditions: conds.map((c, j) => (j === i ? { ...c, ...patch } : c)) });
+  const fieldKind = (k: string) => COND_FIELDS.find((f) => f.key === k)?.kind;
   const setCfg = (patch: Obj) => setD((x) => ({ ...x, config: { ...x.config, ...patch } }));
   const setAction = (i: number, patch: Obj) => setD((x) => ({ ...x, actions: x.actions.map((a, j) => (j === i ? { ...a, ...patch } : a)) }));
 
@@ -246,7 +264,7 @@ function Editor({ draft, stages, team, onClose, onSaved }: { draft: Draft; stage
 
           <div className="rounded-xl border p-3 space-y-3">
             <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">When this happens</div>
-            <Dropdown aria-label="Trigger" value={d.trigger} onChange={(v) => setD({ ...d, trigger: v as Trigger, config: v === "lead_idle" ? { days: 5, stageIds: [], source: "" } : v === "task_overdue" ? {} : { source: "" } })}
+            <Dropdown aria-label="Trigger" value={d.trigger} onChange={(v) => setD({ ...d, trigger: v as Trigger, config: defaultConfig(v as Trigger, conds) })}
               options={(Object.keys(TRIGGER_LABEL) as Trigger[]).map((k) => ({ value: k, label: TRIGGER_LABEL[k] }))} />
             {d.trigger === "stage_changed" && (
               <div><label className={label}>Stage</label>
@@ -262,6 +280,47 @@ function Editor({ draft, stages, team, onClose, onSaved }: { draft: Draft; stage
             {d.trigger !== "task_overdue" && (
               <div><label className={label}>Lead source</label>
                 <Dropdown aria-label="Lead source" value={cfg.source ?? ""} onChange={(v) => setCfg({ source: v })} options={SOURCES.map(([value, lbl]) => ({ value, label: lbl }))} /></div>
+            )}
+            {MINUTE_TRIGGERS.includes(d.trigger) && (
+              <div className="flex items-center gap-2 text-sm">
+                <span>After</span>
+                <input type="number" min={1} max={43200} value={cfg.minutes ?? 10} onChange={(e) => setCfg({ minutes: Number(e.target.value) })} aria-label="Minutes" className={`${field} !w-24`} />
+                <span>minutes</span>
+              </div>
+            )}
+            {d.trigger === "lead_replied" && <p className="text-xs text-muted-foreground">Runs for every message the lead sends. Old imported chats never trigger it.</p>}
+            {d.trigger !== "task_overdue" && (
+              <div className="space-y-2">
+                <label className={label}>Only when (all must match)</label>
+                {conds.map((c, i) => {
+                  const kind = fieldKind(c.field);
+                  const needs = COND_OPS.find((o) => o.key === c.op)?.needsValue !== false;
+                  return (
+                    <div key={i} className="grid gap-2 sm:grid-cols-[1.2fr_1fr_1.4fr_auto] items-start">
+                      <select aria-label="Field" className={field} value={c.field} onChange={(e) => setCond(i, { field: e.target.value, value: "" })}>
+                        {[...new Set(COND_FIELDS.map((f) => f.group))].map((g) => (
+                          <optgroup key={g} label={g}>{COND_FIELDS.filter((f) => f.group === g).map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}</optgroup>
+                        ))}
+                        {custom.length > 0 && <optgroup label="Your custom fields">{custom.map((f) => <option key={f.key} value={`custom.${f.key}`}>{f.label}</option>)}</optgroup>}
+                      </select>
+                      <select aria-label="Condition" className={field} value={c.op} onChange={(e) => setCond(i, { op: e.target.value })}>
+                        {COND_OPS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+                      </select>
+                      {!needs ? <span /> : kind === "stage" && (c.op === "is" || c.op === "is_not") ? (
+                        <select aria-label="Stage" className={field} value={c.value} onChange={(e) => setCond(i, { value: e.target.value })}><option value="">Choose…</option>{stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+                      ) : kind === "owner" && (c.op === "is" || c.op === "is_not") ? (
+                        <select aria-label="Owner" className={field} value={c.value} onChange={(e) => setCond(i, { value: e.target.value })}><option value="">Choose…</option>{team.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>
+                      ) : kind === "source" && (c.op === "is" || c.op === "is_not") ? (
+                        <select aria-label="Source" className={field} value={c.value} onChange={(e) => setCond(i, { value: e.target.value })}><option value="">Choose…</option>{SOURCES.filter((x) => x[0]).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+                      ) : (
+                        <input aria-label="Value" className={field} value={c.value} onChange={(e) => setCond(i, { value: e.target.value })} placeholder={c.op === "contains" || c.op === "is" ? "value, or several separated by commas" : "value"} inputMode={c.op === "gt" || c.op === "lt" ? "decimal" : undefined} />
+                      )}
+                      <button onClick={() => setCfg({ conditions: conds.filter((_, j) => j !== i) })} aria-label="Remove filter" className="p-1.5 rounded hover:bg-muted text-muted-foreground hover:text-red-500"><X className="w-4 h-4" /></button>
+                    </div>
+                  );
+                })}
+                {conds.length < 10 && <button type="button" onClick={() => setCfg({ conditions: [...conds, { field: "formName", op: "contains", value: "" }] })} className="text-xs text-indigo-500 hover:underline">+ Add a filter (any lead field)</button>}
+              </div>
             )}
             <p className="text-xs text-muted-foreground">It only reacts to things that happen after you turn it on, never to old leads.</p>
           </div>

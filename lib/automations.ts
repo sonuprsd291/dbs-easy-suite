@@ -12,8 +12,9 @@ import { escapeHtml, isMailConfigured, sendMail } from "./mailer";
 import { leadAudience, notify } from "./notifications";
 import { fireStageConversions } from "./conversions";
 import { sendWhatsAppText } from "./whatsapp";
+import { cleanConditions, leadMatches, type Cond } from "./automation-fields";
 
-export const TRIGGERS: AutomationTrigger[] = ["new_lead", "stage_changed", "lead_idle", "task_overdue"];
+export const TRIGGERS: AutomationTrigger[] = ["new_lead", "stage_changed", "lead_idle", "task_overdue", "lead_replied", "followup_due", "lead_unassigned", "no_response"];
 export const ACTION_TYPES = ["assign", "move_stage", "create_task", "send_email", "send_whatsapp", "notify", "add_note"] as const;
 type Obj = Record<string, unknown>;
 
@@ -43,6 +44,18 @@ export function cleanAutomation(body: Obj): { error: string } | { name: string; 
     if (!Number.isFinite(days) || days < 1 || days > 365) return { error: "Idle days must be between 1 and 365" };
     const stageIds = (Array.isArray(raw.stageIds) ? raw.stageIds : []).map((s) => str(s, 60)).filter(stageOk);
     config = { days, stageIds, source };
+  }
+
+  if (trigger === "lead_unassigned" || trigger === "no_response") {
+    const minutes = Math.round(Number(raw.minutes));
+    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 60 * 24 * 30) return { error: "Minutes must be between 1 and 43200" };
+    config = { minutes, source };
+  }
+  if (trigger === "lead_replied" || trigger === "followup_due") config = { source };
+  if (trigger !== "task_overdue") {
+    const conditions = cleanConditions(raw.conditions);
+    if (!conditions) return { error: "Check the “Only when” filters: choose a field and fill in a value" };
+    config = { ...config, conditions };
   }
 
   const rawActions = Array.isArray(body.actions) ? (body.actions as Obj[]) : [];
@@ -106,7 +119,7 @@ type Event = { key: string; leadId: string | null; taskId?: string };
 const BATCH = 25;
 
 function findEvents(a: Automation): Event[] {
-  const cfg = a.config as { source?: string; stageId?: string; days?: number; stageIds?: string[] };
+  const cfg = a.config as { source?: string; stageId?: string; days?: number; stageIds?: string[]; minutes?: number };
   const source = cfg.source ?? "";
   if (a.trigger === "new_lead") {
     return db.query<{ id: string }>(
@@ -137,6 +150,30 @@ function findEvents(a: Automation): Event[] {
        LIMIT ${BATCH}`,
       ...stages, source, source, days, days, a.since
     ).map((r) => ({ key: `idle:${r.id}:${r.last}`, leadId: r.id }));
+  }
+  if (a.trigger === "lead_replied") {
+    return db.query<{ id: string; leadId: string }>(
+      `SELECT m.id AS id, c.leadId AS leadId FROM Message m JOIN Conversation c ON c.id = m.conversationId JOIN Lead l ON l.id = c.leadId
+         WHERE m.direction = 'inbound' AND datetime(m.createdAt) > datetime(?) AND (? = '' OR l.source = ?) ORDER BY m.createdAt LIMIT ${BATCH}`,
+      a.since, source, source
+    ).map((r) => ({ key: `reply:${r.id}`, leadId: r.leadId }));
+  }
+  if (a.trigger === "followup_due") {
+    return db.query<{ id: string; at: string }>(
+      `SELECT id, nextFollowUpAt AS at FROM Lead WHERE nextFollowUpAt IS NOT NULL AND datetime(nextFollowUpAt) <= datetime('now')
+         AND datetime(nextFollowUpAt) > datetime(?) AND (? = '' OR source = ?) ORDER BY nextFollowUpAt LIMIT ${BATCH}`,
+      a.since, source, source
+    ).map((r) => ({ key: `followup:${r.id}:${r.at}`, leadId: r.id }));
+  }
+  if (a.trigger === "lead_unassigned" || a.trigger === "no_response") {
+    const minutes = Math.max(1, Number(cfg.minutes) || 10);
+    const cond = a.trigger === "lead_unassigned" ? "l.assignedTo IS NULL" : "l.firstResponseAt IS NULL AND s.type IN ('open', 'qualified')";
+    return db.query<{ id: string }>(
+      `SELECT l.id AS id FROM Lead l JOIN Stage s ON s.id = l.stageId
+         WHERE ${cond} AND datetime(l.createdAt) > datetime(?) AND datetime(l.createdAt, '+' || ? || ' minutes') <= datetime('now')
+         AND (? = '' OR l.source = ?) ORDER BY l.createdAt LIMIT ${BATCH}`,
+      a.since, minutes, source, source
+    ).map((r) => ({ key: `${a.trigger}:${r.id}`, leadId: r.id }));
   }
   // task_overdue: due date has passed (date-only), still open, became overdue after the automation was enabled
   return db.query<{ id: string; leadId: string | null }>(
@@ -235,6 +272,12 @@ async function runAction(a: Obj, auto: Automation, lead: FullLead | null, task: 
 async function execute(auto: Automation, ev: Event) {
   const logId = db.automation.claim(auto.id, ev.key, ev.leadId);
   if (!logId) return; // already handled
+  // "Only when…" filters: events that don't match are remembered but not logged as runs
+  const conds = ((auto.config as { conditions?: Cond[] }).conditions ?? []);
+  if (conds.length) {
+    const target = ev.leadId ? db.lead.findById(ev.leadId) : null;
+    if (!target || !leadMatches(target as unknown as Record<string, unknown>, conds)) { db.automation.noMatch(logId); return; }
+  }
   // Loop guard: automations that move leads between stages must not ping-pong forever
   if (ev.leadId && db.automation.recentRunsForLead(ev.leadId, new Date(Date.now() - 10 * 60e3).toISOString()) > 8) {
     db.automation.finish(logId, auto.id, "skipped", "Skipped: too many automation runs on this lead in 10 minutes");
