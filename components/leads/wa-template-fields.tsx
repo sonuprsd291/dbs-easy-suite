@@ -36,7 +36,18 @@ export function WaTemplateFields({ value, onChange, field, hint }: { value: WaTp
           <input value={value.language} onChange={(e) => onChange({ ...value, language: e.target.value.trim() })} aria-label="Language" className={field + " !w-16"} />
         </div>
       )}
-      {cur && <p className="text-xs text-muted-foreground whitespace-pre-wrap rounded-md bg-muted/50 p-2">{cur.body}</p>}
+      {cur && (
+        <div className="text-xs text-muted-foreground whitespace-pre-wrap rounded-md bg-muted/50 p-2 space-y-1">
+          {cur.headerFormat === "TEXT" ? <p className="font-medium text-foreground">{cur.headerText}</p>
+            : cur.headerFormat !== "NONE" && <p className="font-medium text-foreground">{cur.headerFormat === "DOCUMENT" ? "PDF" : cur.headerFormat.toLowerCase()}: {cur.mediaSaved ? cur.mediaName : "no file saved"}</p>}
+          <p>{cur.body}</p>
+          {cur.footer && <p className="opacity-80">{cur.footer}</p>}
+          {cur.buttons.length > 0 && <p className="text-indigo-500">{cur.buttons.map((b) => b.text).join("  ·  ")}</p>}
+          {cur.headerFormat !== "NONE" && cur.headerFormat !== "TEXT" && !cur.mediaSaved && (
+            <p className="text-amber-600 font-medium">Sending will fail until an admin uploads the file in Settings → WhatsApp templates.</p>
+          )}
+        </div>
+      )}
       {(cur ? setParams(cur.vars) : value.params).map((pv, k) => (
         <input key={k} value={pv} onChange={(e) => onChange({ ...value, params: (cur ? setParams(cur.vars) : value.params).map((x, j) => (j === k ? e.target.value : x)) })}
           placeholder={`Value for {{${k + 1}}} — e.g. {{first_name}}`} aria-label={`Template value ${k + 1}`} className={field} />

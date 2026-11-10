@@ -4,6 +4,7 @@ import { autoAssign } from "./assign";
 import { applyFieldRules } from "./field-rules";
 import db, { UPLOAD_DIR, type Conversation, type FullLead } from "./db";
 import { getWAConfig, META_GRAPH_VERSION } from "./config";
+import { buildTemplateSend } from "./wa-templates";
 
 const GRAPH = `https://graph.facebook.com/${META_GRAPH_VERSION}`;
 export const MAX_WA_FILE_BYTES = 16 * 1024 * 1024;
@@ -118,16 +119,23 @@ export async function sendWhatsAppText(phone: string, text: string, template?: {
   const conv = db.conversation.upsertByWaId({ waId, phone: waId });
   let waMessageId: string | null = null;
   let error: string | null = null;
+  let shown = text;
+  let media: { buf: Buffer; mime: string; name: string; kind: "image" | "video" | "document" } | null = null;
   try {
+    let payload: Record<string, unknown>;
+    if (template) {
+      const b = await buildTemplateSend(template);
+      shown = b.text; media = b.media;
+      payload = { messaging_product: "whatsapp", recipient_type: "individual", to: waId, type: "template", template: {
+        name: template.name, language: { code: template.language || "en" }, ...(b.components.length ? { components: b.components } : {}),
+      } };
+    } else {
+      payload = { messaging_product: "whatsapp", recipient_type: "individual", to: waId, type: "text", text: { body: text } };
+    }
     const res = await fetch(`${GRAPH}/${phoneNumberId}/messages`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
-      body: JSON.stringify(template
-        ? { messaging_product: "whatsapp", recipient_type: "individual", to: waId, type: "template", template: {
-            name: template.name, language: { code: template.language || "en" },
-            ...(template.params.length ? { components: [{ type: "body", parameters: template.params.map((t) => ({ type: "text", text: t || "-" })) }] } : {}),
-          } }
-        : { messaging_product: "whatsapp", recipient_type: "individual", to: waId, type: "text", text: { body: text } }),
+      body: JSON.stringify(payload),
       signal: AbortSignal.timeout(30000),
     });
     const data = await res.json().catch(() => ({}));
@@ -136,6 +144,10 @@ export async function sendWhatsAppText(phone: string, text: string, template?: {
   } catch (e) {
     error = e instanceof Error && e.message ? e.message : "Could not reach WhatsApp";
   }
-  db.message.create({ conversationId: conv.id, waMessageId, direction: "outbound", type: "text", body: text, status: error ? "failed" : "sent" });
+  const msg = db.message.create({
+    conversationId: conv.id, waMessageId, direction: "outbound", type: media?.kind ?? "text", body: shown, status: error ? "failed" : "sent",
+    ...(media ? { mediaMime: media.mime, mediaName: media.name, mediaSize: media.buf.length, mediaState: "ready" as const } : {}),
+  });
+  if (media) { fs.mkdirSync(path.dirname(waMediaPath(msg.id)), { recursive: true }); fs.writeFileSync(waMediaPath(msg.id), media.buf); }
   return error ? { ok: false, error } : { ok: true };
 }

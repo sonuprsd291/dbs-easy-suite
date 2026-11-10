@@ -5,7 +5,7 @@ import db from "@/lib/db";
 import { canSeeConversation } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 import { getWAConfig, META_GRAPH_VERSION } from "@/lib/config";
-import { listWaTemplates } from "@/lib/wa-templates";
+import { buildTemplateSend } from "@/lib/wa-templates";
 import { MAX_WA_FILE_BYTES, uploadMedia, waKindForFile, waMediaPath } from "@/lib/whatsapp";
 
 const WA_API_URL = `https://graph.facebook.com/${META_GRAPH_VERSION}`;
@@ -57,6 +57,7 @@ export async function POST(req: NextRequest) {
   let status = "sent";
   let error: string | null = null;
   let kind: "text" | "image" | "video" | "audio" | "document" = "text";
+  let tplMedia: { buf: Buffer; mime: string; name: string } | null = null;
   const buf = file ? Buffer.from(await file.arrayBuffer()) : null;
   const mime = file ? file.type || "application/octet-stream" : null;
   const fileName = file ? path.basename(file.name).slice(0, 200) || "file" : null;
@@ -72,14 +73,16 @@ export async function POST(req: NextRequest) {
       };
       if (replyToWaId && !template) payload.context = { message_id: replyToWaId };
       if (template) {
+        const built = await buildTemplateSend(template);
         payload.type = "template";
         payload.template = {
           name: template.name, language: { code: template.language },
-          ...(template.params.length ? { components: [{ type: "body", parameters: template.params.map((v) => ({ type: "text", text: v || "-" })) }] } : {}),
+          ...(built.components.length ? { components: built.components } : {}),
         };
-        // Show the real message text in the chat when we can look it up
-        const tpl = (await listWaTemplates().catch(() => [])).find((x) => x.name === template!.name && x.language === template!.language);
-        text = tpl ? tpl.body.replace(/\{\{\s*(\d+)\s*\}\}/g, (_m, n: string) => template!.params[Number(n) - 1] ?? "") : `[Template ${template.name}] ${template.params.join(" | ")}`;
+        text = built.text;
+        if (built.media) {
+          kind = built.media.kind; tplMedia = built.media;
+        }
       } else if (buf && mime && fileName) {
         const id = await uploadMedia(buf, mime, fileName);
         payload.type = kind;
@@ -116,11 +119,13 @@ export async function POST(req: NextRequest) {
   const msg = db.message.create({
     conversationId, waMessageId, direction: "outbound",
     type: kind, body: text.trim() || null, status, replyToWaId: template ? null : replyToWaId,
-    ...(buf ? { mediaMime: mime, mediaName: fileName, mediaSize: buf.length, mediaState: "ready" as const } : {}),
+    ...(buf ? { mediaMime: mime, mediaName: fileName, mediaSize: buf.length, mediaState: "ready" as const }
+      : tplMedia ? { mediaMime: tplMedia.mime, mediaName: tplMedia.name, mediaSize: tplMedia.buf.length, mediaState: "ready" as const } : {}),
   });
-  if (buf) {
+  const keep = buf ?? tplMedia?.buf;
+  if (keep) {
     fs.mkdirSync(path.dirname(waMediaPath(msg.id)), { recursive: true });
-    fs.writeFileSync(waMediaPath(msg.id), buf);
+    fs.writeFileSync(waMediaPath(msg.id), keep);
   }
   if (!error && conv.leadId) db.lead.markResponded(conv.leadId, auth.user.id);
   return NextResponse.json({ ...msg, error }, { status: error ? 502 : 201 });
