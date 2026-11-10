@@ -10,6 +10,8 @@ const FIELDS = ["messages", "history", "smb_message_echoes", "smb_app_state_sync
 export function WhatsAppHistoryCard() {
   const [s, setS] = useState<S | null>(null);
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const load = useCallback(async () => {
     setBusy(true);
     const r = await fetch("/api/settings", { cache: "no-store" }).catch(() => null);
@@ -21,6 +23,15 @@ export function WhatsAppHistoryCard() {
     const t = setInterval(() => { if (document.visibilityState === "visible") void load(); }, 10000);
     return () => clearInterval(t);
   }, [load]);
+
+  async function start() {
+    setAsking(true); setMsg(null);
+    const r = await fetch("/api/whatsapp/sync", { method: "POST" }).catch(() => null);
+    const d = await r?.json().catch(() => ({}));
+    setAsking(false);
+    setMsg(r?.ok ? { ok: true, text: "Requested. Keep the WhatsApp Business app open on the phone and approve sharing history if it asks. Messages start arriving in a few minutes." } : { ok: false, text: d?.error || "Could not reach WhatsApp" });
+    void load();
+  }
 
   const msgs = Number(s?.["wa.history.messages"] || 0);
   const chats = Number(s?.["wa.history.chats"] || 0);
@@ -58,11 +69,19 @@ export function WhatsAppHistoryCard() {
         )}
       </div>
 
+      <div className="space-y-2">
+        <button onClick={start} disabled={asking} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 text-white px-3 py-2 text-sm font-medium hover:bg-indigo-700 disabled:opacity-50">
+          {asking && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Start history sync
+        </button>
+        <p className="text-xs text-muted-foreground">Asks Meta to send the old chats and contacts. Meta allows this once, within 24 hours of connecting the number. Switch on the webhook fields below first.</p>
+        {msg && <p role={msg.ok ? "status" : "alert"} className={`text-sm ${msg.ok ? "text-green-600" : "text-red-500"}`}>{msg.text}</p>}
+      </div>
+
       <div className="text-sm space-y-1.5">
         <p className="font-medium">Before you share history, switch these on</p>
         <p className="text-muted-foreground">Meta for Developers → your app → WhatsApp → Configuration → Webhook fields → Subscribe:</p>
         <p className="flex flex-wrap gap-1.5">{FIELDS.map((f) => <code key={f} className="rounded bg-muted px-2 py-0.5 text-xs">{f}</code>)}</p>
-        <p className="text-xs text-muted-foreground">Meta sends the history once, right after onboarding. If these weren't on at that moment the history is lost and the number has to be disconnected and connected again.</p>
+        <p className="text-xs text-muted-foreground">Meta sends the history once, right after onboarding. If the 24 hours have passed or it was already used, disconnect the number in the WhatsApp Business app (Settings → Account → Business Platform) and connect it again.</p>
       </div>
     </div>
   );

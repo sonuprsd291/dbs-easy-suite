@@ -171,3 +171,31 @@ export function handleStateSync(value: { state_sync?: { type?: string; action?: 
     if (conv && !conv.name) db.conversation.upsertByWaId({ waId, phone: conv.phone, name });
   }
 }
+
+/**
+ * Ask Meta to send the contacts (smb_app_state_sync) and then the chat history (history) of a number shared with the WhatsApp Business app.
+ * Meta allows each request once per connection, within 24 hours of onboarding. Results arrive as webhooks.
+ */
+export async function requestWaSync(): Promise<{ ok: true; requestId?: string } | { ok: false; error: string }> {
+  const { getWAConfig, META_GRAPH_VERSION } = await import("./config");
+  const { phoneNumberId, accessToken } = getWAConfig();
+  if (!phoneNumberId || !accessToken) return { ok: false, error: "Add your phone number ID and access token in Settings → WhatsApp first." };
+  const post = async (sync_type: string) => {
+    const res = await fetch(`https://graph.facebook.com/${META_GRAPH_VERSION}/${phoneNumberId}/smb_app_data`, {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ messaging_product: "whatsapp", sync_type }), signal: AbortSignal.timeout(30000),
+    });
+    const d = (await res.json().catch(() => ({}))) as { request_id?: string; error?: { message?: string; error_user_msg?: string } };
+    if (!res.ok) throw new Error(d.error?.error_user_msg || d.error?.message || `WhatsApp error ${res.status}`);
+    return d.request_id;
+  };
+  try {
+    try { await post("smb_app_state_sync"); } catch { /* contacts already synced or not allowed: still try the history */ }
+    const requestId = await post("history");
+    db.settings.set("wa.history.requestedAt", new Date().toISOString());
+    db.settings.set("wa.history.error", "");
+    return { ok: true, requestId };
+  } catch (e) {
+    return { ok: false, error: (e instanceof Error ? e.message : "Could not reach WhatsApp") + " If it's been more than 24 hours since the number was connected, disconnect it in the WhatsApp Business app (Settings → Account → Business Platform) and connect it again." };
+  }
+}
