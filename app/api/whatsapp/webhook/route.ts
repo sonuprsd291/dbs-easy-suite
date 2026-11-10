@@ -3,6 +3,7 @@ import crypto from "crypto";
 import db from "@/lib/db";
 import { getWAConfig } from "@/lib/config";
 import { downloadMedia, ensureLeadForConversation } from "@/lib/whatsapp";
+import { maybeAutoReply } from "@/lib/ooo";
 import { handleEchoes, handleHistory, handleStateSync, parseContent, type WAContact, type WAMessage, type WAStatus } from "@/lib/wa-sync";
 import { fireConversions } from "@/lib/conversions";
 import { leadAudience, notify } from "@/lib/notifications";
@@ -105,6 +106,9 @@ async function handleInbound(msg: WAMessage, contact?: WAContact) {
     notify(result ? leadAudience(result.lead) : leadAudience({}), { kind: "message", title: who, body: preview.slice(0, 140), url: "/inbox", group: `chat:${conv.id}` });
     emailTeam("message", { subject: `WhatsApp message from ${who}`, lines: [`${who} (+${waId}) wrote:`, preview], path: "/inbox", throttleKey: conv.id });
   }
+
+  // Outside working hours: one polite auto-reply per chat
+  maybeAutoReply(conv, result?.lead.name ?? name, result?.lead.id ?? null).catch(() => {});
 
   // Save the file in the background; Meta's download link only lives a few minutes
   if (mediaId) downloadMedia(saved.id).catch(() => {});
