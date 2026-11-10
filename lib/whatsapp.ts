@@ -111,12 +111,17 @@ export function ensureLeadForConversation(
  * Meta only delivers free-form text within 24 hours of the person's last message to you;
  * outside that window use an approved template (pass `template`). Otherwise the API error is returned so it shows up in the automation log.
  */
-export async function sendWhatsAppText(phone: string, text: string, template?: { name: string; language: string; params: string[] }): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function sendWhatsAppText(phone: string, text: string, template?: { name: string; language: string; params: string[] }, leadId?: string): Promise<{ ok: true } | { ok: false; error: string }> {
   const { phoneNumberId, accessToken } = getWAConfig();
   if (!phoneNumberId || !accessToken) return { ok: false, error: "WhatsApp isn't set up" };
   const waId = phone.replace(/\D/g, "");
   if (waId.length < 8) return { ok: false, error: "No valid phone number" };
   const conv = db.conversation.upsertByWaId({ waId, phone: waId });
+  // Keep the chat attached to the lead it was sent for (or the lead with this number)
+  if (!conv.leadId) {
+    const lid = leadId ?? db.lead.findDuplicates(phone)[0]?.id;
+    if (lid) db.conversation.linkLead(conv.id, lid);
+  }
   let waMessageId: string | null = null;
   let error: string | null = null;
   let shown = text;
