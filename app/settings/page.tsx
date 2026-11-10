@@ -117,6 +117,7 @@ const SECTIONS: SectionDef[] = [
     fields: [
       { key: "google.developerToken", label: "Developer Token", sensitive: true, hint: "Google Ads → Tools → API Center" },
       { key: "google.customerId", label: "Customer ID", placeholder: "1234567890", hint: "Digits only, no dashes" },
+      { key: "google.loginCustomerId", label: "Manager (MCC) Customer ID", placeholder: "Only if the account above is under a manager account", hint: "Digits only. Fixes \"User doesn't have permission to access customer\" when your Google login has access through a manager account" },
       { key: "google.conversionAction", label: "Lead — Conversion Action ID", placeholder: "1234567890", hint: "Goals → Conversions → open the action → the ctId number in the URL. Leave blank to skip" },
       { key: "google.qualifiedConversionAction", label: "Qualified — Conversion Action ID", placeholder: "1234567891", hint: "Create an \"Import → CRM / clicks\" conversion action for qualified leads" },
       { key: "google.convertedConversionAction", label: "Converted — Conversion Action ID", placeholder: "1234567892", hint: "Sends the deal value. Set this one as the Primary goal for bidding" },

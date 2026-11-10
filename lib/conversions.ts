@@ -241,7 +241,7 @@ export async function fireGoogleConversion(
   }
 
   try {
-    const loginCustomerId = process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID?.replace(/\D/g, "");
+    const loginCustomerId = cfg.loginCustomerId?.replace(/\D/g, "");
     const res = await fetch(
       `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers/${customerId}:uploadClickConversions`,
       {

@@ -46,6 +46,7 @@ export function getGoogleConfig() {
   return {
     developerToken: getSetting("google.developerToken", "GOOGLE_ADS_DEVELOPER_TOKEN"),
     customerId: getSetting("google.customerId", "GOOGLE_ADS_CUSTOMER_ID"),
+    loginCustomerId: getSetting("google.loginCustomerId", "GOOGLE_ADS_LOGIN_CUSTOMER_ID"),
     conversionAction: getSetting("google.conversionAction", "GOOGLE_ADS_CONVERSION_ACTION"),
     qualifiedConversionAction: getSetting("google.qualifiedConversionAction", "GOOGLE_ADS_QUALIFIED_CONVERSION_ACTION"),
     convertedConversionAction: getSetting("google.convertedConversionAction", "GOOGLE_ADS_CONVERTED_CONVERSION_ACTION"),
