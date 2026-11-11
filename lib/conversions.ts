@@ -163,21 +163,33 @@ export async function fireMetaCAPI(lead: Lead, event: ConversionEventName): Prom
 
 // ---------- Google Ads ----------
 
+let lastGoogleTokenError = "";
+
 async function getGoogleAccessToken(): Promise<string | null> {
+  lastGoogleTokenError = "";
   if (process.env.GOOGLE_ADS_ACCESS_TOKEN) return process.env.GOOGLE_ADS_ACCESS_TOKEN;
   const { clientId, clientSecret, refreshToken } = getGoogleConfig();
-  if (!clientId || !clientSecret || !refreshToken) return null;
+  const missing = [!clientId && "Client ID", !clientSecret && "Client Secret", !refreshToken && "Refresh Token"].filter(Boolean);
+  if (missing.length) { lastGoogleTokenError = `missing ${missing.join(", ")}`; return null; }
   try {
     const res = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
-        client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken, grant_type: "refresh_token",
+        client_id: clientId.trim(), client_secret: clientSecret.trim(), refresh_token: refreshToken.trim(), grant_type: "refresh_token",
       }),
     });
-    const json = await res.json();
-    return json.access_token ?? null;
-  } catch {
+    const json = await res.json().catch(() => ({}));
+    if (json.access_token) return json.access_token;
+    const code = json.error ?? `HTTP ${res.status}`;
+    const hint =
+      code === "invalid_grant" ? "refresh token is expired, revoked or was issued to a different Client ID — generate a new one" :
+      code === "invalid_client" ? "Client ID / Client Secret are wrong or don't match the Playground credentials" :
+      code === "unauthorized_client" ? "the OAuth client isn't allowed this scope" : "";
+    lastGoogleTokenError = `${code}${json.error_description ? ` (${json.error_description})` : ""}${hint ? ` — ${hint}` : ""}`;
+    return null;
+  } catch (err) {
+    lastGoogleTokenError = String(err);
     return null;
   }
 }
@@ -304,7 +316,7 @@ export async function fireGoogleConversion(
   }
 
   const accessToken = await getGoogleAccessToken();
-  if (!accessToken) return { status: "failed", detail: "Could not get a Google access token — check OAuth settings" };
+  if (!accessToken) return { status: "failed", detail: `Could not get a Google access token: ${lastGoogleTokenError || "check OAuth settings"}` };
 
   const customerId = cfg.customerId.replace(/\D/g, "");
   if (!legacy) return uploadViaDataManager({ lead, event, cfg, action, customerId, click, accessToken, validateOnly: !!opts.validateOnly });
