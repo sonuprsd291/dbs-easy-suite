@@ -204,7 +204,7 @@ const googleTime = (d: Date) => d.toISOString().replace("T", " ").replace(/\.\d{
  */
 async function uploadViaDataManager(a: {
   lead: Lead; event: ConversionEventName; cfg: ReturnType<typeof getGoogleConfig>; action: string;
-  customerId: string; click: Record<string, string> | null; accessToken: string; validateOnly: boolean;
+  customerId: string; click: { gclid?: string; gbraid?: string; wbraid?: string } | null; accessToken: string; validateOnly: boolean;
 }): Promise<Result> {
   const { lead, event, cfg, action, customerId, click, accessToken, validateOnly } = a;
   const actionId = action.replace(/^.*conversionActions\//, "").replace(/\D/g, "");
