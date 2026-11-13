@@ -279,6 +279,17 @@ async function runAction(a: Obj, auto: Automation, lead: FullLead | null, task: 
   return { ok: "skip", msg: "Unknown action" };
 }
 
+const ACTION_TIMEOUT_MS = Number(process.env.AUTOMATION_ACTION_TIMEOUT_MS) || 60_000;
+
+/** A hung send (WhatsApp, email…) must not block every other automation: give up and mark the step failed. */
+function withTimeout(p: Promise<Step>, ms: number, label: unknown): Promise<Step> {
+  let t: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<Step>((resolve) => {
+    t = setTimeout(() => resolve({ ok: false, msg: `${String(label)}: timed out after ${Math.round(ms / 1000)}s` }), ms);
+  });
+  return Promise.race([p.catch((e): Step => ({ ok: false, msg: `${String(label)}: ${String(e)}` })), timeout]).finally(() => clearTimeout(t));
+}
+
 async function execute(auto: Automation, ev: Event) {
   const logId = db.automation.claim(auto.id, ev.key, ev.leadId);
   if (!logId) return; // already handled
@@ -301,7 +312,7 @@ async function execute(auto: Automation, ev: Event) {
 
   const steps: Step[] = [];
   for (const a of auto.actions) {
-    steps.push(await runAction(a, auto, lead, task));
+    steps.push(await withTimeout(runAction(a, auto, lead, task), ACTION_TIMEOUT_MS, a.type));
     if (lead) lead = db.lead.findById(lead.id) ?? lead; // later steps see earlier changes
   }
   const failed = steps.some((s) => s.ok === false);
