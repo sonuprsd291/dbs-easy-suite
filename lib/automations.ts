@@ -117,22 +117,27 @@ export function cleanAutomation(body: Obj): { error: string } | { name: string; 
 
 type Event = { key: string; leadId: string | null; taskId?: string };
 const BATCH = 25;
+/** SQL condition that drops events this automation already handled (bound parameter: automation id).
+ *  Without it the same oldest BATCH events fill every check and newer ones are never reached. */
+const notLogged = (keyExpr: string) =>
+  `NOT EXISTS (SELECT 1 FROM AutomationLog g WHERE g.automationId = ? AND g.eventKey = ${keyExpr})`;
 
 function findEvents(a: Automation): Event[] {
   const cfg = a.config as { source?: string; stageId?: string; days?: number; stageIds?: string[]; minutes?: number };
   const source = cfg.source ?? "";
   if (a.trigger === "new_lead") {
     return db.query<{ id: string }>(
-      `SELECT id FROM Lead WHERE datetime(createdAt) > datetime(?) AND (? = '' OR source = ?) ORDER BY createdAt LIMIT ${BATCH}`,
-      a.since, source, source
+      `SELECT id FROM Lead WHERE datetime(createdAt) > datetime(?) AND (? = '' OR source = ?) AND ${notLogged("'new:' || Lead.id")} ORDER BY createdAt LIMIT ${BATCH}`,
+      a.since, source, source, a.id
     ).map((r) => ({ key: `new:${r.id}`, leadId: r.id }));
   }
   if (a.trigger === "stage_changed") {
     const stageId = cfg.stageId ?? "";
     return db.query<{ id: string; stageChangedAt: string }>(
       `SELECT id, stageChangedAt FROM Lead WHERE stageChangedAt IS NOT NULL AND datetime(stageChangedAt) > datetime(?)
-         AND (? = '' OR stageId = ?) AND (? = '' OR source = ?) ORDER BY stageChangedAt LIMIT ${BATCH}`,
-      a.since, stageId, stageId, source, source
+         AND (? = '' OR stageId = ?) AND (? = '' OR source = ?)
+         AND ${notLogged("'stage:' || Lead.id || ':' || Lead.stageChangedAt")} ORDER BY stageChangedAt LIMIT ${BATCH}`,
+      a.since, stageId, stageId, source, source, a.id
     ).map((r) => ({ key: `stage:${r.id}:${r.stageChangedAt}`, leadId: r.id }));
   }
   if (a.trigger === "lead_idle") {
@@ -147,22 +152,25 @@ function findEvents(a: Automation): Event[] {
          FROM Lead l JOIN Stage s ON s.id = l.stageId
          WHERE s.type IN ('open', 'qualified') ${stageSql} AND (? = '' OR l.source = ?)
        ) WHERE datetime(last, '+' || ? || ' days') <= datetime('now') AND datetime(last, '+' || ? || ' days') > datetime(?)
+         AND ${notLogged("'idle:' || id || ':' || last")}
        LIMIT ${BATCH}`,
-      ...stages, source, source, days, days, a.since
+      ...stages, source, source, days, days, a.since, a.id
     ).map((r) => ({ key: `idle:${r.id}:${r.last}`, leadId: r.id }));
   }
   if (a.trigger === "lead_replied") {
     return db.query<{ id: string; leadId: string }>(
       `SELECT m.id AS id, c.leadId AS leadId FROM Message m JOIN Conversation c ON c.id = m.conversationId JOIN Lead l ON l.id = c.leadId
-         WHERE m.direction = 'inbound' AND datetime(m.createdAt) > datetime(?) AND (? = '' OR l.source = ?) ORDER BY m.createdAt LIMIT ${BATCH}`,
-      a.since, source, source
+         WHERE m.direction = 'inbound' AND datetime(m.createdAt) > datetime(?) AND (? = '' OR l.source = ?)
+         AND ${notLogged("'reply:' || m.id")} ORDER BY m.createdAt LIMIT ${BATCH}`,
+      a.since, source, source, a.id
     ).map((r) => ({ key: `reply:${r.id}`, leadId: r.leadId }));
   }
   if (a.trigger === "followup_due") {
     return db.query<{ id: string; at: string }>(
       `SELECT id, nextFollowUpAt AS at FROM Lead WHERE nextFollowUpAt IS NOT NULL AND datetime(nextFollowUpAt) <= datetime('now')
-         AND datetime(nextFollowUpAt) > datetime(?) AND (? = '' OR source = ?) ORDER BY nextFollowUpAt LIMIT ${BATCH}`,
-      a.since, source, source
+         AND datetime(nextFollowUpAt) > datetime(?) AND (? = '' OR source = ?)
+         AND ${notLogged("'followup:' || Lead.id || ':' || Lead.nextFollowUpAt")} ORDER BY nextFollowUpAt LIMIT ${BATCH}`,
+      a.since, source, source, a.id
     ).map((r) => ({ key: `followup:${r.id}:${r.at}`, leadId: r.id }));
   }
   if (a.trigger === "lead_unassigned" || a.trigger === "no_response") {
@@ -171,15 +179,17 @@ function findEvents(a: Automation): Event[] {
     return db.query<{ id: string }>(
       `SELECT l.id AS id FROM Lead l JOIN Stage s ON s.id = l.stageId
          WHERE ${cond} AND datetime(l.createdAt) > datetime(?) AND datetime(l.createdAt, '+' || ? || ' minutes') <= datetime('now')
-         AND (? = '' OR l.source = ?) ORDER BY l.createdAt LIMIT ${BATCH}`,
-      a.since, minutes, source, source
+         AND (? = '' OR l.source = ?)
+         AND ${notLogged(`'${a.trigger}:' || l.id`)} ORDER BY l.createdAt LIMIT ${BATCH}`,
+      a.since, minutes, source, source, a.id
     ).map((r) => ({ key: `${a.trigger}:${r.id}`, leadId: r.id }));
   }
   // task_overdue: due date has passed (date-only), still open, became overdue after the automation was enabled
   return db.query<{ id: string; leadId: string | null }>(
     `SELECT id, leadId FROM Task WHERE done = 0 AND dueAt IS NOT NULL AND date(dueAt) < date('now')
-       AND datetime(date(dueAt, '+1 day')) > datetime(?) LIMIT ${BATCH}`,
-    a.since
+       AND datetime(date(dueAt, '+1 day')) > datetime(?)
+       AND ${notLogged("'task:' || Task.id")} LIMIT ${BATCH}`,
+    a.since, a.id
   ).map((r) => ({ key: `task:${r.id}`, leadId: r.leadId, taskId: r.id }));
 }
 
