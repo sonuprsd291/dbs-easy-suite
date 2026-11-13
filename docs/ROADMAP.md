@@ -1,4 +1,4 @@
-# DBS EasyCRM — ideas backlog
+# DBS Easy Business Suite: ideas backlog
 
 ## Quick wins (no code)
 1. Turn on speed-to-lead: "WhatsApp welcome (template)" automation + "Notify owner" action.

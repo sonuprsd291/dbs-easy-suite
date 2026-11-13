@@ -15,7 +15,7 @@ export function getSetting(dbKey: string, envKey: string, fallback = ""): string
 
 export function getBrand() {
   return {
-    name: getSetting("brand.name", "NEXT_PUBLIC_BRAND_NAME", "DBS EasyCRM"),
+    name: getSetting("brand.name", "NEXT_PUBLIC_BRAND_NAME", "DBS Easy Business Suite"),
     color: getSetting("brand.color", "NEXT_PUBLIC_BRAND_COLOR", "#6366f1"),
     logoUrl: getSetting("brand.logoUrl", "NEXT_PUBLIC_BRAND_LOGO_URL", ""),
     supportEmail: getSetting("brand.supportEmail", "NEXT_PUBLIC_SUPPORT_EMAIL", ""),

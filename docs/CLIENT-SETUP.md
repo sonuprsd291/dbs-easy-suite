@@ -1,4 +1,4 @@
-# Setting up DBS EasyCRM for a client
+# Setting up DBS Easy Business Suite for a client
 
 Goal: a fresh, separate CRM for the client on their server and domain, branded as theirs. One instance per client: own domain, database, admin, WhatsApp and Meta credentials. Never copy another install's `/data` (it holds that business's leads, users and tokens).
 

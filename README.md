@@ -1,10 +1,23 @@
-# DBS EasyCRM
+# DBS Easy Business Suite
 
-A self-hosted, white-label CRM for small businesses. Built with Next.js, SQLite, and WhatsApp Cloud API.
+A self-hosted, white-label business suite for small businesses: **CRM** and **GST invoicing** in one app. Built with Next.js, SQLite, and WhatsApp Cloud API.
+
+Modules (switch each on or off in Settings): **DBS EasyCRM**, **DBS Easy Invoice**. Inventory is planned.
 
 ![Pipeline](https://img.shields.io/badge/Next.js-16.4-black) ![SQLite](https://img.shields.io/badge/Database-SQLite-blue) ![Docker](https://img.shields.io/badge/Deploy-Docker-2496ED)
 
 ## Features
+
+### Invoicing (DBS Easy Invoice)
+
+- **GST quotes and tax invoices**: CGST/SGST or IGST by place of supply, HSN/SAC codes, round-off and amount in words
+- **PDF with UPI QR**: A4 documents with your bank details and a scan-to-pay code
+- **Customer link**: share a page where the customer views the invoice, downloads the PDF, and accepts or declines a quote
+- **Send and collect**: email the PDF, WhatsApp the link, record part and full payments, convert a quote to an invoice
+- **From any lead**: Quote and Invoice buttons on the lead page pre-fill the customer
+- **Numbering**: `INV/2026-27/0001`, restarting every April. Set business, GSTIN and bank details in Settings → Invoicing
+
+### CRM (DBS EasyCRM)
 
 - **Pipeline board** — Kanban-style lead management with drag-and-drop
 - **WhatsApp inbox** — Send and receive text, photos, videos, voice notes and documents via WhatsApp Cloud API. Every new number becomes a lead automatically (click-to-WhatsApp ad data is captured), and the full chat appears in a WhatsApp tab on the lead
@@ -24,8 +37,8 @@ A self-hosted, white-label CRM for small businesses. Built with Next.js, SQLite,
 ### 1. Clone the repo
 
 ```bash
-git clone https://github.com/sonuprsd291/smb-crm.git
-cd smb-crm
+git clone https://github.com/sonuprsd291/dbs-easy-suite.git
+cd dbs-easy-suite
 ```
 
 ### 2. Create your env file
@@ -68,8 +81,8 @@ App runs on **http://localhost:3000**
 ssh user@your-server-ip
 
 # 2. Clone the repo
-git clone https://github.com/sonuprsd291/smb-crm.git
-cd smb-crm
+git clone https://github.com/sonuprsd291/dbs-easy-suite.git
+cd dbs-easy-suite
 
 # 3. Set up env
 cp .env.local.example .env.local

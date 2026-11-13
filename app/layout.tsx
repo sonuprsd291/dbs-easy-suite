@@ -7,7 +7,7 @@ import { KeyboardShortcuts } from "@/components/layout/shortcuts";
 import { ThemeSync } from "@/components/theme/theme-sync";
 import { BrandIcon } from "@/components/theme/brand-icon";
 
-const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || "DBS EasyCRM";
+const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || "DBS Easy Business Suite";
 
 export const metadata: Metadata = {
   title: brandName,
