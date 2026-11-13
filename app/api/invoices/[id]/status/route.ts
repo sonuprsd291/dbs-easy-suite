@@ -1,0 +1,25 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireInvoiceUser, canSeeInvoice } from "@/lib/invoice-api";
+import { audit } from "@/lib/audit";
+import { getInvoice, setStatus, type InvoiceStatus } from "@/lib/invoice-db";
+
+type Ctx = { params: Promise<{ id: string }> };
+const ALLOWED: Record<string, InvoiceStatus[]> = {
+  invoice: ["sent", "cancelled", "draft"],
+  quote: ["sent", "accepted", "rejected", "draft"],
+};
+
+/** { status } — mark as sent / cancelled / accepted / rejected, or back to draft (only while nothing was paid). */
+export async function POST(req: NextRequest, { params }: Ctx) {
+  const auth = requireInvoiceUser(req);
+  if ("error" in auth) return auth.error;
+  const { id } = await params;
+  const inv = getInvoice(id);
+  if (!inv || !canSeeInvoice(auth.user, inv)) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const { status } = await req.json().catch(() => ({}));
+  if (!ALLOWED[inv.type].includes(status)) return NextResponse.json({ error: "Not a valid status for this document" }, { status: 400 });
+  if (inv.type === "invoice" && inv.payments.length && status !== "cancelled") return NextResponse.json({ error: "Payments are recorded on this invoice" }, { status: 400 });
+  if (status === "draft" && inv.status !== "sent") return NextResponse.json({ error: "Only a sent document can go back to draft" }, { status: 400 });
+  audit(auth.user.id, `${inv.type}.${status}`, inv.number);
+  return NextResponse.json(setStatus(id, status));
+}

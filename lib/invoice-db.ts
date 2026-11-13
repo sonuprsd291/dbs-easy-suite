@@ -1,0 +1,342 @@
+/**
+ * DBS Easy Invoice: storage and business rules.
+ * Own tables (created on first use). Customers are linked by contactId / companyId / leadId, never copied
+ * into other modules; the customer fields here are a snapshot printed on the document.
+ * Money is whole paise (see lib/gst.ts).
+ */
+import crypto from "crypto";
+import { createId } from "@paralleldrive/cuid2";
+import { getDb, settings } from "@/lib/db";
+import { calcDoc, financialYear, taxMode, stateFromGstin, type ItemInput, type TaxMode } from "@/lib/gst";
+
+export type DocType = "invoice" | "quote";
+export type InvoiceStatus = "draft" | "sent" | "partial" | "paid" | "cancelled" | "accepted" | "rejected";
+
+export interface Seller {
+  name: string; address: string; gstin: string; state: string; phone: string; email: string; pan: string;
+  bankName: string; accountName: string; accountNo: string; ifsc: string; upi: string; registered: boolean;
+}
+
+export interface InvoiceItemRow {
+  id: string; invoiceId: string; position: number; description: string; hsn: string | null; qty: number;
+  unit: string | null; rate: number; discountPct: number; gstRate: number;
+}
+
+export interface PaymentRow { id: string; invoiceId: string; amount: number; paidOn: string; method: string | null; reference: string | null; note: string | null; createdAt: string }
+
+export interface InvoiceRow {
+  id: string; type: DocType; number: string; status: InvoiceStatus;
+  contactId: string | null; companyId: string | null; leadId: string | null;
+  customerName: string; customerGstin: string | null; customerAddress: string | null; customerPhone: string | null; customerEmail: string | null;
+  placeOfSupply: string | null; taxMode: TaxMode; issueDate: string; dueDate: string | null;
+  notes: string | null; terms: string | null; seller: Seller;
+  subtotal: number; discount: number; taxable: number; cgst: number; sgst: number; igst: number; roundOff: number; total: number; paid: number;
+  publicToken: string; convertedToId: string | null; convertedFromId: string | null;
+  sentAt: string | null; createdBy: string | null; createdAt: string; updatedAt: string;
+}
+
+export interface InvoiceFull extends InvoiceRow { items: InvoiceItemRow[]; payments: PaymentRow[]; displayStatus: string }
+
+let ready = false;
+function d() {
+  const db = getDb();
+  if (!ready) {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS Invoice (
+        id TEXT PRIMARY KEY,
+        type TEXT NOT NULL,
+        number TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'draft',
+        contactId TEXT, companyId TEXT, leadId TEXT,
+        customerName TEXT NOT NULL,
+        customerGstin TEXT, customerAddress TEXT, customerPhone TEXT, customerEmail TEXT,
+        placeOfSupply TEXT,
+        taxMode TEXT NOT NULL DEFAULT 'intra',
+        issueDate TEXT NOT NULL,
+        dueDate TEXT,
+        notes TEXT, terms TEXT,
+        seller TEXT NOT NULL DEFAULT '{}',
+        subtotal INTEGER NOT NULL DEFAULT 0, discount INTEGER NOT NULL DEFAULT 0, taxable INTEGER NOT NULL DEFAULT 0,
+        cgst INTEGER NOT NULL DEFAULT 0, sgst INTEGER NOT NULL DEFAULT 0, igst INTEGER NOT NULL DEFAULT 0,
+        roundOff INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL DEFAULT 0, paid INTEGER NOT NULL DEFAULT 0,
+        publicToken TEXT NOT NULL,
+        convertedToId TEXT, convertedFromId TEXT,
+        sentAt TEXT,
+        createdBy TEXT,
+        createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL,
+        UNIQUE (type, number)
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_invoice_token ON Invoice(publicToken);
+      CREATE INDEX IF NOT EXISTS idx_invoice_lead ON Invoice(leadId);
+      CREATE INDEX IF NOT EXISTS idx_invoice_contact ON Invoice(contactId);
+      CREATE TABLE IF NOT EXISTS InvoiceItem (
+        id TEXT PRIMARY KEY,
+        invoiceId TEXT NOT NULL REFERENCES Invoice(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL DEFAULT 0,
+        description TEXT NOT NULL,
+        hsn TEXT, qty REAL NOT NULL DEFAULT 1, unit TEXT,
+        rate INTEGER NOT NULL DEFAULT 0,
+        discountPct REAL NOT NULL DEFAULT 0,
+        gstRate REAL NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_invoiceitem_inv ON InvoiceItem(invoiceId);
+      CREATE TABLE IF NOT EXISTS InvoicePayment (
+        id TEXT PRIMARY KEY,
+        invoiceId TEXT NOT NULL REFERENCES Invoice(id) ON DELETE CASCADE,
+        amount INTEGER NOT NULL,
+        paidOn TEXT NOT NULL,
+        method TEXT, reference TEXT, note TEXT,
+        createdAt TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_invoicepay_inv ON InvoicePayment(invoiceId);
+    `);
+    ready = true;
+  }
+  return db;
+}
+
+// ── Business settings (Settings table, keys inv.*) ───────────────────────────
+
+const SELLER_KEYS = ["name", "address", "gstin", "state", "phone", "email", "pan", "bankName", "accountName", "accountNo", "ifsc", "upi", "registered"] as const;
+export const INVOICE_SETTING_KEYS = [
+  ...SELLER_KEYS.map((k) => `inv.${k}`),
+  "inv.prefixInvoice", "inv.prefixQuote", "inv.terms", "inv.notes", "inv.dueDays", "inv.quoteDays",
+];
+
+export function getSeller(): Seller {
+  const g = (k: string) => settings.get(`inv.${k}`) ?? "";
+  const gstin = g("gstin").toUpperCase();
+  return {
+    name: g("name"), address: g("address"), gstin, state: g("state") || stateFromGstin(gstin), phone: g("phone"), email: g("email"), pan: g("pan"),
+    bankName: g("bankName"), accountName: g("accountName"), accountNo: g("accountNo"), ifsc: g("ifsc"), upi: g("upi"),
+    registered: g("registered") !== "0",
+  };
+}
+
+export function getInvoiceDefaults() {
+  const g = (k: string, f = "") => settings.get(`inv.${k}`) ?? f;
+  return {
+    prefixInvoice: g("prefixInvoice", "INV/"), prefixQuote: g("prefixQuote", "QT/"),
+    terms: g("terms"), notes: g("notes"),
+    dueDays: Math.max(0, Number(g("dueDays", "15")) || 0), quoteDays: Math.max(1, Number(g("quoteDays", "15")) || 15),
+  };
+}
+
+// ── Numbering: PREFIX + financial year + running number, restarting every April ──
+
+export function nextNumber(type: DocType, issueDate: string): string {
+  const db = d();
+  const defaults = getInvoiceDefaults();
+  const prefix = type === "invoice" ? defaults.prefixInvoice : defaults.prefixQuote;
+  const fy = financialYear(issueDate);
+  const key = `inv.seq.${type}.${fy}`;
+  const run = db.transaction(() => {
+    for (;;) {
+      const cur = Number(settings.get(key) ?? "0") || 0;
+      const n = cur + 1;
+      settings.set(key, String(n));
+      const number = `${prefix}${fy}/${String(n).padStart(4, "0")}`;
+      if (!db.prepare("SELECT 1 FROM Invoice WHERE type = ? AND number = ?").get(type, number)) return number;
+    }
+  });
+  return run();
+}
+
+// ── Reading ──────────────────────────────────────────────────────────────────
+
+type RawRow = Omit<InvoiceRow, "seller"> & { seller: string };
+const parseRow = (r: RawRow): InvoiceRow => {
+  let seller = {} as Seller;
+  try { seller = JSON.parse(r.seller); } catch { /* keep empty */ }
+  return { ...r, seller };
+};
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+export function displayStatus(r: Pick<InvoiceRow, "type" | "status" | "dueDate" | "total" | "paid">): string {
+  if (r.type === "invoice" && (r.status === "sent" || r.status === "partial") && r.dueDate && r.dueDate < today() && r.paid < r.total) return "overdue";
+  if (r.type === "quote" && r.status === "sent" && r.dueDate && r.dueDate < today()) return "expired";
+  return r.status;
+}
+
+function full(row: InvoiceRow): InvoiceFull {
+  const db = d();
+  const items = db.prepare("SELECT * FROM InvoiceItem WHERE invoiceId = ? ORDER BY position").all(row.id) as InvoiceItemRow[];
+  const payments = db.prepare("SELECT * FROM InvoicePayment WHERE invoiceId = ? ORDER BY paidOn, createdAt").all(row.id) as PaymentRow[];
+  return { ...row, items, payments, displayStatus: displayStatus(row) };
+}
+
+export function getInvoice(id: string): InvoiceFull | null {
+  const r = d().prepare("SELECT * FROM Invoice WHERE id = ?").get(id) as RawRow | undefined;
+  return r ? full(parseRow(r)) : null;
+}
+
+export function getByToken(token: string): InvoiceFull | null {
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return null;
+  const r = d().prepare("SELECT * FROM Invoice WHERE publicToken = ?").get(token) as RawRow | undefined;
+  return r ? full(parseRow(r)) : null;
+}
+
+export type InvoiceListItem = InvoiceRow & { displayStatus: string };
+
+export function listInvoices(f: { type?: DocType; status?: string; q?: string; contactId?: string; leadId?: string; limit?: number } = {}): InvoiceListItem[] {
+  const where: string[] = [], args: unknown[] = [];
+  if (f.type) { where.push("type = ?"); args.push(f.type); }
+  if (f.contactId) { where.push("contactId = ?"); args.push(f.contactId); }
+  if (f.leadId) { where.push("leadId = ?"); args.push(f.leadId); }
+  if (f.q) { where.push("(customerName LIKE ? OR number LIKE ?)"); args.push(`%${f.q}%`, `%${f.q}%`); }
+  const rows = d().prepare(`SELECT * FROM Invoice ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY issueDate DESC, createdAt DESC LIMIT ?`)
+    .all(...args, Math.min(Math.max(f.limit ?? 300, 1), 1000)) as RawRow[];
+  const out = rows.map((r) => { const p = parseRow(r); return { ...p, displayStatus: displayStatus(p) }; });
+  return f.status ? out.filter((r) => r.displayStatus === f.status) : out;
+}
+
+/** Sums for the list header: what is owed, what is overdue, what was billed. */
+export function summary() {
+  const rows = listInvoices({ type: "invoice", limit: 1000 });
+  let outstanding = 0, overdue = 0, billed = 0, collected = 0;
+  for (const r of rows) {
+    if (r.status === "cancelled" || r.status === "draft") continue;
+    billed += r.total; collected += r.paid;
+    const due = r.total - r.paid;
+    outstanding += due;
+    if (r.displayStatus === "overdue") overdue += due;
+  }
+  return { outstanding, overdue, billed, collected };
+}
+
+// ── Writing ──────────────────────────────────────────────────────────────────
+
+export interface InvoiceInput {
+  type: DocType;
+  contactId?: string | null; companyId?: string | null; leadId?: string | null;
+  customerName: string; customerGstin?: string | null; customerAddress?: string | null; customerPhone?: string | null; customerEmail?: string | null;
+  placeOfSupply?: string | null;
+  issueDate: string; dueDate?: string | null;
+  notes?: string | null; terms?: string | null;
+  items: ItemInput[];
+}
+
+const clean = (v: unknown, max = 500) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+
+function totalsFor(input: InvoiceInput, seller: Seller) {
+  const mode = taxMode(seller.state, input.placeOfSupply ?? "", seller.registered);
+  return { mode, t: calcDoc(input.items, mode) };
+}
+
+function writeItems(invoiceId: string, items: ItemInput[]) {
+  const db = d();
+  db.prepare("DELETE FROM InvoiceItem WHERE invoiceId = ?").run(invoiceId);
+  const ins = db.prepare("INSERT INTO InvoiceItem (id, invoiceId, position, description, hsn, qty, unit, rate, discountPct, gstRate) VALUES (?,?,?,?,?,?,?,?,?,?)");
+  items.forEach((it, i) => ins.run(createId(), invoiceId, i, String(it.description).trim().slice(0, 500), clean(it.hsn, 20), it.qty, clean(it.unit, 20), Math.round(it.rate), it.discountPct ?? 0, it.gstRate));
+}
+
+export function createInvoice(input: InvoiceInput, userId: string | null, extra: { convertedFromId?: string; status?: InvoiceStatus } = {}): InvoiceFull {
+  const db = d();
+  const seller = getSeller();
+  const { mode, t } = totalsFor(input, seller);
+  const id = createId(), now = new Date().toISOString();
+  db.transaction(() => {
+    const number = nextNumber(input.type, input.issueDate);
+    db.prepare(`INSERT INTO Invoice (id, type, number, status, contactId, companyId, leadId, customerName, customerGstin, customerAddress, customerPhone, customerEmail,
+        placeOfSupply, taxMode, issueDate, dueDate, notes, terms, seller, subtotal, discount, taxable, cgst, sgst, igst, roundOff, total, paid,
+        publicToken, convertedFromId, createdBy, createdAt, updatedAt)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?)`).run(
+      id, input.type, number, extra.status ?? "draft", input.contactId ?? null, input.companyId ?? null, input.leadId ?? null,
+      input.customerName.trim().slice(0, 200), clean(input.customerGstin, 20)?.toUpperCase() ?? null, clean(input.customerAddress, 500),
+      clean(input.customerPhone, 40), clean(input.customerEmail, 200), clean(input.placeOfSupply, 2), mode, input.issueDate, clean(input.dueDate, 10),
+      clean(input.notes, 2000), clean(input.terms, 2000), JSON.stringify(seller),
+      t.subtotal, t.discount, t.taxable, t.cgst, t.sgst, t.igst, t.roundOff, t.total,
+      crypto.randomBytes(18).toString("base64url"), extra.convertedFromId ?? null, userId, now, now);
+    writeItems(id, input.items);
+  })();
+  return getInvoice(id)!;
+}
+
+/** Edit a document. Drafts can change everything; once sent only notes, terms and due date can change. */
+export function updateInvoice(id: string, input: InvoiceInput): InvoiceFull | null {
+  const db = d();
+  const cur = getInvoice(id);
+  if (!cur) return null;
+  const now = new Date().toISOString();
+  if (cur.status !== "draft") {
+    const keep = <T,>(v: T | undefined, old: T | null) => (v === undefined ? old : v);
+    db.prepare("UPDATE Invoice SET notes = ?, terms = ?, dueDate = ?, updatedAt = ? WHERE id = ?").run(
+      clean(keep(input.notes, cur.notes), 2000), clean(keep(input.terms, cur.terms), 2000), clean(keep(input.dueDate, cur.dueDate), 10), now, id);
+    return getInvoice(id);
+  }
+  const seller = getSeller();
+  const { mode, t } = totalsFor(input, seller);
+  db.transaction(() => {
+    db.prepare(`UPDATE Invoice SET contactId=?, companyId=?, leadId=?, customerName=?, customerGstin=?, customerAddress=?, customerPhone=?, customerEmail=?,
+        placeOfSupply=?, taxMode=?, issueDate=?, dueDate=?, notes=?, terms=?, seller=?, subtotal=?, discount=?, taxable=?, cgst=?, sgst=?, igst=?, roundOff=?, total=?, updatedAt=? WHERE id=?`).run(
+      input.contactId ?? null, input.companyId ?? null, input.leadId ?? null, input.customerName.trim().slice(0, 200),
+      clean(input.customerGstin, 20)?.toUpperCase() ?? null, clean(input.customerAddress, 500), clean(input.customerPhone, 40), clean(input.customerEmail, 200),
+      clean(input.placeOfSupply, 2), mode, input.issueDate, clean(input.dueDate, 10), clean(input.notes, 2000), clean(input.terms, 2000), JSON.stringify(seller),
+      t.subtotal, t.discount, t.taxable, t.cgst, t.sgst, t.igst, t.roundOff, t.total, now, id);
+    writeItems(id, input.items);
+  })();
+  return getInvoice(id);
+}
+
+export function setStatus(id: string, status: InvoiceStatus): InvoiceFull | null {
+  const cur = getInvoice(id);
+  if (!cur) return null;
+  const now = new Date().toISOString();
+  d().prepare("UPDATE Invoice SET status = ?, sentAt = CASE WHEN ? = 'sent' AND sentAt IS NULL THEN ? ELSE sentAt END, updatedAt = ? WHERE id = ?").run(status, status, now, now, id);
+  return getInvoice(id);
+}
+
+export function removeInvoice(id: string) { d().prepare("DELETE FROM Invoice WHERE id = ?").run(id); }
+
+function refreshPaid(id: string) {
+  const db = d();
+  const inv = getInvoice(id);
+  if (!inv) return;
+  const paid = (db.prepare("SELECT COALESCE(SUM(amount),0) s FROM InvoicePayment WHERE invoiceId = ?").get(id) as { s: number }).s;
+  let status: InvoiceStatus = inv.status;
+  if (inv.status !== "cancelled" && inv.status !== "draft") status = paid >= inv.total && inv.total > 0 ? "paid" : paid > 0 ? "partial" : "sent";
+  db.prepare("UPDATE Invoice SET paid = ?, status = ?, updatedAt = ? WHERE id = ?").run(paid, status, new Date().toISOString(), id);
+}
+
+export function addPayment(id: string, p: { amount: number; paidOn: string; method?: string | null; reference?: string | null; note?: string | null }): InvoiceFull | null {
+  const inv = getInvoice(id);
+  if (!inv || inv.type !== "invoice") return null;
+  d().prepare("INSERT INTO InvoicePayment (id, invoiceId, amount, paidOn, method, reference, note, createdAt) VALUES (?,?,?,?,?,?,?,?)")
+    .run(createId(), id, Math.round(p.amount), p.paidOn, clean(p.method, 40), clean(p.reference, 100), clean(p.note, 300), new Date().toISOString());
+  // Recording a payment on a draft sends it out as issued
+  if (inv.status === "draft") setStatus(id, "sent");
+  refreshPaid(id);
+  return getInvoice(id);
+}
+
+export function removePayment(invoiceId: string, paymentId: string): InvoiceFull | null {
+  d().prepare("DELETE FROM InvoicePayment WHERE id = ? AND invoiceId = ?").run(paymentId, invoiceId);
+  refreshPaid(invoiceId);
+  return getInvoice(invoiceId);
+}
+
+/** Turn a quote into a draft invoice (keeps customer, items, notes). The quote is marked accepted. */
+export function convertQuote(id: string, userId: string | null): InvoiceFull | null {
+  const q = getInvoice(id);
+  if (!q || q.type !== "quote") return null;
+  if (q.convertedToId) return getInvoice(q.convertedToId);
+  const defaults = getInvoiceDefaults();
+  const issue = today();
+  const due = new Date(Date.now() + defaults.dueDays * 864e5).toISOString().slice(0, 10);
+  const inv = createInvoice({
+    type: "invoice", contactId: q.contactId, companyId: q.companyId, leadId: q.leadId,
+    customerName: q.customerName, customerGstin: q.customerGstin, customerAddress: q.customerAddress, customerPhone: q.customerPhone, customerEmail: q.customerEmail,
+    placeOfSupply: q.placeOfSupply, issueDate: issue, dueDate: due, notes: q.notes, terms: defaults.terms || q.terms,
+    items: q.items.map((i) => ({ description: i.description, hsn: i.hsn, qty: i.qty, unit: i.unit, rate: i.rate, discountPct: i.discountPct, gstRate: i.gstRate })),
+  }, userId, { convertedFromId: q.id });
+  d().prepare("UPDATE Invoice SET convertedToId = ?, status = 'accepted', updatedAt = ? WHERE id = ?").run(inv.id, new Date().toISOString(), q.id);
+  return inv;
+}
+
+/** The customer accepts or declines a quote from the public page. */
+export function respondToQuote(token: string, accept: boolean): InvoiceFull | null {
+  const q = getByToken(token);
+  if (!q || q.type !== "quote" || q.status === "draft" || q.convertedToId) return q;
+  return setStatus(q.id, accept ? "accepted" : "rejected");
+}

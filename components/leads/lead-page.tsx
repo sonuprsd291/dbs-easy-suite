@@ -4,7 +4,7 @@ import { celebrate } from "@/lib/celebrate";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CalendarClock, Check, Copy, IndianRupee, Loader2, Mail, MessageSquare, Pencil, Phone, Building2, MapPin, Trash2, Plus, X } from "lucide-react";
+import { FileText, ArrowLeft, CalendarClock, Check, Copy, IndianRupee, Loader2, Mail, MessageSquare, Pencil, Phone, Building2, MapPin, Trash2, Plus, X } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Dropdown } from "@/components/ui/dropdown";
 import { useTeam } from "@/components/auth/use-team";
@@ -12,6 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCurrentUser } from "@/components/auth/use-current-user";
+import { usePublicConfig } from "@/components/auth/use-public-config";
+import { moduleOn } from "@/lib/modules";
 import { LeadTracking } from "@/components/pipeline/lead-tracking";
 import { LeadCustomFields } from "@/components/pipeline/lead-custom-fields";
 import { SOURCE_COLORS, SOURCE_LABELS } from "@/components/pipeline/lead-card";
@@ -38,6 +40,7 @@ type Tab = "activity" | "whatsapp" | "email" | "tasks" | "files";
 export function LeadPage({ id }: { id: string }) {
   const router = useRouter();
   const { isAdmin } = useCurrentUser();
+  const { modules } = usePublicConfig();
   const [lead, setLead] = useState<FullLead | null>(null);
   const [stages, setStages] = useState<StageRow[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "missing">("loading");
@@ -206,6 +209,12 @@ export function LeadPage({ id }: { id: string }) {
           </div>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          {moduleOn(modules, "invoice") && (
+            <>
+              <Link href={`/invoices/new?type=quote&leadId=${lead.id}`} className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"><FileText className="w-4 h-4" /> Quote</Link>
+              <Link href={`/invoices/new?type=invoice&leadId=${lead.id}`} className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"><FileText className="w-4 h-4" /> Invoice</Link>
+            </>
+          )}
           <div className="w-44">
             <Dropdown aria-label="Owner" value={lead.assignedTo ?? ""} onChange={changeOwner} placeholder="Unassigned"
               options={[{ value: "", label: "Unassigned" }, ...team.map((t) => ({ value: t.id, label: t.name }))]} />

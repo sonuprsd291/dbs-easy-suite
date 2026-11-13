@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/lib/session";
 
 // Reachable without signing in
-const PUBLIC_PAGES = ["/login", "/setup", "/form", "/crm-track.js"];
+const PUBLIC_PAGES = ["/login", "/setup", "/form", "/crm-track.js", "/i"];
 const PUBLIC_API = [
   "/api/auth/login",
   "/api/auth/logout",
@@ -14,6 +14,7 @@ const PUBLIC_API = [
   "/api/meta/leads/webhook", // Meta Instant Form (lead ads) webhook, signed by Meta
   "/api/calendar", // private .ics feed (the secret link is the credential)
   "/api/brand", // logo image (shown on the login page and as the favicon)
+  "/api/pub-invoice", // customer view of an invoice/quote (the secret link is the credential)
 ];
 // Signed in, admin role only
 const ADMIN_PAGES = ["/settings", "/users", "/automations"];

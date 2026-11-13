@@ -24,7 +24,7 @@ export type ModuleDef = {
 export const MODULES: ModuleDef[] = [
   { id: "core", name: "DBS Easy Core", tagline: "Login, team, contacts, companies, settings and branding", core: true, available: true },
   { id: "crm", name: "DBS EasyCRM", tagline: "Leads, pipeline, WhatsApp inbox, tasks and automations", available: true },
-  { id: "invoice", name: "DBS Easy Invoice", tagline: "GST quotes, invoices and payment links", available: false },
+  { id: "invoice", name: "DBS Easy Invoice", tagline: "GST quotes, invoices and payment links", available: true },
   { id: "inventory", name: "DBS Easy Inventory", tagline: "Products, stock and purchase orders", available: false },
 ];
 

@@ -1,0 +1,74 @@
+/** DBS Easy Invoice: shared bits for the API routes (guards and input checks). */
+import { NextRequest, NextResponse } from "next/server";
+import db, { type PublicUser } from "@/lib/db";
+import { requireUser } from "@/lib/auth";
+import { visibleLead } from "@/lib/access";
+import { parseEnabled, moduleOn } from "@/lib/modules";
+import { GST_STATES } from "@/lib/gst";
+import type { InvoiceFull, InvoiceInput } from "@/lib/invoice-db";
+
+export const invoiceModuleOn = () => moduleOn(parseEnabled(db.settings.get("modules.enabled")), "invoice");
+
+/** Signed-in user, and the Easy Invoice module must be switched on. */
+export function requireInvoiceUser(req: NextRequest): { user: PublicUser } | { error: NextResponse } {
+  const auth = requireUser(req);
+  if ("error" in auth) return auth;
+  if (!invoiceModuleOn()) return { error: NextResponse.json({ error: "Easy Invoice is switched off" }, { status: 404 }) };
+  return { user: auth.user };
+}
+
+/** Non-admins only see invoices for leads they can see (or ones with no lead). */
+export function canSeeInvoice(user: PublicUser, inv: Pick<InvoiceFull, "leadId" | "createdBy">): boolean {
+  if (user.role === "admin" || !inv.leadId) return true;
+  return !!visibleLead(user, inv.leadId) || inv.createdBy === user.id;
+}
+
+export function publicBase(req: NextRequest) {
+  return (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin).replace(/\/$/, "");
+}
+
+const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v));
+const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+
+/** Validate a request body into an InvoiceInput. Money is whole paise. */
+export function parseInvoiceBody(body: Record<string, unknown>, fallbackType?: "invoice" | "quote"): { error: string } | { input: InvoiceInput } {
+  const type = body.type === "quote" || body.type === "invoice" ? body.type : fallbackType;
+  if (!type) return { error: "type must be invoice or quote" };
+  const customerName = str(body.customerName, 200);
+  if (!customerName) return { error: "Customer name is required" };
+  const issueDate = isDate(body.issueDate) ? body.issueDate : new Date().toISOString().slice(0, 10);
+  const dueDate = body.dueDate === undefined ? undefined : body.dueDate === null || body.dueDate === "" ? null : isDate(body.dueDate) ? body.dueDate : "bad";
+  if (dueDate === "bad") return { error: "Invalid due date" };
+  const pos = str(body.placeOfSupply, 2);
+  if (pos && !GST_STATES.some((s) => s.code === pos)) return { error: "Unknown place of supply" };
+  const gstin = str(body.customerGstin, 20).toUpperCase();
+  if (gstin && !/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) return { error: "Customer GSTIN doesn't look right (15 characters)" };
+
+  const raw = Array.isArray(body.items) ? body.items : [];
+  if (raw.length === 0) return { error: "Add at least one item" };
+  if (raw.length > 100) return { error: "Too many items (100 max)" };
+  const items: InvoiceInput["items"] = [];
+  for (const [i, r] of raw.entries()) {
+    const it = (r ?? {}) as Record<string, unknown>;
+    const description = str(it.description, 500);
+    const qty = Number(it.qty), rate = Number(it.rate), disc = Number(it.discountPct ?? 0), gst = Number(it.gstRate ?? 0);
+    if (!description) return { error: `Item ${i + 1}: write a description` };
+    if (!Number.isFinite(qty) || qty <= 0 || qty > 1e7) return { error: `Item ${i + 1}: quantity must be more than 0` };
+    if (!Number.isFinite(rate) || rate < 0 || rate > 1e12) return { error: `Item ${i + 1}: price must be 0 or more` };
+    if (!Number.isFinite(disc) || disc < 0 || disc > 100) return { error: `Item ${i + 1}: discount must be 0 to 100` };
+    if (!Number.isFinite(gst) || gst < 0 || gst > 100) return { error: `Item ${i + 1}: GST must be 0 to 100` };
+    items.push({ description, hsn: str(it.hsn, 20) || null, qty, unit: str(it.unit, 20) || null, rate: Math.round(rate), discountPct: disc, gstRate: gst });
+  }
+  return {
+    input: {
+      type, issueDate, dueDate,
+      contactId: str(body.contactId, 40) || null, companyId: str(body.companyId, 40) || null, leadId: str(body.leadId, 40) || null,
+      customerName, customerGstin: gstin || null, customerAddress: str(body.customerAddress, 500) || null,
+      customerPhone: str(body.customerPhone, 40) || null, customerEmail: str(body.customerEmail, 200) || null,
+      placeOfSupply: pos || null,
+      notes: body.notes === undefined ? undefined : str(body.notes, 2000) || null,
+      terms: body.terms === undefined ? undefined : str(body.terms, 2000) || null,
+      items,
+    },
+  };
+}

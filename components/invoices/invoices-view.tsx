@@ -1,0 +1,105 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState, useCallback } from "react";
+import { FilePlus2, FileText, Search } from "lucide-react";
+import { formatINR } from "@/lib/gst";
+import { StatusBadge, fmtDate, api, btnPrimary, field, type ListItem } from "./shared";
+
+type Summary = { outstanding: number; overdue: number; billed: number; collected: number };
+const INVOICE_FILTERS = ["all", "draft", "sent", "partial", "overdue", "paid", "cancelled"];
+const QUOTE_FILTERS = ["all", "draft", "sent", "accepted", "rejected", "expired"];
+
+export function InvoicesView() {
+  const [type, setType] = useState<"invoice" | "quote">("invoice");
+  const [status, setStatus] = useState("all");
+  const [q, setQ] = useState("");
+  const [rows, setRows] = useState<ListItem[] | null>(null);
+  const [sum, setSum] = useState<Summary | null>(null);
+  const [err, setErr] = useState("");
+
+  const load = useCallback(async () => {
+    const p = new URLSearchParams({ type });
+    if (status !== "all") p.set("status", status);
+    if (q.trim()) p.set("q", q.trim());
+    const r = await api<{ invoices: ListItem[]; summary: Summary }>(`/api/invoices?${p}`);
+    if (!r.ok) { setErr(r.data.error ?? "Could not load"); setRows([]); return; }
+    setErr(""); setRows(r.data.invoices); setSum(r.data.summary);
+  }, [type, status, q]);
+  useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [load, q]);
+
+  const filters = type === "invoice" ? INVOICE_FILTERS : QUOTE_FILTERS;
+
+  return (
+    <div className="page flex-1 overflow-y-auto">
+      <div className="max-w-5xl mx-auto w-full p-4 md:p-8 space-y-5">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="mr-auto">
+            <h1 className="text-2xl font-bold">Invoices</h1>
+            <p className="text-sm text-muted-foreground">GST quotes and tax invoices for your customers.</p>
+          </div>
+          <Link href={`/invoices/new?type=${type}`} className={btnPrimary}><FilePlus2 className="w-4 h-4" /> New {type}</Link>
+        </div>
+
+        {sum && type === "invoice" && (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {[["Outstanding", sum.outstanding, ""], ["Overdue", sum.overdue, sum.overdue ? "text-red-500" : ""], ["Billed", sum.billed, ""], ["Collected", sum.collected, "text-green-600"]].map(([l, v, c]) => (
+              <div key={l as string} className="rounded-xl border bg-card p-3">
+                <p className="text-xs text-muted-foreground">{l as string}</p>
+                <p className={`text-lg font-semibold tabular-nums ${c}`}>{formatINR(v as number, { decimals: false })}</p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="tablist" className="inline-flex rounded-lg border p-0.5">
+            {(["invoice", "quote"] as const).map((t) => (
+              <button key={t} role="tab" aria-selected={type === t} onClick={() => { setType(t); setStatus("all"); }}
+                className={`px-3 py-1 rounded-md text-sm ${type === t ? "bg-foreground text-background font-medium" : "text-muted-foreground"}`}>{t === "invoice" ? "Invoices" : "Quotes"}</button>
+            ))}
+          </div>
+          <select aria-label="Status" className={field + " !w-auto"} value={status} onChange={(e) => setStatus(e.target.value)}>
+            {filters.map((f) => <option key={f} value={f}>{f === "all" ? "All statuses" : f[0].toUpperCase() + f.slice(1)}</option>)}
+          </select>
+          <div className="relative ml-auto w-full sm:w-64">
+            <Search className="w-4 h-4 absolute left-2.5 top-2.5 text-muted-foreground" />
+            <input className={field + " pl-8"} placeholder="Search customer or number" value={q} onChange={(e) => setQ(e.target.value)} />
+          </div>
+        </div>
+
+        {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
+        {rows === null ? <div className="skeleton h-40 rounded-xl" /> : rows.length === 0 ? (
+          <div className="rounded-xl border border-dashed p-10 text-center space-y-2">
+            <FileText className="w-8 h-8 mx-auto text-muted-foreground" />
+            <p className="font-medium">No {type === "invoice" ? "invoices" : "quotes"} yet</p>
+            <p className="text-sm text-muted-foreground">Add your business details in Settings → Invoicing first, then create one.</p>
+          </div>
+        ) : (
+          <div className="rounded-xl border bg-card overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-xs text-muted-foreground border-b">
+                <th className="p-3 font-medium">Number</th><th className="p-3 font-medium">Customer</th><th className="p-3 font-medium hidden sm:table-cell">Date</th>
+                <th className="p-3 font-medium hidden md:table-cell">{type === "invoice" ? "Due" : "Valid until"}</th><th className="p-3 font-medium text-right">Total</th>
+                {type === "invoice" && <th className="p-3 font-medium text-right hidden sm:table-cell">Balance</th>}<th className="p-3 font-medium">Status</th>
+              </tr></thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.id} className="border-b last:border-0 hover:bg-muted/50">
+                    <td className="p-3"><Link href={`/invoices/${r.id}`} className="font-medium text-indigo-600 hover:underline whitespace-nowrap">{r.number}</Link></td>
+                    <td className="p-3 max-w-[220px] truncate">{r.customerName}</td>
+                    <td className="p-3 hidden sm:table-cell whitespace-nowrap">{fmtDate(r.issueDate)}</td>
+                    <td className="p-3 hidden md:table-cell whitespace-nowrap">{fmtDate(r.dueDate)}</td>
+                    <td className="p-3 text-right tabular-nums whitespace-nowrap">{formatINR(r.total)}</td>
+                    {type === "invoice" && <td className="p-3 text-right tabular-nums hidden sm:table-cell whitespace-nowrap">{r.status === "draft" || r.status === "cancelled" ? "–" : formatINR(r.total - r.paid)}</td>}
+                    <td className="p-3"><StatusBadge status={r.displayStatus} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

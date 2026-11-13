@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -22,6 +22,7 @@ const NAV: { icon: typeof Zap; label: string; href: string; admin: boolean; more
   { icon: ListChecks, label: "Tasks", href: "/tasks", admin: false, module: "crm" },
   { icon: MessageSquare, label: "WhatsApp", href: "/inbox", admin: false, module: "crm" },
   { icon: BookUser, label: "Contacts", href: "/contacts", admin: false, more: true },
+  { icon: FileText, label: "Invoices", href: "/invoices", admin: false, module: "invoice" },
   { icon: Zap, label: "Automations", href: "/automations", admin: true, module: "crm" },
   { icon: Users, label: "Team", href: "/users", admin: true },
   { icon: Settings, label: "Settings", href: "/settings", admin: true },

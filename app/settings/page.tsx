@@ -10,6 +10,7 @@ import { ConversionTools } from "@/components/settings/conversion-tools";
 import { WebsiteTracking } from "@/components/settings/website-tracking";
 import { UpdateCard } from "@/components/settings/updates";
 import { SetupChecklist, SetupGuide } from "@/components/settings/setup-guide";
+import { InvoiceSettings } from "@/components/invoices/invoice-settings";
 import { ModulesCard } from "@/components/settings/modules-card";
 import { SoundCard } from "@/components/settings/sound-card";
 import { GoalsCard } from "@/components/settings/goals-card";
@@ -33,7 +34,7 @@ interface FieldDef {
   hint?: string;
 }
 
-type TabId = "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking";
+type TabId = "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice";
 
 const GROUPS: { id: string; label: string; blurb: string; items: { id: TabId; label: string }[] }[] = [
   { id: "account", label: "Account", blurb: "Your install, security and team", items: [{ id: "account", label: "Workspace" }] },
@@ -41,6 +42,7 @@ const GROUPS: { id: string; label: string; blurb: string; items: { id: TabId; la
     { id: "general", label: "Branding & fields" },
     { id: "assignment", label: "Lead assignment" },
     { id: "goals", label: "Goals & rewards" },
+    { id: "invoice", label: "Invoicing" },
   ] },
   { id: "integrations", label: "Integrations", blurb: "Ads, WhatsApp, email and your website", items: [
     { id: "meta", label: "Meta Ads" },
@@ -312,6 +314,7 @@ export default function SettingsPage() {
         {tab === "general" && <><CustomFieldsManager /><FieldRules /></>}
         {tab === "account" && <AccountPane />}
         {tab === "goals" && <GoalsCard />}
+        {tab === "invoice" && <InvoiceSettings />}
         {tab === "meta" && <><MetaMappingCard /><MetaSyncCard /></>}
         {tab === "whatsapp" && <><WhatsAppProfileCard /><WhatsAppOfficeHoursCard /><WhatsAppHistoryCard /><WhatsAppTemplatesCard /></>}
         {tab === "data" && (<><BackupCard /><ImportExportCard /><TemplatesCard /><DemoCard /><AuditCard /></>)}

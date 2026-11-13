@@ -1,0 +1,40 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireInvoiceUser, canSeeInvoice, parseInvoiceBody } from "@/lib/invoice-api";
+import { visibleLead } from "@/lib/access";
+import { audit } from "@/lib/audit";
+import { createInvoice, getInvoiceDefaults, listInvoices, summary, type DocType } from "@/lib/invoice-db";
+
+/** ?type=invoice|quote &status= &q= &leadId= &contactId= */
+export async function GET(req: NextRequest) {
+  const auth = requireInvoiceUser(req);
+  if ("error" in auth) return auth.error;
+  const q = req.nextUrl.searchParams;
+  const type = q.get("type");
+  const rows = listInvoices({
+    type: type === "invoice" || type === "quote" ? (type as DocType) : undefined,
+    status: q.get("status") ?? undefined, q: q.get("q")?.slice(0, 100) || undefined,
+    leadId: q.get("leadId") ?? undefined, contactId: q.get("contactId") ?? undefined,
+  }).filter((r) => canSeeInvoice(auth.user, r));
+  return NextResponse.json({ invoices: rows, summary: summary() });
+}
+
+export async function POST(req: NextRequest) {
+  const auth = requireInvoiceUser(req);
+  if ("error" in auth) return auth.error;
+  const body = await req.json().catch(() => ({}));
+  const parsed = parseInvoiceBody(body);
+  if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const input = parsed.input;
+  if (input.leadId && !visibleLead(auth.user, input.leadId)) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+  // Defaults from Settings when the form leaves them blank
+  const defaults = getInvoiceDefaults();
+  if (input.dueDate === undefined) {
+    const days = input.type === "invoice" ? defaults.dueDays : defaults.quoteDays;
+    input.dueDate = new Date(Date.parse(input.issueDate) + days * 864e5).toISOString().slice(0, 10);
+  }
+  if (input.terms === undefined) input.terms = defaults.terms || null;
+  if (input.notes === undefined) input.notes = defaults.notes || null;
+  const created = createInvoice(input, auth.user.id);
+  audit(auth.user.id, `${input.type}.create`, `${created.number} · ${created.customerName}`);
+  return NextResponse.json(created, { status: 201 });
+}

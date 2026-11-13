@@ -14,7 +14,7 @@ key = all available modules on, so existing installs are unchanged.
 | id | Product | Status |
 |----|---------|--------|
 | crm | DBS EasyCRM: leads, pipeline, inbox, tasks, automations, gamification | live |
-| invoice | DBS Easy Invoice | planned |
+| invoice | DBS Easy Invoice | built (branch feature/invoice): GST quotes + invoices, PDF, share link, payments; lib/gst.ts, lib/invoice-db.ts, lib/invoice-pdf.ts, /invoices, /i/<token> |
 | inventory | DBS Easy Inventory | planned |
 
 ## Rules for a new module

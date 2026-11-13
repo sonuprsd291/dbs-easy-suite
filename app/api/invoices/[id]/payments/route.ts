@@ -1,0 +1,37 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireInvoiceUser, canSeeInvoice } from "@/lib/invoice-api";
+import { audit } from "@/lib/audit";
+import { addPayment, getInvoice, removePayment } from "@/lib/invoice-db";
+
+type Ctx = { params: Promise<{ id: string }> };
+
+/** { amount (paise), paidOn?: yyyy-mm-dd, method?, reference?, note? } */
+export async function POST(req: NextRequest, { params }: Ctx) {
+  const auth = requireInvoiceUser(req);
+  if ("error" in auth) return auth.error;
+  const { id } = await params;
+  const inv = getInvoice(id);
+  if (!inv || !canSeeInvoice(auth.user, inv)) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (inv.type !== "invoice") return NextResponse.json({ error: "Payments can only be recorded on invoices" }, { status: 400 });
+  if (inv.status === "cancelled") return NextResponse.json({ error: "This invoice is cancelled" }, { status: 400 });
+  const body = await req.json().catch(() => ({}));
+  const amount = Math.round(Number(body.amount));
+  if (!Number.isFinite(amount) || amount <= 0) return NextResponse.json({ error: "Enter the amount received" }, { status: 400 });
+  if (amount > inv.total - inv.paid) return NextResponse.json({ error: "That is more than the balance due" }, { status: 400 });
+  const paidOn = typeof body.paidOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.paidOn) ? body.paidOn : new Date().toISOString().slice(0, 10);
+  const updated = addPayment(id, { amount, paidOn, method: body.method, reference: body.reference, note: body.note });
+  audit(auth.user.id, "invoice.payment", `${inv.number} · ${amount / 100}`);
+  return NextResponse.json(updated, { status: 201 });
+}
+
+export async function DELETE(req: NextRequest, { params }: Ctx) {
+  const auth = requireInvoiceUser(req);
+  if ("error" in auth) return auth.error;
+  const { id } = await params;
+  const inv = getInvoice(id);
+  if (!inv || !canSeeInvoice(auth.user, inv)) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const paymentId = req.nextUrl.searchParams.get("paymentId") ?? "";
+  if (!inv.payments.some((p) => p.id === paymentId)) return NextResponse.json({ error: "Payment not found" }, { status: 404 });
+  audit(auth.user.id, "invoice.payment.remove", inv.number);
+  return NextResponse.json(removePayment(id, paymentId));
+}
