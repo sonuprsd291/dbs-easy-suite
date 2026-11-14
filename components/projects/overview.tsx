@@ -7,7 +7,7 @@ import { formatINR } from "@/lib/gst";
 import { api, billingLine, btnPrimary, dueLabel, hours, Initials, PRIORITY, Progress, StatusPill, type ProjectSummary, type Task } from "./shared";
 
 type Overview = {
-  activeProjects: number; retainerMonthly: number; myOverdue: Task[]; myToday: Task[]; myUpcoming: Task[];
+  activeProjects: number; retainerMonthly: number | null; myOverdue: Task[]; myToday: Task[]; myUpcoming: Task[];
   teamOverdue: number; minutesWeek: number; projects: ProjectSummary[];
 };
 
@@ -29,9 +29,9 @@ export function ProjectsOverview() {
         {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
         {!o ? <div className="skeleton h-64 rounded-xl" /> : (
           <>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className={`grid grid-cols-2 gap-3 ${o.retainerMonthly !== null ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
               <Tile icon={FolderKanban} label="Active projects" value={String(o.activeProjects)} href="/projects/all" />
-              <Tile icon={IndianRupee} label="Retainers a month" value={formatINR(o.retainerMonthly, { decimals: false })} href="/projects/all?billing=retainer" />
+              {o.retainerMonthly !== null && <Tile icon={IndianRupee} label="Retainers a month" value={formatINR(o.retainerMonthly, { decimals: false })} href="/projects/all?billing=retainer" />}
               <Tile icon={AlertTriangle} label="Overdue tasks" value={String(o.teamOverdue)} tone={o.teamOverdue ? "red" : undefined} href="/projects/tasks?scope=all" />
               <Tile icon={Clock} label="Your time, last 7 days" value={hours(o.minutesWeek)} />
             </div>

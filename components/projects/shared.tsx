@@ -15,7 +15,7 @@ export type Member = { id: string; name: string };
 
 export type Project = {
   id: string; name: string; description: string | null; contactId: string | null; clientName: string | null; status: ProjectStatus;
-  billingType: BillingType; amount: number; startDate: string | null; dueDate: string | null; ownerId: string | null; members: string[];
+  billingType: BillingType; amount: number | null; startDate: string | null; dueDate: string | null; ownerId: string | null; members: string[];
   color: string; lastInvoicedOn: string | null; createdBy: string | null; createdAt: string; updatedAt: string;
 };
 export type ProjectSummary = Project & { taskCount: number; doneCount: number; overdueCount: number; minutes: number; unbilledMinutes: number; ownerName: string | null };
@@ -24,7 +24,7 @@ export type Task = {
   assigneeId: string | null; assigneeName: string | null; dueDate: string | null; repeat: "none" | "weekly" | "monthly";
   checklist: { text: string; done: boolean }[]; position: number; completedAt: string | null; commentCount: number; minutes: number; createdBy: string | null;
 };
-export type Meta = { stages: Stage[]; team: Member[]; templates: { id: string; name: string; billingType: BillingType; amount: number; taskCount: number }[]; me: { id: string; manager: boolean; admin: boolean }; invoicing: boolean };
+export type Meta = { stages: Stage[]; team: Member[]; templates: { id: string; name: string; billingType: BillingType; amount: number | null; taskCount: number }[]; me: { id: string; manager: boolean; admin: boolean }; invoicing: boolean };
 
 export const STATUS: Record<ProjectStatus, { label: string; cls: string }> = {
   planning: { label: "Planning", cls: "bg-sky-500/15 text-sky-700 dark:text-sky-300" },
@@ -46,6 +46,7 @@ export const PRIORITY: Record<Priority, { label: string; dot: string }> = {
   urgent: { label: "Urgent", dot: "bg-red-500" },
 };
 
+/** Amount is null for non-admins (the server hides it), so they see only the billing type. */
 export const billingLine = (p: Pick<Project, "billingType" | "amount">) =>
   p.billingType === "none" ? "Not billed" : `${BILLING[p.billingType].label}${p.amount ? ` · ${formatINR(p.amount, { decimals: false })}${p.billingType === "retainer" ? "/month" : p.billingType === "hourly" ? "/hr" : ""}` : ""}`;
 export const hours = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `${m}m`);

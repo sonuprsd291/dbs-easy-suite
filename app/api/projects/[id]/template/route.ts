@@ -9,6 +9,7 @@ type Ctx = { params: Promise<{ id: string }> };
 export async function POST(req: NextRequest, { params }: Ctx) {
   const auth = requireProjectsUser(req);
   if ("error" in auth) return auth.error;
+  if (auth.user.role !== "admin") return bad("Only admins can make templates", 403);
   const p = visibleProject(auth.user, (await params).id);
   if (!p) return notFound();
   if (!canManageProject(auth.user, p)) return bad("Only the project lead or a manager can save templates", 403);

@@ -90,7 +90,7 @@ export function ProjectsList() {
 }
 
 const COLORS = ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444", "#ec4899", "#8b5cf6", "#64748b"];
-const rupees = (paise: number) => (paise ? String(paise / 100) : "");
+const rupees = (paise: number | null | undefined) => (paise ? String(paise / 100) : "");
 
 /** Project form: used to create (with an optional template) and to edit on the project's Details tab. */
 export function ProjectForm({ meta, initial, onSubmit, submitLabel, onCancel, showTemplate }: {
@@ -104,6 +104,7 @@ export function ProjectForm({ meta, initial, onSubmit, submitLabel, onCancel, sh
   });
   const [client, setClient] = useState<{ id: string | null; label: string }>({ id: initial?.contactId ?? null, label: initial?.clientName ?? "" });
   const [templateId, setTemplateId] = useState("");
+  const money = meta.me.admin; // fees, prices and rates are for admins only
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
@@ -116,10 +117,10 @@ export function ProjectForm({ meta, initial, onSubmit, submitLabel, onCancel, sh
   async function submit(e: FormEvent) {
     e.preventDefault();
     const amount = f.billingType === "none" ? 0 : Math.round(Number(f.amount || 0) * 100);
-    if (!Number.isFinite(amount) || amount < 0) { setErr("Enter a valid amount"); return; }
+    if (money && (!Number.isFinite(amount) || amount < 0)) { setErr("Enter a valid amount"); return; }
     setBusy(true); setErr("");
     const e2 = await onSubmit({
-      ...f, amount, description: f.description || null, startDate: f.startDate || null, dueDate: f.dueDate || null, ownerId: f.ownerId || null,
+      ...f, ...(money ? { amount } : { amount: undefined }), description: f.description || null, startDate: f.startDate || null, dueDate: f.dueDate || null, ownerId: f.ownerId || null,
       contactId: client.id, clientName: client.id ? undefined : client.label.trim() || null, ...(templateId ? { templateId } : {}),
     });
     setBusy(false);
@@ -147,7 +148,7 @@ export function ProjectForm({ meta, initial, onSubmit, submitLabel, onCancel, sh
             {Object.entries(BILLING).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
           </select>
         ) })}
-        {f.billingType !== "none" && L({ label: b.amountLabel, children: <input className={field} inputMode="decimal" type="number" min="0" step="0.01" placeholder="0" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /> })}
+        {money && f.billingType !== "none" && L({ label: b.amountLabel, children: <input className={field} inputMode="decimal" type="number" min="0" step="0.01" placeholder="0" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /> })}
         {L({ label: "Starts", children: <input className={field} type="date" value={f.startDate} onChange={(e) => setF({ ...f, startDate: e.target.value })} /> })}
         {L({ label: f.billingType === "retainer" ? "Ends (leave empty if ongoing)" : "Due", children: <input className={field} type="date" min={f.startDate || undefined} value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} /> })}
         {L({ label: "Project lead", children: (

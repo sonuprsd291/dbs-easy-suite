@@ -14,8 +14,8 @@ export async function GET(req: NextRequest) {
   const team = db.user.findAll().filter((u) => u.active).map((u) => ({ id: u.id, name: u.name, role: u.role, apps: u.apps ? JSON.parse(u.apps) : null }))
     .filter((u) => userHasApp(u, "projects")).map(({ id, name }) => ({ id, name }));
   return NextResponse.json({
-    stages: getStages(), team, templates: listTemplates().map((t) => ({ id: t.id, name: t.name, billingType: t.billingType, amount: t.amount, taskCount: t.tasks.length })),
+    stages: getStages(), team, templates: listTemplates().map((t) => ({ id: t.id, name: t.name, billingType: t.billingType, amount: auth.user.role === "admin" ? t.amount : null, taskCount: t.tasks.length })),
     me: { id: auth.user.id, manager: seesAllProjects(auth.user), admin: auth.user.role === "admin" },
-    invoicing: parseEnabled(db.settings.get("modules.enabled")).includes("invoice") && userHasApp(auth.user, "invoice") && (auth.user.role === "admin" || auth.user.appRoles?.invoice === "accountant"),
+    invoicing: parseEnabled(db.settings.get("modules.enabled")).includes("invoice") && auth.user.role === "admin",
   });
 }

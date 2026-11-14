@@ -363,8 +363,8 @@ function TimeTab({ data, meta, reload, setMsg }: { data: Data; meta: Meta; reloa
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
         <div className="rounded-xl border bg-card p-3"><p className="text-xs text-muted-foreground">Total logged</p><p className="text-lg font-semibold tabular-nums">{hours(total)}</p></div>
         <div className="rounded-xl border bg-card p-3"><p className="text-xs text-muted-foreground">Billable, not invoiced</p><p className="text-lg font-semibold tabular-nums">{hours(unbilled)}</p></div>
-        {p.billingType === "hourly" && p.amount > 0 && (
-          <div className="rounded-xl border bg-card p-3"><p className="text-xs text-muted-foreground">Unbilled value (before GST)</p><p className="text-lg font-semibold tabular-nums">{formatINR(Math.round((unbilled / 60) * p.amount))}</p></div>
+        {p.billingType === "hourly" && !!p.amount && (
+          <div className="rounded-xl border bg-card p-3"><p className="text-xs text-muted-foreground">Unbilled value (before GST)</p><p className="text-lg font-semibold tabular-nums">{formatINR(Math.round((unbilled / 60) * (p.amount ?? 0)))}</p></div>
         )}
       </div>
       <section className="rounded-xl border bg-card p-4 space-y-3">
@@ -535,7 +535,8 @@ function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, onDeleted
 
 // ── Bill ─────────────────────────────────────────────────────────────────────
 
-function BillDialog({ project: p, unbilledMinutes, onClose, onDone }: { project: Project; unbilledMinutes: number; onClose: () => void; onDone: (r: { invoiceId: string; number: string }) => void }) {
+function BillDialog({ project, unbilledMinutes, onClose, onDone }: { project: Project; unbilledMinutes: number; onClose: () => void; onDone: (r: { invoiceId: string; number: string }) => void }) {
+  const p = { ...project, amount: project.amount ?? 0 }; // admin-only dialog: the amount is always sent
   const [gst, setGst] = useState("18");
   const [amount, setAmount] = useState(p.amount ? String(p.amount / 100) : "");
   const [busy, setBusy] = useState(false);

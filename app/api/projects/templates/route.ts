@@ -8,7 +8,8 @@ export async function GET(req: NextRequest) {
   await connection();
   const auth = requireProjectsUser(req);
   if ("error" in auth) return auth.error;
-  return NextResponse.json({ templates: listTemplates() });
+  const money = auth.user.role === "admin";
+  return NextResponse.json({ templates: listTemplates().map((t) => (money ? t : { ...t, amount: null })) });
 }
 
 /** Create or edit: { id?, name, billingType, amount (paise), tasks: [{ title, dueInDays?, priority?, repeat?, checklist? }] } */

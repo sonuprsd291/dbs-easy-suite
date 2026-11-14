@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { audit } from "@/lib/audit";
 import db from "@/lib/db";
-import { userHasApp } from "@/lib/apps";
 import { parseEnabled } from "@/lib/modules";
 import { stateFromGstin } from "@/lib/gst";
 import { createInvoice, getInvoiceDefaults, getSeller } from "@/lib/invoice-db";
 import { markBilled, unbilledTime, updateProject } from "@/lib/projects-db";
-import { bad, canManageProject, notFound, requireProjectsUser, visibleProject } from "@/lib/projects-api";
+import { bad, notFound, requireProjectsUser, visibleProject } from "@/lib/projects-api";
 
 type Ctx = { params: Promise<{ id: string }> };
 const MONTH = (d: Date) => d.toLocaleDateString("en-IN", { month: "long", year: "numeric" });
@@ -22,9 +21,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   if ("error" in auth) return auth.error;
   const p = visibleProject(auth.user, (await params).id);
   if (!p) return notFound();
-  if (!canManageProject(auth.user, p)) return bad("Only the project lead or a manager can bill a project", 403);
   if (!parseEnabled(db.settings.get("modules.enabled")).includes("invoice")) return bad("Switch on Invoicing to bill projects");
-  if (!userHasApp(auth.user, "invoice") || !(auth.user.role === "admin" || auth.user.appRoles?.invoice === "accountant")) return bad("You need Accountant access in Invoicing to create invoices", 403);
+  if (auth.user.role !== "admin") return bad("Only admins can bill projects", 403);
   if (p.billingType === "none") return bad("This project isn't billed. Set a billing type first.");
 
   const b = await req.json().catch(() => ({}));

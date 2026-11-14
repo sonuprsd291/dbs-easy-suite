@@ -21,6 +21,11 @@ export function visibleProject(user: PublicUser, id: string): Project | null {
 }
 /** Change settings, billing or delete: admins, Project managers and the project's owner. */
 export const canManageProject = (user: PublicUser, p: Project) => seesAllProjects(user) || p.ownerId === user.id || p.createdBy === user.id;
+/** Money (fees, prices, rates) is for admins only: everyone else gets amount: null. */
+export const isAdmin = (user: PublicUser) => user.role === "admin";
+export function hideMoney<T extends { amount: number }>(user: PublicUser, x: T): Omit<T, "amount"> & { amount: number | null } {
+  return isAdmin(user) ? x : { ...x, amount: null };
+}
 export const notFound = () => NextResponse.json({ error: "Not found" }, { status: 404 });
 export const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
