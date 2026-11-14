@@ -65,6 +65,16 @@ export function ago(iso: string) {
   if (s < 7 * 86400) return `${Math.floor(s / 86400)}d ago`;
   return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 }
+/** "Today 3:00 pm", "Tomorrow 9:00 am", "18 Nov, 10:30 am" for a reminder time. */
+export function remindLabel(iso: string) {
+  const d = new Date(iso), now = new Date();
+  const time = d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+  const day = (x: Date) => x.toDateString();
+  const tmr = new Date(now); tmr.setDate(now.getDate() + 1);
+  if (day(d) === day(now)) return `Today ${time}`;
+  if (day(d) === day(tmr)) return `Tomorrow ${time}`;
+  return `${d.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}, ${time}`;
+}
 /** Text with web links made clickable. */
 export function Linkify({ text }: { text: string }) {
   const parts = text.split(/(https?:\/\/[^\s<]+)/g);

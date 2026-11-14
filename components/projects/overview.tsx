@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { AlertTriangle, CalendarClock, Clock, FolderKanban, Plus, Repeat } from "lucide-react";
-import { ActivityList, REPEAT_LABEL, taskHref, api, btnGhost, billingLine, btnPrimary, type Activity, dueLabel, hours, Initials, PRIORITY, Progress, StatusPill, type ProjectSummary, type Task } from "./shared";
+import { AlertTriangle, Bell, CalendarClock, Clock, FolderKanban, Plus, Repeat } from "lucide-react";
+import { ActivityList, REPEAT_LABEL, remindLabel, taskHref, api, btnGhost, billingLine, btnPrimary, type Activity, dueLabel, hours, Initials, PRIORITY, Progress, StatusPill, type ProjectSummary, type Task } from "./shared";
 
 type Overview = {
   activeProjects: number; retainers: number; activity: Activity[]; myOverdue: Task[]; myToday: Task[]; myUpcoming: Task[];
@@ -127,6 +127,7 @@ export function TaskLine({ t, overdue, showProject = true, onDone }: { t: Task; 
           <span className="block text-sm truncate">{t.title}</span>
           {showProject && <span className="block text-xs text-muted-foreground truncate">{t.projectName ?? "No project"}{t.repeat !== "none" ? ` · ${REPEAT_LABEL[t.repeat].toLowerCase()}` : ""}</span>}
         </span>
+        {t.remindAt && <span className="flex items-center gap-1 text-xs whitespace-nowrap text-muted-foreground" title={`Reminder: ${remindLabel(t.remindAt)}`}><Bell className="w-3.5 h-3.5" /><span className="hidden sm:inline">{remindLabel(t.remindAt)}</span></span>}
         {t.dueDate && <span className={`flex items-center gap-1 text-xs whitespace-nowrap ${overdue ? "text-red-600" : "text-muted-foreground"}`}><CalendarClock className="w-3.5 h-3.5" />{dueLabel(t.dueDate)}</span>}
         <Initials name={t.assigneeName} size={22} />
       </Link>

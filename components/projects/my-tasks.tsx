@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { Plus, X } from "lucide-react";
 import { api, btnGhost, btnPrimary, field, fmtDate, PRIORITY, REPEAT_LABEL, Toast, todayISO, useConfirm, useMeta, type Priority, type Repeat, type Stage, type Task } from "./shared";
 import { TaskGroup } from "./overview";
-import { TaskDrawer } from "./project-page";
+import { Reminder, TaskDrawer } from "./project-page";
 
 type Msg = { ok: boolean; text: string } | null;
 
@@ -132,7 +132,7 @@ export function MyTasks() {
 }
 
 function NewTask({ meta, onDone, onCancel, setMsg }: { meta: NonNullable<ReturnType<typeof useMeta>["meta"]>; onDone: (t: Task) => void; onCancel: () => void; setMsg: (m: Msg) => void }) {
-  const [f, setF] = useState({ title: "", projectId: "", assigneeId: meta.me.id, dueDate: "", repeat: "none" as Repeat, priority: "normal" as Priority, description: "" });
+  const [f, setF] = useState({ title: "", projectId: "", assigneeId: meta.me.id, dueDate: "", repeat: "none" as Repeat, priority: "normal" as Priority, description: "", remindAt: null as string | null });
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const [busy, setBusy] = useState(false);
   useEffect(() => { api<{ projects: { id: string; name: string }[] }>("/api/projects?status=open").then((r) => r.ok && setProjects(r.data.projects)); }, []);
@@ -143,7 +143,7 @@ function NewTask({ meta, onDone, onCancel, setMsg }: { meta: NonNullable<ReturnT
     const r = await api<Task>("/api/projects/tasks", { method: "POST", body: JSON.stringify({ ...f, projectId: f.projectId || null, assigneeId: f.assigneeId || null, dueDate: f.dueDate || null, description: f.description || null }) });
     setBusy(false);
     if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Couldn't add the task" }); return; }
-    setF((v) => ({ ...v, title: "", description: "" }));
+    setF((v) => ({ ...v, title: "", description: "", remindAt: null }));
     onDone(r.data);
   }
   const L = (label: string, child: React.ReactNode, wide = false) => <label className={`space-y-1 ${wide ? "sm:col-span-2" : ""}`}><span className="block text-xs font-medium text-muted-foreground">{label}</span>{child}</label>;
@@ -157,6 +157,7 @@ function NewTask({ meta, onDone, onCancel, setMsg }: { meta: NonNullable<ReturnT
         {L("Assigned to", <select className={field} value={f.assigneeId} onChange={(e) => setF({ ...f, assigneeId: e.target.value })}><option value="">Nobody</option>{meta.team.map((m) => <option key={m.id} value={m.id}>{m.name}{m.id === meta.me.id ? " (me)" : ""}</option>)}</select>)}
         {L("Project (optional)", <select className={field} value={f.projectId} onChange={(e) => setF({ ...f, projectId: e.target.value })}><option value="">No project</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
         {L("Priority", <select className={field} value={f.priority} onChange={(e) => setF({ ...f, priority: e.target.value as Priority })}>{Object.entries(PRIORITY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>)}
+        <div className="sm:col-span-2 grid"><Reminder value={f.remindAt} onChange={(v) => setF({ ...f, remindAt: v })} /></div>
         {L("Notes (optional)", <textarea className={field} rows={2} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />, true)}
       </div>
       {f.repeat !== "none" && <p className="text-xs text-muted-foreground">Each time it&apos;s marked done, the next one is added: {REPEAT_LABEL[f.repeat].toLowerCase()}.</p>}

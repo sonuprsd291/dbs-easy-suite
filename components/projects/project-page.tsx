@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import {
   ActivityList, api, billingLine, btnGhost, btnPrimary, dueLabel, field, fmtDate, hours, Initials, isOverdue, Linkify, Portal, PRIORITY, Progress,
-  REPEAT_LABEL, StatusPill, Toast, todayISO, useConfirm, useMeta, type Activity, type Meta, type Priority, type Project, type Stage, type Task,
+  REPEAT_LABEL, remindLabel, StatusPill, Toast, todayISO, useConfirm, useMeta, type Activity, type Meta, type Priority, type Project, type Stage, type Task,
 } from "./shared";
 import { ProjectForm } from "./projects-list";
 
@@ -319,6 +319,7 @@ function TaskCard({ t, done, onOpen }: { t: Task; done: boolean; onOpen: () => v
         {t.priority !== "normal" && <span className="flex items-center gap-1"><span className={`w-2 h-2 rounded-full ${PRIORITY[t.priority].dot}`} />{PRIORITY[t.priority].label}</span>}
         {t.dueDate && <span className={`flex items-center gap-1 ${late ? "text-red-600 font-medium" : ""}`}><CalendarClock className="w-3.5 h-3.5" />{dueLabel(t.dueDate)}</span>}
         {t.repeat !== "none" && <Repeat className="w-3.5 h-3.5" aria-label={`Repeats ${t.repeat}`} />}
+        {t.remindAt && <span className="flex items-center gap-1" title="Reminder"><Bell className="w-3.5 h-3.5" />{remindLabel(t.remindAt)}</span>}
         {items > 0 && <span className="flex items-center gap-1"><CheckSquare className="w-3.5 h-3.5" />{ticked}/{items}</span>}
         {t.commentCount > 0 && <span className="flex items-center gap-1"><MessageSquare className="w-3.5 h-3.5" />{t.commentCount}</span>}
         {t.minutes > 0 && <span className="flex items-center gap-1"><Clock className="w-3.5 h-3.5" />{hours(t.minutes)}</span>}
@@ -636,7 +637,7 @@ export function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, on
 }
 
 /** One-off reminder: a date and time, shown in this device's time. */
-function Reminder({ value, onChange }: { value: string | null; onChange: (v: string | null) => void }) {
+export function Reminder({ value, onChange }: { value: string | null; onChange: (v: string | null) => void }) {
   const local = (iso: string) => { const d = new Date(iso); const p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
   const at = (days: number, hour: number) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(hour, 0, 0, 0); return d.toISOString(); };
   const quick = "text-xs px-2 py-1 rounded-md border hover:bg-muted";

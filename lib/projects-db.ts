@@ -283,9 +283,9 @@ export function createTask(v: TaskInput, userId: string | null): TaskRow {
   const id = createId(), ts = now();
   const stage = v.stage && getStages().some((s) => s.id === v.stage) ? v.stage : getStages()[0].id;
   const pos = v.position ?? ((d().prepare("SELECT COALESCE(MAX(position), 0) AS m FROM ProjectTask WHERE projectId IS ? AND stage = ?").get(v.projectId, stage) as { m: number }).m + 1);
-  d().prepare(`INSERT INTO ProjectTask (id, projectId, title, description, stage, priority, assigneeId, dueDate, repeat, checklist, position, completedAt, createdBy, createdAt, updatedAt)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, v.projectId, v.title, v.description ?? null, stage, v.priority ?? "normal", v.assigneeId ?? null, v.dueDate ?? null,
-    v.repeat ?? "none", JSON.stringify(v.checklist ?? []), pos, doneIds().includes(stage) ? ts : null, userId, ts, ts);
+  d().prepare(`INSERT INTO ProjectTask (id, projectId, title, description, stage, priority, assigneeId, dueDate, repeat, checklist, position, completedAt, createdBy, createdAt, updatedAt, remindAt, remindBy)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, v.projectId, v.title, v.description ?? null, stage, v.priority ?? "normal", v.assigneeId ?? null, v.dueDate ?? null,
+    v.repeat ?? "none", JSON.stringify(v.checklist ?? []), pos, doneIds().includes(stage) ? ts : null, userId, ts, ts, v.remindAt ?? null, v.remindAt ? userId : null);
   return getTask(id)!;
 }
 
@@ -307,8 +307,12 @@ export function updateTask(id: string, v: Partial<TaskInput>, userId: string | n
   let next: TaskRow | null = null;
   if (nowDone && !wasDone && m.repeat !== "none") {
     // Repeat: same task, next day / weekday / week / month, back in the first column with the checklist unticked
+    const from = m.dueDate ?? today(), due = nextDue(from, m.repeat);
+    // The reminder moves forward with the due date (same time of day, same days before)
+    const shift = Date.parse(due + "T00:00:00Z") - Date.parse(from + "T00:00:00Z");
+    const remindAt = m.remindAt ? new Date(Date.parse(m.remindAt) + shift).toISOString() : null;
     next = createTask({ projectId: m.projectId ?? null, title: m.title, description: m.description, priority: m.priority, assigneeId: m.assigneeId,
-      dueDate: nextDue(m.dueDate ?? today(), m.repeat), repeat: m.repeat, checklist: (m.checklist ?? []).map((c) => ({ ...c, done: false })) }, userId);
+      dueDate: due, repeat: m.repeat, checklist: (m.checklist ?? []).map((c) => ({ ...c, done: false })), remindAt }, userId);
   }
   return { task: getTask(id)!, next };
 }
