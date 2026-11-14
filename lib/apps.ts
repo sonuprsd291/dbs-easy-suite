@@ -1,11 +1,13 @@
 /** The apps in the suite. Each has its own dashboard and sidebar; contacts, team and settings are shared. */
-export type AppId = "crm" | "invoice";
+export type AppId = "crm" | "invoice" | "projects";
 
 export const APPS: { id: AppId; name: string; short: string; tagline: string; home: string; module: string; prefixes: string[] }[] = [
   { id: "crm", name: "DBS EasyCRM", short: "CRM", tagline: "Leads, pipeline, WhatsApp inbox and follow-ups", home: "/crm/pipeline", module: "crm",
     prefixes: ["/crm"] },
   { id: "invoice", name: "DBS Easy Invoice", short: "Billing", tagline: "GST quotes, invoices and payments", home: "/invoicing", module: "invoice",
     prefixes: ["/invoicing"] },
+  { id: "projects", name: "DBS Easy Projects", short: "Projects", tagline: "Clients, projects, tasks and time", home: "/projects", module: "projects",
+    prefixes: ["/projects"] },
 ];
 
 const hit = (path: string, prefix: string) => path === prefix || path.startsWith(prefix + "/");
@@ -31,6 +33,7 @@ export const appsForUser = (modules: readonly string[], user: { role: string; ap
 /** API areas that belong to one app. Anything not listed is shared (contacts, settings, team, notifications…). */
 const API_APP: [string, string][] = [
   ["/api/invoices", "invoice"],
+  ["/api/projects", "projects"],
   ...["leads", "tasks", "pipeline", "stages", "whatsapp", "automations", "dashboard", "today", "game", "templates", "conversions", "meta", "attachments"].map((p): [string, string] => [`/api/${p}`, "crm"]),
 ];
 export const apiApp = (path: string) => API_APP.find(([p]) => path === p || path.startsWith(p + "/"))?.[1] ?? null;

@@ -1,7 +1,7 @@
 "use client";
 
 /** Team screens: shared types, labels and small pieces. */
-export type AppRoles = { crm?: "manager" | "sales"; invoice?: "accountant" | "sales" | "viewer" };
+export type AppRoles = { crm?: "manager" | "sales"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member" };
 export type Person = {
   id: string; name: string; email: string; role: "admin" | "user"; owner: boolean; active: boolean; totpEnabled: boolean;
   apps: string[] | null; appRoles: AppRoles; phone: string | null; title: string | null; department: string | null;
@@ -16,6 +16,10 @@ export const APP_ROLES: Record<string, { key: keyof AppRoles; options: { value: 
     { value: "manager", label: "Manager", hint: "Sees every lead, chat and task" },
     { value: "sales", label: "Sales", hint: "Sees only leads assigned to them" },
   ] },
+  projects: { key: "projects", options: [
+    { value: "manager", label: "Manager", hint: "Sees and runs every project" },
+    { value: "member", label: "Member", hint: "Sees projects they're on and their tasks" },
+  ] },
   invoice: { key: "invoice", options: [
     { value: "accountant", label: "Accountant", hint: "Quotes, invoices, payments and reports" },
     { value: "sales", label: "Sales", hint: "Makes and sends quotes only" },
@@ -26,7 +30,7 @@ export const APP_ROLES: Record<string, { key: keyof AppRoles; options: { value: 
 export const appRoleLabel = (module: string, p: Pick<Person, "role" | "appRoles">) => {
   if (p.role === "admin") return "Full access";
   const def = APP_ROLES[module];
-  const v = def ? p.appRoles[def.key] ?? "sales" : "";
+  const v = def ? p.appRoles[def.key] ?? (def.key === "projects" ? "member" : "sales") : "";
   return def?.options.find((o) => o.value === v)?.label ?? "";
 };
 

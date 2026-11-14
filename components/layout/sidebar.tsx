@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -32,6 +32,10 @@ const NAV: { icon: typeof Zap; label: string; href: string; admin: boolean; more
   { icon: SlidersHorizontal, label: "CRM settings", href: "/crm/settings", admin: true, module: "crm", app: "crm" },
   { icon: Zap, label: "Automations", href: "/invoicing/automations", admin: true, module: "invoice", app: "invoice" },
   { icon: SlidersHorizontal, label: "Billing settings", href: "/invoicing/settings", admin: true, module: "invoice", app: "invoice" },
+  { icon: LayoutDashboard, label: "Overview", href: "/projects", admin: false, module: "projects", app: "projects" },
+  { icon: FolderKanban, label: "Projects", href: "/projects/all", admin: false, module: "projects", app: "projects" },
+  { icon: ListChecks, label: "My tasks", href: "/projects/tasks", admin: false, module: "projects", app: "projects" },
+  { icon: SlidersHorizontal, label: "Project settings", href: "/projects/settings", admin: true, module: "projects", app: "projects" },
   { icon: Settings, label: "Core settings", href: "/settings", admin: true },
 ];
 
@@ -44,7 +48,7 @@ function navFor(app: AppId) {
 /** The app the person is in. On shared pages (contacts, settings) it sticks to the last app they used. */
 function useCurrentApp(pathname: string): AppId {
   const [last, setLast] = useState<AppId>("crm");
-  useEffect(() => { try { const v = localStorage.getItem("suite.app"); if (v === "crm" || v === "invoice") setLast(v); } catch { /* ignore */ } }, []);
+  useEffect(() => { try { const v = localStorage.getItem("suite.app"); if (v === "crm" || v === "invoice" || v === "projects") setLast(v); } catch { /* ignore */ } }, []);
   const app = appOf(pathname, last);
   useEffect(() => { try { if (APPS.some((a) => pathname === a.home || a.prefixes.some((p) => pathname.startsWith(p)))) localStorage.setItem("suite.app", app); } catch { /* ignore */ } }, [app, pathname]);
   return app;
@@ -103,7 +107,7 @@ export function Sidebar() {
   const app = useCurrentApp(pathname);
   useAppGuard(pathname, modules, loaded ? user : null);
   const navItems = navFor(app).filter((n) => moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? ""))  && (!n.admin || isAdmin) && (n.href !== "/crm/inbox" || whatsappEnabled));
-  const isOn = (href: string) => (href === "/invoicing" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads"));
+  const isOn = (href: string) => (href === "/invoicing" || href === "/projects" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
   const activeIdx = pendingIdx >= 0 ? pendingIdx : navItems.findIndex((n) => isOn(n.href));
 
@@ -294,7 +298,7 @@ function MobileNav({
   const myApps = appsForUser(modules, me);
   const appNav = navFor(app).filter((n) => !n.app || userHasApp(me, n.module ?? ""));
   const tabs = appNav.filter((n) => moduleOn(modules, n.module) && !n.admin && !n.more && (n.href !== "/crm/inbox" || whatsappEnabled));
-  const isActive = (href: string) => (href === "/invoicing" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads"));
+  const isActive = (href: string) => (href === "/invoicing" || href === "/projects" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const moreActive = appNav.filter((n) => moduleOn(modules, n.module) && (n.admin || n.more)).some((n) => pathname.startsWith(n.href)) || pathname.startsWith("/account");
 
   // The highlight follows the finger straight away; it doesn't wait for the page to load

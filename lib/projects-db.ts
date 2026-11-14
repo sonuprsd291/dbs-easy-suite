@@ -1,0 +1,372 @@
+/**
+ * DBS Easy Projects: clients' projects, their tasks, comments and time.
+ *
+ * Own tables, created on first use. A project's client is a Contact (shared with the CRM and
+ * Invoicing). Money is paise. Task stages are the business's own (Settings key projects.stages);
+ * every stage has a `done` flag so progress and "overdue" know what finished means.
+ */
+import { createId } from "@paralleldrive/cuid2";
+import db, { getDb } from "@/lib/db";
+
+export type BillingType = "retainer" | "fixed" | "hourly" | "none";
+export type ProjectStatus = "planning" | "active" | "on_hold" | "completed" | "cancelled";
+export type Priority = "low" | "normal" | "high" | "urgent";
+export type Repeat = "none" | "weekly" | "monthly";
+
+export const PROJECT_STATUSES: ProjectStatus[] = ["planning", "active", "on_hold", "completed", "cancelled"];
+export const BILLING_TYPES: BillingType[] = ["retainer", "fixed", "hourly", "none"];
+export const PRIORITIES: Priority[] = ["low", "normal", "high", "urgent"];
+
+export interface Stage { id: string; name: string; done: boolean }
+export const DEFAULT_STAGES: Stage[] = [
+  { id: "todo", name: "To do", done: false },
+  { id: "doing", name: "In progress", done: false },
+  { id: "review", name: "Review", done: false },
+  { id: "done", name: "Done", done: true },
+];
+
+export interface Project {
+  id: string; name: string; description: string | null; contactId: string | null; clientName: string | null;
+  status: ProjectStatus; billingType: BillingType; amount: number; startDate: string | null; dueDate: string | null;
+  ownerId: string | null; members: string[]; color: string; createdBy: string | null; createdAt: string; updatedAt: string;
+  lastInvoicedOn: string | null;
+}
+export interface ProjectSummary extends Project { taskCount: number; doneCount: number; overdueCount: number; minutes: number; unbilledMinutes: number; ownerName: string | null }
+
+export interface Task {
+  id: string; projectId: string; title: string; description: string | null; stage: string; priority: Priority;
+  assigneeId: string | null; dueDate: string | null; repeat: Repeat; checklist: { text: string; done: boolean }[];
+  position: number; completedAt: string | null; createdBy: string | null; createdAt: string; updatedAt: string;
+}
+export interface TaskRow extends Task { assigneeName: string | null; projectName: string; commentCount: number; minutes: number }
+export interface Comment { id: string; taskId: string; userId: string | null; userName: string | null; body: string; createdAt: string }
+export interface TimeLog { id: string; projectId: string; taskId: string | null; userId: string | null; userName: string | null; taskTitle: string | null; minutes: number; date: string; note: string | null; billable: boolean; invoiceId: string | null; createdAt: string }
+
+let ready = false;
+function d() {
+  const g = getDb();
+  if (!ready) {
+    g.exec(`
+      CREATE TABLE IF NOT EXISTS Project (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT, contactId TEXT, clientName TEXT,
+        status TEXT NOT NULL DEFAULT 'active', billingType TEXT NOT NULL DEFAULT 'none', amount INTEGER NOT NULL DEFAULT 0,
+        startDate TEXT, dueDate TEXT, ownerId TEXT, members TEXT NOT NULL DEFAULT '[]', color TEXT NOT NULL DEFAULT '#6366f1',
+        lastInvoicedOn TEXT, createdBy TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_project_contact ON Project(contactId);
+      CREATE TABLE IF NOT EXISTS ProjectTask (
+        id TEXT PRIMARY KEY, projectId TEXT NOT NULL REFERENCES Project(id) ON DELETE CASCADE,
+        title TEXT NOT NULL, description TEXT, stage TEXT NOT NULL, priority TEXT NOT NULL DEFAULT 'normal',
+        assigneeId TEXT, dueDate TEXT, repeat TEXT NOT NULL DEFAULT 'none', checklist TEXT NOT NULL DEFAULT '[]',
+        position REAL NOT NULL DEFAULT 0, completedAt TEXT, createdBy TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_ptask_project ON ProjectTask(projectId);
+      CREATE INDEX IF NOT EXISTS idx_ptask_assignee ON ProjectTask(assigneeId);
+      CREATE TABLE IF NOT EXISTS ProjectComment (
+        id TEXT PRIMARY KEY, taskId TEXT NOT NULL REFERENCES ProjectTask(id) ON DELETE CASCADE,
+        userId TEXT, body TEXT NOT NULL, createdAt TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_pcomment_task ON ProjectComment(taskId);
+      CREATE TABLE IF NOT EXISTS ProjectTime (
+        id TEXT PRIMARY KEY, projectId TEXT NOT NULL REFERENCES Project(id) ON DELETE CASCADE, taskId TEXT,
+        userId TEXT, minutes INTEGER NOT NULL, date TEXT NOT NULL, note TEXT, billable INTEGER NOT NULL DEFAULT 1,
+        invoiceId TEXT, createdAt TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_ptime_project ON ProjectTime(projectId);
+      CREATE TABLE IF NOT EXISTS ProjectTemplate (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, billingType TEXT NOT NULL DEFAULT 'none', amount INTEGER NOT NULL DEFAULT 0,
+        tasks TEXT NOT NULL DEFAULT '[]', createdAt TEXT NOT NULL
+      );
+    `);
+    ready = true;
+  }
+  return g;
+}
+
+const now = () => new Date().toISOString();
+const today = () => new Date().toISOString().slice(0, 10);
+
+// ── Stages (the business's own task columns) ────────────────────────────────
+
+export function getStages(): Stage[] {
+  try {
+    const raw = db.settings.get("projects.stages");
+    const v = raw ? JSON.parse(raw) : null;
+    if (Array.isArray(v) && v.length >= 2) return v.filter((s) => s && typeof s.id === "string" && typeof s.name === "string").map((s) => ({ id: s.id, name: s.name, done: !!s.done }));
+  } catch { /* fall back */ }
+  return DEFAULT_STAGES;
+}
+export function setStages(stages: Stage[]) {
+  db.settings.setMany({ "projects.stages": JSON.stringify(stages) });
+  // Tasks in a column that was removed move to the first column
+  const ids = stages.map((s) => s.id);
+  d().prepare(`UPDATE ProjectTask SET stage = ? WHERE stage NOT IN (${ids.map(() => "?").join(",")})`).run(stages[0].id, ...ids);
+  syncCompleted();
+}
+const doneIds = () => getStages().filter((s) => s.done).map((s) => s.id);
+/** Keep completedAt in step with which columns count as done. */
+function syncCompleted() {
+  const done = doneIds();
+  const ph = done.map(() => "?").join(",") || "''";
+  d().prepare(`UPDATE ProjectTask SET completedAt = COALESCE(completedAt, ?) WHERE stage IN (${ph})`).run(now(), ...done);
+  d().prepare(`UPDATE ProjectTask SET completedAt = NULL WHERE stage NOT IN (${ph})`).run(...done);
+}
+
+// ── Projects ────────────────────────────────────────────────────────────────
+
+type ProjectRaw = Omit<Project, "members"> & { members: string };
+const parseProject = (r: ProjectRaw): Project => ({ ...r, members: (() => { try { return JSON.parse(r.members) as string[]; } catch { return []; } })() });
+
+export type Viewer = { id: string; role: string; appRoles?: { projects?: string } | null };
+/** Admins and Project managers see everything; members see projects they own, are on, or have a task in. */
+export const seesAllProjects = (u: Viewer) => u.role === "admin" || u.appRoles?.projects === "manager";
+export function canSeeProject(u: Viewer, p: Project): boolean {
+  if (seesAllProjects(u) || p.ownerId === u.id || p.createdBy === u.id || p.members.includes(u.id)) return true;
+  return !!d().prepare("SELECT 1 FROM ProjectTask WHERE projectId = ? AND assigneeId = ?").get(p.id, u.id);
+}
+
+export function getProject(id: string): Project | null {
+  const r = d().prepare("SELECT * FROM Project WHERE id = ?").get(id) as ProjectRaw | undefined;
+  return r ? parseProject(r) : null;
+}
+
+export function listProjects(u: Viewer, f: { status?: string; contactId?: string; q?: string } = {}): ProjectSummary[] {
+  const done = doneIds(), ph = done.map(() => "?").join(",") || "''", t = today();
+  const rows = d().prepare(`
+    SELECT p.*, u.name AS ownerName,
+      (SELECT COUNT(*) FROM ProjectTask k WHERE k.projectId = p.id) AS taskCount,
+      (SELECT COUNT(*) FROM ProjectTask k WHERE k.projectId = p.id AND k.stage IN (${ph})) AS doneCount,
+      (SELECT COUNT(*) FROM ProjectTask k WHERE k.projectId = p.id AND k.stage NOT IN (${ph}) AND k.dueDate IS NOT NULL AND k.dueDate < ?) AS overdueCount,
+      (SELECT COALESCE(SUM(minutes),0) FROM ProjectTime m WHERE m.projectId = p.id) AS minutes,
+      (SELECT COALESCE(SUM(minutes),0) FROM ProjectTime m WHERE m.projectId = p.id AND m.billable = 1 AND m.invoiceId IS NULL) AS unbilledMinutes
+    FROM Project p LEFT JOIN User u ON u.id = p.ownerId
+    ORDER BY CASE p.status WHEN 'active' THEN 0 WHEN 'planning' THEN 1 WHEN 'on_hold' THEN 2 ELSE 3 END, COALESCE(p.dueDate, '9999') , p.createdAt DESC`)
+    .all(...done, ...done, t) as (ProjectRaw & Omit<ProjectSummary, keyof Project>)[];
+  const q = (f.q ?? "").trim().toLowerCase();
+  return rows.map((r) => ({ ...r, ...parseProject(r) }) as ProjectSummary)
+    .filter((p) => canSeeProject(u, p))
+    .filter((p) => !f.status || f.status === "all" || (f.status === "open" ? !["completed", "cancelled"].includes(p.status) : p.status === f.status))
+    .filter((p) => !f.contactId || p.contactId === f.contactId)
+    .filter((p) => !q || [p.name, p.clientName].some((v) => (v ?? "").toLowerCase().includes(q)));
+}
+
+export type ProjectInput = {
+  name: string; description?: string | null; contactId?: string | null; clientName?: string | null; status?: ProjectStatus;
+  billingType?: BillingType; amount?: number; startDate?: string | null; dueDate?: string | null; ownerId?: string | null; members?: string[]; color?: string;
+};
+
+export function createProject(v: ProjectInput, userId: string | null, templateId?: string | null): Project {
+  const id = createId(), ts = now();
+  const tpl = templateId ? getTemplate(templateId) : null;
+  d().prepare(`INSERT INTO Project (id, name, description, contactId, clientName, status, billingType, amount, startDate, dueDate, ownerId, members, color, createdBy, createdAt, updatedAt)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, v.name, v.description ?? null, v.contactId ?? null, v.clientName ?? null, v.status ?? "active",
+    v.billingType ?? tpl?.billingType ?? "none", v.amount ?? tpl?.amount ?? 0, v.startDate ?? today(), v.dueDate ?? null, v.ownerId ?? userId,
+    JSON.stringify(v.members ?? []), v.color ?? "#6366f1", userId, ts, ts);
+  if (tpl) {
+    const first = getStages()[0].id;
+    const start = Date.parse((v.startDate ?? today()) + "T00:00:00Z");
+    tpl.tasks.forEach((t, i) => createTask({
+      projectId: id, title: t.title, description: t.description ?? null, stage: first, priority: t.priority ?? "normal", repeat: t.repeat ?? "none",
+      dueDate: t.dueInDays != null ? new Date(start + t.dueInDays * 864e5).toISOString().slice(0, 10) : null,
+      checklist: (t.checklist ?? []).map((text) => ({ text, done: false })), position: i,
+    }, userId));
+  }
+  return getProject(id)!;
+}
+
+export function updateProject(id: string, v: Partial<ProjectInput> & { lastInvoicedOn?: string | null }): Project | null {
+  const cur = getProject(id);
+  if (!cur) return null;
+  const m = { ...cur, ...Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined)) } as Project;
+  d().prepare(`UPDATE Project SET name=?, description=?, contactId=?, clientName=?, status=?, billingType=?, amount=?, startDate=?, dueDate=?, ownerId=?, members=?, color=?, lastInvoicedOn=?, updatedAt=? WHERE id=?`)
+    .run(m.name, m.description, m.contactId, m.clientName, m.status, m.billingType, m.amount, m.startDate, m.dueDate, m.ownerId, JSON.stringify(m.members ?? []), m.color, m.lastInvoicedOn, now(), id);
+  return getProject(id);
+}
+
+export function deleteProject(id: string) {
+  const g = d();
+  g.transaction(() => {
+    g.prepare("DELETE FROM ProjectComment WHERE taskId IN (SELECT id FROM ProjectTask WHERE projectId = ?)").run(id);
+    g.prepare("DELETE FROM ProjectTime WHERE projectId = ?").run(id);
+    g.prepare("DELETE FROM ProjectTask WHERE projectId = ?").run(id);
+    g.prepare("DELETE FROM Project WHERE id = ?").run(id);
+  })();
+}
+
+// ── Tasks ───────────────────────────────────────────────────────────────────
+
+type TaskRaw = Omit<Task, "checklist"> & { checklist: string };
+const parseTask = <T extends TaskRaw>(r: T) => ({ ...r, checklist: (() => { try { return JSON.parse(r.checklist); } catch { return []; } })() });
+
+const TASK_SELECT = `SELECT k.*, u.name AS assigneeName, p.name AS projectName,
+  (SELECT COUNT(*) FROM ProjectComment c WHERE c.taskId = k.id) AS commentCount,
+  (SELECT COALESCE(SUM(minutes),0) FROM ProjectTime m WHERE m.taskId = k.id) AS minutes
+  FROM ProjectTask k LEFT JOIN User u ON u.id = k.assigneeId JOIN Project p ON p.id = k.projectId`;
+
+export function getTask(id: string): TaskRow | null {
+  const r = d().prepare(`${TASK_SELECT} WHERE k.id = ?`).get(id) as (TaskRaw & TaskRow) | undefined;
+  return r ? (parseTask(r) as TaskRow) : null;
+}
+export function listTasks(f: { projectId?: string; assigneeId?: string; open?: boolean } = {}): TaskRow[] {
+  const where: string[] = [], args: unknown[] = [];
+  if (f.projectId) { where.push("k.projectId = ?"); args.push(f.projectId); }
+  if (f.assigneeId) { where.push("k.assigneeId = ?"); args.push(f.assigneeId); }
+  if (f.open) { const done = doneIds(); where.push(`k.stage NOT IN (${done.map(() => "?").join(",") || "''"})`); args.push(...done); where.push("p.status NOT IN ('completed','cancelled')"); }
+  return (d().prepare(`${TASK_SELECT} ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY k.position, k.createdAt`).all(...args) as (TaskRaw & TaskRow)[]).map((r) => parseTask(r) as TaskRow);
+}
+
+export type TaskInput = {
+  projectId: string; title: string; description?: string | null; stage?: string; priority?: Priority; assigneeId?: string | null;
+  dueDate?: string | null; repeat?: Repeat; checklist?: { text: string; done: boolean }[]; position?: number;
+};
+
+export function createTask(v: TaskInput, userId: string | null): TaskRow {
+  const id = createId(), ts = now();
+  const stage = v.stage && getStages().some((s) => s.id === v.stage) ? v.stage : getStages()[0].id;
+  const pos = v.position ?? ((d().prepare("SELECT COALESCE(MAX(position), 0) AS m FROM ProjectTask WHERE projectId = ? AND stage = ?").get(v.projectId, stage) as { m: number }).m + 1);
+  d().prepare(`INSERT INTO ProjectTask (id, projectId, title, description, stage, priority, assigneeId, dueDate, repeat, checklist, position, completedAt, createdBy, createdAt, updatedAt)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, v.projectId, v.title, v.description ?? null, stage, v.priority ?? "normal", v.assigneeId ?? null, v.dueDate ?? null,
+    v.repeat ?? "none", JSON.stringify(v.checklist ?? []), pos, doneIds().includes(stage) ? ts : null, userId, ts, ts);
+  return getTask(id)!;
+}
+
+/** Update a task. Moving a repeating task into a done column creates its next occurrence. Returns the task and any new copy. */
+export function updateTask(id: string, v: Partial<Omit<TaskInput, "projectId">>, userId: string | null): { task: TaskRow; next: TaskRow | null } | null {
+  const cur = getTask(id);
+  if (!cur) return null;
+  const m = { ...cur, ...Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined)) } as TaskRow;
+  if (!getStages().some((s) => s.id === m.stage)) m.stage = cur.stage;
+  const done = doneIds();
+  const nowDone = done.includes(m.stage), wasDone = done.includes(cur.stage);
+  const completedAt = nowDone ? cur.completedAt ?? now() : null;
+  d().prepare(`UPDATE ProjectTask SET title=?, description=?, stage=?, priority=?, assigneeId=?, dueDate=?, repeat=?, checklist=?, position=?, completedAt=?, updatedAt=? WHERE id=?`)
+    .run(m.title, m.description, m.stage, m.priority, m.assigneeId, m.dueDate, m.repeat, JSON.stringify(m.checklist ?? []), m.position, completedAt, now(), id);
+  let next: TaskRow | null = null;
+  if (nowDone && !wasDone && m.repeat !== "none") {
+    // Repeat: same task, next week / month, back in the first column with the checklist unticked
+    const base = m.dueDate ?? today();
+    const dt = new Date(base + "T00:00:00Z");
+    if (m.repeat === "weekly") dt.setUTCDate(dt.getUTCDate() + 7); else dt.setUTCMonth(dt.getUTCMonth() + 1);
+    next = createTask({ projectId: cur.projectId, title: m.title, description: m.description, priority: m.priority, assigneeId: m.assigneeId,
+      dueDate: dt.toISOString().slice(0, 10), repeat: m.repeat, checklist: (m.checklist ?? []).map((c) => ({ ...c, done: false })) }, userId);
+  }
+  return { task: getTask(id)!, next };
+}
+
+export function deleteTask(id: string) {
+  d().prepare("DELETE FROM ProjectComment WHERE taskId = ?").run(id);
+  d().prepare("UPDATE ProjectTime SET taskId = NULL WHERE taskId = ?").run(id);
+  d().prepare("DELETE FROM ProjectTask WHERE id = ?").run(id);
+}
+
+// ── Comments ────────────────────────────────────────────────────────────────
+
+export function listComments(taskId: string): Comment[] {
+  return d().prepare("SELECT c.*, u.name AS userName FROM ProjectComment c LEFT JOIN User u ON u.id = c.userId WHERE c.taskId = ? ORDER BY c.createdAt").all(taskId) as Comment[];
+}
+export function addComment(taskId: string, userId: string, body: string): Comment {
+  const id = createId();
+  d().prepare("INSERT INTO ProjectComment (id, taskId, userId, body, createdAt) VALUES (?,?,?,?,?)").run(id, taskId, userId, body, now());
+  return d().prepare("SELECT c.*, u.name AS userName FROM ProjectComment c LEFT JOIN User u ON u.id = c.userId WHERE c.id = ?").get(id) as Comment;
+}
+export function deleteComment(id: string) { d().prepare("DELETE FROM ProjectComment WHERE id = ?").run(id); }
+export const getComment = (id: string) => (d().prepare("SELECT * FROM ProjectComment WHERE id = ?").get(id) as Comment | undefined) ?? null;
+
+// ── Time ────────────────────────────────────────────────────────────────────
+
+export function listTime(projectId: string): TimeLog[] {
+  return (d().prepare(`SELECT m.*, u.name AS userName, k.title AS taskTitle FROM ProjectTime m LEFT JOIN User u ON u.id = m.userId
+    LEFT JOIN ProjectTask k ON k.id = m.taskId WHERE m.projectId = ? ORDER BY m.date DESC, m.createdAt DESC`).all(projectId) as (Omit<TimeLog, "billable"> & { billable: number })[])
+    .map((r) => ({ ...r, billable: !!r.billable }));
+}
+export function addTime(v: { projectId: string; taskId?: string | null; userId: string; minutes: number; date: string; note?: string | null; billable?: boolean }): TimeLog {
+  const id = createId();
+  d().prepare("INSERT INTO ProjectTime (id, projectId, taskId, userId, minutes, date, note, billable, createdAt) VALUES (?,?,?,?,?,?,?,?,?)")
+    .run(id, v.projectId, v.taskId ?? null, v.userId, v.minutes, v.date, v.note ?? null, v.billable === false ? 0 : 1, now());
+  return listTime(v.projectId).find((x) => x.id === id)!;
+}
+export const getTime = (id: string) => (d().prepare("SELECT * FROM ProjectTime WHERE id = ?").get(id) as (Omit<TimeLog, "billable"> & { billable: number }) | undefined) ?? null;
+export function deleteTime(id: string) { d().prepare("DELETE FROM ProjectTime WHERE id = ? AND invoiceId IS NULL").run(id); }
+/** Unbilled, billable time, grouped for an invoice. */
+export function unbilledTime(projectId: string) {
+  return d().prepare("SELECT id, minutes FROM ProjectTime WHERE projectId = ? AND billable = 1 AND invoiceId IS NULL").all(projectId) as { id: string; minutes: number }[];
+}
+export function markBilled(ids: string[], invoiceId: string) {
+  const s = d().prepare("UPDATE ProjectTime SET invoiceId = ? WHERE id = ?");
+  d().transaction(() => { for (const id of ids) s.run(invoiceId, id); })();
+}
+
+// ── Templates ───────────────────────────────────────────────────────────────
+
+export type TemplateTask = { title: string; description?: string | null; priority?: Priority; dueInDays?: number | null; repeat?: Repeat; checklist?: string[] };
+export interface Template { id: string; name: string; billingType: BillingType; amount: number; tasks: TemplateTask[]; createdAt: string }
+
+export function listTemplates(): Template[] {
+  return (d().prepare("SELECT * FROM ProjectTemplate ORDER BY name COLLATE NOCASE").all() as (Omit<Template, "tasks"> & { tasks: string })[])
+    .map((r) => ({ ...r, tasks: JSON.parse(r.tasks || "[]") }));
+}
+export function getTemplate(id: string): Template | null { return listTemplates().find((t) => t.id === id) ?? null; }
+export function saveTemplate(v: { id?: string; name: string; billingType: BillingType; amount: number; tasks: TemplateTask[] }): Template {
+  const id = v.id ?? createId();
+  if (v.id) d().prepare("UPDATE ProjectTemplate SET name=?, billingType=?, amount=?, tasks=? WHERE id=?").run(v.name, v.billingType, v.amount, JSON.stringify(v.tasks), id);
+  else d().prepare("INSERT INTO ProjectTemplate (id, name, billingType, amount, tasks, createdAt) VALUES (?,?,?,?,?,?)").run(id, v.name, v.billingType, v.amount, JSON.stringify(v.tasks), now());
+  return getTemplate(id)!;
+}
+export function deleteTemplate(id: string) { d().prepare("DELETE FROM ProjectTemplate WHERE id = ?").run(id); }
+/** Turn an existing project's tasks into a template (due dates become "days after start"). */
+export function templateFromProject(projectId: string, name: string): Template | null {
+  const p = getProject(projectId);
+  if (!p) return null;
+  const start = Date.parse((p.startDate ?? p.createdAt.slice(0, 10)) + "T00:00:00Z");
+  const tasks = listTasks({ projectId }).map((t) => ({
+    title: t.title, description: t.description, priority: t.priority, repeat: t.repeat,
+    dueInDays: t.dueDate ? Math.max(0, Math.round((Date.parse(t.dueDate + "T00:00:00Z") - start) / 864e5)) : null,
+    checklist: t.checklist.map((c) => c.text),
+  }));
+  return saveTemplate({ name, billingType: p.billingType, amount: p.amount, tasks });
+}
+
+// ── Overview numbers ────────────────────────────────────────────────────────
+
+export function overview(u: Viewer) {
+  const projects = listProjects(u, { status: "open" });
+  const t = today();
+  const done = doneIds();
+  const visible = new Set(projects.map((p) => p.id));
+  const mine = listTasks({ assigneeId: u.id, open: true });
+  const weekAgo = new Date(Date.now() - 6 * 864e5).toISOString().slice(0, 10);
+  const minutesWeek = (d().prepare("SELECT COALESCE(SUM(minutes),0) AS m FROM ProjectTime WHERE userId = ? AND date >= ?").get(u.id, weekAgo) as { m: number }).m;
+  const allOpen = listTasks({ open: true }).filter((k) => visible.has(k.projectId));
+  return {
+    activeProjects: projects.filter((p) => p.status === "active").length,
+    retainerMonthly: projects.filter((p) => p.billingType === "retainer" && p.status === "active").reduce((s, p) => s + p.amount, 0),
+    myOverdue: mine.filter((k) => k.dueDate && k.dueDate < t),
+    myToday: mine.filter((k) => k.dueDate === t),
+    myUpcoming: mine.filter((k) => k.dueDate && k.dueDate > t).slice(0, 8),
+    teamOverdue: allOpen.filter((k) => k.dueDate && k.dueDate < t).length,
+    minutesWeek,
+    projects: projects.slice(0, 12),
+    doneStages: done,
+  };
+}
+
+/** First use: two starter templates so a new business sees how templates work. Runs once. */
+export function seedTemplates() {
+  if (db.settings.get("projects.seeded")) return;
+  db.settings.setMany({ "projects.seeded": "1" });
+  if (listTemplates().length) return;
+  saveTemplate({ name: "Website development", billingType: "fixed", amount: 0, tasks: [
+    { title: "Kick-off call and requirements", dueInDays: 2, priority: "high", checklist: ["Pages and features list", "Logins and brand assets", "Timeline agreed"] },
+    { title: "Sitemap and wireframes", dueInDays: 7 },
+    { title: "Design approval from client", dueInDays: 12, priority: "high" },
+    { title: "Build pages", dueInDays: 21 },
+    { title: "Content, SEO basics and forms", dueInDays: 25, checklist: ["Meta titles", "Contact form tested", "Speed check"] },
+    { title: "Client review and changes", dueInDays: 28 },
+    { title: "Go live and handover", dueInDays: 30, priority: "high", checklist: ["Domain and SSL", "Analytics", "Backup", "Handover document"] },
+  ] });
+  saveTemplate({ name: "Monthly marketing retainer", billingType: "retainer", amount: 0, tasks: [
+    { title: "Monthly content calendar", dueInDays: 3, repeat: "monthly" },
+    { title: "Ad campaign check and optimisation", dueInDays: 7, repeat: "weekly" },
+    { title: "Monthly report to client", dueInDays: 30, repeat: "monthly", priority: "high" },
+  ] });
+}

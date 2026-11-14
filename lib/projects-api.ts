@@ -1,0 +1,67 @@
+/** DBS Easy Projects: guards and input checks shared by the API routes. */
+import { NextRequest, NextResponse } from "next/server";
+import db, { type PublicUser } from "@/lib/db";
+import { requireUser } from "@/lib/auth";
+import { parseEnabled, moduleOn } from "@/lib/modules";
+import { BILLING_TYPES, PRIORITIES, PROJECT_STATUSES, canSeeProject, getProject, seesAllProjects, type Project, type ProjectInput, type TaskInput } from "@/lib/projects-db";
+
+export const projectsOn = () => moduleOn(parseEnabled(db.settings.get("modules.enabled")), "projects");
+
+export function requireProjectsUser(req: NextRequest): { user: PublicUser } | { error: NextResponse } {
+  const auth = requireUser(req);
+  if ("error" in auth) return auth;
+  if (!projectsOn()) return { error: NextResponse.json({ error: "Projects is switched off" }, { status: 404 }) };
+  return { user: auth.user };
+}
+
+/** The project if this person may see it (404 otherwise, so ids can't be probed). */
+export function visibleProject(user: PublicUser, id: string): Project | null {
+  const p = getProject(id);
+  return p && canSeeProject(user, p) ? p : null;
+}
+/** Change settings, billing or delete: admins, Project managers and the project's owner. */
+export const canManageProject = (user: PublicUser, p: Project) => seesAllProjects(user) || p.ownerId === user.id || p.createdBy === user.id;
+export const notFound = () => NextResponse.json({ error: "Not found" }, { status: 404 });
+export const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
+
+const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : undefined);
+const date = (v: unknown) => (v === null || v === "" ? null : typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v)) ? v : undefined);
+const activeUser = (id: unknown) => typeof id === "string" && !!db.user.findById(id)?.active;
+
+/** Project fields from a body; `partial` allows leaving things out (PATCH). */
+export function cleanProject(b: Record<string, unknown>, partial = false): { error: string } | { value: Partial<ProjectInput> } {
+  const v: Partial<ProjectInput> = {};
+  if (b.name !== undefined || !partial) { const n = str(b.name, 200); if (!n) return { error: "Give the project a name" }; v.name = n; }
+  if (b.description !== undefined) v.description = str(b.description, 5000) || null;
+  if (b.contactId !== undefined) {
+    if (b.contactId && !db.contact.findById(String(b.contactId))) return { error: "That client isn't in Contacts" };
+    v.contactId = b.contactId ? String(b.contactId) : null;
+  }
+  if (b.clientName !== undefined) v.clientName = str(b.clientName, 200) || null;
+  if (b.status !== undefined) { if (!PROJECT_STATUSES.includes(b.status as never)) return { error: "Unknown status" }; v.status = b.status as ProjectInput["status"]; }
+  if (b.billingType !== undefined) { if (!BILLING_TYPES.includes(b.billingType as never)) return { error: "Unknown billing type" }; v.billingType = b.billingType as ProjectInput["billingType"]; }
+  if (b.amount !== undefined) { const a = Math.round(Number(b.amount)); if (!Number.isFinite(a) || a < 0 || a > 1e12) return { error: "Amount must be 0 or more" }; v.amount = a; }
+  for (const k of ["startDate", "dueDate"] as const) if (b[k] !== undefined) { const x = date(b[k]); if (x === undefined) return { error: "Dates must be valid" }; v[k] = x; }
+  if (v.startDate && v.dueDate && v.dueDate < v.startDate) return { error: "The due date is before the start date" };
+  if (b.ownerId !== undefined) { if (b.ownerId && !activeUser(b.ownerId)) return { error: "Choose who leads the project" }; v.ownerId = b.ownerId ? String(b.ownerId) : null; }
+  if (b.members !== undefined) v.members = (Array.isArray(b.members) ? b.members : []).filter(activeUser).map(String).slice(0, 50);
+  if (b.color !== undefined) { const c = str(b.color, 7); if (!c || !/^#[0-9a-fA-F]{6}$/.test(c)) return { error: "Colour must look like #6366f1" }; v.color = c; }
+  return { value: v };
+}
+
+export function cleanTask(b: Record<string, unknown>, partial = false): { error: string } | { value: Partial<TaskInput> } {
+  const v: Partial<TaskInput> = {};
+  if (b.title !== undefined || !partial) { const t = str(b.title, 300); if (!t) return { error: "Give the task a title" }; v.title = t; }
+  if (b.description !== undefined) v.description = str(b.description, 10000) || null;
+  if (b.stage !== undefined) v.stage = str(b.stage, 40);
+  if (b.priority !== undefined) { if (!PRIORITIES.includes(b.priority as never)) return { error: "Unknown priority" }; v.priority = b.priority as TaskInput["priority"]; }
+  if (b.assigneeId !== undefined) { if (b.assigneeId && !activeUser(b.assigneeId)) return { error: "That teammate isn't available" }; v.assigneeId = b.assigneeId ? String(b.assigneeId) : null; }
+  if (b.dueDate !== undefined) { const x = date(b.dueDate); if (x === undefined) return { error: "Due date must be a date" }; v.dueDate = x; }
+  if (b.repeat !== undefined) { if (!["none", "weekly", "monthly"].includes(String(b.repeat))) return { error: "Repeat must be none, weekly or monthly" }; v.repeat = b.repeat as TaskInput["repeat"]; }
+  if (b.checklist !== undefined) {
+    if (!Array.isArray(b.checklist)) return { error: "Checklist must be a list" };
+    v.checklist = b.checklist.slice(0, 50).map((c) => ({ text: str((c as { text?: unknown })?.text, 300) ?? "", done: !!(c as { done?: unknown })?.done })).filter((c) => c.text);
+  }
+  if (b.position !== undefined) { const p = Number(b.position); if (!Number.isFinite(p)) return { error: "Bad position" }; v.position = p; }
+  return { value: v };
+}

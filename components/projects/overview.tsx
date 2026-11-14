@@ -1,0 +1,119 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { AlertTriangle, CalendarClock, Clock, FolderKanban, IndianRupee, Plus } from "lucide-react";
+import { formatINR } from "@/lib/gst";
+import { api, billingLine, btnPrimary, dueLabel, hours, Initials, PRIORITY, Progress, StatusPill, type ProjectSummary, type Task } from "./shared";
+
+type Overview = {
+  activeProjects: number; retainerMonthly: number; myOverdue: Task[]; myToday: Task[]; myUpcoming: Task[];
+  teamOverdue: number; minutesWeek: number; projects: ProjectSummary[];
+};
+
+export function ProjectsOverview() {
+  const [o, setO] = useState<Overview | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => { api<Overview>("/api/projects/overview").then((r) => (r.ok ? setO(r.data) : setErr(r.data.error ?? "Couldn't load"))); }, []);
+
+  return (
+    <div className="page flex-1 overflow-y-auto">
+      <div className="max-w-6xl mx-auto w-full p-4 md:p-8 space-y-6">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="mr-auto">
+            <h1 className="text-2xl font-bold">Projects</h1>
+            <p className="text-sm text-muted-foreground">Your clients&apos; work, who&apos;s doing what, and what&apos;s due.</p>
+          </div>
+          <Link href="/projects/all?new=1" className={btnPrimary}><Plus className="w-4 h-4" /> New project</Link>
+        </div>
+        {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
+        {!o ? <div className="skeleton h-64 rounded-xl" /> : (
+          <>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <Tile icon={FolderKanban} label="Active projects" value={String(o.activeProjects)} href="/projects/all" />
+              <Tile icon={IndianRupee} label="Retainers a month" value={formatINR(o.retainerMonthly, { decimals: false })} href="/projects/all?billing=retainer" />
+              <Tile icon={AlertTriangle} label="Overdue tasks" value={String(o.teamOverdue)} tone={o.teamOverdue ? "red" : undefined} href="/projects/tasks?scope=all" />
+              <Tile icon={Clock} label="Your time, last 7 days" value={hours(o.minutesWeek)} />
+            </div>
+
+            <div className="grid lg:grid-cols-[1fr_1.4fr] gap-5 items-start">
+              <section className="rounded-xl border bg-card p-4 md:p-5 space-y-4">
+                <div className="flex items-center"><h2 className="font-semibold mr-auto">Your tasks</h2><Link href="/projects/tasks" className="text-sm text-indigo-600 hover:underline">All my tasks</Link></div>
+                <TaskGroup title="Overdue" tone="red" tasks={o.myOverdue} />
+                <TaskGroup title="Today" tasks={o.myToday} />
+                <TaskGroup title="Coming up" tasks={o.myUpcoming} />
+                {!o.myOverdue.length && !o.myToday.length && !o.myUpcoming.length && (
+                  <p className="text-sm text-muted-foreground py-6 text-center">Nothing with a due date is assigned to you.</p>
+                )}
+              </section>
+
+              <section className="rounded-xl border bg-card p-4 md:p-5 space-y-3">
+                <div className="flex items-center"><h2 className="font-semibold mr-auto">Open projects</h2><Link href="/projects/all" className="text-sm text-indigo-600 hover:underline">See all</Link></div>
+                {o.projects.length === 0 ? (
+                  <div className="py-8 text-center space-y-3">
+                    <p className="text-sm text-muted-foreground">No projects yet. Start one for a client: a website, a monthly retainer, anything.</p>
+                    <Link href="/projects/all?new=1" className={btnPrimary}><Plus className="w-4 h-4" /> New project</Link>
+                  </div>
+                ) : (
+                  <ul className="divide-y">
+                    {o.projects.map((p) => (
+                      <li key={p.id}>
+                        <Link href={`/projects/p/${p.id}`} className="flex gap-3 py-3 hover:bg-muted/40 -mx-2 px-2 rounded-lg">
+                          <span className="w-1 rounded-full shrink-0" style={{ background: p.color }} />
+                          <span className="min-w-0 flex-1 space-y-1.5">
+                            <span className="flex flex-wrap items-center gap-2">
+                              <span className="font-medium truncate">{p.name}</span><StatusPill status={p.status} />
+                              {p.overdueCount > 0 && <span className="text-xs text-red-600">{p.overdueCount} overdue</span>}
+                            </span>
+                            <span className="block text-xs text-muted-foreground truncate">{[p.clientName, billingLine(p)].filter(Boolean).join(" · ")}</span>
+                            <Progress done={p.doneCount} total={p.taskCount} color={p.color} />
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Tile({ icon: Icon, label, value, href, tone }: { icon: React.ElementType; label: string; value: string; href?: string; tone?: "red" }) {
+  const body = (
+    <>
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Icon className="w-3.5 h-3.5" /> {label}</p>
+      <p className={`text-xl font-semibold tabular-nums mt-1 ${tone === "red" ? "text-red-600" : ""}`}>{value}</p>
+    </>
+  );
+  return href ? <Link href={href} className="rounded-xl border bg-card p-3 sm:p-4 hover:border-indigo-400">{body}</Link> : <div className="rounded-xl border bg-card p-3 sm:p-4">{body}</div>;
+}
+
+export function TaskGroup({ title, tasks, tone }: { title: string; tasks: Task[]; tone?: "red" }) {
+  if (!tasks.length) return null;
+  return (
+    <div className="space-y-1">
+      <h3 className={`text-xs font-medium uppercase tracking-wide ${tone === "red" ? "text-red-600" : "text-muted-foreground"}`}>{title} · {tasks.length}</h3>
+      <ul>{tasks.map((t) => <TaskLine key={t.id} t={t} overdue={tone === "red"} />)}</ul>
+    </div>
+  );
+}
+
+export function TaskLine({ t, overdue, showProject = true }: { t: Task; overdue?: boolean; showProject?: boolean }) {
+  return (
+    <li>
+      <Link href={`/projects/p/${t.projectId}?task=${t.id}`} className="flex items-center gap-2.5 py-2 -mx-2 px-2 rounded-lg hover:bg-muted/50">
+        <span className={`w-2 h-2 rounded-full shrink-0 ${PRIORITY[t.priority].dot}`} title={`${PRIORITY[t.priority].label} priority`} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm truncate">{t.title}</span>
+          {showProject && <span className="block text-xs text-muted-foreground truncate">{t.projectName}</span>}
+        </span>
+        {t.dueDate && <span className={`flex items-center gap-1 text-xs whitespace-nowrap ${overdue ? "text-red-600" : "text-muted-foreground"}`}><CalendarClock className="w-3.5 h-3.5" />{dueLabel(t.dueDate)}</span>}
+        <Initials name={t.assigneeName} size={22} />
+      </Link>
+    </li>
+  );
+}
