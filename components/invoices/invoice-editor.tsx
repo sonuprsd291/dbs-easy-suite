@@ -224,7 +224,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
           </div>
         )}
         {locked && doc && !viewer && doc.status !== "cancelled" && (
-          <p className="text-sm text-muted-foreground">Issued {label.toLowerCase()}: the customer and items can't be changed.{doc.type === "invoice" && doc.payments.length === 0 && doc.status === "sent" ? " Use “Edit again” to change it, or cancel it and make a new one." : doc.status === "paid" ? " It's fully paid; use Duplicate to bill again." : doc.type === "quote" ? " Use Duplicate to make a revised quote." : " To bill differently, cancel it and duplicate."}</p>
+          <p className="text-sm text-muted-foreground">Issued {label.toLowerCase()}: the customer and items can&apos;t be changed.{doc.type === "invoice" && doc.payments.length === 0 && doc.status === "sent" ? " Use “Edit again” to change it, or cancel it and make a new one." : doc.status === "paid" ? " It's fully paid; use Duplicate to bill again." : doc.type === "quote" ? " Use Duplicate to make a revised quote." : " To bill differently, cancel it and duplicate."}</p>
         )}
 
         <div className="grid lg:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">

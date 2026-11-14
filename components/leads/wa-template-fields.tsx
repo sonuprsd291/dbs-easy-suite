@@ -44,7 +44,7 @@ export function WaTemplateFields({ value, onChange, field, hint }: { value: WaTp
           {cur.footer && <p className="opacity-80">{cur.footer}</p>}
           {cur.buttons.length > 0 && <p className="text-indigo-500">{cur.buttons.map((b) => b.text).join("  ·  ")}</p>}
           {cur.headerFormat !== "NONE" && cur.headerFormat !== "TEXT" && !cur.mediaSaved && (
-            <p className="text-amber-600 font-medium">Sending will fail until an admin uploads the file in Settings → WhatsApp templates.</p>
+            <p className="text-amber-600 font-medium">Sending will fail until an admin uploads the file in Core settings → WhatsApp.</p>
           )}
         </div>
       )}
@@ -56,7 +56,7 @@ export function WaTemplateFields({ value, onChange, field, hint }: { value: WaTp
         <button type="button" onClick={() => onChange({ ...value, params: [...value.params, ""] })} className="text-xs text-indigo-500 hover:underline">+ Add value</button>
       )}
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-      {list === null && <p className="text-xs text-muted-foreground">Couldn’t load your templates, so type the exact approved name. Add your WhatsApp Business Account ID in Settings → WhatsApp to pick from a list.</p>}
+      {list === null && <p className="text-xs text-muted-foreground">Couldn’t load your templates, so type the exact approved name. Add your WhatsApp Business Account ID in Core settings → WhatsApp to pick from a list.</p>}
     </div>
   );
 }

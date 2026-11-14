@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
 
   if (!phoneNumberId || !accessToken) {
     status = "failed";
-    error = "WhatsApp is not configured. An admin can add it in Settings → WhatsApp.";
+    error = "WhatsApp is not configured. An admin can add it in Core settings → WhatsApp.";
   } else {
     try {
       const payload: Record<string, unknown> = {

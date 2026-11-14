@@ -356,7 +356,7 @@ function Editor({ draft, stages, team, onClose, onSaved }: { draft: Draft; stage
                 {a.type === "send_email" && (<>
                   <input value={String(a.subject ?? "")} onChange={(e) => setAction(i, { subject: e.target.value })} placeholder="Subject" aria-label="Email subject" className={field} />
                   <textarea value={String(a.body ?? "")} onChange={(e) => setAction(i, { body: e.target.value })} rows={5} aria-label="Email message" className={field} />
-                  <p className="text-xs text-muted-foreground">Sent from your SMTP account (Settings → Email). Skipped if the lead has no email. {VARS}.</p>
+                  <p className="text-xs text-muted-foreground">Sent from your SMTP account (Core settings → Email & push). Skipped if the lead has no email. {VARS}.</p>
                 </>)}
                 {a.type === "send_whatsapp" && (<>
                   <Dropdown aria-label="WhatsApp message type" value={a.templateName !== undefined ? "template" : "text"}
@@ -368,7 +368,7 @@ function Editor({ draft, stages, team, onClose, onSaved }: { draft: Draft; stage
                   </>) : (<>
                     <WaTemplateFields field={field} value={{ name: String(a.templateName ?? ""), language: String(a.language ?? "en"), params: Array.isArray(a.params) ? (a.params as string[]) : [] }}
                       onChange={(v) => setAction(i, { templateName: v.name, language: v.language, params: v.params })}
-                      hint={`Create templates in Settings → WhatsApp. Values can use {{name}}, {{company}}, {{owner}}, {{phone}}.`} />
+                      hint={`Create templates in Core settings → WhatsApp. Values can use {{name}}, {{company}}, {{owner}}, {{phone}}.`} />
                   </>)}
                 </>)}
                 {a.type === "notify" && (<>

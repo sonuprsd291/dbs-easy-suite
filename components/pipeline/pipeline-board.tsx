@@ -144,8 +144,9 @@ export function PipelineBoard() {
   const fetchPipeline = useCallback(async () => {
     try {
       const res = await fetch("/api/pipeline");
+      if (!res.ok) return;
       const data = await res.json();
-      setStages(data);
+      if (Array.isArray(data)) setStages(data);
     } catch (e) {
       console.error("Failed to load pipeline", e);
     } finally {

@@ -17,6 +17,7 @@ const FALLBACK: PublicConfig = {
 };
 
 let cache: Promise<PublicConfig> | null = null;
+let resolved: PublicConfig | undefined;
 
 const EVENT = "public-config-changed";
 
@@ -25,7 +26,8 @@ function fetchConfig(): Promise<PublicConfig> {
     cache = fetch("/api/public-config")
       .then((r) => (r.ok ? r.json() : FALLBACK))
       .then((d) => ({ ...FALLBACK, ...Object.fromEntries(Object.entries(d).filter(([, v]) => v)) }))
-      .catch(() => FALLBACK);
+      .catch(() => FALLBACK)
+      .then((c) => (resolved = c));
   }
   return cache;
 }
@@ -33,12 +35,13 @@ function fetchConfig(): Promise<PublicConfig> {
 /** Call after saving branding so every mounted component (e.g. the sidebar) updates. */
 export function refreshPublicConfig() {
   cache = null;
+  resolved = undefined;
   window.dispatchEvent(new Event(EVENT));
 }
 
 export function usePublicConfig() {
-  const [cfg, setCfg] = useState<PublicConfig>(FALLBACK);
-  const [loaded, setLoaded] = useState(false);
+  const [cfg, setCfg] = useState<PublicConfig>(resolved ?? FALLBACK);
+  const [loaded, setLoaded] = useState(resolved !== undefined);
   useEffect(() => {
     let alive = true;
     const update = () => fetchConfig().then((c) => { if (alive) { setCfg(c); setLoaded(true); } });

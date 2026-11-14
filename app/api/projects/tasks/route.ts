@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import { taskCreated } from "@/lib/projects-events";
-import { canSeeTask, createTask, getProject, canSeeProject, getStages, listTasks, type TaskInput } from "@/lib/projects-db";
+import { canSeeTask, createTask, getProject, canSeeProject, getStages, listTasks, visibleProjectIds, type TaskInput } from "@/lib/projects-db";
 import { bad, cleanTask, requireProjectsUser } from "@/lib/projects-api";
 
 /** ?mine=1 — open tasks assigned to me; otherwise open tasks I can see (in projects, and on their own). */
@@ -9,7 +9,8 @@ export async function GET(req: NextRequest) {
   const auth = requireProjectsUser(req);
   if ("error" in auth) return auth.error;
   const mine = req.nextUrl.searchParams.get("mine") === "1";
-  const tasks = listTasks({ open: true, assigneeId: mine ? auth.user.id : undefined }).filter((t) => canSeeTask(auth.user, t));
+  const vis = visibleProjectIds(auth.user);
+  const tasks = listTasks({ open: true, assigneeId: mine ? auth.user.id : undefined }).filter((t) => canSeeTask(auth.user, t, vis));
   return NextResponse.json({ tasks, stages: getStages() });
 }
 

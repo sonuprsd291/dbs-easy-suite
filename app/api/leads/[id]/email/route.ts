@@ -53,7 +53,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   if (!subj) return NextResponse.json({ error: "Add a subject" }, { status: 400 });
   if (!text) return NextResponse.json({ error: "Write a message first" }, { status: 400 });
   if (!isMailConfigured()) {
-    return NextResponse.json({ error: "Email isn't set up yet. An admin can add SMTP details in Settings → Email." }, { status: 400 });
+    return NextResponse.json({ error: "Email isn't set up yet. An admin can add SMTP details in Core settings → Email & push." }, { status: 400 });
   }
   try {
     await sendMail({

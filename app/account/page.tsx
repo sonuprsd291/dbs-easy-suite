@@ -59,7 +59,7 @@ function EmailAlerts({ isAdmin }: { isAdmin: boolean }) {
         <>
           {!prefs.configured && (
             <p className="text-xs rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 px-3 py-2">
-              Email isn&apos;t set up yet. {isAdmin ? <>Add SMTP details in <Link href="/settings" className="underline">Settings → Email</Link>.</> : "Ask an admin to set it up."}
+              Email isn&apos;t set up yet. {isAdmin ? <>Add SMTP details in <Link href="/settings#notifications" className="underline">Core settings → Email &amp; push</Link>.</> : "Ask an admin to set it up."}
             </p>
           )}
           <Toggle on={prefs.lead} onChange={(v) => set("lead", v)} label="New leads" hint="Website forms, WhatsApp numbers and manual adds" />

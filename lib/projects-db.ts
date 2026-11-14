@@ -174,10 +174,19 @@ export function canSeeProject(u: Viewer, p: Project): boolean {
   return !!d().prepare("SELECT 1 FROM ProjectTask WHERE projectId = ? AND assigneeId = ?").get(p.id, u.id);
 }
 
-/** A task on its own is seen by whoever made it, whoever it's assigned to, and admins / Project managers. */
-export function canSeeTask(u: Viewer, t: Pick<Task, "projectId" | "createdBy" | "assigneeId">): boolean {
+/** Ids of every project this person may see, in one query (null = all of them). Use for lists instead of canSeeProject per row. */
+export function visibleProjectIds(u: Viewer): Set<string> | null {
+  if (seesAllProjects(u)) return null;
+  const rows = d().prepare(`SELECT id FROM Project WHERE ownerId = ? OR createdBy = ? OR instr(members, ?) > 0
+    UNION SELECT DISTINCT projectId FROM ProjectTask WHERE assigneeId = ? AND projectId IS NOT NULL`).all(u.id, u.id, `"${u.id}"`, u.id) as { id: string }[];
+  return new Set(rows.map((r) => r.id));
+}
+/** A task on its own is seen by whoever made it, whoever it's assigned to, and admins / Project managers.
+ *  Pass `visible` (from visibleProjectIds) when checking many tasks. */
+export function canSeeTask(u: Viewer, t: Pick<Task, "projectId" | "createdBy" | "assigneeId">, visible?: Set<string> | null): boolean {
   if (seesAllProjects(u) || t.createdBy === u.id || t.assigneeId === u.id) return true;
   if (!t.projectId) return false;
+  if (visible !== undefined) return !visible || visible.has(t.projectId);
   const p = getProject(t.projectId);
   return !!p && canSeeProject(u, p);
 }
@@ -189,6 +198,7 @@ export function getProject(id: string): Project | null {
 
 export function listProjects(u: Viewer, f: { status?: string; contactId?: string; q?: string } = {}): ProjectSummary[] {
   const done = doneIds(), ph = done.map(() => "?").join(",") || "''", t = today();
+  const vis = visibleProjectIds(u);
   const rows = d().prepare(`
     SELECT p.*, u.name AS ownerName,
       (SELECT COUNT(*) FROM ProjectTask k WHERE k.projectId = p.id) AS taskCount,
@@ -200,7 +210,7 @@ export function listProjects(u: Viewer, f: { status?: string; contactId?: string
     .all(...done, ...done, t) as (ProjectRaw & Omit<ProjectSummary, keyof Project>)[];
   const q = (f.q ?? "").trim().toLowerCase();
   return rows.map((r) => ({ ...parseProject(r), taskCount: r.taskCount, doneCount: r.doneCount, overdueCount: r.overdueCount, minutes: r.minutes, ownerName: r.ownerName }) as ProjectSummary)
-    .filter((p) => canSeeProject(u, p))
+    .filter((p) => !vis || vis.has(p.id))
     .filter((p) => !f.status || f.status === "all" || (f.status === "open" ? !["completed", "cancelled"].includes(p.status) : p.status === f.status))
     .filter((p) => !f.contactId || p.contactId === f.contactId)
     .filter((p) => !q || [p.name, p.clientName].some((v) => (v ?? "").toLowerCase().includes(q)));
@@ -445,22 +455,32 @@ export function overview(u: Viewer) {
   const projects = listProjects(u, { status: "open" });
   const t = today();
   const done = doneIds();
-  const visible = new Set(projects.map((p) => p.id));
+  const vis = visibleProjectIds(u);
   const mine = listTasks({ assigneeId: u.id, open: true });
   const weekAgo = new Date(Date.now() - 6 * 864e5).toISOString().slice(0, 10);
   const minutesWeek = (d().prepare("SELECT COALESCE(SUM(minutes),0) AS m FROM ProjectTime WHERE userId = ? AND date >= ?").get(u.id, weekAgo) as { m: number }).m;
-  const allOpen = listTasks({ open: true }).filter((k) => (k.projectId ? visible.has(k.projectId) : canSeeTask(u, k)));
-  const myStandalone = listTasks({ standalone: true }).filter((k) => canSeeTask(u, k)).map((k) => k.id);
+  // Overdue across everything this person can see: a light query, not full task rows
+  const ph = done.map(() => "?").join(",") || "''";
+  const overdue = d().prepare(`SELECT k.projectId, k.createdBy, k.assigneeId FROM ProjectTask k LEFT JOIN Project p ON p.id = k.projectId
+    WHERE k.stage NOT IN (${ph}) AND k.dueDate IS NOT NULL AND k.dueDate < ? AND (k.projectId IS NULL OR p.status NOT IN ('completed','cancelled'))`)
+    .all(...done, t) as Pick<Task, "projectId" | "createdBy" | "assigneeId">[];
+  const teamOverdue = overdue.filter((k) => canSeeTask(u, k, vis)).length;
+  // Recent updates: everything for admins/managers; otherwise the projects they're in and their own standalone tasks
+  const activity = !vis ? listActivity({ limit: 15 }) : listActivity({
+    projectIds: [...vis],
+    taskIds: (d().prepare("SELECT id FROM ProjectTask WHERE projectId IS NULL AND (createdBy = ? OR assigneeId = ?)").all(u.id, u.id) as { id: string }[]).map((r) => r.id),
+    limit: 15,
+  });
   return {
     activeProjects: projects.filter((p) => p.status === "active").length,
     retainers: projects.filter((p) => p.billingType === "retainer" && p.status === "active").length,
     myOverdue: mine.filter((k) => k.dueDate && k.dueDate < t),
     myToday: mine.filter((k) => k.dueDate === t),
     myUpcoming: mine.filter((k) => k.dueDate && k.dueDate > t).slice(0, 8),
-    teamOverdue: allOpen.filter((k) => k.dueDate && k.dueDate < t).length,
+    teamOverdue,
     minutesWeek,
     projects: projects.slice(0, 12),
-    activity: listActivity({ projectIds: listProjects(u, { status: "all" }).map((p) => p.id), taskIds: myStandalone, limit: 15 }),
+    activity,
     doneStages: done,
   };
 }

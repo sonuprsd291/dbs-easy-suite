@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
 
   const meta = getMetaConfig().testEventCode
     ? await fireMetaCAPI(testLead, event)
-    : { status: "skipped", detail: "Add a Test Event Code in Settings → Meta first, so test events don't pollute real data" };
+    : { status: "skipped", detail: "Add a Test Event Code in Core settings → Meta first, so test events don't pollute real data" };
   const google = await fireGoogleConversion(testLead, event, { validateOnly: true });
 
   return NextResponse.json({ meta, google });

@@ -48,7 +48,7 @@ export function WhatsAppHistoryCard() {
           <h2 className="text-base font-semibold">WhatsApp Business app sync</h2>
           <p className="text-sm text-muted-foreground mt-0.5">
             If this number is also used in the WhatsApp Business app on a phone, the CRM keeps the old chat history and the messages your team sends from the phone.
-            Imported chats keep their original dates, don't notify anyone and don't create leads (a chat only links to a lead with the same phone number).
+            Imported chats keep their original dates, don&apos;t notify anyone and don&apos;t create leads (a chat only links to a lead with the same phone number).
           </p>
         </div>
         <button onClick={load} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm hover:bg-muted shrink-0">
@@ -58,7 +58,7 @@ export function WhatsAppHistoryCard() {
 
       <div className="rounded-lg border p-4 text-sm space-y-1">
         {!s ? <div className="skeleton h-10 rounded" /> : error ? (
-          <p className="text-amber-600 dark:text-amber-400">History wasn't shared: {error}</p>
+          <p className="text-amber-600 dark:text-amber-400">History wasn&apos;t shared: {error}</p>
         ) : msgs === 0 && progress === undefined ? (
           <p className="text-muted-foreground">No chat history received yet. It arrives in the minutes after the phone approves sharing history.</p>
         ) : (

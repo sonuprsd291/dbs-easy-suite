@@ -40,7 +40,7 @@ export function proxy(req: NextRequest) {
   }
 
   if (!isApi && under(pathname, ADMIN_PAGES) && session.role !== "admin") {
-    return NextResponse.redirect(new URL("/crm/pipeline", req.url));
+    return NextResponse.redirect(new URL("/", req.url));
   }
 
   return NextResponse.next();

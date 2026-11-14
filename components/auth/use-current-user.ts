@@ -14,24 +14,27 @@ export type CurrentUser = {
 };
 
 let cache: Promise<CurrentUser | null> | null = null;
+/** The answer once known (undefined = not loaded yet), so screens can render straight away on later visits. */
+let resolved: CurrentUser | null | undefined;
 
 function load(): Promise<CurrentUser | null> {
   if (!cache) {
     cache = fetch("/api/auth/me")
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => d?.user ?? null)
-      .catch(() => null);
+      .then((d) => (resolved = d?.user ?? null))
+      .catch(() => (resolved = null));
   }
   return cache;
 }
 
 export function clearCurrentUser() {
   cache = null;
+  resolved = undefined;
 }
 
 export function useCurrentUser() {
-  const [user, setUser] = useState<CurrentUser | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [user, setUser] = useState<CurrentUser | null>(resolved ?? null);
+  const [loading, setLoading] = useState(resolved === undefined);
   useEffect(() => {
     let alive = true;
     load().then((u) => {

@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import { getDb, DB_PATH } from "@/lib/db";
 
-export const BACKUP_DIR = process.env.BACKUP_DIR || path.join(path.dirname(DB_PATH), "backups");
+export const BACKUP_DIR = /*turbopackIgnore: true*/ process.env.BACKUP_DIR || path.join(/*turbopackIgnore: true*/ path.dirname(DB_PATH), "backups");
 const KEEP = Math.max(3, Number(process.env.BACKUP_KEEP_DAYS) || 14);
 const NAME = /^crm-\d{8}-\d{4}\.db$/;
 
@@ -10,8 +10,8 @@ export type BackupInfo = { name: string; size: number; createdAt: string };
 
 export function listBackups(): BackupInfo[] {
   try {
-    return fs.readdirSync(BACKUP_DIR).filter((f) => NAME.test(f)).map((f) => {
-      const st = fs.statSync(path.join(BACKUP_DIR, f));
+    return fs.readdirSync(/*turbopackIgnore: true*/ BACKUP_DIR).filter((f) => NAME.test(f)).map((f) => {
+      const st = fs.statSync(/*turbopackIgnore: true*/ path.join(BACKUP_DIR, f));
       return { name: f, size: st.size, createdAt: st.mtime.toISOString() };
     }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   } catch { return []; }

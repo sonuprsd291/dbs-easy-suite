@@ -21,7 +21,7 @@ export function LinkLeadMenu({ phone, onPick }: { phone: string; onPick: (leadId
     setQ("");
     fetch("/api/pipeline", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : []))
-      .then((stages: { leads: InboxLead[] }[]) => setLeads(stages.flatMap((s) => s.leads)))
+      .then((stages: { leads: InboxLead[] }[]) => setLeads(Array.isArray(stages) ? stages.flatMap((s) => s.leads ?? []) : []))
       .catch(() => setLeads([]));
     const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);

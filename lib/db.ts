@@ -302,6 +302,12 @@ function migrate(d: Database.Database) {
   if (!userCols.includes("totpSecret")) d.exec("ALTER TABLE User ADD COLUMN totpSecret TEXT");
   if (!userCols.includes("totpEnabled")) d.exec("ALTER TABLE User ADD COLUMN totpEnabled INTEGER NOT NULL DEFAULT 0");
   d.exec("CREATE INDEX IF NOT EXISTS idx_lead_assigned ON Lead(assignedTo); CREATE INDEX IF NOT EXISTS idx_lead_stage ON Lead(stageId);");
+  // Lookups that grow with the data: messages per chat, contacts per company, chats per lead, tasks per person
+  d.exec(`CREATE INDEX IF NOT EXISTS idx_msg_conv ON Message(conversationId, createdAt);
+    CREATE INDEX IF NOT EXISTS idx_contact_company ON Contact(companyId);
+    CREATE INDEX IF NOT EXISTS idx_conv_lead ON Conversation(leadId);
+    CREATE INDEX IF NOT EXISTS idx_conv_last ON Conversation(lastMsgAt);
+    CREATE INDEX IF NOT EXISTS idx_task_assignee ON Task(assigneeId, done);`);
   if (!leadCols.includes("stageChangedAt")) d.exec("ALTER TABLE Lead ADD COLUMN stageChangedAt TEXT");
   if (!cols("Task").includes("remindedAt")) d.exec("ALTER TABLE Task ADD COLUMN remindedAt TEXT");
   if (!cols("Message").includes("mediaUrl")) d.exec("ALTER TABLE Message ADD COLUMN mediaUrl TEXT");
