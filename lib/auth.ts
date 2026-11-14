@@ -6,6 +6,7 @@
  *   if ("error" in auth) return auth.error;
  *   auth.user // PublicUser
  */
+import { apiApp, userHasApp } from "@/lib/apps";
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import db, { type PublicUser, type User, toPublicUser } from "@/lib/db";
@@ -90,7 +91,11 @@ type Guard = { user: PublicUser; raw: User } | { error: NextResponse };
 export function requireUser(req: NextRequest): Guard {
   const u = getSessionUser(req);
   if (!u) return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
-  return { user: toPublicUser(u), raw: u };
+  const user = toPublicUser(u);
+  // Per-person app access: a user without an app can't use its API, whatever page they came from
+  const app = apiApp(req.nextUrl.pathname);
+  if (app && !userHasApp(user, app)) return { error: NextResponse.json({ error: "You don't have access to this app. Ask an admin." }, { status: 403 }) };
+  return { user, raw: u };
 }
 
 export function requireAdmin(req: NextRequest): Guard {

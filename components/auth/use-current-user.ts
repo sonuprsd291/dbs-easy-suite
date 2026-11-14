@@ -7,6 +7,8 @@ export type CurrentUser = {
   name: string;
   email: string;
   role: "admin" | "user";
+  /** Apps this person may open; null = all */
+  apps?: string[] | null;
 };
 
 let cache: Promise<CurrentUser | null> | null = null;

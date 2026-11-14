@@ -16,3 +16,28 @@ export function appOf(pathname: string, fallback: AppId = "crm"): AppId {
 }
 
 export const enabledApps = (modules: readonly string[]) => APPS.filter((a) => modules.includes(a.module));
+
+/** Can this person open an app? Admins: always. `apps` null = every app. */
+export function userHasApp(user: { role: string; apps?: string[] | null } | null | undefined, module: string): boolean {
+  if (!user) return false;
+  if (user.role === "admin" || !user.apps) return true;
+  return user.apps.includes(module);
+}
+
+/** Apps that are switched on AND this person may open. */
+export const appsForUser = (modules: readonly string[], user: { role: string; apps?: string[] | null } | null | undefined) =>
+  enabledApps(modules).filter((a) => userHasApp(user, a.module));
+
+/** API areas that belong to one app. Anything not listed is shared (contacts, settings, team, notifications…). */
+const API_APP: [string, string][] = [
+  ["/api/invoices", "invoice"],
+  ...["leads", "tasks", "pipeline", "stages", "whatsapp", "automations", "dashboard", "today", "game", "templates", "conversions", "meta", "attachments"].map((p): [string, string] => [`/api/${p}`, "crm"]),
+];
+export const apiApp = (path: string) => API_APP.find(([p]) => path === p || path.startsWith(p + "/"))?.[1] ?? null;
+
+/** Clean an app list from a request: known app modules only. Returns undefined when not a list. */
+export function cleanAppList(v: unknown): string[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const known = APPS.map((a) => a.module);
+  return [...new Set(v.filter((x): x is string => typeof x === "string" && known.includes(x)))];
+}

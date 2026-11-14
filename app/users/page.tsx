@@ -5,6 +5,8 @@ import { Dropdown } from "@/components/ui/dropdown";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { useCurrentUser } from "@/components/auth/use-current-user";
+import { usePublicConfig } from "@/components/auth/use-public-config";
+import { enabledApps } from "@/lib/apps";
 
 type Row = {
   id: string;
@@ -14,6 +16,7 @@ type Row = {
   active: boolean;
   lastLoginAt: string | null;
   totpEnabled?: boolean;
+  apps: string[] | null;
 };
 
 const input = "w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500";
@@ -33,7 +36,11 @@ export default function UsersPage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
-  const [form, setForm] = useState({ name: "", email: "", password: "", role: "user" as "admin" | "user" });
+  const { modules } = usePublicConfig();
+  const apps = enabledApps(modules);
+  const defaultApps = () => (apps.some((a) => a.module === "crm") ? ["crm"] : apps.map((a) => a.module));
+  const [form, setForm] = useState({ name: "", email: "", password: "", role: "user" as "admin" | "user", apps: [] as string[] });
+  const formApps = form.apps.length ? form.apps : defaultApps();
   const [busy, setBusy] = useState(false);
 
   const flash = (type: "ok" | "err", text: string) => {
@@ -68,9 +75,16 @@ export default function UsersPage() {
   async function addUser(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
-    const ok = await call("/api/users", "POST", form, `${form.name} added. Share their email and password with them.`);
-    if (ok) setForm({ name: "", email: "", password: "", role: "user" });
+    const ok = await call("/api/users", "POST", { ...form, apps: formApps }, `${form.name} added. Share their email and password with them.`);
+    if (ok) setForm({ name: "", email: "", password: "", role: "user", apps: [] });
     setBusy(false);
+  }
+
+  function toggleApp(r: Row, module: string, on: boolean) {
+    const cur = r.apps ?? apps.map((a) => a.module);
+    const next = on ? [...new Set([...cur, module])] : cur.filter((m) => m !== module);
+    const name = apps.find((a) => a.module === module)?.short ?? module;
+    call(`/api/users/${r.id}`, "PATCH", { apps: next }, `${r.name} ${on ? "can now use" : "no longer has"} ${name}`);
   }
 
   function resetPassword(r: Row) {
@@ -101,7 +115,7 @@ export default function UsersPage() {
           <div>
             <h1 className="text-2xl font-bold mb-1">Team</h1>
             <p className="text-muted-foreground text-sm">
-              <b>Admins</b> manage settings, the team, and can delete leads. <b>Users</b> work the pipeline and WhatsApp inbox.
+              <b>Admins</b> manage settings, the team and every app. <b>Users</b> only see the apps ticked for them.
             </p>
           </div>
 
@@ -119,6 +133,22 @@ export default function UsersPage() {
               <input className={input} placeholder="Temporary password (min 8)" type="text" minLength={8} required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
               <Dropdown aria-label="Role" value={form.role} onChange={(v) => setForm({ ...form, role: v as "admin" | "user" })} options={ROLE_OPTIONS} />
             </div>
+            {apps.length > 1 && (
+              <fieldset className="space-y-1.5">
+                <legend className="text-sm font-medium">Apps they can use</legend>
+                {form.role === "admin" ? <p className="text-sm text-muted-foreground">Admins can use every app.</p> : (
+                  <div className="flex flex-wrap gap-x-5 gap-y-2">
+                    {apps.map((a) => (
+                      <label key={a.id} className="flex items-center gap-2 text-sm">
+                        <input type="checkbox" checked={formApps.includes(a.module)}
+                          onChange={(e) => setForm({ ...form, apps: e.target.checked ? [...new Set([...formApps, a.module])] : formApps.filter((m) => m !== a.module) })} />
+                        {a.name}
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </fieldset>
+            )}
             <button disabled={busy} className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium disabled:opacity-60">
               {busy ? "Adding…" : "Add member"}
             </button>
@@ -144,6 +174,7 @@ export default function UsersPage() {
                 <tr>
                   <th className="px-4 py-3 font-medium">Name</th>
                   <th className="px-4 py-3 font-medium">Role</th>
+                  {apps.length > 1 && <th className="px-4 py-3 font-medium">Apps</th>}
                   <th className="px-4 py-3 font-medium">Status</th>
                   <th className="px-4 py-3 font-medium">Last sign-in</th>
                   <th className="px-4 py-3" />
@@ -151,7 +182,7 @@ export default function UsersPage() {
               </thead>
               <tbody>
                 {loading && (
-                  <tr><td colSpan={5} className="px-4 py-4"><RowsSkeleton rows={3} /></td></tr>
+                  <tr><td colSpan={6} className="px-4 py-4"><RowsSkeleton rows={3} /></td></tr>
                 )}
                 {rows.map((r) => {
                   const isMe = r.id === me?.id;
@@ -172,6 +203,23 @@ export default function UsersPage() {
                           />
                         </div>
                       </td>
+                      {apps.length > 1 && (
+                        <td className="px-4 py-3">
+                          {r.role === "admin" ? <span className="text-xs text-muted-foreground">All apps</span> : (
+                            <div className="flex flex-col gap-1">
+                              {apps.map((a) => {
+                                const has = !r.apps || r.apps.includes(a.module);
+                                return (
+                                  <label key={a.id} className="flex items-center gap-1.5 text-xs whitespace-nowrap">
+                                    <input type="checkbox" checked={has} aria-label={`${r.name} can use ${a.name}`} onChange={(e) => toggleApp(r, a.module, e.target.checked)} />
+                                    {a.short}
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </td>
+                      )}
                       <td className="px-4 py-3">
                         <button
                           disabled={isMe}

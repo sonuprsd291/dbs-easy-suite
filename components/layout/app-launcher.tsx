@@ -3,13 +3,15 @@
 import Link from "next/link";
 import { FileText, Kanban, type LucideIcon } from "lucide-react";
 import { usePublicConfig } from "@/components/auth/use-public-config";
-import { APPS, enabledApps, type AppId } from "@/lib/apps";
+import { APPS, appsForUser, type AppId } from "@/lib/apps";
+import { useCurrentUser } from "@/components/auth/use-current-user";
 
 const ICON: Record<AppId, LucideIcon> = { crm: Kanban, invoice: FileText };
 
 export function AppLauncher() {
   const { modules, brandName, brandColor } = usePublicConfig();
-  const apps = enabledApps(modules);
+  const { user, loading } = useCurrentUser();
+  const apps = loading ? [] : appsForUser(modules, user);
   return (
     <div className="page flex-1 overflow-y-auto">
       <div className="max-w-4xl mx-auto w-full p-4 md:p-8 space-y-6">
@@ -25,7 +27,8 @@ export function AppLauncher() {
             );
           })}
         </div>
-        {APPS.length > apps.length && <p className="text-xs text-muted-foreground">More apps can be switched on in Settings → Modules.</p>}
+        {!loading && apps.length === 0 && <p className="text-sm text-muted-foreground">You don&apos;t have access to any app yet. Ask an admin to give you access on the Team page.</p>}
+        {user?.role === "admin" && APPS.length > apps.length && <p className="text-xs text-muted-foreground">More apps can be switched on in Settings → Modules.</p>}
       </div>
     </div>
   );

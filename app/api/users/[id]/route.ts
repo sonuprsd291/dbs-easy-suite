@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import db, { toPublicUser } from "@/lib/db";
 import { audit } from "@/lib/audit";
+import { cleanAppList } from "@/lib/apps";
 import { hashPassword, requireAdmin, validateEmail, validatePassword } from "@/lib/auth";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -31,6 +32,12 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     patch.role = body.role;
   }
   if (body.active !== undefined) patch.active = !!body.active;
+  if (body.apps !== undefined) {
+    const apps = body.apps === null ? null : cleanAppList(body.apps);
+    if (apps === undefined) return NextResponse.json({ error: "apps must be a list" }, { status: 400 });
+    if (apps && apps.length === 0) return NextResponse.json({ error: "Leave at least one app ticked" }, { status: 400 });
+    patch.apps = apps;
+  }
   if (body.password !== undefined) {
     const e = validatePassword(body.password);
     if (e) return NextResponse.json({ error: e }, { status: 400 });

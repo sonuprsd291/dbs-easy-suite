@@ -38,9 +38,10 @@ export function refreshPublicConfig() {
 
 export function usePublicConfig() {
   const [cfg, setCfg] = useState<PublicConfig>(FALLBACK);
+  const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     let alive = true;
-    const update = () => fetchConfig().then((c) => alive && setCfg(c));
+    const update = () => fetchConfig().then((c) => { if (alive) { setCfg(c); setLoaded(true); } });
     update();
     window.addEventListener(EVENT, update);
     return () => {
@@ -48,5 +49,5 @@ export function usePublicConfig() {
       window.removeEventListener(EVENT, update);
     };
   }, []);
-  return cfg;
+  return { ...cfg, loaded };
 }

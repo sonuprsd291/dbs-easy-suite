@@ -14,7 +14,8 @@ import { useSidebarCollapsed } from "./use-sidebar-collapsed";
 import { enablePush, getPushState } from "@/lib/push-client";
 import { celebrate } from "@/lib/celebrate";
 import { moduleOn } from "@/lib/modules";
-import { APPS, appOf, enabledApps, type AppId } from "@/lib/apps";
+import { APPS, appOf, appsForUser, userHasApp, type AppId } from "@/lib/apps";
+import { useRouter } from "next/navigation";
 
 const NAV: { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string; app?: AppId }[] = [
   { icon: CalendarCheck, label: "Today", href: "/crm/today", admin: false, module: "crm", app: "crm" },
@@ -45,9 +46,20 @@ function useCurrentApp(pathname: string): AppId {
   return app;
 }
 
+/** Someone who opens an app they don't have (old link, bookmark) is sent home. The API refuses them anyway. */
+function useAppGuard(pathname: string, modules: string[], user: { role: string; apps?: string[] | null } | null) {
+  const router = useRouter();
+  useEffect(() => {
+    if (!user) return;
+    const a = APPS.find((x) => x.prefixes.some((p) => pathname === p || pathname.startsWith(p + "/")));
+    if (a && (!modules.includes(a.module) || !userHasApp(user, a.module))) router.replace("/");
+  }, [pathname, modules, user, router]);
+}
+
 function AppSwitcher({ app, modules, collapsed }: { app: AppId; modules: string[]; collapsed: boolean }) {
   const [open, setOpen] = useState(false);
-  const apps = enabledApps(modules);
+  const { user } = useCurrentUser();
+  const apps = appsForUser(modules, user);
   const cur = APPS.find((a) => a.id === app) ?? APPS[0];
   if (apps.length < 2) return null;
   return (
@@ -75,7 +87,7 @@ function AppSwitcher({ app, modules, collapsed }: { app: AppId; modules: string[
 export function Sidebar() {
   const pathname = usePathname();
   const [notifState, setNotifState] = useState<"default" | "granted" | "denied" | "unsupported">("default");
-  const { brandName, brandColor, logoUrl, vapidPublicKey, whatsappEnabled, modules } = usePublicConfig();
+  const { brandName, brandColor, logoUrl, vapidPublicKey, whatsappEnabled, modules, loaded } = usePublicConfig();
   const { user, isAdmin } = useCurrentUser();
   const [menuOpen, setMenuOpen] = useState(false);
   const notifs = useNotifications();
@@ -85,7 +97,8 @@ export function Sidebar() {
   useEffect(() => { setPending(null); }, [pathname]);
 
   const app = useCurrentApp(pathname);
-  const navItems = navFor(app).filter((n) => moduleOn(modules, n.module) && (!n.admin || isAdmin) && (n.href !== "/crm/inbox" || whatsappEnabled));
+  useAppGuard(pathname, modules, loaded ? user : null);
+  const navItems = navFor(app).filter((n) => moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? ""))  && (!n.admin || isAdmin) && (n.href !== "/crm/inbox" || whatsappEnabled));
   const isOn = (href: string) => (href === "/invoicing" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads"));
   const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
   const activeIdx = pendingIdx >= 0 ? pendingIdx : navItems.findIndex((n) => isOn(n.href));
@@ -273,7 +286,9 @@ function MobileNav({
   }
 
   const app = useCurrentApp(pathname);
-  const appNav = navFor(app);
+  const { user: me } = useCurrentUser();
+  const myApps = appsForUser(modules, me);
+  const appNav = navFor(app).filter((n) => !n.app || userHasApp(me, n.module ?? ""));
   const tabs = appNav.filter((n) => moduleOn(modules, n.module) && !n.admin && !n.more && (n.href !== "/crm/inbox" || whatsappEnabled));
   const isActive = (href: string) => (href === "/invoicing" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads"));
   const moreActive = appNav.filter((n) => moduleOn(modules, n.module) && (n.admin || n.more)).some((n) => pathname.startsWith(n.href)) || pathname.startsWith("/account");
@@ -305,10 +320,10 @@ function MobileNav({
               <BellButton unread={notifs.unread} onClick={() => { closeSheet(); setBellOpen(true); }} className="p-2" />
               <button onClick={closeSheet} className="p-2 rounded-full hover:bg-muted" aria-label="Close"><X className="w-4 h-4" /></button>
             </div>
-            {enabledApps(modules).length > 1 && (
+            {myApps.length > 1 && (
               <div className="pb-2 mb-1 border-b">
                 <div className="text-[11px] uppercase tracking-wide text-muted-foreground px-3 py-1">Apps</div>
-                {enabledApps(modules).map((a) => (
+                {myApps.map((a) => (
                   <Link key={a.id} href={a.home} onClick={() => tap()} className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm hover:bg-accent ${a.id === app ? "bg-accent/60 font-medium" : ""}`}>
                     <LayoutGrid className="w-4 h-4" /> {a.name}
                   </Link>

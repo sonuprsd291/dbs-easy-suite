@@ -284,6 +284,8 @@ function migrate(d: Database.Database) {
   d.exec("CREATE INDEX IF NOT EXISTS idx_lead_contact ON Lead(contactId)");
   if (!leadCols.includes("isDemo")) d.exec("ALTER TABLE Lead ADD COLUMN isDemo INTEGER NOT NULL DEFAULT 0");
   const userCols = cols("User");
+  // Which apps a user may open (JSON list of module ids); NULL = every app. Admins always see everything.
+  if (!userCols.includes("apps")) d.exec("ALTER TABLE User ADD COLUMN apps TEXT");
   if (!userCols.includes("totpSecret")) d.exec("ALTER TABLE User ADD COLUMN totpSecret TEXT");
   if (!userCols.includes("totpEnabled")) d.exec("ALTER TABLE User ADD COLUMN totpEnabled INTEGER NOT NULL DEFAULT 0");
   d.exec("CREATE INDEX IF NOT EXISTS idx_lead_assigned ON Lead(assignedTo); CREATE INDEX IF NOT EXISTS idx_lead_stage ON Lead(stageId);");
@@ -1278,12 +1280,19 @@ export interface User {
   role: "admin" | "user";
   active: number;
   sessionVersion: number;
+  apps?: string | null;
   lastLoginAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
-export type PublicUser = Omit<User, "passwordHash" | "sessionVersion" | "active" | "totpSecret" | "totpEnabled"> & { active: boolean; totpEnabled: boolean };
+export type PublicUser = Omit<User, "passwordHash" | "sessionVersion" | "active" | "totpSecret" | "totpEnabled" | "apps"> & { active: boolean; totpEnabled: boolean; apps: string[] | null };
+
+/** Stored app list -> array, or null for "all apps". */
+export function parseUserApps(raw: string | null | undefined): string[] | null {
+  if (!raw) return null;
+  try { const a = JSON.parse(raw); return Array.isArray(a) ? a.filter((x): x is string => typeof x === "string") : null; } catch { return null; }
+}
 
 export function toPublicUser(u: User): PublicUser {
   return {
@@ -1293,6 +1302,7 @@ export function toPublicUser(u: User): PublicUser {
     role: u.role,
     active: !!u.active,
     totpEnabled: !!u.totpEnabled,
+    apps: u.role === "admin" ? null : parseUserApps(u.apps),
     lastLoginAt: u.lastLoginAt,
     createdAt: u.createdAt,
     updatedAt: u.updatedAt,
@@ -1320,20 +1330,20 @@ export const user = {
     return getDb().prepare("SELECT * FROM User ORDER BY role ASC, name ASC").all() as User[];
   },
 
-  create(data: { name: string; email: string; passwordHash: string; role: "admin" | "user" }): User {
+  create(data: { name: string; email: string; passwordHash: string; role: "admin" | "user"; apps?: string[] | null }): User {
     const d = getDb();
     const id = createId();
     const now = new Date().toISOString();
     d.prepare(
-      `INSERT INTO User (id, name, email, passwordHash, role, active, sessionVersion, createdAt, updatedAt)
-       VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?)`
-    ).run(id, data.name.trim(), data.email.trim().toLowerCase(), data.passwordHash, data.role, now, now);
+      `INSERT INTO User (id, name, email, passwordHash, role, active, sessionVersion, apps, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?, ?)`
+    ).run(id, data.name.trim(), data.email.trim().toLowerCase(), data.passwordHash, data.role, data.apps ? JSON.stringify(data.apps) : null, now, now);
     return user.findById(id)!;
   },
 
   update(
     id: string,
-    data: Partial<{ name: string; email: string; role: "admin" | "user"; active: boolean; passwordHash: string; bumpSession: boolean }>
+    data: Partial<{ name: string; email: string; role: "admin" | "user"; active: boolean; passwordHash: string; bumpSession: boolean; apps: string[] | null }>
   ): User | null {
     const sets: string[] = [];
     const vals: unknown[] = [];
@@ -1342,6 +1352,7 @@ export const user = {
     if (data.role !== undefined) { sets.push("role = ?"); vals.push(data.role); }
     if (data.active !== undefined) { sets.push("active = ?"); vals.push(data.active ? 1 : 0); }
     if (data.passwordHash !== undefined) { sets.push("passwordHash = ?"); vals.push(data.passwordHash); }
+    if (data.apps !== undefined) { sets.push("apps = ?"); vals.push(data.apps ? JSON.stringify(data.apps) : null); }
     if (data.bumpSession) sets.push("sessionVersion = sessionVersion + 1");
     if (sets.length) {
       sets.push("updatedAt = ?");
