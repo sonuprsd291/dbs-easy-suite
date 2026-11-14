@@ -2,22 +2,26 @@
 
 import Link from "next/link";
 import { useEffect, useState, useCallback } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { FilePlus2, FileText, Search } from "lucide-react";
 import { formatINR } from "@/lib/gst";
 import { StatusBadge, fmtDate, api, btnPrimary, field, useInvoiceRole, type ListItem } from "./shared";
 
 type Summary = { outstanding: number; overdue: number; billed: number; collected: number };
-const INVOICE_FILTERS = ["all", "draft", "sent", "partial", "overdue", "paid", "cancelled"];
+const INVOICE_FILTERS = ["all", "unpaid", "draft", "sent", "partial", "overdue", "paid", "cancelled"];
+const LABEL: Record<string, string> = { all: "All statuses", unpaid: "Unpaid (owed to you)", partial: "Part paid", rejected: "Declined" };
 const QUOTE_FILTERS = ["all", "draft", "sent", "accepted", "rejected", "expired"];
 
 export function InvoicesView() {
   const role = useInvoiceRole();
   const router = useRouter();
-  const [type, setType] = useState<"invoice" | "quote">("invoice");
+  const sp = useSearchParams();
+  // Links from the dashboard open the list already filtered (?type=quote&status=sent)
+  const [type, setType] = useState<"invoice" | "quote">(sp.get("type") === "quote" ? "quote" : "invoice");
+  const [status, setStatus] = useState(sp.get("status") || "all");
+  useEffect(() => { setType(sp.get("type") === "quote" ? "quote" : "invoice"); setStatus(sp.get("status") || "all"); }, [sp]);
   // Sales only work with quotes
   useEffect(() => { if (role === "sales") setType("quote"); }, [role]);
-  const [status, setStatus] = useState("all");
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<ListItem[] | null>(null);
   const [sum, setSum] = useState<Summary | null>(null);
@@ -65,7 +69,7 @@ export function InvoicesView() {
             ))}
           </div>
           <select aria-label="Status" className={field + " !w-auto"} value={status} onChange={(e) => setStatus(e.target.value)}>
-            {filters.map((f) => <option key={f} value={f}>{f === "all" ? "All statuses" : f[0].toUpperCase() + f.slice(1)}</option>)}
+            {filters.map((f) => <option key={f} value={f}>{LABEL[f] ?? f[0].toUpperCase() + f.slice(1)}</option>)}
           </select>
           <div className="relative ml-auto w-full sm:w-64">
             <Search className="w-4 h-4 absolute left-2.5 top-2.5 text-muted-foreground" />

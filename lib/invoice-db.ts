@@ -207,6 +207,8 @@ export function listInvoices(f: { type?: DocType; status?: string; q?: string; c
   const rows = d().prepare(`SELECT * FROM Invoice ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY issueDate DESC, createdAt DESC LIMIT ?`)
     .all(...args, Math.min(Math.max(f.limit ?? 300, 1), 1000)) as RawRow[];
   const out = rows.map((r) => { const p = parseRow(r); return { ...p, displayStatus: displayStatus(p) }; });
+  // "unpaid" = everything still owed (sent, part paid or overdue)
+  if (f.status === "unpaid") return out.filter((r) => ["sent", "partial", "overdue"].includes(r.displayStatus));
   return f.status ? out.filter((r) => r.displayStatus === f.status) : out;
 }
 

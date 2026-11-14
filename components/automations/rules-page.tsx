@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Trash2, X, Zap } from "lucide-react";
+import { useConfirm } from "@/components/invoices/shared";
 
 type App = "invoice" | "core";
 type Trigger = { id: string; label: string; days?: "before" | "after"; stage?: boolean };
@@ -60,6 +61,7 @@ const blankAction = (type: string): Action => {
 };
 
 export function RulesPage({ app, embedded = false }: { app: App; embedded?: boolean }) {
+  const { confirm, dialog } = useConfirm();
   const [m, setM] = useState<Meta | null>(null);
   const [logs, setLogs] = useState<Log[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -87,7 +89,7 @@ export function RulesPage({ app, embedded = false }: { app: App; embedded?: bool
     load();
   }
   async function remove(rule: Rule) {
-    if (!confirm(`Delete “${rule.name}”?`)) return;
+    if (!(await confirm({ title: `Delete “${rule.name}”?`, body: "Its run history goes too. To pause it instead, switch it off.", action: "Delete", danger: true }))) return;
     await fetch(`/api/rules/${rule.id}`, { method: "DELETE" });
     load();
   }
@@ -108,6 +110,7 @@ export function RulesPage({ app, embedded = false }: { app: App; embedded?: bool
 
   return (
     <div className={embedded ? "space-y-6" : "page flex-1 overflow-y-auto"}>
+      {dialog}
       <div className={embedded ? "space-y-6" : "max-w-4xl mx-auto w-full p-4 md:p-8 space-y-6"}>
         <div className="flex flex-wrap items-end gap-3">
           <div className="mr-auto">
@@ -138,16 +141,20 @@ export function RulesPage({ app, embedded = false }: { app: App; embedded?: bool
         {m && m.rules.length > 0 && (
           <ul className="space-y-2">
             {m.rules.map((r) => (
-              <li key={r.id} className="rounded-xl border bg-card p-4 flex flex-wrap items-center gap-3">
-                <Zap className={`w-4 h-4 shrink-0 ${r.enabled ? "text-indigo-600" : "text-muted-foreground"}`} />
-                <div className="min-w-0 mr-auto">
-                  <p className="text-sm font-medium">{r.name}</p>
-                  <p className="text-xs text-muted-foreground">{describe(r)}</p>
-                  <p className="text-xs text-muted-foreground">{r.runs} run{r.runs === 1 ? "" : "s"}{r.lastRunAt ? ` · last ${new Date(r.lastRunAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}` : ""}</p>
+              <li key={r.id} className="rounded-xl border bg-card p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+                <div className="flex gap-3 min-w-0 flex-1">
+                  <Zap className={`w-4 h-4 mt-0.5 shrink-0 ${r.enabled ? "text-indigo-600" : "text-muted-foreground"}`} />
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium">{r.name}</p>
+                    <p className="text-xs text-muted-foreground">{describe(r)}</p>
+                    <p className="text-xs text-muted-foreground">{r.runs} run{r.runs === 1 ? "" : "s"}{r.lastRunAt ? ` · last ${new Date(r.lastRunAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}` : ""}</p>
+                  </div>
                 </div>
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={r.enabled} onChange={() => toggle(r)} /> On</label>
-                <button className={btnGhost} onClick={() => setDraft({ id: r.id, name: r.name, trigger: r.trigger, config: r.config, actions: r.actions, enabled: r.enabled })}>Edit</button>
-                <button className="p-2 rounded-lg text-muted-foreground hover:text-red-500 hover:bg-muted" aria-label={`Delete ${r.name}`} onClick={() => remove(r)}><Trash2 className="w-4 h-4" /></button>
+                <div className="flex items-center gap-2 pl-7 sm:pl-0 shrink-0">
+                  <label className="flex items-center gap-2 text-sm mr-auto sm:mr-1"><input type="checkbox" checked={r.enabled} onChange={() => toggle(r)} /> {r.enabled ? "On" : "Off"}</label>
+                  <button className={btnGhost} onClick={() => setDraft({ id: r.id, name: r.name, trigger: r.trigger, config: r.config, actions: r.actions, enabled: r.enabled })}>Edit</button>
+                  <button className="p-2 rounded-lg text-muted-foreground hover:text-red-500 hover:bg-muted" aria-label={`Delete ${r.name}`} onClick={() => remove(r)}><Trash2 className="w-4 h-4" /></button>
+                </div>
               </li>
             ))}
           </ul>
@@ -158,11 +165,13 @@ export function RulesPage({ app, embedded = false }: { app: App; embedded?: bool
           {logs.length === 0 ? <p className="text-sm text-muted-foreground">Nothing has run yet. Automations only react to things that happen after they&apos;re switched on.</p> : (
             <ul className="divide-y text-sm">
               {logs.map((l) => (
-                <li key={l.id} className="py-2 flex flex-wrap gap-x-3 gap-y-0.5">
-                  <span className={`text-xs font-medium rounded-full px-2 py-0.5 ${l.status === "ok" ? "bg-green-500/15 text-green-700 dark:text-green-300" : l.status === "failed" ? "bg-red-500/15 text-red-700 dark:text-red-300" : "bg-muted text-muted-foreground"}`}>{l.status === "ok" ? "Done" : l.status === "failed" ? "Failed" : l.status === "running" ? "Running" : "Skipped"}</span>
-                  <span className="font-medium">{l.ruleName}</span>
-                  <span className="text-muted-foreground flex-1 min-w-0 break-words">{l.detail}</span>
-                  <span className="text-xs text-muted-foreground tabular-nums">{new Date(l.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</span>
+                <li key={l.id} className="py-2.5 space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <span className={`shrink-0 text-xs font-medium rounded-full px-2 py-0.5 ${l.status === "ok" ? "bg-green-500/15 text-green-700 dark:text-green-300" : l.status === "failed" ? "bg-red-500/15 text-red-700 dark:text-red-300" : "bg-muted text-muted-foreground"}`}>{l.status === "ok" ? "Done" : l.status === "failed" ? "Failed" : l.status === "running" ? "Running" : "Skipped"}</span>
+                    <span className="font-medium truncate mr-auto">{l.ruleName}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{new Date(l.createdAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span>
+                  </div>
+                  {l.detail && <p className="text-muted-foreground text-xs break-words">{l.detail}</p>}
                 </li>
               ))}
             </ul>

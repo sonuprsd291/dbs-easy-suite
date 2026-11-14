@@ -49,6 +49,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
   const [sendOpen, setSendOpen] = useState(false);
+  const [editNotes, setEditNotes] = useState(false);
   const [saved, setSaved] = useState("");
   const payRef = useRef<HTMLDivElement>(null);
 
@@ -65,7 +66,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
       const s = await api<{ seller: Seller; defaults: { dueDays: number; quoteDays: number; terms: string; notes: string } }>("/api/invoices/settings");
       if (!s.ok) { setLoadErr(s.data.error ?? "Could not load"); setReady(true); return; }
       setSeller(s.data.seller);
-      setSaved(""); setMsg(null); setSendOpen(false);
+      setSaved(""); setMsg(null); setSendOpen(false); setEditNotes(false);
       if (id) {
         const d = await api<Doc>(`/api/invoices/${id}`);
         if (!d.ok) setLoadErr(d.data.error ?? "Not found"); else { setLoadErr(""); setDoc(d.data); fill(d.data); }
@@ -205,21 +206,22 @@ export function InvoiceEditor({ id }: { id?: string }) {
           </div>
         )}
         {locked && doc && !viewer && doc.status !== "cancelled" && (
-          <p className="text-sm text-muted-foreground">This {label.toLowerCase()} has been issued, so its customer and items are locked.{doc.type === "invoice" && doc.payments.length === 0 && doc.status === "sent" ? " Use “Edit again” to change it, or cancel it and make a new one." : doc.status === "paid" ? " It's fully paid; use Duplicate to bill again." : doc.type === "quote" ? " Use Duplicate to make a revised quote." : " To bill differently, cancel it and duplicate."}</p>
+          <p className="text-sm text-muted-foreground">Issued {label.toLowerCase()}: the customer and items can't be changed.{doc.type === "invoice" && doc.payments.length === 0 && doc.status === "sent" ? " Use “Edit again” to change it, or cancel it and make a new one." : doc.status === "paid" ? " It's fully paid; use Duplicate to bill again." : doc.type === "quote" ? " Use Duplicate to make a revised quote." : " To bill differently, cancel it and duplicate."}</p>
         )}
 
         <div className="grid lg:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">
           {/* ── Left: the document ── */}
           <div className="space-y-5 min-w-0">
-            <fieldset disabled={!canEdit} className="space-y-5 min-w-0">
+            {locked && doc && <DocPreview doc={doc} />}
+            {!(locked && doc) && <fieldset disabled={!canEdit} className="space-y-5 min-w-0">
               <Card title="Customer">
                 {canEdit && <ContactPicker onPick={(c) => { setCustomerName(c.company || c.name); setCustomerPhone(c.phone ?? ""); setCustomerEmail(c.email ?? ""); setContactId(c.id); }} />}
                 <div className="grid sm:grid-cols-2 gap-3">
                   <L label="Customer name" required><input className={field} value={customerName} onChange={(e) => setCustomerName(e.target.value)} maxLength={200} placeholder="Business or person" /></L>
-                  <L label="GSTIN" hint="Optional. Fills in the place of supply"><input className={field + " uppercase"} value={customerGstin} placeholder="29ABCDE1234F1Z5"
+                  <L label="GSTIN" hint="Optional. Fills in the place of supply"><input className={field + " uppercase"} value={customerGstin} placeholder="15-character GSTIN"
                     onChange={(e) => { const v = e.target.value.toUpperCase().replace(/\s/g, ""); setCustomerGstin(v); const st = stateFromGstin(v); if (st) setPlace(st); }} maxLength={15} /></L>
-                  <L label="Phone"><input className={field} type="tel" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} placeholder="+91 98765 43210" /></L>
-                  <L label="Email"><input className={field} type="email" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} placeholder="accounts@customer.com" /></L>
+                  <L label="Phone"><input className={field} type="tel" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} placeholder="Mobile, with country code" /></L>
+                  <L label="Email"><input className={field} type="email" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} placeholder="Where to email invoices" /></L>
                   <L label="Billing address" wide><textarea className={field + " resize-y"} rows={2} value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} maxLength={500} /></L>
                 </div>
               </Card>
@@ -278,15 +280,23 @@ export function InvoiceEditor({ id }: { id?: string }) {
                 </ul>
                 {canEdit && <button type="button" className={btnGhost} onClick={() => setItems((xs) => [...xs, blankItem(xs[xs.length - 1]?.gstRate ?? "18")])}><Plus className="w-4 h-4" /> Add item</button>}
               </Card>
-            </fieldset>
+            </fieldset>}
 
-            <Card title="Notes and terms">
+            {(!locked || (!viewer && editNotes)) && <Card title="Notes and terms">
               <div className="grid md:grid-cols-2 gap-3">
                 <L label="Note to the customer"><textarea className={field + " resize-y"} rows={3} value={notes} disabled={viewer} onChange={(e) => setNotes(e.target.value)} maxLength={2000} placeholder="Thank you for your business!" /></L>
                 <L label="Terms & conditions"><textarea className={field + " resize-y"} rows={3} value={terms} disabled={viewer} onChange={(e) => setTerms(e.target.value)} maxLength={2000} placeholder="Payment due within 15 days." /></L>
               </div>
-              {locked && !viewer && dirty && <button className={btnGhost} disabled={busy} onClick={save}>Save notes &amp; terms</button>}
-            </Card>
+              {locked && !viewer && (
+                <div className="flex gap-2">
+                  <button className={btnPrimary} disabled={busy || !dirty} onClick={async () => { if (await save()) setEditNotes(false); }}>Save notes &amp; terms</button>
+                  <button className={btnGhost} onClick={() => { if (doc) fill(doc); setEditNotes(false); }}>Cancel</button>
+                </div>
+              )}
+            </Card>}
+            {locked && doc && !viewer && !editNotes && doc.status !== "cancelled" && (
+              <button type="button" className="text-sm text-indigo-600 hover:underline" onClick={() => setEditNotes(true)}>Edit the note or terms</button>
+            )}
 
             {doc && doc.type === "invoice" && doc.status !== "draft" && (
               <div ref={payRef}><Payments doc={doc} act={act} busy={busy} readOnly={viewer} confirm={confirm} /></div>
@@ -296,7 +306,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
 
           {/* ── Right: totals and actions (sticky on desktop) ── */}
           <aside className="space-y-4 lg:sticky lg:top-4">
-            <div className="rounded-xl border bg-card p-4 space-y-1.5 text-sm">
+            <div className={`rounded-xl border bg-card p-4 space-y-1.5 text-sm ${locked && doc ? "hidden lg:block" : ""}`}>
               <Row k="Subtotal" v={formatINR(totals.subtotal)} />
               {totals.discount > 0 && <Row k="Discount" v={"−" + formatINR(totals.discount)} />}
               {mode !== "none" && <Row k="Taxable value" v={formatINR(totals.taxable)} />}
@@ -344,6 +354,119 @@ export function InvoiceEditor({ id }: { id?: string }) {
       {sendOpen && doc && <SendDialog doc={doc} onClose={() => setSendOpen(false)} act={act} />}
       <Toast msg={msg} onClose={clearMsg} />
     </div>
+  );
+}
+
+// ── The document as the customer sees it (issued invoices and quotes) ───────
+
+function DocPreview({ doc }: { doc: Doc }) {
+  const s = doc.seller;
+  const isQuote = doc.type === "quote";
+  const tax = doc.taxMode;
+  return (
+    <article className="rounded-xl border bg-card text-sm overflow-hidden" aria-label={`${isQuote ? "Quote" : "Invoice"} ${doc.number}`}>
+      <div className="h-1.5 bg-indigo-600" aria-hidden />
+      <div className="p-4 md:p-6 space-y-5">
+        <header className="flex flex-wrap justify-between gap-4">
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-base font-semibold">{s.name || "Your business"}</p>
+            {s.address && <p className="text-muted-foreground whitespace-pre-line">{s.address}</p>}
+            {s.gstin && <p className="text-muted-foreground">GSTIN {s.gstin}</p>}
+            {(s.phone || s.email) && <p className="text-muted-foreground">{[s.phone, s.email].filter(Boolean).join(" · ")}</p>}
+          </div>
+          <div className="text-left sm:text-right space-y-0.5">
+            <p className="text-xs uppercase tracking-wider text-muted-foreground">{isQuote ? "Quotation" : tax === "none" ? "Invoice" : "Tax invoice"}</p>
+            <p className="text-lg font-semibold">{doc.number}</p>
+            <p className="text-muted-foreground">Date {fmtDate(doc.issueDate)}</p>
+            {doc.dueDate && <p className="text-muted-foreground">{isQuote ? "Valid until" : "Due"} {fmtDate(doc.dueDate)}</p>}
+          </div>
+        </header>
+
+        <div className="grid sm:grid-cols-2 gap-4 rounded-lg bg-muted/40 p-3">
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-xs uppercase tracking-wider text-muted-foreground">Bill to</p>
+            <p className="font-medium">{doc.customerName}</p>
+            {doc.customerAddress && <p className="text-muted-foreground whitespace-pre-line">{doc.customerAddress}</p>}
+            {doc.customerGstin && <p className="text-muted-foreground">GSTIN {doc.customerGstin}</p>}
+            {(doc.customerPhone || doc.customerEmail) && <p className="text-muted-foreground break-words">{[doc.customerPhone, doc.customerEmail].filter(Boolean).join(" · ")}</p>}
+          </div>
+          {doc.placeOfSupply && (
+            <div className="space-y-0.5">
+              <p className="text-xs uppercase tracking-wider text-muted-foreground">Place of supply</p>
+              <p>{stateName(doc.placeOfSupply)} ({doc.placeOfSupply})</p>
+              {tax !== "none" && <p className="text-muted-foreground">{tax === "inter" ? "IGST" : "CGST + SGST"}</p>}
+            </div>
+          )}
+        </div>
+
+        {/* Phones: one block per item */}
+        <ul className="sm:hidden divide-y border-y">
+          {doc.items.map((i, n) => {
+            const amt = Math.round(i.qty * i.rate), disc = Math.round((amt * i.discountPct) / 100);
+            return (
+              <li key={i.id} className="py-2.5 space-y-0.5">
+                <div className="flex gap-2"><span className="text-muted-foreground">{n + 1}.</span><span className="font-medium mr-auto">{i.description}</span><span className="font-medium tabular-nums">{formatINR(amt - disc)}</span></div>
+                <p className="pl-5 text-xs text-muted-foreground">{i.qty}{i.unit ? ` ${i.unit}` : ""} × {formatINR(i.rate)}{i.discountPct > 0 ? ` · ${i.discountPct}% off` : ""}{tax !== "none" ? ` · GST ${i.gstRate}%` : ""}{i.hsn ? ` · HSN/SAC ${i.hsn}` : ""}</p>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="hidden sm:block">
+          <table className="w-full">
+            <thead>
+              <tr className="text-left text-xs text-muted-foreground border-b">
+                <th className="py-2 pr-2 font-medium w-8">#</th><th className="py-2 pr-2 font-medium">Item</th><th className="py-2 pr-2 font-medium text-right">Qty</th>
+                <th className="py-2 pr-2 font-medium text-right">Rate</th>{tax !== "none" && <th className="py-2 pr-2 font-medium text-right">GST</th>}<th className="py-2 font-medium text-right">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {doc.items.map((i, n) => {
+                const amt = Math.round(i.qty * i.rate), disc = Math.round((amt * i.discountPct) / 100);
+                return (
+                  <tr key={i.id} className="border-b align-top">
+                    <td className="py-2 pr-2 text-muted-foreground">{n + 1}</td>
+                    <td className="py-2 pr-2">{i.description}
+                      {(i.hsn || i.discountPct > 0) && <span className="block text-xs text-muted-foreground">{[i.hsn && `HSN/SAC ${i.hsn}`, i.discountPct > 0 && `${i.discountPct}% off`].filter(Boolean).join(" · ")}</span>}</td>
+                    <td className="py-2 pr-2 text-right whitespace-nowrap tabular-nums">{i.qty}{i.unit ? ` ${i.unit}` : ""}</td>
+                    <td className="py-2 pr-2 text-right tabular-nums">{formatINR(i.rate)}</td>
+                    {tax !== "none" && <td className="py-2 pr-2 text-right tabular-nums">{i.gstRate}%</td>}
+                    <td className="py-2 text-right tabular-nums">{formatINR(amt - disc)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="ml-auto max-w-xs space-y-1">
+          <Row k="Taxable value" v={formatINR(doc.taxable)} />
+          {doc.cgst > 0 && <Row k="CGST" v={formatINR(doc.cgst)} />}
+          {doc.sgst > 0 && <Row k="SGST" v={formatINR(doc.sgst)} />}
+          {doc.igst > 0 && <Row k="IGST" v={formatINR(doc.igst)} />}
+          {doc.roundOff !== 0 && <Row k="Round off" v={(doc.roundOff < 0 ? "−" : "+") + formatINR(Math.abs(doc.roundOff))} />}
+          <div className="flex justify-between border-t pt-1.5 font-semibold"><span>Total</span><span className="tabular-nums">{formatINR(doc.total)}</span></div>
+          <p className="text-xs text-muted-foreground">{amountInWords(doc.total)}</p>
+        </div>
+
+        {(doc.notes || doc.terms || (!isQuote && (s.upi || s.accountNo))) && (
+          <div className="grid sm:grid-cols-2 gap-4 border-t pt-4">
+            {!isQuote && (s.upi || s.accountNo) && (
+              <div className="space-y-0.5">
+                <p className="text-xs uppercase tracking-wider text-muted-foreground">Pay to</p>
+                {s.upi && <p>UPI {s.upi}</p>}
+                {s.accountNo && <p className="text-muted-foreground">{s.bankName} · A/c {s.accountNo} · IFSC {s.ifsc}</p>}
+              </div>
+            )}
+            {(doc.notes || doc.terms) && (
+              <div className="space-y-2">
+                {doc.notes && <p className="whitespace-pre-line">{doc.notes}</p>}
+                {doc.terms && <div><p className="text-xs uppercase tracking-wider text-muted-foreground">Terms</p><p className="whitespace-pre-line text-muted-foreground">{doc.terms}</p></div>}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </article>
   );
 }
 

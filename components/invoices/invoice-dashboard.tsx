@@ -40,8 +40,8 @@ export function InvoiceDashboard() {
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <Tile label="Outstanding" value={money(d.outstanding)} />
-          <Tile label="Overdue" value={money(d.overdue)} sub={d.overdueCount ? `${d.overdueCount} invoice${d.overdueCount > 1 ? "s" : ""}` : "None"} tone={d.overdue ? "text-red-600 dark:text-red-400" : ""} />
+          <Tile label="Outstanding" value={money(d.outstanding)} href="/invoicing/invoices?status=unpaid" />
+          <Tile label="Overdue" value={money(d.overdue)} sub={d.overdueCount ? `${d.overdueCount} invoice${d.overdueCount > 1 ? "s" : ""}` : "None"} tone={d.overdue ? "text-red-600 dark:text-red-400" : ""} href="/invoicing/invoices?status=overdue" />
           <Tile label="Billed this month" value={money(d.billedMonth)} sub={d.taxMonth ? `GST ${money(d.taxMonth)}` : undefined} />
           <Tile label="Collected this month" value={money(d.collectedMonth)} />
         </div>
@@ -78,10 +78,10 @@ export function InvoiceDashboard() {
           </section>
         </div>
 
-        <div className="grid sm:grid-cols-3 gap-3">
-          <Tile label="Quotes waiting for a reply" value={String(d.quotesOpen)} sub={d.quotesOpen ? money(d.quotesOpenValue) : undefined} />
-          <Tile label="Quotes accepted" value={String(d.quotesAccepted)} />
-          <Tile label="Drafts to finish" value={String(d.drafts)} />
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+          <Tile label="Quotes awaiting reply" value={String(d.quotesOpen)} sub={d.quotesOpen ? money(d.quotesOpenValue) : undefined} href="/invoicing/invoices?type=quote&status=sent" />
+          <Tile label="Quotes accepted" value={String(d.quotesAccepted)} href="/invoicing/invoices?type=quote&status=accepted" />
+          <Tile label="Drafts to finish" value={String(d.drafts)} href="/invoicing/invoices?status=draft" />
         </div>
 
         <section className="rounded-xl border bg-card p-4 md:p-5 space-y-2">
@@ -89,9 +89,9 @@ export function InvoiceDashboard() {
           {d.recent.length === 0 ? <p className="text-sm text-muted-foreground">Nothing yet. Create your first invoice, or use the Invoice button on a lead.</p> : (
             <ul className="divide-y text-sm">
               {d.recent.map((r) => (
-                <li key={r.id}><Link href={`/invoicing/invoices/${r.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 hover:bg-muted/50 -mx-2 px-2 rounded-lg">
-                  <span className="min-w-0 mr-auto"><span className="block font-medium truncate">{r.customerName}</span><span className="text-xs text-muted-foreground">{r.number} · {fmtDate(r.issueDate)}</span></span>
-                  <StatusBadge status={r.displayStatus} /><span className="tabular-nums w-24 text-right">{money(r.total)}</span>
+                <li key={r.id}><Link href={`/invoicing/invoices/${r.id}`} className="flex items-center gap-3 py-2 hover:bg-muted/50 -mx-2 px-2 rounded-lg">
+                  <span className="min-w-0 flex-1"><span className="block font-medium truncate">{r.customerName}</span><span className="block text-xs text-muted-foreground truncate">{r.number} · {fmtDate(r.issueDate)}</span></span>
+                  <span className="flex flex-col sm:flex-row items-end sm:items-center gap-1 sm:gap-3 shrink-0"><StatusBadge status={r.displayStatus} /><span className="tabular-nums sm:w-24 text-right font-medium">{money(r.total)}</span></span>
                 </Link></li>
               ))}
             </ul>
@@ -102,12 +102,15 @@ export function InvoiceDashboard() {
   );
 }
 
-function Tile({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
-  return (
-    <div className="rounded-xl border bg-card p-4">
+function Tile({ label, value, sub, tone, href }: { label: string; value: string; sub?: string; tone?: string; href?: string }) {
+  const body = (
+    <>
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className={`text-xl font-semibold tabular-nums mt-1 ${tone ?? ""}`}>{value}</p>
       {sub && <p className="text-xs text-muted-foreground mt-0.5">{sub}</p>}
-    </div>
+    </>
   );
+  return href
+    ? <Link href={href} className="block rounded-xl border bg-card p-3 sm:p-4 hover:border-foreground/30 hover:bg-muted/30 transition-colors">{body}</Link>
+    : <div className="rounded-xl border bg-card p-3 sm:p-4">{body}</div>;
 }
