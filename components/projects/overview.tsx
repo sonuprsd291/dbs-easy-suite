@@ -3,17 +3,23 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AlertTriangle, CalendarClock, Clock, FolderKanban, Plus, Repeat } from "lucide-react";
-import { ActivityList, api, billingLine, btnPrimary, type Activity, dueLabel, hours, Initials, PRIORITY, Progress, StatusPill, type ProjectSummary, type Task } from "./shared";
+import { ActivityList, REPEAT_LABEL, taskHref, api, btnGhost, billingLine, btnPrimary, type Activity, dueLabel, hours, Initials, PRIORITY, Progress, StatusPill, type ProjectSummary, type Task } from "./shared";
 
 type Overview = {
   activeProjects: number; retainers: number; activity: Activity[]; myOverdue: Task[]; myToday: Task[]; myUpcoming: Task[];
-  teamOverdue: number; minutesWeek: number; projects: ProjectSummary[];
+  teamOverdue: number; minutesWeek: number; projects: ProjectSummary[]; doneStages: string[];
 };
 
 export function ProjectsOverview() {
   const [o, setO] = useState<Overview | null>(null);
   const [err, setErr] = useState("");
-  useEffect(() => { api<Overview>("/api/projects/overview").then((r) => (r.ok ? setO(r.data) : setErr(r.data.error ?? "Couldn't load"))); }, []);
+  const load = () => api<Overview>("/api/projects/overview").then((r) => (r.ok ? setO(r.data) : setErr(r.data.error ?? "Couldn't load")));
+  useEffect(() => { load(); }, []);
+  const done = async (t: Task) => {
+    if (!o?.doneStages[0]) return;
+    await api(`/api/projects/tasks/${t.id}`, { method: "PATCH", body: JSON.stringify({ stage: o.doneStages[0] }) });
+    load();
+  };
 
   return (
     <div className="page flex-1 overflow-y-auto">
@@ -23,7 +29,10 @@ export function ProjectsOverview() {
             <h1 className="text-2xl font-bold">Projects</h1>
             <p className="text-sm text-muted-foreground">Your clients&apos; work, who&apos;s doing what, and what&apos;s due.</p>
           </div>
-          <Link href="/projects/all?new=1" className={btnPrimary}><Plus className="w-4 h-4" /> New project</Link>
+          <div className="flex gap-2">
+            <Link href="/projects/tasks?new=1" className={btnGhost}><Plus className="w-4 h-4" /> New task</Link>
+            <Link href="/projects/all?new=1" className={btnPrimary}><Plus className="w-4 h-4" /> New project</Link>
+          </div>
         </div>
         {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
         {!o ? <div className="skeleton h-64 rounded-xl" /> : (
@@ -39,9 +48,9 @@ export function ProjectsOverview() {
               <div className="space-y-5">
               <section className="rounded-xl border bg-card p-4 md:p-5 space-y-4">
                 <div className="flex items-center"><h2 className="font-semibold mr-auto">Your tasks</h2><Link href="/projects/tasks" className="text-sm text-indigo-600 hover:underline">All my tasks</Link></div>
-                <TaskGroup title="Overdue" tone="red" tasks={o.myOverdue} />
-                <TaskGroup title="Today" tasks={o.myToday} />
-                <TaskGroup title="Coming up" tasks={o.myUpcoming} />
+                <TaskGroup title="Overdue" tone="red" tasks={o.myOverdue} onDone={done} />
+                <TaskGroup title="Today" tasks={o.myToday} onDone={done} />
+                <TaskGroup title="Coming up" tasks={o.myUpcoming} onDone={done} />
                 {!o.myOverdue.length && !o.myToday.length && !o.myUpcoming.length && (
                   <p className="text-sm text-muted-foreground py-6 text-center">Nothing with a due date is assigned to you.</p>
                 )}
@@ -97,24 +106,26 @@ function Tile({ icon: Icon, label, value, href, tone }: { icon: React.ElementTyp
   return href ? <Link href={href} className="rounded-xl border bg-card p-3 sm:p-4 hover:border-indigo-400">{body}</Link> : <div className="rounded-xl border bg-card p-3 sm:p-4">{body}</div>;
 }
 
-export function TaskGroup({ title, tasks, tone }: { title: string; tasks: Task[]; tone?: "red" }) {
+export function TaskGroup({ title, tasks, tone, onDone }: { title: string; tasks: Task[]; tone?: "red"; onDone?: (t: Task) => void }) {
   if (!tasks.length) return null;
   return (
     <div className="space-y-1">
       <h3 className={`text-xs font-medium uppercase tracking-wide ${tone === "red" ? "text-red-600" : "text-muted-foreground"}`}>{title} · {tasks.length}</h3>
-      <ul>{tasks.map((t) => <TaskLine key={t.id} t={t} overdue={tone === "red"} />)}</ul>
+      <ul>{tasks.map((t) => <TaskLine key={t.id} t={t} overdue={tone === "red"} onDone={onDone} />)}</ul>
     </div>
   );
 }
 
-export function TaskLine({ t, overdue, showProject = true }: { t: Task; overdue?: boolean; showProject?: boolean }) {
+/** One task in a list. With `onDone`, a tick-box marks it done right here (repeating tasks then add their next one). */
+export function TaskLine({ t, overdue, showProject = true, onDone }: { t: Task; overdue?: boolean; showProject?: boolean; onDone?: (t: Task) => void }) {
   return (
-    <li>
-      <Link href={`/projects/p/${t.projectId}?task=${t.id}`} className="flex items-center gap-2.5 py-2 -mx-2 px-2 rounded-lg hover:bg-muted/50">
+    <li className="flex items-center gap-1">
+      {onDone && <input type="checkbox" className="w-4 h-4 shrink-0" aria-label={`Mark “${t.title}” done`} onChange={() => onDone(t)} />}
+      <Link href={taskHref(t)} className="flex flex-1 min-w-0 items-center gap-2.5 py-2 -mx-1 px-2 rounded-lg hover:bg-muted/50">
         <span className={`w-2 h-2 rounded-full shrink-0 ${PRIORITY[t.priority].dot}`} title={`${PRIORITY[t.priority].label} priority`} />
         <span className="min-w-0 flex-1">
           <span className="block text-sm truncate">{t.title}</span>
-          {showProject && <span className="block text-xs text-muted-foreground truncate">{t.projectName}</span>}
+          {showProject && <span className="block text-xs text-muted-foreground truncate">{t.projectName ?? "No project"}{t.repeat !== "none" ? ` · ${REPEAT_LABEL[t.repeat].toLowerCase()}` : ""}</span>}
         </span>
         {t.dueDate && <span className={`flex items-center gap-1 text-xs whitespace-nowrap ${overdue ? "text-red-600" : "text-muted-foreground"}`}><CalendarClock className="w-3.5 h-3.5" />{dueLabel(t.dueDate)}</span>}
         <Initials name={t.assigneeName} size={22} />

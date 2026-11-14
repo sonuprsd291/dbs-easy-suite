@@ -15,11 +15,12 @@ import db, { toPublicUser, type PublicUser } from "@/lib/db";
 import { userHasApp } from "@/lib/apps";
 import { notify } from "@/lib/notifications";
 import {
-  canSeeProject, commenters, dayKey, getProject, getStages, logActivity, markDueNotice, markReminded, reminderCandidates, teamTz,
+  canSeeTask, commenters, dayKey, getProject, getStages, logActivity, markDueNotice, markReminded, reminderCandidates, teamTz,
   type Project, type TaskRow,
 } from "@/lib/projects-db";
 
-const taskUrl = (t: { projectId: string; id: string }) => `/projects/p/${t.projectId}?task=${t.id}`;
+const taskUrl = (t: { projectId: string | null; id: string }) => (t.projectId ? `/projects/p/${t.projectId}?task=${t.id}` : `/projects/tasks?task=${t.id}`);
+const where = (t: { projectName: string | null }) => (t.projectName ? ` · ${t.projectName}` : "");
 const stageName = (id: string) => getStages().find((s) => s.id === id)?.name ?? id;
 const isDone = (id: string) => !!getStages().find((s) => s.id === id)?.done;
 const userName = (id: string | null) => (id ? db.user.findById(id)?.name ?? "someone" : "nobody");
@@ -27,7 +28,7 @@ const fmt = (d: string | null) => (d ? new Date(d + "T00:00:00").toLocaleDateStr
 const uniq = (ids: (string | null | undefined)[], except?: string | null) => [...new Set(ids.filter((x): x is string => !!x && x !== except))];
 
 function tell(to: string[], title: string, t: TaskRow, actorId: string | null) {
-  if (to.length) void notify(to, { kind: "task", title, body: `${t.title} · ${t.projectName}`, url: taskUrl(t) }, actorId);
+  if (to.length) void notify(to, { kind: "task", title, body: `${t.title}${where(t)}`, url: taskUrl(t) }, actorId);
 }
 
 export function projectCreated(actor: PublicUser, p: Project) {
@@ -62,7 +63,7 @@ export function taskUpdated(actor: PublicUser, before: TaskRow, after: TaskRow, 
     const done = isDone(after.stage);
     log(done ? "marked it done" : `moved it to ${stageName(after.stage)}`);
     if (done) {
-      const lead = getProject(after.projectId)?.ownerId;
+      const lead = after.projectId ? getProject(after.projectId)?.ownerId : null;
       tell(uniq([after.createdBy, lead], actor.id), `Done: ${after.title}`, after, actor.id);
       if (next) logActivity({ projectId: next.projectId, taskId: next.id, userId: actor.id, kind: "task", text: `repeat added, due ${fmt(next.dueDate)}` });
     } else forAssignee.push(`moved to ${stageName(after.stage)}`);
@@ -74,6 +75,7 @@ export function taskUpdated(actor: PublicUser, before: TaskRow, after: TaskRow, 
   if (before.dueDate !== after.dueDate) { log(`changed the due date to ${fmt(after.dueDate)}`); forAssignee.push(`due ${fmt(after.dueDate)}`); }
   if (before.priority !== after.priority) { log(`set priority to ${after.priority}`); if (after.priority === "urgent" || after.priority === "high") forAssignee.push(`${after.priority} priority`); }
   if (before.title !== after.title) log(`renamed it from “${before.title}”`);
+  if (before.projectId !== after.projectId) log(after.projectId ? `moved it to the project ${after.projectName}` : "took it out of its project");
   if ((before.description ?? "") !== (after.description ?? "")) log("updated the description");
   const ticked = after.checklist.filter((c) => c.done && !before.checklist.some((b) => b.text === c.text && b.done));
   for (const c of ticked) log(`ticked “${c.text}”`);
@@ -99,12 +101,12 @@ function mentioned(body: string): string[] {
 
 export function commentAdded(actor: PublicUser, t: TaskRow, body: string) {
   logActivity({ projectId: t.projectId, taskId: t.id, userId: actor.id, kind: "comment", text: "commented" });
-  const p = getProject(t.projectId);
+  const p = t.projectId ? getProject(t.projectId) : null;
   const snippet = body.length > 80 ? body.slice(0, 77) + "…" : body;
   // @mentions first (only people who can open the project)
   const ment = uniq(mentioned(body), actor.id).filter((id) => {
     const u = db.user.findById(id);
-    return !!u && !!p && canSeeProject(toPublicUser(u), p);
+    return !!u && canSeeTask(toPublicUser(u), t);
   });
   if (ment.length) void notify(ment, { kind: "task", title: `${actor.name} mentioned you`, body: `${t.title}: ${snippet}`, url: taskUrl(t) }, actor.id);
   const others = uniq([t.assigneeId, t.createdBy, p?.ownerId, ...commenters(t.id)], actor.id).filter((id) => !ment.includes(id));
@@ -129,7 +131,7 @@ export async function runProjectReminders() {
     // 1. A reminder someone set on the task
     if (t.remindAt && !t.remindedAt && t.remindAt <= new Date().toISOString()) {
       markReminded(t.id);
-      await notify(uniq([t.assigneeId, t.remindBy]), { kind: "task", title: "Reminder", body: `${t.title} · ${t.projectName}`, url: taskUrl(t) });
+      await notify(uniq([t.assigneeId, t.remindBy]), { kind: "task", title: "Reminder", body: `${t.title}${where(t)}`, url: taskUrl(t) });
     }
     // 2. Due dates: once each for "tomorrow", "today" and "overdue", sent from 9 am
     if (!t.dueDate || !morning) continue;
@@ -138,8 +140,8 @@ export async function runProjectReminders() {
     const key = `${kind}:${t.dueDate}`;
     if (t.dueNotice === key) continue;
     markDueNotice(t.id, key);
-    const to = uniq([t.assigneeId ?? t.ownerId]);
+    const to = uniq([t.assigneeId ?? t.ownerId ?? t.createdBy]);
     const title = kind === "tomorrow" ? "Due tomorrow" : kind === "today" ? "Due today" : `Overdue since ${fmt(t.dueDate)}`;
-    if (to.length) await notify(to, { kind: "task", title, body: `${t.title} · ${t.projectName}`, url: taskUrl(t) });
+    if (to.length) await notify(to, { kind: "task", title, body: `${t.title}${where(t)}`, url: taskUrl(t) });
   }
 }

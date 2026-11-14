@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
 import { api, BILLING, btnGhost, btnPrimary, field, PRIORITY, Toast, useConfirm, useMeta, type BillingType, type Priority, type Stage } from "./shared";
 
-type TTask = { title: string; dueInDays: number | null; priority: Priority; repeat: "none" | "weekly" | "monthly"; checklist: string[] };
+type TTask = { title: string; dueInDays: number | null; priority: Priority; repeat: "none" | "daily" | "weekdays" | "weekly" | "monthly"; checklist: string[] };
 type Template = { id: string; name: string; billingType: BillingType; tasks: TTask[] };
 type Msg = { ok: boolean; text: string } | null;
 
@@ -138,7 +138,7 @@ function TemplateEditor({ t, onCancel, onSave }: { t: Template; onCancel: () => 
               <div className="flex flex-wrap gap-2 items-center">
                 <label className="flex items-center gap-1 text-xs text-muted-foreground">Due after<input className={small + " w-16"} type="number" min="0" value={x.dueInDays ?? ""} onChange={(e) => setTask(i, { dueInDays: e.target.value === "" ? null : Number(e.target.value) })} />days</label>
                 <select aria-label="Priority" className={small} value={x.priority} onChange={(e) => setTask(i, { priority: e.target.value as Priority })}>{Object.entries(PRIORITY).map(([k, p]) => <option key={k} value={k}>{p.label}</option>)}</select>
-                <select aria-label="Repeat" className={small} value={x.repeat} onChange={(e) => setTask(i, { repeat: e.target.value as TTask["repeat"] })}><option value="none">Once</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select>
+                <select aria-label="Repeat" className={small} value={x.repeat} onChange={(e) => setTask(i, { repeat: e.target.value as TTask["repeat"] })}><option value="none">Once</option><option value="daily">Daily</option><option value="weekdays">Weekdays</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select>
               </div>
               <textarea className={field + " text-xs"} rows={Math.max(1, x.checklist.length)} placeholder="Checklist (one item per line, optional)" value={x.checklist.join("\n")} onChange={(e) => setTask(i, { checklist: e.target.value.split("\n") })} />
             </li>

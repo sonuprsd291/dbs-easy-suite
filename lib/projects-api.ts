@@ -4,7 +4,7 @@ import db, { type PublicUser } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { parseEnabled, moduleOn } from "@/lib/modules";
 import { userHasApp } from "@/lib/apps";
-import { BILLING_TYPES, PRIORITIES, PROJECT_STATUSES, canSeeProject, getProject, seesAllProjects, type Project, type ProjectInput, type TaskInput } from "@/lib/projects-db";
+import { BILLING_TYPES, PRIORITIES, PROJECT_STATUSES, REPEATS, canSeeProject, canSeeTask, getProject, getTask, seesAllProjects, type Project, type ProjectInput, type TaskInput, type TaskRow } from "@/lib/projects-db";
 
 export const projectsOn = () => moduleOn(parseEnabled(db.settings.get("modules.enabled")), "projects");
 
@@ -20,6 +20,15 @@ export function visibleProject(user: PublicUser, id: string): Project | null {
   const p = getProject(id);
   return p && canSeeProject(user, p) ? p : null;
 }
+/** A task this person may see, with its project (null for a task on its own). */
+export function visibleTask(user: PublicUser, id: string): { task: TaskRow; project: Project | null } | null {
+  const task = getTask(id);
+  if (!task || !canSeeTask(user, task)) return null;
+  return { task, project: task.projectId ? getProject(task.projectId) : null };
+}
+/** May change or delete a task: its creator or assignee, the project lead, or a manager. */
+export const canEditTask = (user: PublicUser, t: TaskRow, p: Project | null) =>
+  seesAllProjects(user) || t.createdBy === user.id || t.assigneeId === user.id || (!!p && canManageProject(user, p));
 /** Change settings, billing or delete: admins, Project managers and the project's owner. */
 export const canManageProject = (user: PublicUser, p: Project) => seesAllProjects(user) || p.ownerId === user.id || p.createdBy === user.id;
 /** May make invoices in Invoicing: admins, and Invoicing accountants. */
@@ -60,7 +69,7 @@ export function cleanTask(b: Record<string, unknown>, partial = false): { error:
   if (b.priority !== undefined) { if (!PRIORITIES.includes(b.priority as never)) return { error: "Unknown priority" }; v.priority = b.priority as TaskInput["priority"]; }
   if (b.assigneeId !== undefined) { if (b.assigneeId && !activeUser(b.assigneeId)) return { error: "That teammate isn't available" }; v.assigneeId = b.assigneeId ? String(b.assigneeId) : null; }
   if (b.dueDate !== undefined) { const x = date(b.dueDate); if (x === undefined) return { error: "Due date must be a date" }; v.dueDate = x; }
-  if (b.repeat !== undefined) { if (!["none", "weekly", "monthly"].includes(String(b.repeat))) return { error: "Repeat must be none, weekly or monthly" }; v.repeat = b.repeat as TaskInput["repeat"]; }
+  if (b.repeat !== undefined) { if (!REPEATS.includes(b.repeat as never)) return { error: "Repeat must be none, daily, weekdays, weekly or monthly" }; v.repeat = b.repeat as TaskInput["repeat"]; }
   if (b.checklist !== undefined) {
     if (!Array.isArray(b.checklist)) return { error: "Checklist must be a list" };
     v.checklist = b.checklist.slice(0, 50).map((c) => ({ text: str((c as { text?: unknown })?.text, 300) ?? "", done: !!(c as { done?: unknown })?.done })).filter((c) => c.text);

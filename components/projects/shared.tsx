@@ -21,12 +21,17 @@ export type Project = {
 };
 export type ProjectSummary = Project & { taskCount: number; doneCount: number; overdueCount: number; minutes: number; ownerName: string | null };
 export type Task = {
-  id: string; projectId: string; projectName: string; title: string; description: string | null; stage: string; priority: Priority;
-  assigneeId: string | null; assigneeName: string | null; dueDate: string | null; repeat: "none" | "weekly" | "monthly";
+  /** projectId null = a task on its own */
+  id: string; projectId: string | null; projectName: string | null; title: string; description: string | null; stage: string; priority: Priority;
+  assigneeId: string | null; assigneeName: string | null; dueDate: string | null; repeat: Repeat;
   checklist: { text: string; done: boolean }[]; position: number; completedAt: string | null; commentCount: number; minutes: number; createdBy: string | null;
   createdByName: string | null; createdAt: string; remindAt: string | null;
 };
-export type Activity = { id: string; projectId: string; taskId: string | null; userName: string | null; kind: string; text: string; taskTitle: string | null; projectName: string; createdAt: string };
+export type Activity = { id: string; projectId: string | null; taskId: string | null; userName: string | null; kind: string; text: string; taskTitle: string | null; projectName: string | null; createdAt: string };
+export type Repeat = "none" | "daily" | "weekdays" | "weekly" | "monthly";
+export const REPEAT_LABEL: Record<Repeat, string> = { none: "Doesn't repeat", daily: "Every day", weekdays: "Every weekday (Mon–Fri)", weekly: "Every week", monthly: "Every month" };
+/** Where a task opens: its project's board, or the Tasks page for a task on its own. */
+export const taskHref = (t: { id: string; projectId: string | null }) => (t.projectId ? `/projects/p/${t.projectId}?task=${t.id}` : `/projects/tasks?task=${t.id}`);
 export type Meta = { stages: Stage[]; team: Member[]; templates: { id: string; name: string; billingType: BillingType; taskCount: number }[]; me: { id: string; manager: boolean; admin: boolean }; invoicing: boolean };
 
 export const STATUS: Record<ProjectStatus, { label: string; cls: string }> = {
@@ -158,8 +163,8 @@ export function ActivityList({ items, showTask, showProject, empty = "Nothing ye
           <Initials name={a.userName ?? "?"} size={24} />
           <div className="min-w-0 flex-1">
             <p className="break-words"><span className="font-medium">{a.userName ?? "Someone"}</span> {a.text}
-              {showTask && a.taskId && a.taskTitle && <> on <Link className="text-indigo-600 hover:underline" href={`/projects/p/${a.projectId}?task=${a.taskId}`}>{a.taskTitle}</Link></>}</p>
-            <p className="text-xs text-muted-foreground">{showProject ? <><Link className="hover:underline" href={`/projects/p/${a.projectId}`}>{a.projectName}</Link> · </> : null}{ago(a.createdAt)}</p>
+              {showTask && a.taskId && a.taskTitle && <> on <Link className="text-indigo-600 hover:underline" href={taskHref({ id: a.taskId, projectId: a.projectId })}>{a.taskTitle}</Link></>}</p>
+            <p className="text-xs text-muted-foreground">{showProject && a.projectId ? <><Link className="hover:underline" href={`/projects/p/${a.projectId}`}>{a.projectName}</Link> · </> : null}{ago(a.createdAt)}</p>
           </div>
         </li>
       ))}

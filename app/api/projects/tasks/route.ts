@@ -1,17 +1,34 @@
 import { NextRequest, NextResponse, connection } from "next/server";
-import { getProject, canSeeProject, getStages, listTasks } from "@/lib/projects-db";
-import { requireProjectsUser } from "@/lib/projects-api";
+import { taskCreated } from "@/lib/projects-events";
+import { canSeeTask, createTask, getProject, canSeeProject, getStages, listTasks, type TaskInput } from "@/lib/projects-db";
+import { bad, cleanTask, requireProjectsUser } from "@/lib/projects-api";
 
-/** ?mine=1 — open tasks assigned to me; otherwise open tasks across every project I can see. */
+/** ?mine=1 — open tasks assigned to me; otherwise open tasks I can see (in projects, and on their own). */
 export async function GET(req: NextRequest) {
   await connection();
   const auth = requireProjectsUser(req);
   if ("error" in auth) return auth.error;
   const mine = req.nextUrl.searchParams.get("mine") === "1";
-  const cache = new Map<string, boolean>();
-  const tasks = listTasks({ open: true, assigneeId: mine ? auth.user.id : undefined }).filter((t) => {
-    if (!cache.has(t.projectId)) { const p = getProject(t.projectId); cache.set(t.projectId, !!p && canSeeProject(auth.user, p)); }
-    return cache.get(t.projectId);
-  });
+  const tasks = listTasks({ open: true, assigneeId: mine ? auth.user.id : undefined }).filter((t) => canSeeTask(auth.user, t));
   return NextResponse.json({ tasks, stages: getStages() });
+}
+
+/** A new task, in a project or on its own: { title, projectId?, assigneeId?, dueDate?, repeat?, priority?, … } */
+export async function POST(req: NextRequest) {
+  const auth = requireProjectsUser(req);
+  if ("error" in auth) return auth.error;
+  const body = await req.json().catch(() => ({}));
+  const v = cleanTask(body);
+  if ("error" in v) return bad(v.error);
+  let projectId: string | null = null;
+  if (body.projectId) {
+    const p = getProject(String(body.projectId));
+    if (!p || !canSeeProject(auth.user, p)) return bad("That project isn't available");
+    projectId = p.id;
+  }
+  // On its own and nobody named: it's the creator's own task
+  const value = { ...(v.value as TaskInput), projectId, assigneeId: v.value.assigneeId === undefined && !projectId ? auth.user.id : v.value.assigneeId };
+  const t = createTask(value, auth.user.id);
+  taskCreated(auth.user, t);
+  return NextResponse.json(t, { status: 201 });
 }

@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import {
   ActivityList, api, billingLine, btnGhost, btnPrimary, dueLabel, field, fmtDate, hours, Initials, isOverdue, Linkify, Portal, PRIORITY, Progress,
-  StatusPill, Toast, todayISO, useConfirm, useMeta, type Activity, type Meta, type Priority, type Project, type Stage, type Task,
+  REPEAT_LABEL, StatusPill, Toast, todayISO, useConfirm, useMeta, type Activity, type Meta, type Priority, type Project, type Stage, type Task,
 } from "./shared";
 import { ProjectForm } from "./projects-list";
 
@@ -61,9 +61,12 @@ export function ProjectPage({ id }: { id: string }) {
     setData((d) => d && { ...d, tasks: d.tasks.map((t) => (t.id === taskId ? { ...t, ...v } : t)) });
     const r = await api<{ task: Task; next: Task | null }>(`/api/projects/tasks/${taskId}`, { method: "PATCH", body: JSON.stringify(v) });
     if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Couldn't save the task" }); load(); return; }
-    setData((d) => d && { ...d, tasks: [...d.tasks.map((t) => (t.id === taskId ? r.data.task : t)), ...(r.data.next ? [r.data.next] : [])] });
-    if (r.data.next) setMsg({ ok: true, text: `Repeats: next one added for ${fmtDate(r.data.next.dueDate)}` });
-  }, [load]);
+    // Moved to another project (or out of projects): it leaves this board
+    const moved = r.data.task.projectId !== id;
+    setData((d) => d && { ...d, tasks: [...d.tasks.map((t) => (t.id === taskId ? r.data.task : t)), ...(r.data.next ? [r.data.next] : [])].filter((t) => t.projectId === id) });
+    if (moved) { setMsg({ ok: true, text: r.data.task.projectName ? `Moved to ${r.data.task.projectName}` : "Moved to Tasks (no project)" }); router.replace(pathname, { scroll: false }); }
+    else if (r.data.next) setMsg({ ok: true, text: `Repeats: next one added for ${fmtDate(r.data.next.dueDate)}` });
+  }, [load, id, router, pathname]);
 
   const addTask = useCallback(async (v: Partial<Task>) => {
     const r = await api<Task>(`/api/projects/${id}/tasks`, { method: "POST", body: JSON.stringify(v) });
@@ -468,7 +471,7 @@ function TimeTab({ data, meta, reload, setMsg }: { data: Data; meta: Meta; reloa
 
 type Comment = { id: string; userId: string | null; userName: string | null; body: string; createdAt: string };
 
-function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, onDeleted, onTimeLogged, setMsg, confirm, onComments }: {
+export function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, onDeleted, onTimeLogged, setMsg, confirm, onComments }: {
   task: Task; stages: Stage[]; meta: Meta; canManage: boolean; onClose: () => void; onPatch: (id: string, v: Partial<Task>) => Promise<void>;
   onDeleted: () => void; onTimeLogged: () => void; setMsg: (m: Msg) => void; confirm: ReturnType<typeof useConfirm>["confirm"]; onComments: (n: number) => void;
 }) {
@@ -480,6 +483,8 @@ function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, onDeleted
   const [logging, setLogging] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const t = task;
+  const [projects, setProjects] = useState<{ id: string; name: string }[] | null>(null);
+  useEffect(() => { api<{ projects: { id: string; name: string }[] }>("/api/projects?status=open").then((r) => setProjects(r.ok ? r.data.projects.map((x) => ({ id: x.id, name: x.name })) : [])); }, []);
 
   const [history, setHistory] = useState<Activity[] | null>(null);
   const [showHistory, setShowHistory] = useState(false);
@@ -530,7 +535,7 @@ function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, onDeleted
         <div className="absolute inset-0 bg-black/30" onClick={onClose} />
         <div ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Task" className="relative w-full sm:max-w-lg h-full bg-background shadow-2xl flex flex-col outline-none">
           <div className="flex items-center gap-2 px-4 py-3 border-b">
-            <span className="text-xs text-muted-foreground mr-auto truncate">{t.projectName}</span>
+            <span className="text-xs text-muted-foreground mr-auto truncate">{t.projectName ?? "Task (no project)"}</span>
             {canDelete && <button aria-label="Delete task" className="p-2 rounded-lg hover:bg-muted text-red-600" onClick={del}><Trash2 className="w-4 h-4" /></button>}
             <button aria-label="Close" className="p-2 rounded-lg hover:bg-muted" onClick={onClose}><X className="w-4 h-4" /></button>
           </div>
@@ -553,13 +558,21 @@ function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, onDeleted
               </label>
               <label className="col-span-2"><span className={label}>Repeat</span>
                 <select className={field} value={t.repeat} onChange={(e) => set({ repeat: e.target.value as Task["repeat"] })}>
-                  <option value="none">Doesn&apos;t repeat</option><option value="weekly">Every week: a new copy appears when this one is done</option><option value="monthly">Every month: a new copy appears when this one is done</option>
+                  {Object.entries(REPEAT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+                {t.repeat !== "none" && <span className="block text-xs text-muted-foreground mt-1">When it&apos;s marked done, the next one is added with its new due date.</span>}
+              </label>
+              <label className="col-span-2"><span className={label}>Project</span>
+                <select className={field} value={t.projectId ?? ""} onChange={(e) => set({ projectId: e.target.value || null, projectName: projects?.find((x) => x.id === e.target.value)?.name ?? null })}>
+                  <option value="">No project (a task on its own)</option>
+                  {t.projectId && !projects?.some((x) => x.id === t.projectId) && <option value={t.projectId}>{t.projectName}</option>}
+                  {(projects ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                 </select>
               </label>
               <Reminder value={t.remindAt} onChange={(v) => set({ remindAt: v })} />
             </div>
             <p className="text-xs text-muted-foreground -mt-2">
-              {t.assigneeId ? `${t.assigneeName ?? "The assignee"} gets` : "The project lead gets"} reminders the day before, on the due date and if it&apos;s overdue.
+              {t.assigneeId ? `${t.assigneeName ?? "The assignee"} gets` : t.projectId ? "The project lead gets" : "Whoever added it gets"} reminders the day before, on the due date and if it&apos;s overdue.
             </p>
 
             <label className="block"><span className={label}>Description</span>
@@ -583,11 +596,11 @@ function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, onDeleted
               </form>
             </div>
 
-            <div className="space-y-2">
+            {t.projectId && <div className="space-y-2">
               <div className="flex items-center"><span className={label + " !mb-0 mr-auto"}>Time{t.minutes ? ` · ${hours(t.minutes)} logged` : ""}</span>
                 <button className="text-xs text-indigo-600 hover:underline" onClick={() => setLogging((l) => !l)}>{logging ? "Cancel" : "Log time"}</button></div>
               {logging && <LogTime compact projectId={t.projectId} taskId={t.id} setMsg={setMsg} onDone={() => { setLogging(false); onTimeLogged(); }} />}
-            </div>
+            </div>}
 
             <div className="space-y-2">
               <span className={label}>Comments</span>
