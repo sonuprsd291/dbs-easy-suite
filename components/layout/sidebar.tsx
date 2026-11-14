@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -27,7 +27,9 @@ const NAV: { icon: typeof Zap; label: string; href: string; admin: boolean; more
   { icon: LayoutDashboard, label: "Billing", href: "/invoicing", admin: false, module: "invoice", app: "invoice" },
   { icon: FileText, label: "Invoices", href: "/invoicing/invoices", admin: false, module: "invoice", app: "invoice" },
   { icon: Zap, label: "Automations", href: "/crm/automations", admin: true, module: "crm", app: "crm" },
-  { icon: Settings, label: "Settings", href: "/settings", admin: true },
+  { icon: SlidersHorizontal, label: "CRM settings", href: "/crm/settings", admin: true, module: "crm", app: "crm" },
+  { icon: SlidersHorizontal, label: "Billing settings", href: "/invoicing/settings", admin: true, module: "invoice", app: "invoice" },
+  { icon: Settings, label: "Core settings", href: "/settings", admin: true },
 ];
 
 /** Nav items for the app being used; shared items (contacts, team, settings) show everywhere. */

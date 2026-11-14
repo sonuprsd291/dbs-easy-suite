@@ -153,7 +153,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
 
         {!seller?.name && (
           <div role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-            Your business name and GSTIN aren&apos;t set yet, so documents will print without them. <Link href="/settings#invoice" className="font-medium text-indigo-600 hover:underline">Add them in Settings → Invoicing</Link>.
+            Your business name and GSTIN aren&apos;t set yet, so documents will print without them. <Link href="/invoicing/settings" className="font-medium text-indigo-600 hover:underline">Add them in Invoicing settings</Link>.
           </div>
         )}
 
@@ -190,7 +190,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
             </div>
             {seller?.registered !== false && (
               <p className="text-xs text-muted-foreground">
-                {mode === "inter" ? `Supply to ${stateName(placeOfSupply)}: IGST applies.` : seller?.state ? `Within ${stateName(seller.state)}: CGST + SGST apply.` : "Set your state in Settings → Invoicing to switch between CGST/SGST and IGST."}
+                {mode === "inter" ? `Supply to ${stateName(placeOfSupply)}: IGST applies.` : seller?.state ? `Within ${stateName(seller.state)}: CGST + SGST apply.` : "Set your state in Invoicing settings to switch between CGST/SGST and IGST."}
               </p>
             )}
           </section>

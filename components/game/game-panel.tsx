@@ -56,7 +56,7 @@ export function GamePanel({ isAdmin }: { isAdmin: boolean }) {
             <span className="w-20 h-1.5 rounded-full bg-muted overflow-hidden"><span className={`block h-full ${g.goal.pct >= 1 ? "bg-emerald-500" : "bg-indigo-500"}`} style={{ width: `${Math.min(100, g.goal.pct * 100)}%` }} /></span>
             <span className="text-muted-foreground text-xs">{Math.round(g.goal.pct * 100)}% of {g.goal.valueTarget ? inr(g.goal.valueTarget) : `${g.goal.dealsTarget} deals`}</span>
           </span>
-        ) : isAdmin ? <Link href="/settings#goals" className="text-xs text-muted-foreground underline">Set a monthly goal</Link> : null}
+        ) : isAdmin ? <Link href="/crm/settings#goals" className="text-xs text-muted-foreground underline">Set a monthly goal</Link> : null}
         <span className="text-muted-foreground text-xs"><b className="text-foreground tabular-nums">{g.week.points}</b> pts this week{rank > 0 ? ` · #${rank}` : ""}</span>
         <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="ml-auto text-xs text-muted-foreground hover:text-foreground">{open ? "Hide" : "Details"}</button>
       </div>

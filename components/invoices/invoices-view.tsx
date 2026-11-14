@@ -76,7 +76,7 @@ export function InvoicesView() {
           <div className="rounded-xl border border-dashed p-10 text-center space-y-2">
             <FileText className="w-8 h-8 mx-auto text-muted-foreground" />
             <p className="font-medium">No {type === "invoice" ? "invoices" : "quotes"} yet</p>
-            <p className="text-sm text-muted-foreground">Add your business details in Settings → Invoicing first, then create one.</p>
+            <p className="text-sm text-muted-foreground">Add your business details in Invoicing settings first, then create one.</p>
           </div>
         ) : (
           <div className="rounded-xl border bg-card overflow-x-auto">
