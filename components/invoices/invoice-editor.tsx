@@ -186,7 +186,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
   const showBalance = !!doc && doc.type === "invoice" && doc.paid > 0 && doc.status !== "cancelled";
 
   return (
-    <div className="page flex-1 overflow-y-auto">
+    <div className="page flex-1 overflow-y-auto [&_input:disabled::placeholder]:text-transparent [&_textarea:disabled::placeholder]:text-transparent">
       {dialog}
       <div className="max-w-6xl mx-auto w-full p-4 md:p-8 space-y-5 pb-28 lg:pb-8">
         <Link href="/invoicing/invoices" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> All invoices</Link>
@@ -205,7 +205,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
           </div>
         )}
         {locked && doc && !viewer && doc.status !== "cancelled" && (
-          <p className="text-sm text-muted-foreground">This {label.toLowerCase()} has been issued, so its customer and items are locked.{doc.type === "invoice" && doc.payments.length === 0 && doc.status === "sent" ? " Use “Edit again” to change it, or cancel it and make a new one." : " To bill differently, cancel it and duplicate."}</p>
+          <p className="text-sm text-muted-foreground">This {label.toLowerCase()} has been issued, so its customer and items are locked.{doc.type === "invoice" && doc.payments.length === 0 && doc.status === "sent" ? " Use “Edit again” to change it, or cancel it and make a new one." : doc.status === "paid" ? " It's fully paid; use Duplicate to bill again." : doc.type === "quote" ? " Use Duplicate to make a revised quote." : " To bill differently, cancel it and duplicate."}</p>
         )}
 
         <div className="grid lg:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">
@@ -331,8 +331,8 @@ export function InvoiceEditor({ id }: { id?: string }) {
       {!viewer && (
         <Portal><div className="lg:hidden fixed inset-x-0 z-30 border-t bg-background/95 backdrop-blur px-4 py-2.5 flex items-center gap-2" style={{ bottom: "var(--mobile-nav-h, 0px)" }}>
           <div className="mr-auto min-w-0">
-            <p className="text-xs text-muted-foreground leading-none">{showBalance ? "Balance due" : doc?.status === "cancelled" ? "Cancelled" : "Total"}</p>
-            <p className="font-semibold tabular-nums">{formatINR(showBalance ? due : totals.total)}</p>
+            <p className="text-xs text-muted-foreground leading-none">{doc?.status === "paid" ? "Paid in full" : showBalance ? "Balance due" : doc?.status === "cancelled" ? "Cancelled" : "Total"}</p>
+            <p className={`font-semibold tabular-nums ${doc?.status === "paid" ? "text-green-600" : ""}`}>{formatINR(showBalance && doc?.status !== "paid" ? due : totals.total)}</p>
           </div>
           <MobileActions doc={doc} isNew={!id} label={label} busy={busy} dirty={dirty} due={due} canConvert={canConvert}
             onSave={save} onSend={openSend} post={post} onConvert={convert} onDelete={remove} onCancel={cancelDoc}

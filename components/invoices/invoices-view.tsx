@@ -98,7 +98,7 @@ export function InvoicesView() {
                   <div className="flex items-center gap-2"><span className="font-medium truncate mr-auto">{r.customerName}</span><StatusBadge status={r.displayStatus} /></div>
                   <div className="flex items-center gap-2 text-sm text-muted-foreground mt-1">
                     <span className="mr-auto">{r.number} · {fmtDate(r.issueDate)}</span>
-                    <span className="font-medium text-foreground tabular-nums">{formatINR(type === "invoice" && !["draft", "cancelled"].includes(r.status) && r.paid > 0 ? r.total - r.paid : r.total)}</span>
+                    <span className="font-medium text-foreground tabular-nums">{r.status === "partial" ? <>{formatINR(r.total - r.paid)} <span className="text-xs font-normal text-muted-foreground">due</span></> : formatINR(r.total)}</span>
                   </div>
                 </Link>
               </li>
