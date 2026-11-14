@@ -27,7 +27,7 @@ h1, h2, h3, h4, h5, h6 {
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: "Nunito Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, monospace;
   --font-heading: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
@@ -85,15 +85,15 @@ h1, h2, h3, h4, h5, h6 {
   --accent: #eef3fd;
   --accent-foreground: #1d4ed8;
   --destructive: #e5484d;
-  --border: #e6e9ef;
-  --input: #e2e6ee;
+  --border: #e8ebf2;
+  --input: #dfe4ee;
   --ring: #3b82f6;
   --chart-1: #2563eb;
   --chart-2: #f97316;
   --chart-3: #10b981;
   --chart-4: #a855f7;
   --chart-5: #64748b;
-  --radius: 0.7rem;
+  --radius: 0.75rem;
   --sidebar: #0b1b3a;
   --sidebar-foreground: #e7ecf7;
   --sidebar-primary: #3b82f6;
@@ -102,8 +102,9 @@ h1, h2, h3, h4, h5, h6 {
   --sidebar-accent-foreground: #ffffff;
   --sidebar-border: rgb(255 255 255 / 0.08);
   --sidebar-ring: #3b82f6;
-  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 3px rgb(15 23 42 / 0.05);
-  --shadow-lift: 0 10px 24px -8px rgb(15 23 42 / 0.14), 0 2px 6px rgb(15 23 42 / 0.06);
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 4px 16px -8px rgb(16 24 40 / 0.08);
+  --shadow-lift: 0 16px 32px -12px rgb(30 64 175 / 0.18), 0 4px 10px -4px rgb(16 24 40 / 0.08);
+  --page-glow: radial-gradient(900px 380px at 85% -160px, rgb(59 130 246 / 0.10), transparent 70%), radial-gradient(700px 300px at 0% -120px, rgb(99 102 241 / 0.06), transparent 70%);
 }
 
 .dark {
@@ -138,8 +139,9 @@ h1, h2, h3, h4, h5, h6 {
   --sidebar-accent-foreground: #ffffff;
   --sidebar-border: rgb(255 255 255 / 0.07);
   --sidebar-ring: #3b82f6;
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
-  --shadow-lift: 0 12px 28px -10px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.3);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3), inset 0 1px 0 rgb(255 255 255 / 0.03);
+  --shadow-lift: 0 16px 32px -12px rgb(0 0 0 / 0.7), 0 2px 6px rgb(0 0 0 / 0.3);
+  --page-glow: radial-gradient(900px 380px at 85% -160px, rgb(59 130 246 / 0.16), transparent 70%), radial-gradient(700px 300px at 0% -120px, rgb(99 102 241 / 0.10), transparent 70%);
 }
 
 @layer base {
@@ -228,6 +230,8 @@ body { -webkit-tap-highlight-color: transparent; }
   --foreground: var(--sidebar-foreground);
   --muted-foreground: #9aa8c7;
   --accent: var(--sidebar-accent);
+  --muted: rgb(255 255 255 / 0.06);
+  --card: rgb(255 255 255 / 0.10);
   --border: var(--sidebar-border);
   --popover: #102449;
   --popover-foreground: var(--sidebar-foreground);
@@ -287,3 +291,48 @@ input[type=checkbox], input[type=radio] { accent-color: #2563eb; }
 /* Headings: tighter, more modern */
 h1 { letter-spacing: -0.02em; }
 h2, h3 { letter-spacing: -0.01em; }
+
+/* ── v2: more refined surfaces ──────────────────────────────────────────────── */
+body { font-feature-settings: "cv11", "ss01", "ss03"; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+h1, h2, h3 { font-family: var(--font-heading); }
+h1 { font-weight: 800; letter-spacing: -0.025em; }
+
+/* Pages sit on a faint blue glow */
+.page { background-image: var(--page-glow); background-repeat: no-repeat; }
+
+/* Cards: hairline border, layered soft shadow, a touch more padding feel */
+.bg-card { border-color: color-mix(in oklab, var(--border) 85%, transparent); }
+
+/* Primary buttons: gentle gradient */
+.bg-indigo-600 { background-image: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%); }
+.bg-indigo-600:hover { background-image: linear-gradient(180deg, #2f74ec 0%, #1d4ed8 100%); }
+/* Secondary (outlined) buttons and inputs read as white chips on the grey page */
+.page button.border:not(.bg-indigo-600):not([role=tab]):not([role=radio]), .page a.border:not(.bg-card):not(.bg-indigo-600) { background-color: var(--card); box-shadow: 0 1px 2px rgb(16 24 40 / 0.05); }
+.page input:not([type=checkbox]):not([type=radio]), .page select, .page textarea { background-color: var(--card); }
+
+/* Segmented tabs: white pill on a soft track instead of a black block */
+[role=tablist].border { background: var(--muted); border-color: transparent; }
+[role=tablist] [aria-selected=true].bg-foreground { background: var(--card); color: var(--foreground); box-shadow: 0 1px 3px rgb(16 24 40 / 0.12); }
+.dark [role=tablist] [aria-selected=true].bg-foreground { background: #22304a; }
+
+/* Sidebar: active item gets a bright edge */
+.sidebar-navy nav a[aria-current=page]::before {
+  content: ""; position: absolute; left: -12px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, #60a5fa, #3b82f6); box-shadow: 0 0 12px rgb(96 165 250 / 0.7);
+}
+.sidebar-navy [role=radiogroup] button[aria-checked=true] { background: rgb(255 255 255 / 0.14); color: #fff; }
+.sidebar-navy [role=radiogroup] button[aria-checked=false] { color: #b4c0da; }
+
+/* Summary tiles: coloured icon chip */
+.tile-icon { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 0.75rem; flex-shrink: 0; }
+.tone-blue { background: #e8f0ff; color: #2563eb; } .dark .tone-blue { background: rgb(59 130 246 / 0.16); color: #93c5fd; }
+.tone-violet { background: #f1ebff; color: #7c3aed; } .dark .tone-violet { background: rgb(139 92 246 / 0.16); color: #c4b5fd; }
+.tone-red { background: #ffecec; color: #e5484d; } .dark .tone-red { background: rgb(229 72 77 / 0.16); color: #fca5a5; }
+.tone-amber { background: #fff4e0; color: #d97706; } .dark .tone-amber { background: rgb(245 158 11 / 0.16); color: #fcd34d; }
+.tone-green { background: #e6f8ef; color: #059669; } .dark .tone-green { background: rgb(16 185 129 / 0.16); color: #6ee7b7; }
+.tone-slate { background: #eef1f6; color: #475569; } .dark .tone-slate { background: rgb(148 163 184 / 0.14); color: #cbd5e1; }
+
+/* Empty states */
+.empty-icon { display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: 1rem; margin: 0 auto 0.75rem; background: linear-gradient(180deg, #eef4ff, #e3ecff); color: #2563eb; box-shadow: inset 0 0 0 1px rgb(37 99 235 / 0.10); }
+.dark .empty-icon { background: rgb(59 130 246 / 0.14); color: #93c5fd; }
+.sidebar-navy .text-red-600 { color: #fca5a5; }

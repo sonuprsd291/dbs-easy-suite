@@ -102,12 +102,15 @@ export function Sparkline({ values }: { values: number[] }) {
   );
 }
 
-export function StatTile({ label, value, sub, spark }: { label: string; value: string; sub: ReactNode; spark?: number[] }) {
+export function StatTile({ label, value, sub, spark, icon: Icon, tone = "blue" }: { label: string; value: string; sub: ReactNode; spark?: number[]; icon?: React.ElementType; tone?: string }) {
   return (
-    <div className="rounded-xl border bg-card p-4 min-w-0">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="flex flex-wrap items-end justify-between gap-x-2 gap-y-1 mt-1">
-        <div className="text-2xl font-semibold leading-tight whitespace-nowrap"><AnimatedValue value={value} /></div>
+    <div className="rounded-2xl border bg-card p-4 min-w-0">
+      <div className="flex items-center gap-2.5">
+        {Icon && <span className={`tile-icon tone-${tone}`}><Icon className="w-[18px] h-[18px]" /></span>}
+        <div className="text-[13px] font-medium text-muted-foreground leading-tight">{label}</div>
+      </div>
+      <div className="flex flex-wrap items-end justify-between gap-x-2 gap-y-1 mt-3">
+        <div className="text-2xl font-bold tracking-tight leading-tight whitespace-nowrap"><AnimatedValue value={value} /></div>
         {spark && <Sparkline values={spark} />}
       </div>
       <div className="mt-1.5 min-h-4">{sub}</div>

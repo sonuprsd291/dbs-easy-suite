@@ -1,5 +1,6 @@
 "use client";
 
+import { IndianRupee, Layers, Percent, Scale, Trophy, UserPlus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Dropdown } from "@/components/ui/dropdown";
@@ -81,12 +82,12 @@ export function Dashboard() {
               {k.totalLeads === 0 && <Empty>No leads yet. Add one, or connect your website form, Meta or WhatsApp, and the charts fill in.</Empty>}
 
               <div className="grid gap-3 grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-                <StatTile label="New leads" value={fmtInt(k.cur.leads)} spark={data.series.map((s) => s.leads)} sub={<Delta cur={k.cur.leads} prev={k.prev?.leads} label={vs} />} />
-                <StatTile label="Deals won" value={fmtInt(k.cur.won)} sub={<Delta cur={k.cur.won} prev={k.prev?.won} label={vs} />} />
-                <StatTile label="Revenue won" value={fmtMoney(k.cur.wonValue)} spark={data.series.map((s) => s.wonValue)} sub={<Delta cur={k.cur.wonValue} prev={k.prev?.wonValue} label={vs} />} />
-                <StatTile label="Win rate" value={k.cur.winRate === null ? "—" : `${k.cur.winRate.toFixed(0)}%`} sub={k.cur.winRate === null ? <span className="text-xs text-muted-foreground">No closed deals yet</span> : <span className="text-xs text-muted-foreground tnum">{k.cur.won} won · {k.cur.lost} lost</span>} />
-                <StatTile label="Avg deal size" value={k.cur.avgDeal === null ? "—" : fmtMoney(k.cur.avgDeal)} sub={<Delta cur={k.cur.avgDeal} prev={k.prev?.avgDeal} label={vs} />} />
-                <StatTile label="Open pipeline" value={fmtMoney(k.pipelineValue)} sub={<span className="text-xs text-muted-foreground tnum">{fmtInt(k.openLeads)} open leads now</span>} />
+                <StatTile icon={UserPlus} tone="blue" label="New leads" value={fmtInt(k.cur.leads)} spark={data.series.map((s) => s.leads)} sub={<Delta cur={k.cur.leads} prev={k.prev?.leads} label={vs} />} />
+                <StatTile icon={Trophy} tone="green" label="Deals won" value={fmtInt(k.cur.won)} sub={<Delta cur={k.cur.won} prev={k.prev?.won} label={vs} />} />
+                <StatTile icon={IndianRupee} tone="violet" label="Revenue won" value={fmtMoney(k.cur.wonValue)} spark={data.series.map((s) => s.wonValue)} sub={<Delta cur={k.cur.wonValue} prev={k.prev?.wonValue} label={vs} />} />
+                <StatTile icon={Percent} tone="amber" label="Win rate" value={k.cur.winRate === null ? "—" : `${k.cur.winRate.toFixed(0)}%`} sub={k.cur.winRate === null ? <span className="text-xs text-muted-foreground">No closed deals yet</span> : <span className="text-xs text-muted-foreground tnum">{k.cur.won} won · {k.cur.lost} lost</span>} />
+                <StatTile icon={Scale} tone="slate" label="Avg deal size" value={k.cur.avgDeal === null ? "—" : fmtMoney(k.cur.avgDeal)} sub={<Delta cur={k.cur.avgDeal} prev={k.prev?.avgDeal} label={vs} />} />
+                <StatTile icon={Layers} tone="blue" label="Open pipeline" value={fmtMoney(k.pipelineValue)} sub={<span className="text-xs text-muted-foreground tnum">{fmtInt(k.openLeads)} open leads now</span>} />
               </div>
 
               <div className="grid gap-4 lg:grid-cols-5">

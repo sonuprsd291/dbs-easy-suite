@@ -1,9 +1,9 @@
 "use client";
 
-import { AnimatedValue } from "@/components/ui/animated-value";
+import { StatCard } from "@/components/ui/stat-card";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { AlertTriangle, FilePlus2, FileText } from "lucide-react";
+import { AlertTriangle, BadgeIndianRupee, FilePlus2, FileText, Hourglass, PencilLine, ReceiptText, ThumbsUp, Wallet } from "lucide-react";
 import { formatINR } from "@/lib/gst";
 import { StatusBadge, fmtDate, api, btnPrimary, btnGhost, useInvoiceRole, type ListItem } from "./shared";
 
@@ -41,10 +41,10 @@ export function InvoiceDashboard() {
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <Tile label="Outstanding" value={money(d.outstanding)} href="/invoicing/invoices?status=unpaid" />
-          <Tile label="Overdue" value={money(d.overdue)} sub={d.overdueCount ? `${d.overdueCount} invoice${d.overdueCount > 1 ? "s" : ""}` : "None"} tone={d.overdue ? "text-red-600 dark:text-red-400" : ""} href="/invoicing/invoices?status=overdue" />
-          <Tile label="Billed this month" value={money(d.billedMonth)} sub={d.taxMonth ? `GST ${money(d.taxMonth)}` : undefined} />
-          <Tile label="Collected this month" value={money(d.collectedMonth)} />
+          <StatCard icon={Wallet} tone="blue" label="Outstanding" value={money(d.outstanding)} href="/invoicing/invoices?status=unpaid" />
+          <StatCard icon={AlertTriangle} tone={d.overdue ? "red" : "green"} label="Overdue" value={money(d.overdue)} sub={d.overdueCount ? `${d.overdueCount} invoice${d.overdueCount > 1 ? "s" : ""}` : "None"} valueClass={d.overdue ? "text-red-600 dark:text-red-400" : ""} href="/invoicing/invoices?status=overdue" />
+          <StatCard icon={ReceiptText} tone="violet" label="Billed this month" value={money(d.billedMonth)} sub={d.taxMonth ? `GST ${money(d.taxMonth)}` : undefined} />
+          <StatCard icon={BadgeIndianRupee} tone="green" label="Collected this month" value={money(d.collectedMonth)} />
         </div>
 
         <div className="grid lg:grid-cols-2 gap-6">
@@ -80,9 +80,9 @@ export function InvoiceDashboard() {
         </div>
 
         <div className="grid grid-cols-3 gap-2 sm:gap-3">
-          <Tile label="Quotes awaiting reply" value={String(d.quotesOpen)} sub={d.quotesOpen ? money(d.quotesOpenValue) : undefined} href="/invoicing/invoices?type=quote&status=sent" />
-          <Tile label="Quotes accepted" value={String(d.quotesAccepted)} href="/invoicing/invoices?type=quote&status=accepted" />
-          <Tile label="Drafts to finish" value={String(d.drafts)} href="/invoicing/invoices?status=draft" />
+          <StatCard icon={Hourglass} tone="amber" label="Quotes awaiting reply" value={String(d.quotesOpen)} sub={d.quotesOpen ? money(d.quotesOpenValue) : undefined} href="/invoicing/invoices?type=quote&status=sent" />
+          <StatCard icon={ThumbsUp} tone="green" label="Quotes accepted" value={String(d.quotesAccepted)} href="/invoicing/invoices?type=quote&status=accepted" />
+          <StatCard icon={PencilLine} tone="slate" label="Drafts to finish" value={String(d.drafts)} href="/invoicing/invoices?status=draft" />
         </div>
 
         <section className="rounded-xl border bg-card p-4 md:p-5 space-y-2">
@@ -103,15 +103,3 @@ export function InvoiceDashboard() {
   );
 }
 
-function Tile({ label, value, sub, tone, href }: { label: string; value: string; sub?: string; tone?: string; href?: string }) {
-  const body = (
-    <>
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={`text-xl font-semibold tabular-nums mt-1 ${tone ?? ""}`}><AnimatedValue value={value} /></p>
-      {sub && <p className="text-xs text-muted-foreground mt-0.5">{sub}</p>}
-    </>
-  );
-  return href
-    ? <Link href={href} className="block rounded-xl border bg-card p-3 sm:p-4 hover:border-foreground/30 hover:bg-muted/30 transition-colors">{body}</Link>
-    : <div className="rounded-xl border bg-card p-3 sm:p-4">{body}</div>;
-}

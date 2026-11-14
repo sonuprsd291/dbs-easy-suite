@@ -1,9 +1,9 @@
 "use client";
 
-import { AnimatedValue } from "@/components/ui/animated-value";
+import { EmptyState, StatCard } from "@/components/ui/stat-card";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { AlertTriangle, Bell, CalendarClock, Clock, FolderKanban, Plus, Repeat } from "lucide-react";
+import { AlertTriangle, Bell, CalendarClock, CheckCircle2, Clock, FolderKanban, Plus, Repeat } from "lucide-react";
 import { ActivityList, REPEAT_LABEL, remindLabel, taskHref, api, btnGhost, billingLine, btnPrimary, type Activity, dueLabel, hours, Initials, PRIORITY, Progress, StatusPill, type ProjectSummary, type Task } from "./shared";
 
 type Overview = {
@@ -39,10 +39,10 @@ export function ProjectsOverview() {
         {!o ? <div className="skeleton h-64 rounded-xl" /> : (
           <>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <Tile icon={FolderKanban} label="Active projects" value={String(o.activeProjects)} href="/projects/all" />
-              <Tile icon={Repeat} label="Ongoing retainers" value={String(o.retainers)} href="/projects/all?billing=retainer" />
-              <Tile icon={AlertTriangle} label="Overdue tasks" value={String(o.teamOverdue)} tone={o.teamOverdue ? "red" : undefined} href="/projects/tasks?scope=all" />
-              <Tile icon={Clock} label="Your time, last 7 days" value={hours(o.minutesWeek)} />
+              <StatCard icon={FolderKanban} tone="blue" label="Active projects" value={String(o.activeProjects)} href="/projects/all" />
+              <StatCard icon={Repeat} tone="violet" label="Ongoing retainers" value={String(o.retainers)} href="/projects/all?billing=retainer" />
+              <StatCard icon={AlertTriangle} tone={o.teamOverdue ? "red" : "green"} label="Overdue tasks" value={String(o.teamOverdue)} valueClass={o.teamOverdue ? "text-red-600 dark:text-red-400" : ""} href="/projects/tasks?scope=all" />
+              <StatCard icon={Clock} tone="amber" label="Your time, last 7 days" value={hours(o.minutesWeek)} />
             </div>
 
             <div className="grid lg:grid-cols-[1fr_1.4fr] gap-5 items-start">
@@ -53,7 +53,7 @@ export function ProjectsOverview() {
                 <TaskGroup title="Today" tasks={o.myToday} onDone={done} />
                 <TaskGroup title="Coming up" tasks={o.myUpcoming} onDone={done} />
                 {!o.myOverdue.length && !o.myToday.length && !o.myUpcoming.length && (
-                  <p className="text-sm text-muted-foreground py-6 text-center">Nothing with a due date is assigned to you.</p>
+                  <EmptyState icon={CheckCircle2} title="You're all caught up" text="Nothing with a due date is assigned to you." />
                 )}
               </section>
               <section className="rounded-xl border bg-card p-4 md:p-5 space-y-3">
@@ -65,10 +65,9 @@ export function ProjectsOverview() {
               <section className="rounded-xl border bg-card p-4 md:p-5 space-y-3">
                 <div className="flex items-center"><h2 className="font-semibold mr-auto">Open projects</h2><Link href="/projects/all" className="text-sm text-indigo-600 hover:underline">See all</Link></div>
                 {o.projects.length === 0 ? (
-                  <div className="py-8 text-center space-y-3">
-                    <p className="text-sm text-muted-foreground">No projects yet. Start one for a client: a website, a monthly retainer, anything.</p>
+                  <EmptyState icon={FolderKanban} title="No projects yet" text="Start one for a client: a website, a monthly retainer, anything.">
                     <Link href="/projects/all?new=1" className={btnPrimary}><Plus className="w-4 h-4" /> New project</Link>
-                  </div>
+                  </EmptyState>
                 ) : (
                   <ul className="divide-y">
                     {o.projects.map((p) => (
@@ -95,16 +94,6 @@ export function ProjectsOverview() {
       </div>
     </div>
   );
-}
-
-function Tile({ icon: Icon, label, value, href, tone }: { icon: React.ElementType; label: string; value: string; href?: string; tone?: "red" }) {
-  const body = (
-    <>
-      <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Icon className="w-3.5 h-3.5" /> {label}</p>
-      <p className={`text-xl font-semibold tabular-nums mt-1 ${tone === "red" ? "text-red-600" : ""}`}><AnimatedValue value={value} /></p>
-    </>
-  );
-  return href ? <Link href={href} className="rounded-xl border bg-card p-3 sm:p-4 hover:border-indigo-400">{body}</Link> : <div className="rounded-xl border bg-card p-3 sm:p-4">{body}</div>;
 }
 
 export function TaskGroup({ title, tasks, tone, onDone }: { title: string; tasks: Task[]; tone?: "red"; onDone?: (t: Task) => void }) {
