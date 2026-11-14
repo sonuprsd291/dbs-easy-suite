@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AlertTriangle, FilePlus2, FileText } from "lucide-react";
 import { formatINR } from "@/lib/gst";
-import { StatusBadge, fmtDate, api, btnPrimary, btnGhost, type ListItem } from "./shared";
+import { StatusBadge, fmtDate, api, btnPrimary, btnGhost, useInvoiceRole, type ListItem } from "./shared";
 
 type Dash = {
   outstanding: number; overdue: number; overdueCount: number; billedMonth: number; taxMonth: number; collectedMonth: number; drafts: number;
@@ -16,6 +16,7 @@ type Dash = {
 const money = (p: number) => formatINR(p, { decimals: false });
 
 export function InvoiceDashboard() {
+  const role = useInvoiceRole();
   const [d, setD] = useState<Dash | null>(null);
   const [err, setErr] = useState("");
   useEffect(() => { api<Dash>("/api/invoices/dashboard").then((r) => (r.ok ? setD(r.data) : setErr(r.data.error ?? "Could not load"))); }, []);
@@ -34,8 +35,8 @@ export function InvoiceDashboard() {
       <div className="max-w-5xl mx-auto w-full p-4 md:p-8 space-y-6">
         <div className="flex flex-wrap items-center gap-3">
           <div className="mr-auto"><h1 className="text-2xl font-bold">Billing</h1><p className="text-sm text-muted-foreground">Money owed to you, and what to chase today.</p></div>
-          <Link href="/invoicing/invoices/new?type=quote" className={btnGhost}><FileText className="w-4 h-4" /> New quote</Link>
-          <Link href="/invoicing/invoices/new?type=invoice" className={btnPrimary}><FilePlus2 className="w-4 h-4" /> New invoice</Link>
+          {role && role !== "viewer" && <Link href="/invoicing/invoices/new?type=quote" className={role === "sales" ? btnPrimary : btnGhost}><FileText className="w-4 h-4" /> New quote</Link>}
+          {role === "accountant" && <Link href="/invoicing/invoices/new?type=invoice" className={btnPrimary}><FilePlus2 className="w-4 h-4" /> New invoice</Link>}
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">

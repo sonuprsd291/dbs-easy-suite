@@ -1,3 +1,4 @@
+import { seesAllLeads } from "@/lib/access";
 import { NextRequest, NextResponse, connection } from "next/server";
 import { requireUser } from "@/lib/auth";
 import db from "@/lib/db";
@@ -7,7 +8,7 @@ export async function GET(req: NextRequest) {
   await connection();
   const auth = requireUser(req);
   if ("error" in auth) return auth.error;
-  const admin = auth.user.role === "admin";
+  const admin = seesAllLeads(auth.user);
   const [l] = db.query<{ n: number; t: string | null; s: number }>(
     `SELECT COUNT(*) AS n, MAX(updatedAt) AS t, COALESCE(SUM(LENGTH(stageId)), 0) AS s FROM Lead ${admin ? "" : "WHERE assignedTo = ?"}`,
     ...(admin ? [] : [auth.user.id]));

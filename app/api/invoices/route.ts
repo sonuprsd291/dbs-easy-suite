@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireInvoiceUser, canSeeInvoice, parseInvoiceBody } from "@/lib/invoice-api";
+import { requireInvoiceUser, canSeeInvoice, invoiceRole, parseInvoiceBody } from "@/lib/invoice-api";
 import { visibleLead } from "@/lib/access";
 import { audit } from "@/lib/audit";
 import { createInvoice, getInvoiceDefaults, listInvoices, summary, type DocType } from "@/lib/invoice-db";
@@ -15,7 +15,8 @@ export async function GET(req: NextRequest) {
     status: q.get("status") ?? undefined, q: q.get("q")?.slice(0, 100) || undefined,
     leadId: q.get("leadId") ?? undefined, contactId: q.get("contactId") ?? undefined,
   }).filter((r) => canSeeInvoice(auth.user, r));
-  return NextResponse.json({ invoices: rows, summary: summary() });
+  // Totals only for people who may see invoices
+  return NextResponse.json({ invoices: rows, summary: invoiceRole(auth.user) === "sales" ? { outstanding: 0, overdue: 0, billed: 0, collected: 0 } : summary() });
 }
 
 export async function POST(req: NextRequest) {
@@ -25,6 +26,7 @@ export async function POST(req: NextRequest) {
   const parsed = parseInvoiceBody(body);
   if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const input = parsed.input;
+  if (input.type === "invoice" && invoiceRole(auth.user) === "sales") return NextResponse.json({ error: "Sales can make quotes; an accountant issues invoices" }, { status: 403 });
   if (input.leadId && !visibleLead(auth.user, input.leadId)) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
   // Defaults from Settings when the form leaves them blank
   const defaults = getInvoiceDefaults();

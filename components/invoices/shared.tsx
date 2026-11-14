@@ -2,6 +2,7 @@
 
 import type { InvoiceFull, InvoiceRow } from "@/lib/invoice-db";
 import { Sidebar } from "@/components/layout/sidebar";
+import { useCurrentUser } from "@/components/auth/use-current-user";
 
 export type ListItem = InvoiceRow & { displayStatus: string };
 export type Doc = InvoiceFull;
@@ -42,4 +43,11 @@ export async function api<T = unknown>(url: string, init?: RequestInit): Promise
 
 export function Shell({ children }: { children: React.ReactNode }) {
   return <div className="app-shell bg-background"><Sidebar />{children}</div>;
+}
+
+/** What the signed-in person may do in Invoicing (admins = accountant). The server enforces the same rules. */
+export function useInvoiceRole(): "accountant" | "sales" | "viewer" | null {
+  const { user, loading } = useCurrentUser();
+  if (loading || !user) return null;
+  return user.role === "admin" ? "accountant" : user.appRoles?.invoice ?? "sales";
 }

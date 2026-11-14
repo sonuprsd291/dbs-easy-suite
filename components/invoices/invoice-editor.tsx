@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Download, Loader2, Mail, MessageCircle, Link2, Plus, Trash2, Receipt, CheckCircle2, Ban, ArrowRightCircle } from "lucide-react";
 import { GST_RATES, GST_STATES, amountInWords, calcDoc, formatINR, parseRupees, stateFromGstin, stateName, taxMode } from "@/lib/gst";
 import type { Seller } from "@/lib/invoice-db";
-import { StatusBadge, fmtDate, api, btnGhost, btnPrimary, field, type Doc } from "./shared";
+import { StatusBadge, fmtDate, api, btnGhost, btnPrimary, field, useInvoiceRole, type Doc } from "./shared";
 
 type Item = { description: string; hsn: string; qty: string; unit: string; rate: string; discountPct: string; gstRate: string };
 const blankItem = (): Item => ({ description: "", hsn: "", qty: "1", unit: "", rate: "", discountPct: "", gstRate: "18" });
@@ -73,7 +73,11 @@ export function InvoiceEditor({ id }: { id?: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  const locked = !!doc && doc.status !== "draft";
+  const role = useInvoiceRole();
+  const viewer = role === "viewer";
+  // Sales make quotes only
+  useEffect(() => { if (role === "sales" && !id) setType("quote"); }, [role, id]);
+  const locked = viewer || (!!doc && doc.status !== "draft");
   const mode = taxMode(seller?.state ?? "", placeOfSupply, seller?.registered ?? true);
   const totals = useMemo(() => calcDoc(items.map((i) => ({
     description: i.description, hsn: i.hsn, qty: Number(i.qty) || 0, unit: i.unit, rate: parseRupees(i.rate) ?? 0,
@@ -155,7 +159,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
 
         {msg && <p role={msg.ok ? "status" : "alert"} className={`text-sm ${msg.ok ? "text-green-600" : "text-red-500"}`}>{msg.text}</p>}
 
-        {doc && <Actions doc={doc} busy={busy} due={due} act={act} convert={convert} remove={remove} />}
+        {doc && !viewer && <Actions doc={doc} busy={busy} due={due} act={act} convert={convert} remove={remove} canConvert={role === "accountant"} />}
 
         <fieldset disabled={readOnly} className="space-y-5 min-w-0">
           <section className="rounded-xl border bg-card p-4 md:p-5 space-y-4">
@@ -174,7 +178,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
           <section className="rounded-xl border bg-card p-4 md:p-5 space-y-4">
             <h2 className="font-semibold">{label} details</h2>
             <div className="grid sm:grid-cols-4 gap-3">
-              <L label="Type"><select className={field} value={type} onChange={(e) => setType(e.target.value as "invoice" | "quote")} disabled={!!doc}><option value="invoice">Tax invoice</option><option value="quote">Quote</option></select></L>
+              <L label="Type"><select className={field} value={type} onChange={(e) => setType(e.target.value as "invoice" | "quote")} disabled={!!doc}>{role !== "sales" && <option value="invoice">Tax invoice</option>}<option value="quote">Quote</option></select></L>
               <L label="Date"><input type="date" className={field} value={issueDate} onChange={(e) => setIssueDate(e.target.value)} /></L>
               <L label={type === "quote" ? "Valid until" : "Due date"}><input type="date" className={field} value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></L>
               <L label="Place of supply">
@@ -224,7 +228,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
           <section className="space-y-3">
             <L label="Notes (shown to the customer)"><textarea className={field + " resize-y"} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} /></L>
             <L label="Terms & conditions"><textarea className={field + " resize-y"} rows={3} value={terms} onChange={(e) => setTerms(e.target.value)} maxLength={2000} /></L>
-            {locked && <button className={btnGhost} disabled={busy} onClick={save}>Save notes &amp; terms</button>}
+            {locked && !viewer && <button className={btnGhost} disabled={busy} onClick={save}>Save notes &amp; terms</button>}
           </section>
           <section className="rounded-xl border bg-card p-4 space-y-1.5 text-sm h-fit">
             <Row k="Subtotal" v={formatINR(totals.subtotal)} />
@@ -239,7 +243,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
           </section>
         </div>
 
-        {doc && doc.type === "invoice" && doc.status !== "draft" && <Payments doc={doc} act={act} busy={busy} />}
+        {doc && doc.type === "invoice" && doc.status !== "draft" && !viewer && <Payments doc={doc} act={act} busy={busy} />}
 
         {!readOnly && (
           <div className="flex flex-wrap gap-2 sticky bottom-0 bg-background/90 backdrop-blur py-3 border-t">
@@ -287,7 +291,7 @@ function ContactPicker({ onPick }: { onPick: (c: Contact) => void }) {
 
 type Act = (path: string, init: RequestInit, okText?: string) => Promise<(Doc & { link?: string; waLink?: string }) | null>;
 
-function Actions({ doc, busy, due, act, convert, remove }: { doc: Doc; busy: boolean; due: number; act: Act; convert: () => void; remove: () => void }) {
+function Actions({ doc, busy, due, act, convert, remove, canConvert }: { doc: Doc; busy: boolean; due: number; act: Act; convert: () => void; remove: () => void; canConvert: boolean }) {
   const [panel, setPanel] = useState<"" | "send">("");
   const isQuote = doc.type === "quote";
   const post = (path: string, payload: unknown, ok?: string) => act(path, { method: "POST", body: JSON.stringify(payload) }, ok);
@@ -295,7 +299,7 @@ function Actions({ doc, busy, due, act, convert, remove }: { doc: Doc; busy: boo
   return (
     <section className="rounded-xl border bg-card p-3 flex flex-wrap items-center gap-2">
       <button className={btnPrimary} disabled={busy || doc.status === "cancelled"} onClick={() => setPanel(panel === "send" ? "" : "send")}><Mail className="w-4 h-4" /> Send</button>
-      {isQuote && !doc.convertedToId && doc.status !== "rejected" && doc.status !== "draft" && <button className={btnGhost} disabled={busy} onClick={convert}><ArrowRightCircle className="w-4 h-4" /> Convert to invoice</button>}
+      {isQuote && canConvert && !doc.convertedToId && doc.status !== "rejected" && doc.status !== "draft" && <button className={btnGhost} disabled={busy} onClick={convert}><ArrowRightCircle className="w-4 h-4" /> Convert to invoice</button>}
       {isQuote && doc.status === "sent" && <>
         <button className={btnGhost} disabled={busy} onClick={() => post("/status", { status: "accepted" }, "Marked accepted")}><CheckCircle2 className="w-4 h-4" /> Mark accepted</button>
         <button className={btnGhost} disabled={busy} onClick={() => post("/status", { status: "rejected" }, "Marked declined")}><Ban className="w-4 h-4" /> Declined</button>

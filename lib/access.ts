@@ -1,15 +1,21 @@
-import db, { type FullLead } from "@/lib/db";
+import db, { parseAppRoles, type AppRoles, type FullLead } from "@/lib/db";
 
-/** Admins see every lead; team members see only the leads assigned to them. */
-type Who = { id: string; role: string };
+/** Admins and CRM Managers see every lead; CRM Sales see only the leads assigned to them. */
+type Who = { id: string; role: string; appRoles?: AppRoles | string | null };
+
+export function seesAllLeads(user: { role: string; appRoles?: AppRoles | string | null }): boolean {
+  if (user.role === "admin") return true;
+  const r = typeof user.appRoles === "object" && user.appRoles ? user.appRoles : parseAppRoles(user.appRoles as string | null | undefined);
+  return r.crm === "manager";
+}
 
 export function canSeeLead(user: Who, lead: { assignedTo: string | null } | null | undefined): boolean {
-  return !!lead && (user.role === "admin" || lead.assignedTo === user.id);
+  return !!lead && (seesAllLeads(user) || lead.assignedTo === user.id);
 }
 
 /** Chats: admins see every chat (including ones not linked to a lead yet); members only chats on leads assigned to them. */
 export function canSeeConversation(user: Who, conv: { lead: { assignedTo: string | null } | null } | null | undefined): boolean {
-  return !!conv && (user.role === "admin" || canSeeLead(user, conv.lead));
+  return !!conv && (seesAllLeads(user) || canSeeLead(user, conv.lead));
 }
 
 /** The lead if this user may see it, otherwise null (callers answer 404 so ids can't be probed). */
@@ -21,7 +27,7 @@ export function visibleLead(user: Who, id: string | null | undefined): FullLead 
 
 /** A task is visible if it belongs to a lead the user can see, or is a lead-less task they own or created. */
 export function canSeeTask(user: Who, t: { leadId: string | null; assigneeId: string | null; createdBy?: string | null }): boolean {
-  if (user.role === "admin") return true;
+  if (seesAllLeads(user)) return true;
   if (t.leadId) return !!visibleLead(user, t.leadId);
   return t.assigneeId === user.id || t.createdBy === user.id;
 }

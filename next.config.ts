@@ -20,6 +20,7 @@ const nextConfig: NextConfig = {
       ...crm,
       { source: "/leads/:id", destination: "/crm/leads/:id", permanent: false },
       { source: "/billing", destination: "/invoicing", permanent: false },
+      { source: "/users", destination: "/settings/team", permanent: false },
       { source: "/invoices", destination: "/invoicing/invoices", permanent: false },
       { source: "/invoices/:path*", destination: "/invoicing/invoices/:path*", permanent: false },
     ];

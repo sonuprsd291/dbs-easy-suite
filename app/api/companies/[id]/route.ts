@@ -1,3 +1,4 @@
+import { seesAllLeads } from "@/lib/access";
 import { NextRequest, NextResponse } from "next/server";
 import { connection } from "next/server";
 import db from "@/lib/db";
@@ -8,7 +9,7 @@ type Ctx = { params: Promise<{ id: string }> };
 type Who = { id: string; role: string };
 
 const canSeeContact = (u: Who, c: { id: string; createdBy: string | null }) =>
-  u.role === "admin" || c.createdBy === u.id || db.contact.linkedLeads(c.id).some((l) => canSeeLead(u, l));
+  seesAllLeads(u) || c.createdBy === u.id || db.contact.linkedLeads(c.id).some((l) => canSeeLead(u, l));
 
 export async function GET(req: NextRequest, { params }: Ctx) {
   await connection();
@@ -17,7 +18,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   const co = db.company.findById((await params).id);
   if (!co) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const contacts = db.company.contacts(co.id).filter((c) => canSeeContact(auth.user, c));
-  if (auth.user.role !== "admin" && contacts.length === 0) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!seesAllLeads(auth.user) && contacts.length === 0) return NextResponse.json({ error: "Not found" }, { status: 404 });
   return NextResponse.json({ company: co, contacts: contacts.map((c) => ({ id: c.id, name: c.name, phone: c.phone, email: c.email, labels: c.labels })) });
 }
 
@@ -26,7 +27,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   if ("error" in auth) return auth.error;
   const id = (await params).id;
   const co = db.company.findById(id);
-  if (!co || (auth.user.role !== "admin" && !db.company.contacts(id).some((c) => canSeeContact(auth.user, c)))) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!co || (!seesAllLeads(auth.user) && !db.company.contacts(id).some((c) => canSeeContact(auth.user, c)))) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const b = await req.json().catch(() => ({}));
   const str = (v: unknown, n: number) => (typeof v === "string" ? (v.trim().slice(0, n) || null) : undefined);
   const name = str(b.name, 200);

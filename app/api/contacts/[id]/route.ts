@@ -1,3 +1,4 @@
+import { seesAllLeads } from "@/lib/access";
 import { NextRequest, NextResponse } from "next/server";
 import { connection } from "next/server";
 import db, { getDb } from "@/lib/db";
@@ -10,7 +11,7 @@ type Who = { id: string; role: string };
 
 /** Admins see all; members only contacts on their own leads or ones they added. */
 function allowed(user: Who, c: { id: string; createdBy: string | null }) {
-  return user.role === "admin" || c.createdBy === user.id || db.contact.linkedLeads(c.id).some((l) => canSeeLead(user, l));
+  return seesAllLeads(user) || c.createdBy === user.id || db.contact.linkedLeads(c.id).some((l) => canSeeLead(user, l));
 }
 
 export async function GET(req: NextRequest, { params }: Ctx) {

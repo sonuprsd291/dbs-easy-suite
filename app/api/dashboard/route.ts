@@ -1,3 +1,4 @@
+import { seesAllLeads } from "@/lib/access";
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { buildStats } from "@/lib/stats";
@@ -12,8 +13,8 @@ export async function GET(req: NextRequest) {
   const tz = Number(q.get("tz"));
   const stats = buildStats({
     days: range in RANGES ? RANGES[range] : 30,
-    owner: auth.user.role === "admin" ? q.get("owner") || "all" : "me",
-    member: auth.user.role !== "admin",
+    owner: seesAllLeads(auth.user) ? q.get("owner") || "all" : "me",
+    member: !seesAllLeads(auth.user),
     meId: auth.user.id,
     tzMin: Number.isFinite(tz) && Math.abs(tz) <= 14 * 60 ? tz : 0,
     breakdown: (q.get("breakdown") || "source").slice(0, 80),

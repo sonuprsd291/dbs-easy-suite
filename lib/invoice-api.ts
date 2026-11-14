@@ -9,17 +9,34 @@ import type { InvoiceFull, InvoiceInput } from "@/lib/invoice-db";
 
 export const invoiceModuleOn = () => moduleOn(parseEnabled(db.settings.get("modules.enabled")), "invoice");
 
-/** Signed-in user, and the Easy Invoice module must be switched on. */
+/** What this person may do in Invoicing. Admins count as Accountant. */
+export function invoiceRole(user: Pick<PublicUser, "role" | "appRoles">): "accountant" | "sales" | "viewer" {
+  return user.role === "admin" ? "accountant" : user.appRoles?.invoice ?? "sales";
+}
+
+/**
+ * Signed-in user, and the Easy Invoice module must be switched on.
+ * Viewers can only read; Sales can't turn quotes into invoices (that's an accountant's call).
+ */
 export function requireInvoiceUser(req: NextRequest): { user: PublicUser } | { error: NextResponse } {
   const auth = requireUser(req);
   if ("error" in auth) return auth;
   if (!invoiceModuleOn()) return { error: NextResponse.json({ error: "Easy Invoice is switched off" }, { status: 404 }) };
+  const role = invoiceRole(auth.user);
+  if (role === "viewer" && req.method !== "GET") return { error: NextResponse.json({ error: "You have view-only access to Invoicing" }, { status: 403 }) };
+  if (role === "sales" && req.nextUrl.pathname.endsWith("/convert")) return { error: NextResponse.json({ error: "Ask an accountant to turn this quote into an invoice" }, { status: 403 }) };
   return { user: auth.user };
 }
 
-/** Non-admins only see invoices for leads they can see (or ones with no lead). */
-export function canSeeInvoice(user: PublicUser, inv: Pick<InvoiceFull, "leadId" | "createdBy">): boolean {
-  if (user.role === "admin" || !inv.leadId) return true;
+/**
+ * Accountants (and admins) and Viewers see every document. Sales see quotes only, and only for
+ * leads they can see (or ones they made / with no lead).
+ */
+export function canSeeInvoice(user: PublicUser, inv: Pick<InvoiceFull, "leadId" | "createdBy"> & { type?: string }): boolean {
+  const role = invoiceRole(user);
+  if (role !== "sales") return true;
+  if (inv.type && inv.type !== "quote") return false;
+  if (!inv.leadId) return true;
   return !!visibleLead(user, inv.leadId) || inv.createdBy === user.id;
 }
 

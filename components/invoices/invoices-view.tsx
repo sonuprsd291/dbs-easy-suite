@@ -4,14 +4,17 @@ import Link from "next/link";
 import { useEffect, useState, useCallback } from "react";
 import { FilePlus2, FileText, Search } from "lucide-react";
 import { formatINR } from "@/lib/gst";
-import { StatusBadge, fmtDate, api, btnPrimary, field, type ListItem } from "./shared";
+import { StatusBadge, fmtDate, api, btnPrimary, field, useInvoiceRole, type ListItem } from "./shared";
 
 type Summary = { outstanding: number; overdue: number; billed: number; collected: number };
 const INVOICE_FILTERS = ["all", "draft", "sent", "partial", "overdue", "paid", "cancelled"];
 const QUOTE_FILTERS = ["all", "draft", "sent", "accepted", "rejected", "expired"];
 
 export function InvoicesView() {
+  const role = useInvoiceRole();
   const [type, setType] = useState<"invoice" | "quote">("invoice");
+  // Sales only work with quotes
+  useEffect(() => { if (role === "sales") setType("quote"); }, [role]);
   const [status, setStatus] = useState("all");
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<ListItem[] | null>(null);
@@ -38,7 +41,7 @@ export function InvoicesView() {
             <h1 className="text-2xl font-bold">Invoices</h1>
             <p className="text-sm text-muted-foreground">GST quotes and tax invoices for your customers.</p>
           </div>
-          <Link href={`/invoicing/invoices/new?type=${type}`} className={btnPrimary}><FilePlus2 className="w-4 h-4" /> New {type}</Link>
+          {role && role !== "viewer" && <Link href={`/invoicing/invoices/new?type=${type}`} className={btnPrimary}><FilePlus2 className="w-4 h-4" /> New {type}</Link>}
         </div>
 
         {sum && type === "invoice" && (
@@ -54,7 +57,7 @@ export function InvoicesView() {
 
         <div className="flex flex-wrap items-center gap-2">
           <div role="tablist" className="inline-flex rounded-lg border p-0.5">
-            {(["invoice", "quote"] as const).map((t) => (
+            {(role === "sales" ? (["quote"] as const) : (["invoice", "quote"] as const)).map((t) => (
               <button key={t} role="tab" aria-selected={type === t} onClick={() => { setType(t); setStatus("all"); }}
                 className={`px-3 py-1 rounded-md text-sm ${type === t ? "bg-foreground text-background font-medium" : "text-muted-foreground"}`}>{t === "invoice" ? "Invoices" : "Quotes"}</button>
             ))}

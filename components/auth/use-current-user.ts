@@ -9,6 +9,8 @@ export type CurrentUser = {
   role: "admin" | "user";
   /** Apps this person may open; null = all */
   apps?: string[] | null;
+  appRoles?: { crm?: "manager" | "sales"; invoice?: "accountant" | "sales" | "viewer" };
+  owner?: boolean;
 };
 
 let cache: Promise<CurrentUser | null> | null = null;

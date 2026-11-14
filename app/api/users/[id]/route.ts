@@ -2,9 +2,29 @@ import { NextRequest, NextResponse } from "next/server";
 import db, { toPublicUser } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { cleanAppList } from "@/lib/apps";
+import { cleanAppRoles, cleanProfile } from "@/lib/team";
+import { listInvoices } from "@/lib/invoice-db";
 import { hashPassword, requireAdmin, validateEmail, validatePassword } from "@/lib/auth";
 
 type Ctx = { params: Promise<{ id: string }> };
+
+/** One person: profile, access, and what they've been doing. */
+export async function GET(req: NextRequest, { params }: Ctx) {
+  const auth = requireAdmin(req);
+  if ("error" in auth) return auth.error;
+  const { id } = await params;
+  const target = db.user.findById(id);
+  if (!target) return NextResponse.json({ error: "User not found" }, { status: 404 });
+  const leads = db.stage.findManyWithLeads().flatMap((s) => s.leads).filter((l) => l.assignedTo === id);
+  const openTasks = db.task.list({ assigneeId: id, status: "open" }).length;
+  let invoices = 0;
+  try { invoices = listInvoices({ limit: 1000 }).filter((r) => r.createdBy === id).length; } catch { /* invoicing tables not created yet */ }
+  return NextResponse.json({
+    user: toPublicUser(target),
+    stats: { leads: leads.length, openTasks, invoices },
+    activity: db.auditLog.forUser(id, 30),
+  });
+}
 
 export async function PATCH(req: NextRequest, { params }: Ctx) {
   const auth = requireAdmin(req);
@@ -32,21 +52,33 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     patch.role = body.role;
   }
   if (body.active !== undefined) patch.active = !!body.active;
+  if (body.password !== undefined) {
+    const e = validatePassword(body.password);
+    if (e) return NextResponse.json({ error: e }, { status: 400 });
+    patch.passwordHash = hashPassword(body.password);
+  }
   if (body.apps !== undefined) {
     const apps = body.apps === null ? null : cleanAppList(body.apps);
     if (apps === undefined) return NextResponse.json({ error: "apps must be a list" }, { status: 400 });
     if (apps && apps.length === 0) return NextResponse.json({ error: "Leave at least one app ticked" }, { status: 400 });
     patch.apps = apps;
   }
-  if (body.password !== undefined) {
-    const e = validatePassword(body.password);
-    if (e) return NextResponse.json({ error: e }, { status: 400 });
-    patch.passwordHash = hashPassword(body.password);
+  if (body.appRoles !== undefined) patch.appRoles = cleanAppRoles(body.appRoles);
+  const profile = cleanProfile(body);
+  if ("error" in profile) return NextResponse.json({ error: profile.error }, { status: 400 });
+  Object.assign(patch, profile.data);
+  if (patch.managerId) {
+    if (patch.managerId === id) return NextResponse.json({ error: "Someone can't report to themselves" }, { status: 400 });
+    if (!db.user.findById(patch.managerId)) return NextResponse.json({ error: "That manager isn't on the team" }, { status: 400 });
   }
 
-  if (body.resetTotp === true) { db.user.setTotp(id, null, false); audit(auth.user.id, "user.reset_2fa", target.email); patch.bumpSession = true; }
+  // The Owner stays an active admin: only ownership changes that (not built yet)
+  if (target.isOwner && ((patch.role && patch.role !== "admin") || patch.active === false)) {
+    return NextResponse.json({ error: "The Owner always stays an active admin" }, { status: 400 });
+  }
+  if (body.resetTotp === true) { db.user.setTotp(id, null, false); audit(auth.user.id, "user.reset_2fa", target.email); }
 
-  // Never leave the CRM without an active admin
+  // Never leave the business without an active admin
   const losesAdmin =
     target.role === "admin" && target.active &&
     ((patch.role && patch.role !== "admin") || patch.active === false);
@@ -54,12 +86,14 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     return NextResponse.json({ error: "You can't remove the last active admin" }, { status: 400 });
   }
 
-  // Role change, deactivation or password reset signs the user out everywhere
-  patch.bumpSession = body.resetTotp === true || !!(patch.role || patch.active === false || patch.passwordHash);
+  // Role change, deactivation, password reset, 2-step reset or "sign out everywhere" ends their sessions
+  patch.bumpSession = body.resetTotp === true || body.signOut === true || !!(patch.role || patch.active === false || patch.passwordHash);
   const updated = db.user.update(id, patch)!;
   // Optionally hand the member's leads to someone else (or unassign them) when they leave
   const moved = body.reassignTo !== undefined && (patch.active === false) ? db.lead.reassignAll(id, body.reassignTo ? String(body.reassignTo) : null) : 0;
-  audit(auth.user.id, "user.update", `${target.email}: ${Object.keys(patch).filter((k) => k !== "bumpSession").map((k) => (k === "passwordHash" ? "password reset" : k + "=" + String((patch as Record<string, unknown>)[k]))).join(", ")}${moved ? `; ${moved} leads reassigned` : ""}`);
+  const changed = Object.keys(patch).filter((k) => k !== "bumpSession").map((k) => (k === "passwordHash" ? "password reset" : k === "appRoles" ? `appRoles=${JSON.stringify(patch.appRoles)}` : k + "=" + String((patch as Record<string, unknown>)[k])));
+  if (body.signOut === true) changed.push("signed out everywhere");
+  audit(auth.user.id, "user.update", `${target.email}: ${changed.join(", ")}${moved ? `; ${moved} leads reassigned` : ""}`);
   return NextResponse.json(toPublicUser(updated));
 }
 
@@ -70,6 +104,7 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
   if (id === auth.user.id) return NextResponse.json({ error: "You can't delete your own account" }, { status: 400 });
   const target = db.user.findById(id);
   if (!target) return NextResponse.json({ error: "User not found" }, { status: 404 });
+  if (target.isOwner) return NextResponse.json({ error: "The Owner account can't be deleted" }, { status: 400 });
   if (target.role === "admin" && target.active && db.user.countActiveAdmins() <= 1) {
     return NextResponse.json({ error: "You can't delete the last active admin" }, { status: 400 });
   }

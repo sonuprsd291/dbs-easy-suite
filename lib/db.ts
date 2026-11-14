@@ -286,6 +286,15 @@ function migrate(d: Database.Database) {
   const userCols = cols("User");
   // Which apps a user may open (JSON list of module ids); NULL = every app. Admins always see everything.
   if (!userCols.includes("apps")) d.exec("ALTER TABLE User ADD COLUMN apps TEXT");
+  // Team profile + roles inside each app (JSON {crm, invoice}) + the one Owner account
+  for (const [c, def] of [["phone", "TEXT"], ["title", "TEXT"], ["department", "TEXT"], ["managerId", "TEXT"], ["joinedOn", "TEXT"], ["appRoles", "TEXT"], ["isOwner", "INTEGER NOT NULL DEFAULT 0"]] as const) {
+    if (!userCols.includes(c)) d.exec(`ALTER TABLE User ADD COLUMN ${c} ${def}`);
+  }
+  // Earliest active admin becomes the Owner if nobody is yet
+  if (!(d.prepare("SELECT 1 FROM User WHERE isOwner = 1").get())) {
+    const first = d.prepare("SELECT id FROM User WHERE role = 'admin' AND active = 1 ORDER BY createdAt LIMIT 1").get() as { id: string } | undefined;
+    if (first) d.prepare("UPDATE User SET isOwner = 1 WHERE id = ?").run(first.id);
+  }
   if (!userCols.includes("totpSecret")) d.exec("ALTER TABLE User ADD COLUMN totpSecret TEXT");
   if (!userCols.includes("totpEnabled")) d.exec("ALTER TABLE User ADD COLUMN totpEnabled INTEGER NOT NULL DEFAULT 0");
   d.exec("CREATE INDEX IF NOT EXISTS idx_lead_assigned ON Lead(assignedTo); CREATE INDEX IF NOT EXISTS idx_lead_stage ON Lead(stageId);");
@@ -561,9 +570,9 @@ function ensureContact(d: Database.Database, l: FullLead): string {
 
 export const contact = {
   /** Contacts a user may see: admins all; members those on their own leads or that they added. */
-  list(user: { id: string; role: string }, opts: { label?: string; q?: string; limit?: number; offset?: number } = {}) {
+  list(user: { id: string; role: string; appRoles?: AppRoles | string | null }, opts: { label?: string; q?: string; limit?: number; offset?: number } = {}) {
     const d = getDb();
-    const admin = user.role === "admin";
+    const admin = seesAll(user);
     const rows = d.prepare(
       `SELECT c.*, (SELECT COUNT(*) FROM Lead l WHERE l.contactId = c.id) AS leadCount FROM Contact c
        WHERE (? = 1 OR c.createdBy = ? OR c.id IN (SELECT contactId FROM Lead WHERE assignedTo = ? AND contactId IS NOT NULL))
@@ -652,8 +661,8 @@ export const activity = {
 
 export const company = {
   /** Companies on contacts this user can see (admins: all), with contact counts. */
-  list(user: { id: string; role: string }, q = "") {
-    const admin = user.role === "admin";
+  list(user: { id: string; role: string; appRoles?: AppRoles | string | null }, q = "") {
+    const admin = seesAll(user);
     const rows = getDb().prepare(
       `SELECT co.*, (SELECT COUNT(*) FROM Contact c WHERE c.companyId = co.id) AS contactCount FROM Company co
        WHERE (? = 1 OR co.id IN (SELECT c.companyId FROM Contact c WHERE c.companyId IS NOT NULL AND (c.createdBy = ? OR c.id IN (SELECT contactId FROM Lead WHERE assignedTo = ? AND contactId IS NOT NULL))))
@@ -1281,12 +1290,42 @@ export interface User {
   active: number;
   sessionVersion: number;
   apps?: string | null;
+  phone?: string | null;
+  title?: string | null;
+  department?: string | null;
+  managerId?: string | null;
+  joinedOn?: string | null;
+  appRoles?: string | null;
+  isOwner?: number;
   lastLoginAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
-export type PublicUser = Omit<User, "passwordHash" | "sessionVersion" | "active" | "totpSecret" | "totpEnabled" | "apps"> & { active: boolean; totpEnabled: boolean; apps: string[] | null };
+export type AppRoles = { crm?: "manager" | "sales"; invoice?: "accountant" | "sales" | "viewer" };
+export type PublicUser = Omit<User, "passwordHash" | "sessionVersion" | "active" | "totpSecret" | "totpEnabled" | "apps" | "appRoles" | "isOwner"> & {
+  active: boolean; totpEnabled: boolean; apps: string[] | null; appRoles: AppRoles; owner: boolean;
+};
+
+export const CRM_ROLES = ["manager", "sales"] as const;
+export const INVOICE_ROLES = ["accountant", "sales", "viewer"] as const;
+
+/** Stored app roles; anything missing falls back to the safe default (Sales). */
+/** Admins and CRM Managers see everyone's leads, contacts and companies (same rule as lib/access seesAllLeads). */
+function seesAll(user: { role: string; appRoles?: AppRoles | string | null }): boolean {
+  if (user.role === "admin") return true;
+  const r = typeof user.appRoles === "object" && user.appRoles ? user.appRoles : parseAppRoles(user.appRoles as string | null | undefined);
+  return r.crm === "manager";
+}
+
+export function parseAppRoles(raw: string | null | undefined): AppRoles {
+  let o: Record<string, unknown> = {};
+  try { o = raw ? JSON.parse(raw) : {}; } catch { /* default */ }
+  return {
+    crm: (CRM_ROLES as readonly string[]).includes(o.crm as string) ? (o.crm as AppRoles["crm"]) : "sales",
+    invoice: (INVOICE_ROLES as readonly string[]).includes(o.invoice as string) ? (o.invoice as AppRoles["invoice"]) : "sales",
+  };
+}
 
 /** Stored app list -> array, or null for "all apps". */
 export function parseUserApps(raw: string | null | undefined): string[] | null {
@@ -1303,6 +1342,9 @@ export function toPublicUser(u: User): PublicUser {
     active: !!u.active,
     totpEnabled: !!u.totpEnabled,
     apps: u.role === "admin" ? null : parseUserApps(u.apps),
+    appRoles: u.role === "admin" ? { crm: "manager", invoice: "accountant" } : parseAppRoles(u.appRoles),
+    owner: !!u.isOwner,
+    phone: u.phone ?? null, title: u.title ?? null, department: u.department ?? null, managerId: u.managerId ?? null, joinedOn: u.joinedOn ?? null,
     lastLoginAt: u.lastLoginAt,
     createdAt: u.createdAt,
     updatedAt: u.updatedAt,
@@ -1330,20 +1372,23 @@ export const user = {
     return getDb().prepare("SELECT * FROM User ORDER BY role ASC, name ASC").all() as User[];
   },
 
-  create(data: { name: string; email: string; passwordHash: string; role: "admin" | "user"; apps?: string[] | null }): User {
+  create(data: { name: string; email: string; passwordHash: string; role: "admin" | "user"; apps?: string[] | null; appRoles?: AppRoles; title?: string | null; phone?: string | null; department?: string | null }): User {
     const d = getDb();
     const id = createId();
     const now = new Date().toISOString();
     d.prepare(
-      `INSERT INTO User (id, name, email, passwordHash, role, active, sessionVersion, apps, createdAt, updatedAt)
-       VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?, ?)`
-    ).run(id, data.name.trim(), data.email.trim().toLowerCase(), data.passwordHash, data.role, data.apps ? JSON.stringify(data.apps) : null, now, now);
+      `INSERT INTO User (id, name, email, passwordHash, role, active, sessionVersion, apps, appRoles, title, phone, department, isOwner, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(id, data.name.trim(), data.email.trim().toLowerCase(), data.passwordHash, data.role, data.apps ? JSON.stringify(data.apps) : null,
+      data.appRoles ? JSON.stringify(data.appRoles) : null, data.title ?? null, data.phone ?? null, data.department ?? null,
+      // The very first account is the Owner
+      user.count() === 0 ? 1 : 0, now, now);
     return user.findById(id)!;
   },
 
   update(
     id: string,
-    data: Partial<{ name: string; email: string; role: "admin" | "user"; active: boolean; passwordHash: string; bumpSession: boolean; apps: string[] | null }>
+    data: Partial<{ name: string; email: string; role: "admin" | "user"; active: boolean; passwordHash: string; bumpSession: boolean; apps: string[] | null; appRoles: AppRoles; phone: string | null; title: string | null; department: string | null; managerId: string | null; joinedOn: string | null }>
   ): User | null {
     const sets: string[] = [];
     const vals: unknown[] = [];
@@ -1353,6 +1398,10 @@ export const user = {
     if (data.active !== undefined) { sets.push("active = ?"); vals.push(data.active ? 1 : 0); }
     if (data.passwordHash !== undefined) { sets.push("passwordHash = ?"); vals.push(data.passwordHash); }
     if (data.apps !== undefined) { sets.push("apps = ?"); vals.push(data.apps ? JSON.stringify(data.apps) : null); }
+    if (data.appRoles !== undefined) { sets.push("appRoles = ?"); vals.push(JSON.stringify(data.appRoles)); }
+    for (const k of ["phone", "title", "department", "managerId", "joinedOn"] as const) {
+      if (data[k] !== undefined) { sets.push(`${k} = ?`); vals.push(data[k]); }
+    }
     if (data.bumpSession) sets.push("sessionVersion = sessionVersion + 1");
     if (sets.length) {
       sets.push("updatedAt = ?");
@@ -1606,6 +1655,9 @@ export const auditLog = {
   add(userId: string | null, action: string, detail?: string) {
     getDb().prepare("INSERT INTO AuditLog (id, userId, action, detail, createdAt) VALUES (?, ?, ?, ?, ?)")
       .run(createId(), userId, action, detail?.slice(0, 500) ?? null, new Date().toISOString());
+  },
+  forUser(userId: string, limit = 30): { id: string; action: string; detail: string | null; createdAt: string }[] {
+    return getDb().prepare("SELECT id, action, detail, createdAt FROM AuditLog WHERE userId = ? ORDER BY createdAt DESC, rowid DESC LIMIT ?").all(userId, limit) as never;
   },
   list(limit = 200): { id: string; userId: string | null; userName: string | null; action: string; detail: string | null; createdAt: string }[] {
     return getDb().prepare(

@@ -1,3 +1,4 @@
+import { seesAllLeads } from "@/lib/access";
 /**
  * Streaks, points, goals, badges and the daily summaries.
  * Everything is derived from the Activity log (what people did) and the leads themselves (what was won).
@@ -80,12 +81,12 @@ export function buildGame(user: { id: string; role: string }) {
   const month = today.slice(0, 7);
   const won = db.query<{ value: number; stageChangedAt: string | null; updatedAt: string; assignedTo: string | null }>(
     "SELECT l.value, l.stageChangedAt, l.updatedAt, l.assignedTo FROM Lead l JOIN Stage s ON s.id = l.stageId WHERE s.type = 'won'");
-  const inMonth = won.filter((l) => dayKey(l.stageChangedAt || l.updatedAt, tz).startsWith(month) && (user.role === "admin" || l.assignedTo === user.id));
+  const inMonth = won.filter((l) => dayKey(l.stageChangedAt || l.updatedAt, tz).startsWith(month) && (seesAllLeads(user) || l.assignedTo === user.id));
   const valueTarget = Number(get("goals.valueTarget")) || 0;
   const dealsTarget = Number(get("goals.dealsTarget")) || 0;
   const monthValue = inMonth.reduce((s, l) => s + (l.value || 0), 0);
   const goal = {
-    scope: user.role === "admin" ? "team" : "you",
+    scope: seesAllLeads(user) ? "team" : "you",
     valueTarget, dealsTarget, value: monthValue, deals: inMonth.length,
     pct: valueTarget ? monthValue / valueTarget : dealsTarget ? inMonth.length / dealsTarget : 0,
     monthLabel: new Intl.DateTimeFormat("en-IN", { timeZone: tz, month: "long" }).format(new Date()),
@@ -127,7 +128,7 @@ export async function sendDigests() {
     db.settings.set(mark, today);
     const g = buildGame(u);
     if (kind === "am") {
-      const myLeads = leads.flatMap((s) => s.leads).filter((l) => !closed.has(l.stageId) && (u.role === "admin" || l.assignedTo === u.id));
+      const myLeads = leads.flatMap((s) => s.leads).filter((l) => !closed.has(l.stageId) && (seesAllLeads(u) || l.assignedTo === u.id));
       const followUps = myLeads.filter((l) => (l as { nextFollowUpAt?: string | null }).nextFollowUpAt && Date.parse((l as { nextFollowUpAt: string }).nextFollowUpAt) <= Date.parse(now) + 12 * 3600000).length;
       const dueTasks = tasks.filter((t) => t.assigneeId === u.id && t.dueAt && dayKey(t.dueAt, tz) <= today).length;
       const fresh = myLeads.filter((l) => !(l as { firstResponseAt?: string | null }).firstResponseAt && Date.now() - Date.parse(l.createdAt) < 2 * DAY).length;

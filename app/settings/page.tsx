@@ -34,10 +34,10 @@ interface FieldDef {
   hint?: string;
 }
 
-type TabId = "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice";
+type TabId = "team" | "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice";
 
 const GROUPS: { id: string; label: string; blurb: string; items: { id: TabId; label: string }[] }[] = [
-  { id: "account", label: "Account", blurb: "Your install, security and team", items: [{ id: "account", label: "Workspace" }] },
+  { id: "account", label: "Core", blurb: "Your company, team and install", items: [{ id: "account", label: "Workspace" }, { id: "team", label: "Team" }] },
   { id: "business", label: "Business", blurb: "How your CRM looks and works", items: [
     { id: "general", label: "Branding & fields" },
     { id: "assignment", label: "Lead assignment" },
@@ -168,6 +168,7 @@ export default function SettingsPage() {
     if (TABS.some((t) => t.id === h)) setTab(h);
   }, []);
   function pickTab(t: TabId) {
+    if (t === "team") { window.location.assign("/settings/team"); return; }
     setTab(t);
     history.replaceState(null, "", `#${t}`);
   }
@@ -348,7 +349,7 @@ function AccountPane() {
           <div><div className="text-sm font-medium">Your account</div><div className="text-xs text-muted-foreground">Password, two-step sign-in, this device&apos;s notifications</div></div>
           <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
         </Link>
-        <Link href="/users" className={link}>
+        <Link href="/settings/team" className={link}>
           <div><div className="text-sm font-medium">Team</div><div className="text-xs text-muted-foreground">Add people and choose what they can see</div></div>
           <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
         </Link>

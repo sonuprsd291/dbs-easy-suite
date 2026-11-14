@@ -1,3 +1,4 @@
+import { seesAllLeads } from "@/lib/access";
 import { NextRequest, NextResponse, connection } from "next/server";
 import db from "@/lib/db";
 import { requireUser } from "@/lib/auth";
@@ -22,9 +23,9 @@ export async function GET(req: NextRequest) {
   const slim = (l: (typeof mine)[number]) => ({ id: l.id, name: l.name, phone: l.phone, company: l.company, stage: stageName.get(l.stageId) ?? "", nextFollowUpAt: (l as { nextFollowUpAt?: string | null }).nextFollowUpAt ?? null, createdAt: l.createdAt, assignedTo: l.assignedTo });
   const followUps = mine.filter((l) => { const f = (l as { nextFollowUpAt?: string | null }).nextFollowUpAt; return f && Date.parse(f) <= end.getTime(); })
     .sort((a, b) => String((a as { nextFollowUpAt?: string }).nextFollowUpAt).localeCompare(String((b as { nextFollowUpAt?: string }).nextFollowUpAt))).map(slim);
-  const tasks = db.task.list({ status: "open" }).filter((t) => t.dueAt && Date.parse(t.dueAt) <= end.getTime() && canSeeTask(u, t) && (u.role === "admin" ? t.assigneeId === u.id || !t.assigneeId : true));
+  const tasks = db.task.list({ status: "open" }).filter((t) => t.dueAt && Date.parse(t.dueAt) <= end.getTime() && canSeeTask(u, t) && (seesAllLeads(u) ? t.assigneeId === u.id || !t.assigneeId : true));
   const untouched = mine.filter((l) => !(l as { firstResponseAt?: string | null }).firstResponseAt && Date.now() - Date.parse(l.createdAt) < 7 * 864e5).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 20).map(slim);
   const unread = db.conversation.findMany().filter((c) => c.unread > 0 && canSeeLead(u, c.lead)).map((c) => ({ id: c.id, name: c.name || c.phone, lastMsg: c.lastMsg, lastMsgAt: c.lastMsgAt, leadId: c.leadId }));
-  const unassigned = u.role === "admin" ? stages.flatMap((s) => s.leads).filter((l) => !l.assignedTo && !closed.has(l.stageId)).length : 0;
+  const unassigned = seesAllLeads(u) ? stages.flatMap((s) => s.leads).filter((l) => !l.assignedTo && !closed.has(l.stageId)).length : 0;
   return NextResponse.json({ followUps, tasks, untouched, unread, unassigned });
 }
