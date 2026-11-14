@@ -28,6 +28,7 @@ const NAV: { icon: typeof Zap; label: string; href: string; admin: boolean; more
   { icon: FileText, label: "Invoices", href: "/invoicing/invoices", admin: false, module: "invoice", app: "invoice" },
   { icon: Zap, label: "Automations", href: "/crm/automations", admin: true, module: "crm", app: "crm" },
   { icon: SlidersHorizontal, label: "CRM settings", href: "/crm/settings", admin: true, module: "crm", app: "crm" },
+  { icon: Zap, label: "Automations", href: "/invoicing/automations", admin: true, module: "invoice", app: "invoice" },
   { icon: SlidersHorizontal, label: "Billing settings", href: "/invoicing/settings", admin: true, module: "invoice", app: "invoice" },
   { icon: Settings, label: "Core settings", href: "/settings", admin: true },
 ];

@@ -89,10 +89,29 @@ function d() {
         createdAt TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_invoicepay_inv ON InvoicePayment(invoiceId);
+      -- What happened to documents, for automations ("quote accepted", "payment received"...)
+      CREATE TABLE IF NOT EXISTS InvoiceEvent (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        invoiceId TEXT NOT NULL,
+        detail TEXT,
+        createdAt TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_invoiceevent_time ON InvoiceEvent(createdAt);
     `);
     ready = true;
   }
   return db;
+}
+
+export type InvoiceEventKind = "sent" | "accepted" | "declined" | "payment" | "paid";
+
+/** Record something that happened to a document so automations can react to it. */
+export function emitInvoiceEvent(kind: InvoiceEventKind, invoiceId: string, detail?: string) {
+  try {
+    d().prepare("INSERT INTO InvoiceEvent (id, kind, invoiceId, detail, createdAt) VALUES (?, ?, ?, ?, ?)")
+      .run(createId(), kind, invoiceId, detail ?? null, new Date().toISOString());
+  } catch (e) { console.warn("[invoice-event]", e); }
 }
 
 // ── Business settings (Settings table, keys inv.*) ───────────────────────────
@@ -284,6 +303,11 @@ export function setStatus(id: string, status: InvoiceStatus): InvoiceFull | null
   if (!cur) return null;
   const now = new Date().toISOString();
   d().prepare("UPDATE Invoice SET status = ?, sentAt = CASE WHEN ? = 'sent' AND sentAt IS NULL THEN ? ELSE sentAt END, updatedAt = ? WHERE id = ?").run(status, status, now, now, id);
+  if (status !== cur.status) {
+    if (status === "sent" && !cur.sentAt) emitInvoiceEvent("sent", id);
+    if (status === "accepted") emitInvoiceEvent("accepted", id);
+    if (status === "rejected") emitInvoiceEvent("declined", id);
+  }
   return getInvoice(id);
 }
 
@@ -297,6 +321,7 @@ function refreshPaid(id: string) {
   let status: InvoiceStatus = inv.status;
   if (inv.status !== "cancelled" && inv.status !== "draft") status = paid >= inv.total && inv.total > 0 ? "paid" : paid > 0 ? "partial" : "sent";
   db.prepare("UPDATE Invoice SET paid = ?, status = ?, updatedAt = ? WHERE id = ?").run(paid, status, new Date().toISOString(), id);
+  if (status === "paid" && inv.status !== "paid") emitInvoiceEvent("paid", id);
 }
 
 export function addPayment(id: string, p: { amount: number; paidOn: string; method?: string | null; reference?: string | null; note?: string | null }): InvoiceFull | null {
@@ -306,6 +331,7 @@ export function addPayment(id: string, p: { amount: number; paidOn: string; meth
     .run(createId(), id, Math.round(p.amount), p.paidOn, clean(p.method, 40), clean(p.reference, 100), clean(p.note, 300), new Date().toISOString());
   // Recording a payment on a draft sends it out as issued
   if (inv.status === "draft") setStatus(id, "sent");
+  emitInvoiceEvent("payment", id, String(Math.round(p.amount)));
   refreshPaid(id);
   return getInvoice(id);
 }
@@ -331,6 +357,7 @@ export function convertQuote(id: string, userId: string | null): InvoiceFull | n
     items: q.items.map((i) => ({ description: i.description, hsn: i.hsn, qty: i.qty, unit: i.unit, rate: i.rate, discountPct: i.discountPct, gstRate: i.gstRate })),
   }, userId, { convertedFromId: q.id });
   d().prepare("UPDATE Invoice SET convertedToId = ?, status = 'accepted', updatedAt = ? WHERE id = ?").run(inv.id, new Date().toISOString(), q.id);
+  if (q.status !== "accepted") emitInvoiceEvent("accepted", q.id);
   return inv;
 }
 

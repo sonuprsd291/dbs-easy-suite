@@ -14,6 +14,7 @@ import { InvoiceSettings } from "@/components/invoices/invoice-settings";
 import { ModulesCard } from "@/components/settings/modules-card";
 import { SoundCard } from "@/components/settings/sound-card";
 import { ConnectionsCard } from "@/components/settings/connections-card";
+import { RulesPage } from "@/components/automations/rules-page";
 import { GoalsCard } from "@/components/settings/goals-card";
 import { LeadAssignment } from "@/components/settings/lead-assignment";
 import { FieldRules } from "@/components/settings/field-rules";
@@ -35,7 +36,7 @@ interface FieldDef {
   hint?: string;
 }
 
-type TabId = "team" | "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "metaforms" | "connections";
+type TabId = "team" | "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "metaforms" | "connections" | "automations";
 
 export type Scope = "core" | "crm" | "invoice";
 type Group = { id: string; label: string; blurb: string; items: { id: TabId; label: string }[] };
@@ -45,7 +46,7 @@ const SCOPES: Record<Scope, { base: string; title: string; intro: string; groups
   core: {
     base: "/settings", title: "Core settings", intro: "Your company, team and the connections every app shares. Values saved here override environment variables.",
     groups: [
-      { id: "account", label: "Company", blurb: "Your company, team and install", items: [{ id: "account", label: "Workspace" }, { id: "team", label: "Team" }, { id: "general", label: "Branding" }] },
+      { id: "account", label: "Company", blurb: "Your company, team and install", items: [{ id: "account", label: "Workspace" }, { id: "team", label: "Team" }, { id: "general", label: "Branding" }, { id: "automations", label: "Cross-app automations" }] },
       { id: "connections", label: "Connections", blurb: "Accounts and keys used by every app", items: [
         { id: "notifications", label: "Email & push" },
         { id: "whatsapp", label: "WhatsApp" },
@@ -362,6 +363,7 @@ export function SettingsView({ scope }: { scope: Scope }) {
         {tab === "invoice" && <InvoiceSettings />}
         {tab === "metaforms" && <><MetaMappingCard /><MetaSyncCard /></>}
         {tab === "connections" && <ConnectionsCard need={APP_CONNECTIONS[scope]} />}
+        {tab === "automations" && <RulesPage app="core" embedded />}
         {tab === "whatsapp" && <><WhatsAppProfileCard /><WhatsAppOfficeHoursCard /><WhatsAppHistoryCard /><WhatsAppTemplatesCard /></>}
         {tab === "data" && (<><BackupCard /><ImportExportCard /><TemplatesCard /><DemoCard /><AuditCard /></>)}
         {tab === "tracking" && (<><WebsiteTracking /><ConversionTools /></>)}

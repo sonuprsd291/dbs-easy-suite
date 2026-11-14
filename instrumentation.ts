@@ -17,6 +17,12 @@ export async function register() {
   setTimeout(auto, 20_000);
   setInterval(auto, 30_000).unref();
 
+  // Invoicing and Core (cross-app) automations: their own engine, same 30-second rhythm
+  const { runSuiteAutomations } = await import("@/lib/suite-automations");
+  const suite = () => runSuiteAutomations().catch((e) => console.warn("[suite-automations] run failed:", e));
+  setTimeout(suite, 25_000);
+  setInterval(suite, 30_000).unref();
+
   // Nightly database backup (kept for 14 days); also prune old audit rows
   const { backupIfDue } = await import("@/lib/backup");
   const bk = () => backupIfDue().then(() => import("@/lib/audit")).then(async () => (await import("@/lib/db")).default.auditLog.prune()).catch((e) => console.warn("[backup] failed:", e));
