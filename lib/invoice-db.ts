@@ -340,3 +340,35 @@ export function respondToQuote(token: string, accept: boolean): InvoiceFull | nu
   if (!q || q.type !== "quote" || q.status === "draft" || q.convertedToId) return q;
   return setStatus(q.id, accept ? "accepted" : "rejected");
 }
+
+// ── Dashboard ────────────────────────────────────────────────────────────────
+
+/** Everything the Invoice dashboard shows, in one pass. Money in paise. */
+export function dashboard(canSee: (r: InvoiceListItem) => boolean = () => true) {
+  const invoices = listInvoices({ type: "invoice", limit: 1000 }).filter(canSee);
+  const quotes = listInvoices({ type: "quote", limit: 1000 }).filter(canSee);
+  const month = new Date().toISOString().slice(0, 7);
+  let outstanding = 0, overdue = 0, overdueCount = 0, billedMonth = 0, taxMonth = 0, drafts = 0;
+  const aging = { current: 0, d1_30: 0, d31_60: 0, d60: 0 };
+  const today = Date.now();
+  for (const r of invoices) {
+    if (r.status === "draft") { drafts++; continue; }
+    if (r.status === "cancelled") continue;
+    const due = r.total - r.paid;
+    if (r.issueDate.startsWith(month)) { billedMonth += r.total; taxMonth += r.cgst + r.sgst + r.igst; }
+    if (due <= 0) continue;
+    outstanding += due;
+    if (r.displayStatus === "overdue") { overdue += due; overdueCount++; }
+    const late = r.dueDate ? Math.floor((today - Date.parse(r.dueDate)) / 864e5) : 0;
+    if (late <= 0) aging.current += due; else if (late <= 30) aging.d1_30 += due; else if (late <= 60) aging.d31_60 += due; else aging.d60 += due;
+  }
+  const pay = d().prepare("SELECT COALESCE(SUM(amount),0) AS s FROM InvoicePayment WHERE paidOn LIKE ?").get(`${month}%`) as { s: number };
+  const quotesOpen = quotes.filter((q) => q.status === "sent" && q.displayStatus === "sent");
+  const quotesAccepted = quotes.filter((q) => q.status === "accepted").length;
+  return {
+    outstanding, overdue, overdueCount, billedMonth, taxMonth, collectedMonth: pay.s, drafts, aging,
+    quotesOpen: quotesOpen.length, quotesOpenValue: quotesOpen.reduce((s, q) => s + q.total, 0), quotesAccepted,
+    needsAttention: invoices.filter((r) => r.displayStatus === "overdue").sort((a, b) => (a.dueDate ?? "").localeCompare(b.dueDate ?? "")).slice(0, 5),
+    recent: [...invoices, ...quotes].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 6),
+  };
+}

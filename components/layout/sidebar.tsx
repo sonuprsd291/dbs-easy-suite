@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -14,19 +14,63 @@ import { useSidebarCollapsed } from "./use-sidebar-collapsed";
 import { enablePush, getPushState } from "@/lib/push-client";
 import { celebrate } from "@/lib/celebrate";
 import { moduleOn } from "@/lib/modules";
+import { APPS, appOf, enabledApps, type AppId } from "@/lib/apps";
 
-const NAV: { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string }[] = [
-  { icon: CalendarCheck, label: "Today", href: "/today", admin: false, module: "crm" },
-  { icon: LayoutDashboard, label: "Dashboard", href: "/dashboard", admin: false, module: "crm" },
-  { icon: Kanban, label: "Pipeline", href: "/pipeline", admin: false, module: "crm" },
-  { icon: ListChecks, label: "Tasks", href: "/tasks", admin: false, module: "crm" },
-  { icon: MessageSquare, label: "WhatsApp", href: "/inbox", admin: false, module: "crm" },
+const NAV: { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string; app?: AppId }[] = [
+  { icon: CalendarCheck, label: "Today", href: "/today", admin: false, module: "crm", app: "crm" },
+  { icon: LayoutDashboard, label: "Dashboard", href: "/dashboard", admin: false, module: "crm", app: "crm" },
+  { icon: Kanban, label: "Pipeline", href: "/pipeline", admin: false, module: "crm", app: "crm" },
+  { icon: ListChecks, label: "Tasks", href: "/tasks", admin: false, module: "crm", app: "crm" },
+  { icon: MessageSquare, label: "WhatsApp", href: "/inbox", admin: false, module: "crm", app: "crm" },
   { icon: BookUser, label: "Contacts", href: "/contacts", admin: false, more: true },
-  { icon: FileText, label: "Invoices", href: "/invoices", admin: false, module: "invoice" },
-  { icon: Zap, label: "Automations", href: "/automations", admin: true, module: "crm" },
+  { icon: LayoutDashboard, label: "Billing", href: "/billing", admin: false, module: "invoice", app: "invoice" },
+  { icon: FileText, label: "Invoices", href: "/invoices", admin: false, module: "invoice", app: "invoice" },
+  { icon: Zap, label: "Automations", href: "/automations", admin: true, module: "crm", app: "crm" },
   { icon: Users, label: "Team", href: "/users", admin: true },
   { icon: Settings, label: "Settings", href: "/settings", admin: true },
 ];
+
+/** Nav items for the app being used; shared items (contacts, team, settings) show everywhere. */
+function navFor(app: AppId) {
+  const list = NAV.filter((n) => !n.app || n.app === app);
+  return app === "crm" ? list : [...list.filter((n) => n.app), ...list.filter((n) => !n.app)]; // CRM keeps its familiar order
+}
+
+/** The app the person is in. On shared pages (contacts, settings) it sticks to the last app they used. */
+function useCurrentApp(pathname: string): AppId {
+  const [last, setLast] = useState<AppId>("crm");
+  useEffect(() => { try { const v = localStorage.getItem("suite.app"); if (v === "crm" || v === "invoice") setLast(v); } catch { /* ignore */ } }, []);
+  const app = appOf(pathname, last);
+  useEffect(() => { try { if (APPS.some((a) => pathname === a.home || a.prefixes.some((p) => pathname.startsWith(p)))) localStorage.setItem("suite.app", app); } catch { /* ignore */ } }, [app, pathname]);
+  return app;
+}
+
+function AppSwitcher({ app, modules, collapsed }: { app: AppId; modules: string[]; collapsed: boolean }) {
+  const [open, setOpen] = useState(false);
+  const apps = enabledApps(modules);
+  const cur = APPS.find((a) => a.id === app) ?? APPS[0];
+  if (apps.length < 2) return null;
+  return (
+    <div className="relative px-3 pt-3">
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="menu" title={collapsed ? cur.name : "Switch app"}
+        className={`w-full h-9 flex items-center ${collapsed ? "justify-center" : "gap-2 px-2.5"} rounded-lg border text-sm hover:bg-accent/70`}>
+        <LayoutGrid className="w-4 h-4 shrink-0" />
+        {!collapsed && <><span className="font-medium truncate mr-auto">{cur.short === "CRM" ? "CRM" : cur.short}</span><ChevronsUpDown className="w-3.5 h-3.5 text-muted-foreground" /></>}
+      </button>
+      {open && (
+        <div role="menu" className="absolute z-30 left-3 top-[calc(100%+4px)] w-60 rounded-xl border bg-popover text-popover-foreground shadow-lg p-1">
+          {apps.map((a) => (
+            <Link key={a.id} role="menuitem" href={a.home} onClick={() => setOpen(false)}
+              className={`block rounded-lg px-3 py-2 hover:bg-accent ${a.id === app ? "bg-accent/60" : ""}`}>
+              <span className="block text-sm font-medium">{a.name}</span><span className="block text-xs text-muted-foreground">{a.tagline}</span>
+            </Link>
+          ))}
+          <Link role="menuitem" href="/apps" onClick={() => setOpen(false)} className="block rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-accent border-t mt-1">All apps</Link>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function Sidebar() {
   const pathname = usePathname();
@@ -40,7 +84,8 @@ export function Sidebar() {
   const [collapsed, setCollapsed] = useSidebarCollapsed();
   useEffect(() => { setPending(null); }, [pathname]);
 
-  const navItems = NAV.filter((n) => moduleOn(modules, n.module) && (!n.admin || isAdmin) && (n.href !== "/inbox" || whatsappEnabled));
+  const app = useCurrentApp(pathname);
+  const navItems = navFor(app).filter((n) => moduleOn(modules, n.module) && (!n.admin || isAdmin) && (n.href !== "/inbox" || whatsappEnabled));
   const isOn = (href: string) => pathname.startsWith(href) || (href === "/pipeline" && pathname.startsWith("/leads"));
   const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
   const activeIdx = pendingIdx >= 0 ? pendingIdx : navItems.findIndex((n) => isOn(n.href));
@@ -86,6 +131,7 @@ export function Sidebar() {
         {bellOpen && <NotificationPanel {...notifs} onClose={() => setBellOpen(false)} />}
       </div>
 
+      <AppSwitcher app={app} modules={modules} collapsed={collapsed} />
       <nav className="flex-1 p-3">
         {/* Items are a fixed 36px + 4px gap, so one highlight can glide between them */}
         <div className="relative">
@@ -226,9 +272,11 @@ function MobileNav({
     if (href) setPending(href);
   }
 
-  const tabs = NAV.filter((n) => moduleOn(modules, n.module) && !n.admin && !n.more && (n.href !== "/inbox" || whatsappEnabled));
+  const app = useCurrentApp(pathname);
+  const appNav = navFor(app);
+  const tabs = appNav.filter((n) => moduleOn(modules, n.module) && !n.admin && !n.more && (n.href !== "/inbox" || whatsappEnabled));
   const isActive = (href: string) => pathname.startsWith(href) || (href === "/pipeline" && pathname.startsWith("/leads"));
-  const moreActive = NAV.filter((n) => moduleOn(modules, n.module) && (n.admin || n.more)).some((n) => pathname.startsWith(n.href)) || pathname.startsWith("/account");
+  const moreActive = appNav.filter((n) => moduleOn(modules, n.module) && (n.admin || n.more)).some((n) => pathname.startsWith(n.href)) || pathname.startsWith("/account");
 
   // The highlight follows the finger straight away; it doesn't wait for the page to load
   const pendingIdx = pending ? tabs.findIndex((t) => t.href === pending) : -1;
@@ -257,7 +305,17 @@ function MobileNav({
               <BellButton unread={notifs.unread} onClick={() => { closeSheet(); setBellOpen(true); }} className="p-2" />
               <button onClick={closeSheet} className="p-2 rounded-full hover:bg-muted" aria-label="Close"><X className="w-4 h-4" /></button>
             </div>
-            {NAV.filter((n) => moduleOn(modules, n.module) && ((n.admin && isAdmin) || n.more)).map(({ icon: Icon, label, href }) => (
+            {enabledApps(modules).length > 1 && (
+              <div className="pb-2 mb-1 border-b">
+                <div className="text-[11px] uppercase tracking-wide text-muted-foreground px-3 py-1">Apps</div>
+                {enabledApps(modules).map((a) => (
+                  <Link key={a.id} href={a.home} onClick={() => tap()} className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm hover:bg-accent ${a.id === app ? "bg-accent/60 font-medium" : ""}`}>
+                    <LayoutGrid className="w-4 h-4" /> {a.name}
+                  </Link>
+                ))}
+              </div>
+            )}
+            {appNav.filter((n) => moduleOn(modules, n.module) && ((n.admin && isAdmin) || n.more)).map(({ icon: Icon, label, href }) => (
               <Link key={href} href={href} onClick={() => tap()} className="flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent active:bg-accent">
                 <Icon className="w-4 h-4" /> {label}
               </Link>

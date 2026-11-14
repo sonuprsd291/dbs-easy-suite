@@ -1,6 +1,7 @@
 "use client";
 
 import type { InvoiceFull, InvoiceRow } from "@/lib/invoice-db";
+import { Sidebar } from "@/components/layout/sidebar";
 
 export type ListItem = InvoiceRow & { displayStatus: string };
 export type Doc = InvoiceFull;
@@ -37,4 +38,8 @@ export async function api<T = unknown>(url: string, init?: RequestInit): Promise
   } catch {
     return { ok: false, data: { error: "Network problem. Try again." } as T & { error?: string } };
   }
+}
+
+export function Shell({ children }: { children: React.ReactNode }) {
+  return <div className="app-shell bg-background"><Sidebar />{children}</div>;
 }
