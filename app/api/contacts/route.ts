@@ -28,5 +28,9 @@ export async function POST(req: NextRequest) {
     name, phone: str(b.phone, 40), email: str(b.email, 200), company: str(b.company, 200), notes: str(b.notes, 5000),
     labels: cleanTags(b.labels), createdBy: auth.user.id,
   });
+  if (!r.existing) {
+    const g = str(b.gstin, 15)?.toUpperCase() ?? null;
+    if (g || str(b.billingAddress, 500)) db.contact.setBilling(r.contact.id, { gstin: g && /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(g) ? g : undefined, billingAddress: str(b.billingAddress, 500) ?? undefined });
+  }
   return NextResponse.json(r, { status: r.existing ? 200 : 201 });
 }

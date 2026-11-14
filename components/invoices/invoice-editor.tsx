@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft, ArrowRightCircle, Ban, CheckCircle2, Copy, Download, Link2, Loader2, Mail, MessageCircle, MoreHorizontal, Plus, Receipt, Send, Trash2, Undo2, X,
+  ArrowLeft, ArrowRightCircle, Ban, Bookmark, CheckCircle2, Copy, Download, Link2, Loader2, Mail, MessageCircle, MoreHorizontal, Plus, Receipt, Send, Trash2, Undo2, X,
 } from "lucide-react";
 import { GST_RATES, GST_STATES, amountInWords, calcDoc, formatINR, parseRupees, stateFromGstin, stateName, taxMode, type TaxMode } from "@/lib/gst";
 import type { Seller } from "@/lib/invoice-db";
@@ -17,7 +17,8 @@ const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 864e5).to
 const METHODS = ["UPI", "Bank transfer", "Cash", "Cheque", "Card", "Other"];
 const toItems = (d: Doc): Item[] => d.items.map((i) => ({ description: i.description, hsn: i.hsn ?? "", qty: String(i.qty), unit: i.unit ?? "", rate: String(i.rate / 100), discountPct: i.discountPct ? String(i.discountPct) : "", gstRate: String(i.gstRate) }));
 
-type Contact = { id: string; name: string; phone: string | null; email: string | null; company: string | null };
+type Contact = { id: string; name: string; phone: string | null; email: string | null; company: string | null; gstin?: string | null; billingAddress?: string | null };
+type SavedItem = { id: string; name: string; hsn: string | null; unit: string | null; rate: number; gstRate: number };
 type Msg = { ok: boolean; text: string; link?: string } | null;
 
 export function InvoiceEditor({ id }: { id?: string }) {
@@ -50,6 +51,9 @@ export function InvoiceEditor({ id }: { id?: string }) {
   const [msg, setMsg] = useState<Msg>(null);
   const [sendOpen, setSendOpen] = useState(false);
   const [editNotes, setEditNotes] = useState(false);
+  const [catalog, setCatalog] = useState<SavedItem[]>([]);
+  const loadCatalog = useCallback(() => { api<{ items: SavedItem[] }>("/api/invoices/items").then((r) => { if (r.ok) setCatalog(r.data.items); }); }, []);
+  useEffect(() => { loadCatalog(); }, [loadCatalog]);
   const [saved, setSaved] = useState("");
   const payRef = useRef<HTMLDivElement>(null);
 
@@ -215,7 +219,11 @@ export function InvoiceEditor({ id }: { id?: string }) {
             {locked && doc && <DocPreview doc={doc} />}
             {!(locked && doc) && <fieldset disabled={!canEdit} className="space-y-5 min-w-0">
               <Card title="Customer">
-                {canEdit && <ContactPicker onPick={(c) => { setCustomerName(c.company || c.name); setCustomerPhone(c.phone ?? ""); setCustomerEmail(c.email ?? ""); setContactId(c.id); }} />}
+                {canEdit && <ContactPicker onPick={(c) => {
+                  setCustomerName(c.company || c.name); setCustomerPhone(c.phone ?? ""); setCustomerEmail(c.email ?? ""); setContactId(c.id);
+                  setCustomerGstin(c.gstin ?? ""); setCustomerAddress(c.billingAddress ?? "");
+                  const st = stateFromGstin(c.gstin); if (st) setPlace(st);
+                }} />}
                 <div className="grid sm:grid-cols-2 gap-3">
                   <L label="Customer name" required><input className={field} value={customerName} onChange={(e) => setCustomerName(e.target.value)} maxLength={200} placeholder="Business or person" /></L>
                   <L label="GSTIN" hint="Optional. Fills in the place of supply"><input className={field + " uppercase"} value={customerGstin} placeholder="15-character GSTIN"
@@ -256,12 +264,27 @@ export function InvoiceEditor({ id }: { id?: string }) {
                     return (
                       <li key={i} className="relative rounded-lg border bg-background/60 p-3 grid grid-cols-6 gap-2 items-end">
                         <span className="absolute -top-2.5 left-3 bg-card px-1.5 text-[11px] font-medium text-muted-foreground">Item {i + 1}</span>
-                        {canEdit && items.length > 1 && (
-                          <button type="button" aria-label={`Remove item ${i + 1}`} title="Remove item" className="absolute top-1.5 right-1.5 p-1.5 rounded-lg text-muted-foreground hover:text-red-500 hover:bg-muted"
-                            onClick={() => setItems((xs) => xs.filter((_, j) => j !== i))}><Trash2 className="w-4 h-4" /></button>
+                        {canEdit && (
+                          <div className="absolute top-1.5 right-1.5 flex">
+                            {role === "accountant" && it.description.trim() && !catalog.some((c) => c.name.toLowerCase() === it.description.trim().toLowerCase()) && (
+                              <button type="button" aria-label={`Save item ${i + 1} to your item list`} title="Save to Items, to pick it next time" className="p-1.5 rounded-lg text-muted-foreground hover:text-indigo-600 hover:bg-muted"
+                                onClick={async () => {
+                                  const r = await api("/api/invoices/items", { method: "POST", body: JSON.stringify({ name: it.description, hsn: it.hsn, unit: it.unit, rate: parseRupees(it.rate || "0") ?? 0, gstRate: Number(it.gstRate) || 0 }) });
+                                  flash(r.ok ? { ok: true, text: `“${it.description.trim()}” saved to Items` } : { ok: false, text: (r.data as { error?: string }).error ?? "Couldn't save the item" });
+                                  if (r.ok) loadCatalog();
+                                }}><Bookmark className="w-4 h-4" /></button>
+                            )}
+                            {items.length > 1 && (
+                              <button type="button" aria-label={`Remove item ${i + 1}`} title="Remove item" className="p-1.5 rounded-lg text-muted-foreground hover:text-red-500 hover:bg-muted"
+                                onClick={() => setItems((xs) => xs.filter((_, j) => j !== i))}><Trash2 className="w-4 h-4" /></button>
+                            )}
+                          </div>
                         )}
-                        <div className="col-span-6 sm:col-span-4 sm:pr-8"><L label="Description" required><input className={field} value={it.description} onChange={(e) => setItem(i, { description: e.target.value })} maxLength={500} placeholder="What you're billing for" /></L></div>
-                        <div className="col-span-6 sm:col-span-2 sm:mr-8"><L label="HSN / SAC"><input className={field} value={it.hsn} onChange={(e) => setItem(i, { hsn: e.target.value })} maxLength={20} placeholder="Optional" /></L></div>
+                        <div className="col-span-6 sm:col-span-4 pr-16 sm:pr-8"><L label="Description" required>
+                          <ItemInput value={it.description} catalog={catalog} onChange={(v) => setItem(i, { description: v })}
+                            onPick={(c) => setItem(i, { description: c.name, hsn: c.hsn ?? "", unit: c.unit ?? "", rate: String(c.rate / 100), gstRate: String(c.gstRate) })} />
+                        </L></div>
+                        <div className="col-span-6 sm:col-span-2 sm:mr-16"><L label="HSN / SAC"><input className={field} value={it.hsn} onChange={(e) => setItem(i, { hsn: e.target.value })} maxLength={20} placeholder="Optional" /></L></div>
                         <div className="col-span-2 sm:col-span-1"><L label="Qty"><input className={field} inputMode="decimal" value={it.qty} onChange={(e) => setItem(i, { qty: e.target.value })} /></L></div>
                         <div className="col-span-2 sm:col-span-1"><L label="Unit"><input className={field} value={it.unit} placeholder="nos" onChange={(e) => setItem(i, { unit: e.target.value })} maxLength={20} /></L></div>
                         <div className="col-span-2 sm:col-span-1"><L label="Price (₹)"><input className={field + " text-right"} inputMode="decimal" value={it.rate} onChange={(e) => setItem(i, { rate: e.target.value })} placeholder="0" /></L></div>
@@ -562,6 +585,45 @@ function MobileActions(p: ActProps) {
         </div></Portal>
       )}
     </>
+  );
+}
+
+// ── Item description with saved-item suggestions ────────────────────────────
+
+function ItemInput({ value, catalog, onChange, onPick }: { value: string; catalog: SavedItem[]; onChange: (v: string) => void; onPick: (c: SavedItem) => void }) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const t = value.trim().toLowerCase();
+  const hits = catalog.filter((c) => !t || c.name.toLowerCase().includes(t) || (c.hsn ?? "").includes(t)).filter((c) => c.name.toLowerCase() !== t).slice(0, 6);
+  const show = open && hits.length > 0;
+  const pick = (c: SavedItem) => { onPick(c); setOpen(false); };
+  return (
+    <div className="relative">
+      <input className={field} value={value} maxLength={500} placeholder={catalog.length ? "Type, or pick a saved item" : "What you're billing for"}
+        role="combobox" aria-expanded={show} aria-autocomplete="list"
+        onChange={(e) => { onChange(e.target.value); setOpen(true); setActive(0); }}
+        onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onKeyDown={(e) => {
+          if (!show) return;
+          if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(hits.length - 1, a + 1)); }
+          if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(0, a - 1)); }
+          if (e.key === "Enter") { e.preventDefault(); pick(hits[active]); }
+          if (e.key === "Escape") setOpen(false);
+        }} />
+      {show && (
+        <ul role="listbox" className="absolute z-20 mt-1 w-full min-w-[260px] rounded-lg border bg-popover shadow-lg overflow-hidden">
+          {hits.map((c, i) => (
+            <li key={c.id} role="option" aria-selected={i === active}>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setActive(i)} onClick={() => pick(c)}
+                className={`w-full text-left px-3 py-2 text-sm flex gap-3 ${i === active ? "bg-muted" : ""}`}>
+                <span className="min-w-0 flex-1"><span className="block font-medium truncate">{c.name}</span><span className="block text-xs text-muted-foreground">{[c.hsn && `HSN ${c.hsn}`, `GST ${c.gstRate}%`].filter(Boolean).join(" · ")}</span></span>
+                <span className="tabular-nums shrink-0">{formatINR(c.rate)}{c.unit ? <span className="text-xs text-muted-foreground"> /{c.unit}</span> : null}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireInvoiceUser, canSeeInvoice, invoiceRole, parseInvoiceBody } from "@/lib/invoice-api";
 import { visibleLead } from "@/lib/access";
+import { syncCustomer } from "@/lib/invoice-customers";
+import { savedItems } from "@/lib/invoice-items";
 import { audit } from "@/lib/audit";
 import { createInvoice, getInvoiceDefaults, listInvoices, summary, type DocType } from "@/lib/invoice-db";
 
@@ -36,7 +38,10 @@ export async function POST(req: NextRequest) {
   }
   if (input.terms === undefined) input.terms = defaults.terms || null;
   if (input.notes === undefined) input.notes = defaults.notes || null;
+  // Save the customer (and their GSTIN / billing address) to Contacts for next time
+  try { input.contactId = syncCustomer(input, auth.user.id); } catch (e) { console.warn("[invoice-customer]", e); }
   const created = createInvoice(input, auth.user.id);
+  try { savedItems.used(input.items.map((i) => i.description)); } catch { /* item list not used yet */ }
   audit(auth.user.id, `${input.type}.create`, `${created.number} · ${created.customerName}`);
   return NextResponse.json(created, { status: 201 });
 }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { syncCustomer } from "@/lib/invoice-customers";
 import { requireInvoiceUser, canSeeInvoice, parseInvoiceBody } from "@/lib/invoice-api";
 import { audit } from "@/lib/audit";
 import { getInvoice, removeInvoice, updateInvoice } from "@/lib/invoice-db";
@@ -22,7 +23,11 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const body = await req.json().catch(() => ({}));
   const parsed = parseInvoiceBody(body, cur.type);
   if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
-  const updated = updateInvoice(id, { ...parsed.input, type: cur.type });
+  const input = { ...parsed.input, type: cur.type };
+  if (cur.status === "draft") {
+    try { input.contactId = syncCustomer(input, auth.user.id); } catch (e) { console.warn("[invoice-customer]", e); }
+  }
+  const updated = updateInvoice(id, input);
   audit(auth.user.id, `${cur.type}.update`, cur.number);
   return NextResponse.json(updated);
 }

@@ -8,7 +8,7 @@ import { RowsSkeleton } from "@/components/ui/skeletons";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 
 interface ContactRow {
-  id: string; name: string; phone: string | null; email: string | null; company: string | null;
+  id: string; name: string; phone: string | null; email: string | null; company: string | null; gstin?: string | null; billingAddress?: string | null;
   labels: string | null; notes: string | null; leadCount: number; createdAt: string;
 }
 interface Detail {
@@ -273,7 +273,7 @@ function ContactPanel({ id, isAdmin, suggestions, onClose, onChanged, onCreated 
   id: string | null; isAdmin: boolean; suggestions: string[]; onClose: () => void; onChanged: () => void; onCreated: (id: string) => void;
 }) {
   const [d, setD] = useState<Detail | null>(null);
-  const [f, setF] = useState({ name: "", phone: "", email: "", company: "", notes: "" });
+  const [f, setF] = useState({ name: "", phone: "", email: "", company: "", notes: "", gstin: "", billingAddress: "" });
   const [labels, setLabels] = useState<string[]>([]);
   const [newLabel, setNewLabel] = useState("");
   const [busy, setBusy] = useState(false);
@@ -281,12 +281,12 @@ function ContactPanel({ id, isAdmin, suggestions, onClose, onChanged, onCreated 
 
   useEffect(() => {
     setD(null); setMsg("");
-    if (!id) { setF({ name: "", phone: "", email: "", company: "", notes: "" }); setLabels([]); return; }
+    if (!id) { setF({ name: "", phone: "", email: "", company: "", notes: "", gstin: "", billingAddress: "" }); setLabels([]); return; }
     fetch(`/api/contacts/${id}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((x: Detail | null) => {
       if (!x) return;
       setD(x);
       const c = x.contact;
-      setF({ name: c.name, phone: c.phone ?? "", email: c.email ?? "", company: c.company ?? "", notes: c.notes ?? "" });
+      setF({ name: c.name, phone: c.phone ?? "", email: c.email ?? "", company: c.company ?? "", notes: c.notes ?? "", gstin: c.gstin ?? "", billingAddress: c.billingAddress ?? "" });
       setLabels(parse(c.labels));
     });
   }, [id]);
@@ -339,6 +339,19 @@ function ContactPanel({ id, isAdmin, suggestions, onClose, onChanged, onCreated 
         {field("phone", "Phone", Phone, "tel")}
         {field("email", "Email", Mail, "email")}
         {field("company", "Company", Building2)}
+        <details className="rounded-lg border px-3 py-2" open={!!(f.gstin || f.billingAddress)}>
+          <summary className="text-sm font-medium cursor-pointer">Billing details (used on invoices)</summary>
+          <div className="space-y-3 pt-3">
+            <label className="block">
+              <span className="text-xs text-muted-foreground block mb-1">GSTIN</span>
+              <input value={f.gstin} maxLength={15} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase().replace(/\s/g, "") })} className="w-full rounded-lg border bg-background px-3 py-2 text-sm uppercase" placeholder="15-character GSTIN" />
+            </label>
+            <label className="block">
+              <span className="text-xs text-muted-foreground block mb-1">Billing address</span>
+              <textarea rows={3} value={f.billingAddress} maxLength={500} onChange={(e) => setF({ ...f, billingAddress: e.target.value })} className="w-full rounded-lg border bg-background px-3 py-2 text-sm resize-y" />
+            </label>
+          </div>
+        </details>
 
         <div>
           <span className="text-xs text-muted-foreground block mb-1">Labels</span>

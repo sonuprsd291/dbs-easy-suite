@@ -262,6 +262,10 @@ function migrate(d: Database.Database) {
   d.exec(SCHEMA);
   d.exec(CONTACT_SCHEMA);
   if (!(d.prepare("PRAGMA table_info(Contact)").all() as { name: string }[]).some((c) => c.name === "companyId")) d.exec("ALTER TABLE Contact ADD COLUMN companyId TEXT");
+  // Billing details kept on the contact so invoices fill them in (Invoicing)
+  for (const c of ["gstin", "billingAddress"]) {
+    if (!(d.prepare("PRAGMA table_info(Contact)").all() as { name: string }[]).some((x) => x.name === c)) d.exec(`ALTER TABLE Contact ADD COLUMN ${c} TEXT`);
+  }
   // Columns added after the first release
   const cols = (t: string) =>
     (d.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
@@ -508,6 +512,7 @@ export const stage = {
 export interface Contact {
   id: string; name: string; phone: string | null; phoneKey: string | null; email: string | null; emailKey: string | null;
   company: string | null; companyId: string | null; labels: string | null; notes: string | null; createdBy: string | null; createdAt: string; updatedAt: string;
+  gstin?: string | null; billingAddress?: string | null;
 }
 export type ContactRow = Contact & { leadCount: number };
 
@@ -605,6 +610,15 @@ export const contact = {
       .run(id, data.name, data.phone || null, phoneKeyOf(data.phone), data.email || null, emailKeyOf(data.email), data.company || null, companyFor(d, data.company),
         JSON.stringify(cleanTags(data.labels ?? [])), data.notes || null, data.createdBy ?? null, now, now);
     return { contact: d.prepare("SELECT * FROM Contact WHERE id = ?").get(id) as Contact, existing: false };
+  },
+
+  /** Billing details used on invoices (GSTIN, billing address). Undefined keeps the current value. */
+  setBilling(id: string, data: { gstin?: string | null; billingAddress?: string | null }) {
+    const sets: string[] = [], vals: unknown[] = [];
+    if (data.gstin !== undefined) { sets.push("gstin = ?"); vals.push(data.gstin ? data.gstin.toUpperCase().slice(0, 15) : null); }
+    if (data.billingAddress !== undefined) { sets.push("billingAddress = ?"); vals.push(data.billingAddress ? data.billingAddress.slice(0, 500) : null); }
+    if (!sets.length) return;
+    getDb().prepare(`UPDATE Contact SET ${sets.join(", ")}, updatedAt = ? WHERE id = ?`).run(...vals, new Date().toISOString(), id);
   },
 
   update(id: string, data: { name?: string; phone?: string | null; email?: string | null; company?: string | null; notes?: string | null; labels?: string[] }): Contact | null {
