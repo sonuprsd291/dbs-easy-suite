@@ -32,7 +32,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const after = respondToQuote(token, accept === true);
   if (!after) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (before.createdBy) {
-    notify([before.createdBy], { kind: "task", title: accept === true ? "Quote accepted" : "Quote declined", body: `${after.number} · ${after.customerName}`, url: `/invoices/${after.id}` });
+    notify([before.createdBy], { kind: "task", title: accept === true ? "Quote accepted" : "Quote declined", body: `${after.number} · ${after.customerName}`, url: `/invoicing/invoices/${after.id}` });
   }
   return NextResponse.json(shape(after));
 }

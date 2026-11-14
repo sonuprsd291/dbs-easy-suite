@@ -30,6 +30,6 @@ export async function POST(req: NextRequest) {
   const dueAt = typeof body.dueAt === "string" && body.dueAt && !isNaN(Date.parse(body.dueAt)) ? body.dueAt : null;
   const assigneeId = typeof body.assigneeId === "string" && db.user.findById(body.assigneeId) ? body.assigneeId : auth.user.id;
   const created = db.task.create({ leadId: body.leadId ?? null, title, dueAt, assigneeId, createdBy: auth.user.id });
-  if (assigneeId !== auth.user.id) notify([assigneeId], { kind: "task", title: "Task assigned to you", body: `${title}${created.leadName ? ` · ${created.leadName}` : ""}`, url: created.leadId ? `/leads/${created.leadId}` : "/tasks" }, auth.user.id);
+  if (assigneeId !== auth.user.id) notify([assigneeId], { kind: "task", title: "Task assigned to you", body: `${title}${created.leadName ? ` · ${created.leadName}` : ""}`, url: created.leadId ? `/crm/leads/${created.leadId}` : "/crm/tasks" }, auth.user.id);
   return NextResponse.json(created, { status: 201 });
 }

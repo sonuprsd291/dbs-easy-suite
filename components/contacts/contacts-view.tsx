@@ -369,14 +369,14 @@ function ContactPanel({ id, isAdmin, suggestions, onClose, onChanged, onCreated 
         {id && d && (
           <div className="space-y-2 pt-2 border-t">
             {d.conversationId && (
-              <Link href="/inbox" className="inline-flex items-center gap-1.5 text-sm text-indigo-600 dark:text-indigo-400"><MessageSquare className="w-4 h-4" /> Open WhatsApp chat</Link>
+              <Link href="/crm/inbox" className="inline-flex items-center gap-1.5 text-sm text-indigo-600 dark:text-indigo-400"><MessageSquare className="w-4 h-4" /> Open WhatsApp chat</Link>
             )}
             <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Leads · {d.leads.length}</h3>
             {d.leads.length === 0 ? <p className="text-sm text-muted-foreground">No leads linked.</p> : (
               <ul className="space-y-1.5">
                 {d.leads.map((l) => (
                   <li key={l.id}>
-                    <Link href={`/leads/${l.id}`} className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm hover:bg-muted/50">
+                    <Link href={`/crm/leads/${l.id}`} className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm hover:bg-muted/50">
                       <span className="w-2 h-2 rounded-full shrink-0" style={{ background: l.stageColor }} />
                       <span className="truncate flex-1">{l.name}</span>
                       <span className="text-xs text-muted-foreground shrink-0">{l.stage} · {l.source}</span>

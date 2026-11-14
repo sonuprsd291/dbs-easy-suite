@@ -60,7 +60,7 @@ export async function remindDueTasks() {
   for (const l of db.lead.dueFollowUps(new Date().toISOString())) {
     db.lead.markFollowUpReminded(l.id);
     await notify(leadAudience(l), {
-      kind: "task", title: "Follow-up due", body: `${l.name}${l.company ? ` · ${l.company}` : ""}`, url: `/leads/${l.id}`,
+      kind: "task", title: "Follow-up due", body: `${l.name}${l.company ? ` · ${l.company}` : ""}`, url: `/crm/leads/${l.id}`,
     });
   }
   for (const t of db.task.dueUnreminded(new Date().toISOString())) {
@@ -72,7 +72,7 @@ export async function remindDueTasks() {
       kind: "task",
       title: "Task due",
       body: `${t.title}${t.leadName ? ` · ${t.leadName}` : ""}`,
-      url: t.leadId ? `/leads/${t.leadId}` : "/tasks",
+      url: t.leadId ? `/crm/leads/${t.leadId}` : "/crm/tasks",
     });
   }
 }

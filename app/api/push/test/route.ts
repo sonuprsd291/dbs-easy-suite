@@ -6,6 +6,6 @@ import { pushToUsers } from "@/lib/notifications";
 export async function POST(req: NextRequest) {
   const auth = requireUser(req);
   if ("error" in auth) return auth.error;
-  const results = await pushToUsers([auth.user.id], { title: "Notifications are working", body: "You'll get alerts like this for new leads, messages and due tasks.", url: "/today", kind: "test" });
+  const results = await pushToUsers([auth.user.id], { title: "Notifications are working", body: "You'll get alerts like this for new leads, messages and due tasks.", url: "/crm/today", kind: "test" });
   return NextResponse.json({ devices: results.length, sent: results.filter((r) => r.ok).length, results });
 }

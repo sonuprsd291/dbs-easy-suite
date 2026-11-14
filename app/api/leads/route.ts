@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
   }
   lead = autoAssign(applyFieldRules(lead), auth.user.id);
   fireConversions(lead).catch((e) => console.warn("[conversions]", e));
-  notify(leadAudience(lead), { kind: lead.assignedTo ? "assigned" : "lead", title: lead.assignedTo ? "New lead assigned to you" : "New lead", body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}`, url: `/leads/${lead.id}` }, auth.user.id);
-  emailTeam("lead", { subject: `New lead: ${lead.name}`, lines: [`New lead: ${lead.name}`, ...(lead.phone ? [`Phone: ${lead.phone}`] : []), ...(lead.email ? [`Email: ${lead.email}`] : [])], path: `/leads/${lead.id}` });
+  notify(leadAudience(lead), { kind: lead.assignedTo ? "assigned" : "lead", title: lead.assignedTo ? "New lead assigned to you" : "New lead", body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}`, url: `/crm/leads/${lead.id}` }, auth.user.id);
+  emailTeam("lead", { subject: `New lead: ${lead.name}`, lines: [`New lead: ${lead.name}`, ...(lead.phone ? [`Phone: ${lead.phone}`] : []), ...(lead.email ? [`Email: ${lead.email}`] : [])], path: `/crm/leads/${lead.id}` });
   return NextResponse.json(lead, { status: 201 });
 }

@@ -219,7 +219,7 @@ async function runAction(a: Obj, auto: Automation, lead: FullLead | null, task: 
       if (!u || !u.active) return { ok: false, msg: "Assign failed (no available teammate)" };
       db.lead.update(lead.id, { assignedTo: u.id });
       db.leadNote.add(lead.id, null, `Assigned to ${u.name} (${tag})`, "system");
-      await notify([u.id], { kind: "assigned", title: "Lead assigned to you", body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}`, url: `/leads/${lead.id}` });
+      await notify([u.id], { kind: "assigned", title: "Lead assigned to you", body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}`, url: `/crm/leads/${lead.id}` });
       return { ok: true, msg: `Assigned to ${u.name}` };
     }
     if (t === "move_stage") {
@@ -264,7 +264,7 @@ async function runAction(a: Obj, auto: Automation, lead: FullLead | null, task: 
       const to: string[] | "all" = a.to === "all" ? "all" : a.to === "owner" ? (lead?.assignedTo ?? task?.assigneeId) ? [String(lead?.assignedTo ?? task?.assigneeId)] : leadAudience({}) : [String(a.to)];
       await notify(to, {
         kind: "task", title: render(String(a.title), lead, task), body: render(String(a.message), lead, task),
-        url: lead ? `/leads/${lead.id}` : "/tasks",
+        url: lead ? `/crm/leads/${lead.id}` : "/crm/tasks",
       });
       return { ok: true, msg: "Notified" };
     }

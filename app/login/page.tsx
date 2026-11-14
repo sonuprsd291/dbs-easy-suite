@@ -5,8 +5,8 @@ import { AuthShell, FormField, SubmitButton } from "@/components/auth/auth-shell
 import { clearCurrentUser } from "@/components/auth/use-current-user";
 
 function safeNext(): string {
-  const n = new URLSearchParams(window.location.search).get("next") || "/pipeline";
-  return n.startsWith("/") && !n.startsWith("//") ? n : "/pipeline";
+  const n = new URLSearchParams(window.location.search).get("next") || "/";
+  return n.startsWith("/") && !n.startsWith("//") ? n : "/";
 }
 
 export default function LoginPage() {

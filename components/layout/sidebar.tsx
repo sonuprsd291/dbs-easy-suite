@@ -17,15 +17,15 @@ import { moduleOn } from "@/lib/modules";
 import { APPS, appOf, enabledApps, type AppId } from "@/lib/apps";
 
 const NAV: { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string; app?: AppId }[] = [
-  { icon: CalendarCheck, label: "Today", href: "/today", admin: false, module: "crm", app: "crm" },
-  { icon: LayoutDashboard, label: "Dashboard", href: "/dashboard", admin: false, module: "crm", app: "crm" },
-  { icon: Kanban, label: "Pipeline", href: "/pipeline", admin: false, module: "crm", app: "crm" },
-  { icon: ListChecks, label: "Tasks", href: "/tasks", admin: false, module: "crm", app: "crm" },
-  { icon: MessageSquare, label: "WhatsApp", href: "/inbox", admin: false, module: "crm", app: "crm" },
+  { icon: CalendarCheck, label: "Today", href: "/crm/today", admin: false, module: "crm", app: "crm" },
+  { icon: LayoutDashboard, label: "Dashboard", href: "/crm/dashboard", admin: false, module: "crm", app: "crm" },
+  { icon: Kanban, label: "Pipeline", href: "/crm/pipeline", admin: false, module: "crm", app: "crm" },
+  { icon: ListChecks, label: "Tasks", href: "/crm/tasks", admin: false, module: "crm", app: "crm" },
+  { icon: MessageSquare, label: "WhatsApp", href: "/crm/inbox", admin: false, module: "crm", app: "crm" },
   { icon: BookUser, label: "Contacts", href: "/contacts", admin: false, more: true },
-  { icon: LayoutDashboard, label: "Billing", href: "/billing", admin: false, module: "invoice", app: "invoice" },
-  { icon: FileText, label: "Invoices", href: "/invoices", admin: false, module: "invoice", app: "invoice" },
-  { icon: Zap, label: "Automations", href: "/automations", admin: true, module: "crm", app: "crm" },
+  { icon: LayoutDashboard, label: "Billing", href: "/invoicing", admin: false, module: "invoice", app: "invoice" },
+  { icon: FileText, label: "Invoices", href: "/invoicing/invoices", admin: false, module: "invoice", app: "invoice" },
+  { icon: Zap, label: "Automations", href: "/crm/automations", admin: true, module: "crm", app: "crm" },
   { icon: Users, label: "Team", href: "/users", admin: true },
   { icon: Settings, label: "Settings", href: "/settings", admin: true },
 ];
@@ -85,8 +85,8 @@ export function Sidebar() {
   useEffect(() => { setPending(null); }, [pathname]);
 
   const app = useCurrentApp(pathname);
-  const navItems = navFor(app).filter((n) => moduleOn(modules, n.module) && (!n.admin || isAdmin) && (n.href !== "/inbox" || whatsappEnabled));
-  const isOn = (href: string) => pathname.startsWith(href) || (href === "/pipeline" && pathname.startsWith("/leads"));
+  const navItems = navFor(app).filter((n) => moduleOn(modules, n.module) && (!n.admin || isAdmin) && (n.href !== "/crm/inbox" || whatsappEnabled));
+  const isOn = (href: string) => (href === "/invoicing" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads"));
   const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
   const activeIdx = pendingIdx >= 0 ? pendingIdx : navItems.findIndex((n) => isOn(n.href));
 
@@ -160,10 +160,10 @@ export function Sidebar() {
               >
                 <span className="relative">
                   <Icon className={`w-4 h-4 transition-transform duration-200 group-hover:scale-110 ${pending === href ? "animate-pulse" : ""}`} />
-                  {collapsed && href === "/inbox" && notifs.badges["message"] > 0 && <span className="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-green-500 ring-2 ring-background" />}
+                  {collapsed && href === "/crm/inbox" && notifs.badges["message"] > 0 && <span className="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-green-500 ring-2 ring-background" />}
                 </span>
                 {!collapsed && <span className="transition-transform duration-200 group-hover:translate-x-0.5">{label}</span>}
-                {!collapsed && href === "/inbox" && notifs.badges["message"] > 0 && (
+                {!collapsed && href === "/crm/inbox" && notifs.badges["message"] > 0 && (
                   <span className="ml-auto min-w-5 h-5 px-1.5 rounded-full bg-green-500 text-white text-[11px] font-semibold flex items-center justify-center">{notifs.badges["message"] > 99 ? "99+" : notifs.badges["message"]}</span>
                 )}
               </Link>
@@ -274,8 +274,8 @@ function MobileNav({
 
   const app = useCurrentApp(pathname);
   const appNav = navFor(app);
-  const tabs = appNav.filter((n) => moduleOn(modules, n.module) && !n.admin && !n.more && (n.href !== "/inbox" || whatsappEnabled));
-  const isActive = (href: string) => pathname.startsWith(href) || (href === "/pipeline" && pathname.startsWith("/leads"));
+  const tabs = appNav.filter((n) => moduleOn(modules, n.module) && !n.admin && !n.more && (n.href !== "/crm/inbox" || whatsappEnabled));
+  const isActive = (href: string) => (href === "/invoicing" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads"));
   const moreActive = appNav.filter((n) => moduleOn(modules, n.module) && (n.admin || n.more)).some((n) => pathname.startsWith(n.href)) || pathname.startsWith("/account");
 
   // The highlight follows the finger straight away; it doesn't wait for the page to load
@@ -367,7 +367,7 @@ function MobileNav({
               className={`group flex-1 flex flex-col items-center justify-center gap-0.5 text-[11px] transition-all active:scale-90 ${on ? "text-indigo-600 dark:text-indigo-400 font-medium" : "text-muted-foreground"}`}>
               <span className={`relative px-4 py-1 rounded-full transition-all duration-300 ${on ? "bg-indigo-100 dark:bg-indigo-950 -translate-y-0.5" : "group-active:bg-muted"} ${pending === href ? "animate-pulse" : ""}`}>
                 <Icon className={`w-5 h-5 transition-transform duration-300 ${on ? "scale-110" : ""}`} />
-                {href === "/inbox" && (notifs.badges["message"] ?? 0) > 0 && (
+                {href === "/crm/inbox" && (notifs.badges["message"] ?? 0) > 0 && (
                   <span aria-label={`${notifs.badges["message"]} chats with new messages`} className="absolute -top-0.5 right-1.5 min-w-4 h-4 px-1 rounded-full bg-green-500 text-white text-[10px] font-semibold flex items-center justify-center ring-2 ring-background">{notifs.badges["message"] > 9 ? "9+" : notifs.badges["message"]}</span>
                 )}
               </span>

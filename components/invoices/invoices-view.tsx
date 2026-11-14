@@ -38,7 +38,7 @@ export function InvoicesView() {
             <h1 className="text-2xl font-bold">Invoices</h1>
             <p className="text-sm text-muted-foreground">GST quotes and tax invoices for your customers.</p>
           </div>
-          <Link href={`/invoices/new?type=${type}`} className={btnPrimary}><FilePlus2 className="w-4 h-4" /> New {type}</Link>
+          <Link href={`/invoicing/invoices/new?type=${type}`} className={btnPrimary}><FilePlus2 className="w-4 h-4" /> New {type}</Link>
         </div>
 
         {sum && type === "invoice" && (
@@ -86,7 +86,7 @@ export function InvoicesView() {
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id} className="border-b last:border-0 hover:bg-muted/50">
-                    <td className="p-3"><Link href={`/invoices/${r.id}`} className="font-medium text-indigo-600 hover:underline whitespace-nowrap">{r.number}</Link></td>
+                    <td className="p-3"><Link href={`/invoicing/invoices/${r.id}`} className="font-medium text-indigo-600 hover:underline whitespace-nowrap">{r.number}</Link></td>
                     <td className="p-3 max-w-[220px] truncate">{r.customerName}</td>
                     <td className="p-3 hidden sm:table-cell whitespace-nowrap">{fmtDate(r.issueDate)}</td>
                     <td className="p-3 hidden md:table-cell whitespace-nowrap">{fmtDate(r.dueDate)}</td>

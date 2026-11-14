@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
-const GO: Record<string, [string, string]> = { t: ["/today", "Today"], d: ["/dashboard", "Dashboard"], p: ["/pipeline", "Pipeline"], k: ["/tasks", "Tasks"], w: ["/inbox", "WhatsApp"] };
+const GO: Record<string, [string, string]> = { t: ["/crm/today", "Today"], d: ["/crm/dashboard", "Dashboard"], p: ["/crm/pipeline", "Pipeline"], k: ["/crm/tasks", "Tasks"], w: ["/crm/inbox", "WhatsApp"] };
 const SKIP = ["/login", "/form", "/setup"];
 
 /** Keyboard shortcuts for people who live in the CRM all day. Press ? to see them. */
@@ -26,8 +26,8 @@ export function KeyboardShortcuts() {
         return;
       }
       if (e.key === "n") {
-        if (pathname.startsWith("/pipeline")) window.dispatchEvent(new Event("crm:add-lead"));
-        else router.push("/pipeline?add=1");
+        if (pathname.startsWith("/crm/pipeline")) window.dispatchEvent(new Event("crm:add-lead"));
+        else router.push("/crm/pipeline?add=1");
         return;
       }
       if (e.key === "g") { g = Date.now(); return; }

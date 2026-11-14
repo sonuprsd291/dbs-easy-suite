@@ -34,8 +34,8 @@ export function InvoiceDashboard() {
       <div className="max-w-5xl mx-auto w-full p-4 md:p-8 space-y-6">
         <div className="flex flex-wrap items-center gap-3">
           <div className="mr-auto"><h1 className="text-2xl font-bold">Billing</h1><p className="text-sm text-muted-foreground">Money owed to you, and what to chase today.</p></div>
-          <Link href="/invoices/new?type=quote" className={btnGhost}><FileText className="w-4 h-4" /> New quote</Link>
-          <Link href="/invoices/new?type=invoice" className={btnPrimary}><FilePlus2 className="w-4 h-4" /> New invoice</Link>
+          <Link href="/invoicing/invoices/new?type=quote" className={btnGhost}><FileText className="w-4 h-4" /> New quote</Link>
+          <Link href="/invoicing/invoices/new?type=invoice" className={btnPrimary}><FilePlus2 className="w-4 h-4" /> New invoice</Link>
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -67,7 +67,7 @@ export function InvoiceDashboard() {
             {d.needsAttention.length === 0 ? <p className="text-sm text-muted-foreground">No overdue invoices. 🎉</p> : (
               <ul className="divide-y text-sm">
                 {d.needsAttention.map((r) => (
-                  <li key={r.id}><Link href={`/invoices/${r.id}`} className="flex items-center gap-2 py-2 hover:bg-muted/50 -mx-2 px-2 rounded-lg">
+                  <li key={r.id}><Link href={`/invoicing/invoices/${r.id}`} className="flex items-center gap-2 py-2 hover:bg-muted/50 -mx-2 px-2 rounded-lg">
                     <span className="min-w-0 mr-auto"><span className="block font-medium truncate">{r.customerName}</span><span className="text-xs text-muted-foreground">{r.number} · due {fmtDate(r.dueDate)}</span></span>
                     <span className="tabular-nums">{money(r.total - r.paid)}</span>
                   </Link></li>
@@ -84,11 +84,11 @@ export function InvoiceDashboard() {
         </div>
 
         <section className="rounded-xl border bg-card p-4 md:p-5 space-y-2">
-          <div className="flex items-center"><h2 className="font-semibold mr-auto">Recent</h2><Link href="/invoices" className="text-sm text-indigo-600 hover:underline">See all</Link></div>
+          <div className="flex items-center"><h2 className="font-semibold mr-auto">Recent</h2><Link href="/invoicing/invoices" className="text-sm text-indigo-600 hover:underline">See all</Link></div>
           {d.recent.length === 0 ? <p className="text-sm text-muted-foreground">Nothing yet. Create your first invoice, or use the Invoice button on a lead.</p> : (
             <ul className="divide-y text-sm">
               {d.recent.map((r) => (
-                <li key={r.id}><Link href={`/invoices/${r.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 hover:bg-muted/50 -mx-2 px-2 rounded-lg">
+                <li key={r.id}><Link href={`/invoicing/invoices/${r.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 hover:bg-muted/50 -mx-2 px-2 rounded-lg">
                   <span className="min-w-0 mr-auto"><span className="block font-medium truncate">{r.customerName}</span><span className="text-xs text-muted-foreground">{r.number} · {fmtDate(r.issueDate)}</span></span>
                   <StatusBadge status={r.displayStatus} /><span className="tabular-nums w-24 text-right">{money(r.total)}</span>
                 </Link></li>

@@ -200,7 +200,7 @@ export function AutomationsPage() {
                   <li key={g.id} className="px-3 py-2.5 flex items-start gap-2 text-sm">
                     {g.status === "ok" ? <CheckCircle2 className="w-4 h-4 mt-0.5 text-green-600 shrink-0" /> : g.status === "failed" ? <AlertCircle className="w-4 h-4 mt-0.5 text-red-500 shrink-0" /> : <MinusCircle className="w-4 h-4 mt-0.5 text-muted-foreground shrink-0" />}
                     <div className="min-w-0 flex-1">
-                      <div><span className="font-medium">{g.automationName}</span>{g.leadName && <> · {g.leadId ? <a href={`/leads/${g.leadId}`} className="text-indigo-600 dark:text-indigo-400 hover:underline">{g.leadName}</a> : g.leadName}</>}</div>
+                      <div><span className="font-medium">{g.automationName}</span>{g.leadName && <> · {g.leadId ? <a href={`/crm/leads/${g.leadId}`} className="text-indigo-600 dark:text-indigo-400 hover:underline">{g.leadName}</a> : g.leadName}</>}</div>
                       <div className="text-xs text-muted-foreground break-words">{g.message || (g.status === "running" ? "Running…" : "")}</div>
                     </div>
                     <span className="text-xs text-muted-foreground shrink-0 tabular-nums">{ago(g.createdAt)}</span>

@@ -85,12 +85,12 @@ export async function createLeadFromRaw(
     kind: lead.assignedTo ? "assigned" : "lead",
     title: lead.assignedTo ? "New lead assigned to you" : "New lead",
     body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}${lead.utmCampaign ? ` · ${lead.utmCampaign}` : ""}`,
-    url: `/leads/${lead.id}`,
+    url: `/crm/leads/${lead.id}`,
   });
   emailTeam("lead", {
     subject: `New lead: ${lead.name}`,
     lines: [`New lead: ${lead.name}`, ...(lead.phone ? [`Phone: ${lead.phone}`] : []), ...(lead.email ? [`Email: ${lead.email}`] : []), ...(lead.utmCampaign ? [`Campaign: ${lead.utmCampaign}`] : [])],
-    path: `/leads/${lead.id}`,
+    path: `/crm/leads/${lead.id}`,
   });
 
   return { ok: true, id: lead.id };

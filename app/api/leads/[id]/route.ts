@@ -64,7 +64,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (body.assignedTo !== undefined && lead.assignedTo !== before.assignedTo) {
     const who = assignee ? db.user.findById(assignee)?.name ?? "teammate" : null;
     db.leadNote.add(id, auth.user.id, who ? (assignee === auth.user.id ? "Took this lead" : `Assigned to ${who}`) : "Unassigned", "system");
-    if (assignee) notify([assignee], { kind: "assigned", title: "Lead assigned to you", body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}`, url: `/leads/${id}` }, auth.user.id);
+    if (assignee) notify([assignee], { kind: "assigned", title: "Lead assigned to you", body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}`, url: `/crm/leads/${id}` }, auth.user.id);
   }
 
   // Stage moved → send Qualified / Converted to Meta + Google (in the background)

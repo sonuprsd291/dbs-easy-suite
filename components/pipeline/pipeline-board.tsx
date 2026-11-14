@@ -180,7 +180,7 @@ export function PipelineBoard() {
   useEffect(() => {
     const open = () => openAddLead();
     window.addEventListener("crm:add-lead", open);
-    if (new URLSearchParams(window.location.search).has("add")) { window.history.replaceState(null, "", "/pipeline"); setTimeout(open, 400); }
+    if (new URLSearchParams(window.location.search).has("add")) { window.history.replaceState(null, "", "/crm/pipeline"); setTimeout(open, 400); }
     return () => window.removeEventListener("crm:add-lead", open);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stages.length]);
@@ -193,7 +193,7 @@ export function PipelineBoard() {
   }
 
   function openDetail(lead: Lead) {
-    router.push(`/leads/${lead.id}`);
+    router.push(`/crm/leads/${lead.id}`);
   }
 
   function handleDragStart(event: DragStartEvent) {
@@ -405,7 +405,7 @@ export function PipelineBoard() {
                   <p className="font-medium">This person may already be in your CRM:</p>
                   <ul className="space-y-1">
                     {dupes.map((d) => (
-                      <li key={d.id}><a href={`/leads/${d.id}`} className="text-indigo-600 hover:underline">{d.name}</a> <span className="text-muted-foreground text-xs">{d.phone || d.email}</span></li>
+                      <li key={d.id}><a href={`/crm/leads/${d.id}`} className="text-indigo-600 hover:underline">{d.name}</a> <span className="text-muted-foreground text-xs">{d.phone || d.email}</span></li>
                     ))}
                   </ul>
                   <button type="button" onClick={() => handleAddLead(null, true)} className="text-xs underline text-muted-foreground hover:text-foreground">Add as a new lead anyway</button>

@@ -17,7 +17,7 @@ const PUBLIC_API = [
   "/api/pub-invoice", // customer view of an invoice/quote (the secret link is the credential)
 ];
 // Signed in, admin role only
-const ADMIN_PAGES = ["/settings", "/users", "/automations"];
+const ADMIN_PAGES = ["/settings", "/users", "/crm/automations"];
 
 const under = (path: string, list: string[]) => list.some((p) => path === p || path.startsWith(p + "/"));
 
@@ -40,7 +40,7 @@ export function proxy(req: NextRequest) {
   }
 
   if (!isApi && under(pathname, ADMIN_PAGES) && session.role !== "admin") {
-    return NextResponse.redirect(new URL("/pipeline", req.url));
+    return NextResponse.redirect(new URL("/crm/pipeline", req.url));
   }
 
   return NextResponse.next();

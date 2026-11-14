@@ -2,10 +2,10 @@
 export type AppId = "crm" | "invoice";
 
 export const APPS: { id: AppId; name: string; short: string; tagline: string; home: string; module: string; prefixes: string[] }[] = [
-  { id: "crm", name: "DBS EasyCRM", short: "CRM", tagline: "Leads, pipeline, WhatsApp inbox and follow-ups", home: "/pipeline", module: "crm",
-    prefixes: ["/today", "/dashboard", "/pipeline", "/leads", "/tasks", "/inbox", "/automations"] },
-  { id: "invoice", name: "DBS Easy Invoice", short: "Billing", tagline: "GST quotes, invoices and payments", home: "/billing", module: "invoice",
-    prefixes: ["/billing", "/invoices"] },
+  { id: "crm", name: "DBS EasyCRM", short: "CRM", tagline: "Leads, pipeline, WhatsApp inbox and follow-ups", home: "/crm/pipeline", module: "crm",
+    prefixes: ["/crm"] },
+  { id: "invoice", name: "DBS Easy Invoice", short: "Billing", tagline: "GST quotes, invoices and payments", home: "/invoicing", module: "invoice",
+    prefixes: ["/invoicing"] },
 ];
 
 const hit = (path: string, prefix: string) => path === prefix || path.startsWith(prefix + "/");

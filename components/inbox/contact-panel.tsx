@@ -124,7 +124,7 @@ export function ContactPanel({ conv, onChanged, onClose }: { conv: ChatConversat
                 <p className="text-sm font-semibold truncate">{lead.name}</p>
                 <p className="text-xs text-muted-foreground">{formatPhone(lead.phone ?? conv.phone)}</p>
               </div>
-              <Link href={`/leads/${lead.id}`} className="inline-flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-400 hover:underline shrink-0">
+              <Link href={`/crm/leads/${lead.id}`} className="inline-flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-400 hover:underline shrink-0">
                 Open lead <ExternalLink className="w-3 h-3" />
               </Link>
             </div>

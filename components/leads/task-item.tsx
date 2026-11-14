@@ -58,7 +58,7 @@ export function TaskItem({
           )}
           {task.assigneeName && <span className="text-muted-foreground">{task.assigneeName}</span>}
           {showLead && task.leadId && (
-            <Link href={`/leads/${task.leadId}`} className="text-indigo-600 hover:underline">{task.leadName}</Link>
+            <Link href={`/crm/leads/${task.leadId}`} className="text-indigo-600 hover:underline">{task.leadName}</Link>
           )}
         </div>
         {editing && onReschedule && (

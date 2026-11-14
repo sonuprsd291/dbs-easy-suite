@@ -13,6 +13,17 @@ const nextConfig: NextConfig = {
     // Lead files allow 15 MB; without this Next cuts every request body off at 10 MB and larger uploads fail
     proxyClientMaxBodySize: "20mb",
   },
+  // Old addresses (before apps got their own folders) keep working: bookmarks, push notifications, shared links
+  async redirects() {
+    const crm = ["pipeline", "today", "dashboard", "tasks", "inbox", "automations"].map((p) => ({ source: `/${p}`, destination: `/crm/${p}`, permanent: false }));
+    return [
+      ...crm,
+      { source: "/leads/:id", destination: "/crm/leads/:id", permanent: false },
+      { source: "/billing", destination: "/invoicing", permanent: false },
+      { source: "/invoices", destination: "/invoicing/invoices", permanent: false },
+      { source: "/invoices/:path*", destination: "/invoicing/invoices/:path*", permanent: false },
+    ];
+  },
   async headers() {
     const common = [
       { key: "X-Content-Type-Options", value: "nosniff" },

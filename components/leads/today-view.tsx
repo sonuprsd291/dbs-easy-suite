@@ -68,7 +68,7 @@ export function TodayView() {
             <div className="grid gap-4 md:grid-cols-2">
               <Card icon={CalendarClock} title="Follow-ups due" count={data.followUps.length} tone="text-indigo-600">
                 {data.followUps.map((l) => (
-                  <li key={l.id}><Link href={`/leads/${l.id}`} className={row}>
+                  <li key={l.id}><Link href={`/crm/leads/${l.id}`} className={row}>
                     <span className="font-medium truncate">{l.name}</span>
                     <span className="text-xs text-muted-foreground truncate">{l.stage}</span>
                     <span className={`ml-auto text-xs shrink-0 ${overdue(l.nextFollowUpAt) ? "text-red-600 font-medium" : "text-muted-foreground"}`}>
@@ -79,7 +79,7 @@ export function TodayView() {
               </Card>
               <Card icon={CheckSquare} title="Tasks due" count={data.tasks.length} tone="text-amber-600">
                 {data.tasks.map((t) => (
-                  <li key={t.id}><Link href={t.leadId ? `/leads/${t.leadId}` : "/tasks"} className={row}>
+                  <li key={t.id}><Link href={t.leadId ? `/crm/leads/${t.leadId}` : "/crm/tasks"} className={row}>
                     <span className="truncate">{t.title}</span>
                     {t.leadName && <span className="text-xs text-muted-foreground truncate">{t.leadName}</span>}
                     <span className={`ml-auto text-xs shrink-0 ${overdue(t.dueAt) ? "text-red-600 font-medium" : "text-muted-foreground"}`}>{t.dueAt ? formatDue(t.dueAt) : ""}</span>
@@ -88,7 +88,7 @@ export function TodayView() {
               </Card>
               <Card icon={MessageCircle} title="Unread WhatsApp" count={data.unread.length} tone="text-green-600">
                 {data.unread.map((c) => (
-                  <li key={c.id}><Link href="/inbox" className={row}>
+                  <li key={c.id}><Link href="/crm/inbox" className={row}>
                     <span className="font-medium truncate">{c.name}</span>
                     <span className="text-xs text-muted-foreground truncate">{c.lastMsg}</span>
                     {c.lastMsgAt && <span className="ml-auto text-xs text-muted-foreground shrink-0">{timeAgo(c.lastMsgAt)}</span>}
@@ -97,7 +97,7 @@ export function TodayView() {
               </Card>
               <Card icon={Sparkles} title="New leads not contacted yet" count={data.untouched.length} tone="text-sky-600">
                 {data.untouched.map((l) => (
-                  <li key={l.id}><Link href={`/leads/${l.id}`} className={row}>
+                  <li key={l.id}><Link href={`/crm/leads/${l.id}`} className={row}>
                     <span className="font-medium truncate">{l.name}</span>
                     <span className="text-xs text-muted-foreground truncate">{l.phone}</span>
                     <span className="ml-auto text-xs text-muted-foreground shrink-0">{timeAgo(l.createdAt)}</span>
@@ -105,7 +105,7 @@ export function TodayView() {
                 ))}
               </Card>
               {isAdmin && data.unassigned > 0 && (
-                <Link href="/pipeline" className="md:col-span-2 flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 px-4 py-3 text-sm">
+                <Link href="/crm/pipeline" className="md:col-span-2 flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 px-4 py-3 text-sm">
                   <UserX className="w-4 h-4 text-amber-600" /> {data.unassigned} open lead{data.unassigned === 1 ? " has" : "s have"} no owner. Team members can&apos;t see them until you assign them.
                 </Link>
               )}

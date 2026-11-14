@@ -94,7 +94,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
     const r = await api<Doc>(id ? `/api/invoices/${id}` : "/api/invoices", { method: id ? "PATCH" : "POST", body: JSON.stringify(body()) });
     setBusy(false);
     if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Could not save" }); return; }
-    if (!id) { router.replace(`/invoices/${r.data.id}`); return; }
+    if (!id) { router.replace(`/invoicing/invoices/${r.data.id}`); return; }
     setDoc(r.data); fill(r.data); setMsg({ ok: true, text: "Saved" });
   }
 
@@ -111,7 +111,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
 
   async function convert() {
     const r = await act("/convert", { method: "POST" });
-    if (r && (r as Doc).id) router.push(`/invoices/${(r as Doc).id}`);
+    if (r && (r as Doc).id) router.push(`/invoicing/invoices/${(r as Doc).id}`);
   }
   async function remove() {
     if (!confirm(`Delete ${doc?.number}? This can't be undone.`)) return;
@@ -119,11 +119,11 @@ export function InvoiceEditor({ id }: { id?: string }) {
     const r = await api(`/api/invoices/${id}`, { method: "DELETE" });
     setBusy(false);
     if (!r.ok) { setMsg({ ok: false, text: (r.data as { error?: string }).error ?? "Could not delete" }); return; }
-    router.push("/invoices");
+    router.push("/invoicing/invoices");
   }
 
   if (!ready) return <div className="p-8"><div className="skeleton h-64 rounded-xl max-w-4xl mx-auto" /></div>;
-  if (loadErr) return <div className="p-8 max-w-4xl mx-auto"><p role="alert" className="text-sm text-red-500">{loadErr}</p><Link href="/invoices" className="text-sm text-indigo-600 hover:underline">Back to invoices</Link></div>;
+  if (loadErr) return <div className="p-8 max-w-4xl mx-auto"><p role="alert" className="text-sm text-red-500">{loadErr}</p><Link href="/invoicing/invoices" className="text-sm text-indigo-600 hover:underline">Back to invoices</Link></div>;
 
   const label = type === "quote" ? "Quote" : "Invoice";
   const due = doc ? Math.max(0, doc.total - doc.paid) : 0;
@@ -132,15 +132,15 @@ export function InvoiceEditor({ id }: { id?: string }) {
   return (
     <div className="page flex-1 overflow-y-auto">
       <div className="max-w-4xl mx-auto w-full p-4 md:p-8 space-y-5">
-        <Link href="/invoices" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> All invoices</Link>
+        <Link href="/invoicing/invoices" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> All invoices</Link>
 
         <div className="flex flex-wrap items-center gap-3">
           <div className="mr-auto min-w-0">
             <h1 className="text-2xl font-bold flex items-center gap-2 flex-wrap">
               {doc ? doc.number : `New ${label.toLowerCase()}`} {doc && <StatusBadge status={doc.displayStatus} />}
             </h1>
-            {doc?.convertedToId && <p className="text-sm text-muted-foreground">Converted to an invoice. <Link className="text-indigo-600 hover:underline" href={`/invoices/${doc.convertedToId}`}>Open it</Link></p>}
-            {doc?.convertedFromId && <p className="text-sm text-muted-foreground">Made from a quote. <Link className="text-indigo-600 hover:underline" href={`/invoices/${doc.convertedFromId}`}>Open it</Link></p>}
+            {doc?.convertedToId && <p className="text-sm text-muted-foreground">Converted to an invoice. <Link className="text-indigo-600 hover:underline" href={`/invoicing/invoices/${doc.convertedToId}`}>Open it</Link></p>}
+            {doc?.convertedFromId && <p className="text-sm text-muted-foreground">Made from a quote. <Link className="text-indigo-600 hover:underline" href={`/invoicing/invoices/${doc.convertedFromId}`}>Open it</Link></p>}
           </div>
           {doc && (
             <a className={btnGhost} href={`/api/invoices/${doc.id}/pdf`} target="_blank" rel="noreferrer"><Download className="w-4 h-4" /> PDF</a>
@@ -239,7 +239,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
           </section>
         </div>
 
-        {doc && doc.type === "invoice" && <Payments doc={doc} act={act} busy={busy} />}
+        {doc && doc.type === "invoice" && doc.status !== "draft" && <Payments doc={doc} act={act} busy={busy} />}
 
         {!readOnly && (
           <div className="flex flex-wrap gap-2 sticky bottom-0 bg-background/90 backdrop-blur py-3 border-t">

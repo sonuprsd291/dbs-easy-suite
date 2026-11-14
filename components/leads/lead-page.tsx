@@ -149,7 +149,7 @@ export function LeadPage({ id }: { id: string }) {
     if (!confirm("Merge this lead into the other one? Notes, tasks, files and chats move over, and this lead is removed.")) return;
     setMerging(true);
     const r = await fetch(`/api/leads/${id}/merge`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ intoId: otherId }) }).catch(() => null);
-    if (r && r.ok) router.push(`/leads/${otherId}`);
+    if (r && r.ok) router.push(`/crm/leads/${otherId}`);
     else { setError("Could not merge"); setMerging(false); }
   }
 
@@ -157,7 +157,7 @@ export function LeadPage({ id }: { id: string }) {
     if (!lead || !confirm(`Delete ${lead.name}? Their comments, tasks and files are deleted too.`)) return;
     setDeleting(true);
     const r = await fetch(`/api/leads/${id}`, { method: "DELETE" }).catch(() => null);
-    if (r && r.ok) router.push("/pipeline");
+    if (r && r.ok) router.push("/crm/pipeline");
     else { setError("Could not delete lead"); setDeleting(false); }
   }
 
@@ -174,7 +174,7 @@ export function LeadPage({ id }: { id: string }) {
       <div className="flex flex-col items-center justify-center h-full gap-3 text-center p-6">
         <p className="font-medium">Lead not found</p>
         <p className="text-sm text-muted-foreground">It may have been deleted.</p>
-        <Link href="/pipeline" className="text-sm text-indigo-600 hover:underline">Back to pipeline</Link>
+        <Link href="/crm/pipeline" className="text-sm text-indigo-600 hover:underline">Back to pipeline</Link>
       </div>
     );
   }
@@ -192,7 +192,7 @@ export function LeadPage({ id }: { id: string }) {
   return shell(
     <div className="max-w-6xl mx-auto p-4 md:p-6">
       {askLost && <LostReasonPrompt leadId={id} leadName={lead.name} onDone={() => { setAskLost(false); fetch(`/api/leads/${id}`, { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((l) => l && setLead(l)); setActivityKey((k) => k + 1); }} />}
-      <Link href="/pipeline" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-4">
+      <Link href="/crm/pipeline" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-4">
         <ArrowLeft className="w-4 h-4" /> Pipeline
       </Link>
 
@@ -211,8 +211,8 @@ export function LeadPage({ id }: { id: string }) {
         <div className="flex items-center gap-2 flex-wrap">
           {moduleOn(modules, "invoice") && (
             <>
-              <Link href={`/invoices/new?type=quote&leadId=${lead.id}`} className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"><FileText className="w-4 h-4" /> Quote</Link>
-              <Link href={`/invoices/new?type=invoice&leadId=${lead.id}`} className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"><FileText className="w-4 h-4" /> Invoice</Link>
+              <Link href={`/invoicing/invoices/new?type=quote&leadId=${lead.id}`} className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"><FileText className="w-4 h-4" /> Quote</Link>
+              <Link href={`/invoicing/invoices/new?type=invoice&leadId=${lead.id}`} className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"><FileText className="w-4 h-4" /> Invoice</Link>
             </>
           )}
           <div className="w-44">
@@ -237,7 +237,7 @@ export function LeadPage({ id }: { id: string }) {
           <span>Possible duplicate:</span>
           {dupes.map((d) => (
             <span key={d.id} className="inline-flex items-center gap-2">
-              <Link href={`/leads/${d.id}`} className="text-indigo-600 hover:underline">{d.name}</Link>
+              <Link href={`/crm/leads/${d.id}`} className="text-indigo-600 hover:underline">{d.name}</Link>
               {isAdmin && <button onClick={() => mergeInto(d.id)} disabled={merging} className="text-xs underline text-muted-foreground hover:text-foreground">Merge into it</button>}
             </span>
           ))}

@@ -104,7 +104,7 @@ export async function announceWin(by: { id: string; name: string }, lead: { id: 
   if (!winAlertsOn()) return;
   await notify("all", {
     kind: "lead", title: `🎉 ${by.name} won a deal`,
-    body: `${lead.name}${lead.value ? ` · ₹${Number(lead.value).toLocaleString("en-IN")}` : ""}`, url: `/leads/${lead.id}`,
+    body: `${lead.name}${lead.value ? ` · ₹${Number(lead.value).toLocaleString("en-IN")}` : ""}`, url: `/crm/leads/${lead.id}`,
   }, by.id);
 }
 
@@ -133,15 +133,15 @@ export async function sendDigests() {
       const fresh = myLeads.filter((l) => !(l as { firstResponseAt?: string | null }).firstResponseAt && Date.now() - Date.parse(l.createdAt) < 2 * DAY).length;
       const bits = [followUps && `${followUps} follow-up${followUps > 1 ? "s" : ""}`, dueTasks && `${dueTasks} task${dueTasks > 1 ? "s" : ""}`, fresh && `${fresh} new lead${fresh > 1 ? "s" : ""} to contact`].filter(Boolean);
       if (!bits.length && !g.streak.current) continue;
-      await notify([u.id], { kind: "task", title: "Good morning ☀️", body: `${bits.join(" · ") || "Nothing urgent today"}${g.streak.current ? ` · 🔥 ${g.streak.current}-day streak` : ""}`, url: "/today" });
+      await notify([u.id], { kind: "task", title: "Good morning ☀️", body: `${bits.join(" · ") || "Nothing urgent today"}${g.streak.current ? ` · 🔥 ${g.streak.current}-day streak` : ""}`, url: "/crm/today" });
     } else {
       const dayActs = db.activity.since(dayStartIso(today, tz)).filter((a) => a.userId === u.id);
       const t = dayActs.filter((a) => a.kind === "task").length, r = dayActs.filter((a) => a.kind === "reply").length, w = dayActs.filter((a) => a.kind === "win").length;
       if (dayActs.length) {
         const bits = [w && `${w} deal${w > 1 ? "s" : ""} won`, t && `${t} task${t > 1 ? "s" : ""} done`, r && `${r} repl${r > 1 ? "ies" : "y"} sent`].filter(Boolean);
-        await notify([u.id], { kind: "task", title: "Nice work today 🌙", body: `${bits.join(" · ")}${g.streak.current ? ` · 🔥 ${g.streak.current}-day streak` : ""}`, url: "/today" });
+        await notify([u.id], { kind: "task", title: "Nice work today 🌙", body: `${bits.join(" · ")}${g.streak.current ? ` · 🔥 ${g.streak.current}-day streak` : ""}`, url: "/crm/today" });
       } else if (g.streak.current >= 2) {
-        await notify([u.id], { kind: "task", title: `Keep your ${g.streak.current}-day streak 🔥`, body: "One reply or task before midnight keeps it alive.", url: "/today" });
+        await notify([u.id], { kind: "task", title: `Keep your ${g.streak.current}-day streak 🔥`, body: "One reply or task before midnight keeps it alive.", url: "/crm/today" });
       }
     }
   }

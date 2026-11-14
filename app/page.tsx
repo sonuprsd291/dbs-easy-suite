@@ -13,6 +13,6 @@ export default function Home() {
 async function Go(): Promise<null> {
   await connection();
   const apps = enabledApps(parseEnabled(db.settings.get("modules.enabled")));
-  redirect(apps.length > 1 ? "/apps" : apps[0]?.home ?? "/pipeline");
+  redirect(apps.length > 1 ? "/apps" : apps[0]?.home ?? "/crm/pipeline");
   return null;
 }
