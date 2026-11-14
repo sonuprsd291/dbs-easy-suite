@@ -2,12 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { AlertTriangle, CalendarClock, Clock, FolderKanban, IndianRupee, Plus } from "lucide-react";
-import { formatINR } from "@/lib/gst";
-import { api, billingLine, btnPrimary, dueLabel, hours, Initials, PRIORITY, Progress, StatusPill, type ProjectSummary, type Task } from "./shared";
+import { AlertTriangle, CalendarClock, Clock, FolderKanban, Plus, Repeat } from "lucide-react";
+import { ActivityList, api, billingLine, btnPrimary, type Activity, dueLabel, hours, Initials, PRIORITY, Progress, StatusPill, type ProjectSummary, type Task } from "./shared";
 
 type Overview = {
-  activeProjects: number; retainerMonthly: number | null; myOverdue: Task[]; myToday: Task[]; myUpcoming: Task[];
+  activeProjects: number; retainers: number; activity: Activity[]; myOverdue: Task[]; myToday: Task[]; myUpcoming: Task[];
   teamOverdue: number; minutesWeek: number; projects: ProjectSummary[];
 };
 
@@ -29,14 +28,15 @@ export function ProjectsOverview() {
         {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
         {!o ? <div className="skeleton h-64 rounded-xl" /> : (
           <>
-            <div className={`grid grid-cols-2 gap-3 ${o.retainerMonthly !== null ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               <Tile icon={FolderKanban} label="Active projects" value={String(o.activeProjects)} href="/projects/all" />
-              {o.retainerMonthly !== null && <Tile icon={IndianRupee} label="Retainers a month" value={formatINR(o.retainerMonthly, { decimals: false })} href="/projects/all?billing=retainer" />}
+              <Tile icon={Repeat} label="Ongoing retainers" value={String(o.retainers)} href="/projects/all?billing=retainer" />
               <Tile icon={AlertTriangle} label="Overdue tasks" value={String(o.teamOverdue)} tone={o.teamOverdue ? "red" : undefined} href="/projects/tasks?scope=all" />
               <Tile icon={Clock} label="Your time, last 7 days" value={hours(o.minutesWeek)} />
             </div>
 
             <div className="grid lg:grid-cols-[1fr_1.4fr] gap-5 items-start">
+              <div className="space-y-5">
               <section className="rounded-xl border bg-card p-4 md:p-5 space-y-4">
                 <div className="flex items-center"><h2 className="font-semibold mr-auto">Your tasks</h2><Link href="/projects/tasks" className="text-sm text-indigo-600 hover:underline">All my tasks</Link></div>
                 <TaskGroup title="Overdue" tone="red" tasks={o.myOverdue} />
@@ -46,6 +46,11 @@ export function ProjectsOverview() {
                   <p className="text-sm text-muted-foreground py-6 text-center">Nothing with a due date is assigned to you.</p>
                 )}
               </section>
+              <section className="rounded-xl border bg-card p-4 md:p-5 space-y-3">
+                <h2 className="font-semibold">Recent updates</h2>
+                <ActivityList items={o.activity} showTask showProject empty="Changes to tasks and projects will show here." />
+              </section>
+              </div>
 
               <section className="rounded-xl border bg-card p-4 md:p-5 space-y-3">
                 <div className="flex items-center"><h2 className="font-semibold mr-auto">Open projects</h2><Link href="/projects/all" className="text-sm text-indigo-600 hover:underline">See all</Link></div>

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import db, { type PublicUser } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { parseEnabled, moduleOn } from "@/lib/modules";
+import { userHasApp } from "@/lib/apps";
 import { BILLING_TYPES, PRIORITIES, PROJECT_STATUSES, canSeeProject, getProject, seesAllProjects, type Project, type ProjectInput, type TaskInput } from "@/lib/projects-db";
 
 export const projectsOn = () => moduleOn(parseEnabled(db.settings.get("modules.enabled")), "projects");
@@ -21,11 +22,9 @@ export function visibleProject(user: PublicUser, id: string): Project | null {
 }
 /** Change settings, billing or delete: admins, Project managers and the project's owner. */
 export const canManageProject = (user: PublicUser, p: Project) => seesAllProjects(user) || p.ownerId === user.id || p.createdBy === user.id;
-/** Money (fees, prices, rates) is for admins only: everyone else gets amount: null. */
-export const isAdmin = (user: PublicUser) => user.role === "admin";
-export function hideMoney<T extends { amount: number }>(user: PublicUser, x: T): Omit<T, "amount"> & { amount: number | null } {
-  return isAdmin(user) ? x : { ...x, amount: null };
-}
+/** May make invoices in Invoicing: admins, and Invoicing accountants. */
+export const canInvoice = (user: PublicUser) =>
+  parseEnabled(db.settings.get("modules.enabled")).includes("invoice") && (user.role === "admin" || (userHasApp(user, "invoice") && user.appRoles?.invoice === "accountant"));
 export const notFound = () => NextResponse.json({ error: "Not found" }, { status: 404 });
 export const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
@@ -44,8 +43,7 @@ export function cleanProject(b: Record<string, unknown>, partial = false): { err
   }
   if (b.clientName !== undefined) v.clientName = str(b.clientName, 200) || null;
   if (b.status !== undefined) { if (!PROJECT_STATUSES.includes(b.status as never)) return { error: "Unknown status" }; v.status = b.status as ProjectInput["status"]; }
-  if (b.billingType !== undefined) { if (!BILLING_TYPES.includes(b.billingType as never)) return { error: "Unknown billing type" }; v.billingType = b.billingType as ProjectInput["billingType"]; }
-  if (b.amount !== undefined) { const a = Math.round(Number(b.amount)); if (!Number.isFinite(a) || a < 0 || a > 1e12) return { error: "Amount must be 0 or more" }; v.amount = a; }
+  if (b.billingType !== undefined) { if (!BILLING_TYPES.includes(b.billingType as never)) return { error: "Unknown project type" }; v.billingType = b.billingType as ProjectInput["billingType"]; }
   for (const k of ["startDate", "dueDate"] as const) if (b[k] !== undefined) { const x = date(b[k]); if (x === undefined) return { error: "Dates must be valid" }; v[k] = x; }
   if (v.startDate && v.dueDate && v.dueDate < v.startDate) return { error: "The due date is before the start date" };
   if (b.ownerId !== undefined) { if (b.ownerId && !activeUser(b.ownerId)) return { error: "Choose who leads the project" }; v.ownerId = b.ownerId ? String(b.ownerId) : null; }
@@ -66,6 +64,10 @@ export function cleanTask(b: Record<string, unknown>, partial = false): { error:
   if (b.checklist !== undefined) {
     if (!Array.isArray(b.checklist)) return { error: "Checklist must be a list" };
     v.checklist = b.checklist.slice(0, 50).map((c) => ({ text: str((c as { text?: unknown })?.text, 300) ?? "", done: !!(c as { done?: unknown })?.done })).filter((c) => c.text);
+  }
+  if (b.remindAt !== undefined) {
+    if (!b.remindAt) v.remindAt = null;
+    else { const t = Date.parse(String(b.remindAt)); if (!Number.isFinite(t)) return { error: "Reminder must be a date and time" }; v.remindAt = new Date(t).toISOString(); }
   }
   if (b.position !== undefined) { const p = Number(b.position); if (!Number.isFinite(p)) return { error: "Bad position" }; v.position = p; }
   return { value: v };

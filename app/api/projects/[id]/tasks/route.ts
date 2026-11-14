@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { notify } from "@/lib/notifications";
+import { taskCreated } from "@/lib/projects-events";
 import { createTask, type TaskInput } from "@/lib/projects-db";
 import { bad, cleanTask, notFound, requireProjectsUser, visibleProject } from "@/lib/projects-api";
 
@@ -14,8 +14,6 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const v = cleanTask(await req.json().catch(() => ({})));
   if ("error" in v) return bad(v.error);
   const t = createTask({ ...(v.value as TaskInput), projectId: p.id }, auth.user.id);
-  if (t.assigneeId && t.assigneeId !== auth.user.id) {
-    notify([t.assigneeId], { kind: "task", title: "New task for you", body: `${t.title} · ${p.name}`, url: `/projects/p/${p.id}?task=${t.id}` }, auth.user.id);
-  }
+  taskCreated(auth.user, t);
   return NextResponse.json(t, { status: 201 });
 }

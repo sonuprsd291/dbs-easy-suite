@@ -90,6 +90,20 @@ export function InvoiceEditor({ id }: { id?: string }) {
             setDueDate(addDays(today(), t === "quote" ? s.data.defaults.quoteDays : s.data.defaults.dueDays));
           }
         }
+        const pid = sp.get("project");
+        if (pid) {
+          // From a finished project: the client and one line named after the project; the price is filled in by hand
+          const r = await api<{ project: { name: string; clientName: string | null }; client: { id: string; name: string; company: string | null; phone: string | null; email: string | null; gstin: string | null; billingAddress: string | null } | null }>(`/api/projects/${pid}`);
+          if (r.ok) {
+            const c = r.data.client;
+            setCustomerName(c ? c.company || c.name : r.data.project.clientName ?? "");
+            if (c) {
+              setContactId(c.id); setCustomerPhone(c.phone ?? ""); setCustomerEmail(c.email ?? ""); setCustomerGstin(c.gstin ?? ""); setCustomerAddress(c.billingAddress ?? "");
+              const st = stateFromGstin(c.gstin); if (st) setPlace(st);
+            }
+            setItems([{ ...blankItem(), description: r.data.project.name }]);
+          }
+        }
         const lid = sp.get("leadId");
         if (lid) {
           const l = await api<{ name: string; company: string | null; phone: string | null; email: string | null; contactId?: string | null }>(`/api/leads/${lid}`);
@@ -136,7 +150,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
 
   async function save(): Promise<Doc | null> {
     setBusy(true); setMsg(null);
-    const r = await api<Doc>(id ? `/api/invoices/${id}` : "/api/invoices", { method: id ? "PATCH" : "POST", body: JSON.stringify(body()) });
+    const r = await api<Doc>(id ? `/api/invoices/${id}` : "/api/invoices", { method: id ? "PATCH" : "POST", body: JSON.stringify(id ? body() : { ...body(), projectId: sp.get("project") || undefined }) });
     setBusy(false);
     if (!r.ok) { flash({ ok: false, text: r.data.error ?? "Could not save" }); return null; }
     if (!id) { setSaved(snapshot); router.replace(`/invoicing/invoices/${r.data.id}`); return r.data; }

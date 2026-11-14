@@ -6,6 +6,11 @@ export async function register() {
   setTimeout(tick, 15_000);
   setInterval(tick, 60_000).unref();
 
+  // Projects: task reminders and due tomorrow / today / overdue notices
+  const projects = () => import("@/lib/projects-events").then((m) => m.runProjectReminders()).catch((e) => console.warn("[projects] reminders failed:", e));
+  setTimeout(projects, 30_000);
+  setInterval(projects, 60_000).unref();
+
   // Morning and evening summaries (once per person per day, in the team timezone)
   const digest = () => import("@/lib/game").then((m) => m.sendDigests()).catch((e) => console.warn("[digest] failed:", e));
   setTimeout(digest, 45_000);

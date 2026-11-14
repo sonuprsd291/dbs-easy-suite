@@ -4,20 +4,21 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
-  ArrowLeft, CalendarClock, CheckSquare, Clock, FileText, LayoutGrid, List, MessageSquare, MoreHorizontal, Plus, Repeat, Trash2, X,
+  ArrowLeft, Bell, CalendarClock, CheckCircle2, CheckSquare, Clock, FileText, History, LayoutGrid, List, MessageSquare, MoreHorizontal, Plus, Repeat, Search, Trash2, X,
 } from "lucide-react";
-import { formatINR } from "@/lib/gst";
 import {
-  api, BILLING, billingLine, btnGhost, btnPrimary, dueLabel, field, fmtDate, hours, Initials, isOverdue, Portal, PRIORITY, Progress,
-  StatusPill, Toast, todayISO, useConfirm, useMeta, type Meta, type Priority, type Project, type Stage, type Task,
+  ActivityList, api, billingLine, btnGhost, btnPrimary, dueLabel, field, fmtDate, hours, Initials, isOverdue, Linkify, Portal, PRIORITY, Progress,
+  StatusPill, Toast, todayISO, useConfirm, useMeta, type Activity, type Meta, type Priority, type Project, type Stage, type Task,
 } from "./shared";
 import { ProjectForm } from "./projects-list";
 
 type Client = { id: string; name: string; company: string | null; phone: string | null; email: string | null } | null;
-type TimeLog = { id: string; taskId: string | null; userId: string | null; userName: string | null; taskTitle: string | null; minutes: number; date: string; note: string | null; billable: boolean; invoiceId: string | null };
-type Data = { project: Project; client: Client; tasks: Task[]; time: TimeLog[]; stages: Stage[]; canManage: boolean };
+type TimeLog = { id: string; taskId: string | null; userId: string | null; userName: string | null; taskTitle: string | null; minutes: number; date: string; note: string | null };
+type Data = { project: Project; client: Client; tasks: Task[]; time: TimeLog[]; stages: Stage[]; canManage: boolean; canInvoice: boolean; activity: Activity[] };
 type Msg = { ok: boolean; text: string } | null;
-type Tab = "board" | "list" | "time" | "details";
+type Tab = "board" | "list" | "time" | "activity" | "details";
+type Filter = { q: string; who: string; priority: string; due: string };
+const NO_FILTER: Filter = { q: "", who: "", priority: "", due: "" };
 
 /** "1.5", "1:30", "90m", "2h" → minutes */
 export function parseDuration(s: string): number {
@@ -40,8 +41,8 @@ export function ProjectPage({ id }: { id: string }) {
   const [missing, setMissing] = useState(false);
   const [tab, setTab] = useState<Tab>("board");
   const [msg, setMsg] = useState<Msg>(null);
-  const [billing, setBilling] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [filter, setFilter] = useState<Filter>(NO_FILTER);
   const { confirm, dialog } = useConfirm();
   const openTask = sp.get("task");
 
@@ -49,7 +50,7 @@ export function ProjectPage({ id }: { id: string }) {
     const r = await api<Data>(`/api/projects/${id}`);
     if (r.ok) setData(r.data); else setMissing(true);
   }, [id]);
-  useEffect(() => { setData(null); setMissing(false); load(); }, [load]);
+  useEffect(() => { setData(null); setMissing(false); setFilter(NO_FILTER); load(); }, [load]);
 
   const setOpenTask = (taskId: string | null) => router.replace(taskId ? `${pathname}?task=${taskId}` : pathname, { scroll: false });
 
@@ -71,17 +72,50 @@ export function ProjectPage({ id }: { id: string }) {
     return true;
   }, [id]);
 
+  const shown = useMemo(() => {
+    if (!data || !meta) return [];
+    const t0 = todayISO(), week = new Date(Date.now() + 7 * 864e5);
+    const wk = `${week.getFullYear()}-${String(week.getMonth() + 1).padStart(2, "0")}-${String(week.getDate()).padStart(2, "0")}`;
+    const q = filter.q.trim().toLowerCase();
+    return data.tasks.filter((t) => {
+      if (q && !`${t.title} ${t.description ?? ""}`.toLowerCase().includes(q)) return false;
+      if (filter.who === "me" && t.assigneeId !== meta.me.id) return false;
+      if (filter.who === "none" && t.assigneeId) return false;
+      if (filter.who && !["me", "none"].includes(filter.who) && t.assigneeId !== filter.who) return false;
+      if (filter.priority && t.priority !== filter.priority) return false;
+      const open = !doneIds.has(t.stage);
+      if (filter.due === "overdue" && !(open && t.dueDate && t.dueDate < t0)) return false;
+      if (filter.due === "week" && !(t.dueDate && t.dueDate >= t0 && t.dueDate <= wk)) return false;
+      if (filter.due === "none" && t.dueDate) return false;
+      return true;
+    });
+  }, [data, meta, filter, doneIds]);
+
   if (missing) return <div className="page flex-1 p-8 text-sm text-muted-foreground space-y-2"><p>This project doesn&apos;t exist or isn&apos;t shared with you.</p><Link className="text-indigo-600 hover:underline" href="/projects/all">All projects</Link></div>;
   if (!data || !meta) return <div className="page flex-1 p-4 md:p-8"><div className="skeleton h-96 rounded-xl" /></div>;
 
   const { project: p, tasks, stages, canManage } = data;
   const done = tasks.filter((t) => doneIds.has(t.stage)).length;
-  const unbilled = data.time.filter((l) => l.billable && !l.invoiceId).reduce((s, l) => s + l.minutes, 0);
-  const canBill = meta.invoicing && canManage && p.billingType !== "none";
   const task = openTask ? tasks.find((t) => t.id === openTask) ?? null : null;
+  const finished = p.status === "completed";
+  const allDone = tasks.length > 0 && done === tasks.length;
+  // One-time projects are invoiced once they're completed; the price is filled in by hand in Invoicing
+  const invoiceable = data.canInvoice && p.billingType === "fixed" && finished && !p.invoiceId;
+  const filtered = shown.length !== tasks.length;
 
+  async function setStatus(status: Project["status"]) {
+    const r = await api<Project>(`/api/projects/${id}`, { method: "PATCH", body: JSON.stringify({ status }) });
+    if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Couldn't update the project" }); return; }
+    setMsg({ ok: true, text: status === "completed" ? "Project marked complete" : "Project reopened" });
+    load();
+  }
+  async function complete() {
+    const open = tasks.length - done;
+    if (open && !(await confirm({ title: "Mark the project complete?", body: `${open} task${open === 1 ? " is" : "s are"} still open. They'll stop showing in everyone's task lists.`, action: "Mark complete" }))) return;
+    setStatus("completed");
+  }
   async function remove() {
-    if (!(await confirm({ title: `Delete “${p.name}”?`, body: "Its tasks, comments and time logs go too. Invoices already made stay in Invoicing.", action: "Delete project", danger: true }))) return;
+    if (!(await confirm({ title: `Delete “${p.name}”?`, body: "Its tasks, comments, time logs and history go too. Invoices already made stay in Invoicing.", action: "Delete project", danger: true }))) return;
     const r = await api(`/api/projects/${id}`, { method: "DELETE" });
     if (r.ok) router.push("/projects/all"); else setMsg({ ok: false, text: r.data.error ?? "Couldn't delete" });
   }
@@ -91,7 +125,8 @@ export function ProjectPage({ id }: { id: string }) {
     setMsg(r.ok ? { ok: true, text: `Saved as template “${r.data.name}”. Pick it next time you start a project.` } : { ok: false, text: r.data.error ?? "Couldn't save the template" });
   }
 
-  const TABS: [Tab, string, React.ElementType][] = [["board", "Board", LayoutGrid], ["list", "List", List], ["time", "Time", Clock], ["details", "Details", FileText]];
+  const TABS: [Tab, string, React.ElementType][] = [["board", "Board", LayoutGrid], ["list", "List", List], ["time", "Time", Clock], ["activity", "Activity", History], ["details", "Details", FileText]];
+  const sel = "px-2.5 py-1.5 rounded-lg border bg-background text-sm";
   return (
     <div className="page flex-1 overflow-y-auto">
       <div className="max-w-[1400px] mx-auto w-full p-4 md:p-8 space-y-4">
@@ -106,7 +141,9 @@ export function ProjectPage({ id }: { id: string }) {
             <div className="w-64 max-w-full"><Progress done={done} total={tasks.length} color={p.color} /></div>
           </div>
           <div className="flex items-center gap-2">
-            {canBill && <button className={btnPrimary} onClick={() => setBilling(true)}><FileText className="w-4 h-4" /> Create invoice</button>}
+            {invoiceable && <Link className={btnPrimary} href={`/invoicing/invoices/new?type=invoice&project=${p.id}`}><FileText className="w-4 h-4" /> Create invoice</Link>}
+            {p.invoiceId && data.canInvoice && <Link className={btnGhost} href={`/invoicing/invoices/${p.invoiceId}`}><FileText className="w-4 h-4" /> View invoice</Link>}
+            {canManage && !finished && p.status !== "cancelled" && <button className={allDone ? btnPrimary : btnGhost} onClick={complete}><CheckCircle2 className="w-4 h-4" /> Mark complete</button>}
             {canManage && (
               <div className="relative">
                 <button className={btnGhost} aria-label="More actions" aria-expanded={menu} onClick={() => setMenu((m) => !m)}><MoreHorizontal className="w-4 h-4" /></button>
@@ -114,6 +151,7 @@ export function ProjectPage({ id }: { id: string }) {
                   <>
                     <div className="fixed inset-0 z-10" onClick={() => setMenu(false)} />
                     <div className="absolute right-0 z-20 mt-1 w-52 rounded-xl border bg-popover p-1 shadow-lg">
+                      {finished && <button className="w-full text-left px-3 py-2 text-sm rounded-lg hover:bg-muted" onClick={() => { setMenu(false); setStatus("active"); }}>Reopen project</button>}
                       {meta.me.admin && <button className="w-full text-left px-3 py-2 text-sm rounded-lg hover:bg-muted" onClick={saveTemplate}>Save as template</button>}
                       <button className="w-full text-left px-3 py-2 text-sm rounded-lg hover:bg-muted text-red-600" onClick={() => { setMenu(false); remove(); }}>Delete project</button>
                     </div>
@@ -124,18 +162,54 @@ export function ProjectPage({ id }: { id: string }) {
           </div>
         </header>
 
+        {invoiceable && (
+          <p className="rounded-lg border border-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 p-3 text-sm">
+            This project is complete. <Link className="font-medium text-indigo-600 hover:underline" href={`/invoicing/invoices/new?type=invoice&project=${p.id}`}>Create its invoice</Link>: the client is filled in, you add the amount.
+          </p>
+        )}
+        {allDone && !finished && canManage && p.status !== "cancelled" && (
+          <p className="rounded-lg border border-green-300 bg-green-50 dark:bg-green-950/40 p-3 text-sm">Every task is done. Mark the project complete when the client has signed off{p.billingType === "fixed" ? ", then create its invoice" : ""}.</p>
+        )}
+        {p.billingType === "retainer" && data.canInvoice && <p className="text-xs text-muted-foreground">Ongoing work: bill it with a recurring invoice in Invoicing.</p>}
+
         <div role="tablist" className="flex gap-1 border-b overflow-x-auto">
           {TABS.map(([k, label, Icon]) => (
             <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
               className={`flex items-center gap-1.5 px-3 py-2 text-sm -mb-px border-b-2 whitespace-nowrap ${tab === k ? "border-indigo-600 font-medium" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
-              <Icon className="w-4 h-4" /> {label}{k === "time" && unbilled > 0 && p.billingType === "hourly" ? <span className="text-xs text-amber-600">· {hours(unbilled)} unbilled</span> : null}
+              <Icon className="w-4 h-4" /> {label}
             </button>
           ))}
         </div>
 
-        {tab === "board" && <Board tasks={tasks} stages={stages} onOpen={setOpenTask} onPatch={patchTask} onAdd={addTask} />}
-        {tab === "list" && <TaskList tasks={tasks} stages={stages} doneIds={doneIds} onOpen={setOpenTask} onPatch={patchTask} onAdd={addTask} />}
+        {(tab === "board" || tab === "list") && (
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="relative flex-1 min-w-[180px] max-w-sm">
+              <span className="sr-only">Search tasks</span>
+              <Search className="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <input className={field + " pl-8"} placeholder="Search tasks" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
+            </label>
+            <select aria-label="Assigned to" className={sel} value={filter.who} onChange={(e) => setFilter({ ...filter, who: e.target.value })}>
+              <option value="">Anyone</option><option value="me">Me</option><option value="none">Unassigned</option>
+              {meta.team.filter((m) => m.id !== meta.me.id).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+            <select aria-label="Priority" className={sel} value={filter.priority} onChange={(e) => setFilter({ ...filter, priority: e.target.value })}>
+              <option value="">Any priority</option>{Object.entries(PRIORITY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+            </select>
+            <select aria-label="Due" className={sel} value={filter.due} onChange={(e) => setFilter({ ...filter, due: e.target.value })}>
+              <option value="">Any due date</option><option value="overdue">Overdue</option><option value="week">Due in 7 days</option><option value="none">No due date</option>
+            </select>
+            {filtered && <button className="text-sm text-indigo-600 hover:underline" onClick={() => setFilter(NO_FILTER)}>Clear ({shown.length} of {tasks.length})</button>}
+          </div>
+        )}
+
+        {tab === "board" && <Board tasks={shown} stages={stages} onOpen={setOpenTask} onPatch={patchTask} onAdd={addTask} />}
+        {tab === "list" && <TaskList tasks={shown} stages={stages} doneIds={doneIds} onOpen={setOpenTask} onPatch={patchTask} onAdd={addTask} />}
         {tab === "time" && <TimeTab data={data} meta={meta} reload={load} setMsg={setMsg} />}
+        {tab === "activity" && (
+          <section className="rounded-xl border bg-card p-4 md:p-6 max-w-3xl">
+            <ActivityList items={data.activity} showTask empty="No changes yet." />
+          </section>
+        )}
         {tab === "details" && (
           <section className="rounded-xl border bg-card p-4 md:p-6 max-w-3xl space-y-4">
             {data.client && (
@@ -159,14 +233,14 @@ export function ProjectPage({ id }: { id: string }) {
               }} />
             ) : (
               <dl className="grid sm:grid-cols-2 gap-3 text-sm">
-                <div><dt className="text-xs text-muted-foreground">Billing</dt><dd>{billingLine(p)}</dd></div>
+                <div><dt className="text-xs text-muted-foreground">Type</dt><dd>{billingLine(p)}</dd></div>
                 <div><dt className="text-xs text-muted-foreground">Dates</dt><dd>{[p.startDate && fmtDate(p.startDate), p.dueDate && fmtDate(p.dueDate)].filter(Boolean).join(" → ") || "—"}</dd></div>
                 <div><dt className="text-xs text-muted-foreground">Lead</dt><dd>{meta.team.find((m) => m.id === p.ownerId)?.name ?? "—"}</dd></div>
-                {p.description && <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">Notes</dt><dd className="whitespace-pre-wrap">{p.description}</dd></div>}
+                {p.description && <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">Notes</dt><dd className="whitespace-pre-wrap"><Linkify text={p.description} /></dd></div>}
                 <p className="sm:col-span-2 text-xs text-muted-foreground">Only the project lead or a manager can change these.</p>
               </dl>
             )}
-            {p.lastInvoicedOn && <p className="text-xs text-muted-foreground">Last invoiced {fmtDate(p.lastInvoicedOn)}.</p>}
+            {p.lastInvoicedOn && <p className="text-xs text-muted-foreground">Invoiced {fmtDate(p.lastInvoicedOn)}.</p>}
           </section>
         )}
       </div>
@@ -177,11 +251,6 @@ export function ProjectPage({ id }: { id: string }) {
           onTimeLogged={load} setMsg={setMsg} confirm={confirm}
           onComments={(n) => setData((d) => d && { ...d, tasks: d.tasks.map((x) => (x.id === task.id ? { ...x, commentCount: n } : x)) })} />
       )}
-      {billing && <BillDialog project={p} unbilledMinutes={unbilled} onClose={() => setBilling(false)} onDone={(r) => {
-        setBilling(false); load();
-        setMsg({ ok: true, text: `Draft invoice ${r.number} created.` });
-        router.push(`/invoicing/invoices/${r.invoiceId}`);
-      }} />}
       {dialog}
       <Toast msg={msg} onClose={() => setMsg(null)} />
     </div>
@@ -319,7 +388,7 @@ function TaskList({ tasks, stages, doneIds, onOpen, onPatch, onAdd }: {
 // ── Time ─────────────────────────────────────────────────────────────────────
 
 function LogTime({ projectId, tasks, taskId, onDone, setMsg, compact }: { projectId: string; tasks?: Task[]; taskId?: string; onDone: () => void; setMsg: (m: Msg) => void; compact?: boolean }) {
-  const [f, setF] = useState({ dur: "", date: "", taskId: taskId ?? "", note: "", billable: true });
+  const [f, setF] = useState({ dur: "", date: "", taskId: taskId ?? "", note: "" });
   const [busy, setBusy] = useState(false);
   useEffect(() => { setF((v) => ({ ...v, date: todayISO() })); }, []);
   async function submit(e: FormEvent) {
@@ -327,7 +396,7 @@ function LogTime({ projectId, tasks, taskId, onDone, setMsg, compact }: { projec
     const minutes = parseDuration(f.dur);
     if (!minutes || Number.isNaN(minutes)) { setMsg({ ok: false, text: "Enter time like 1.5, 1:30 or 45m" }); return; }
     setBusy(true);
-    const r = await api(`/api/projects/${projectId}/time`, { method: "POST", body: JSON.stringify({ minutes, date: f.date, taskId: f.taskId || null, note: f.note, billable: f.billable }) });
+    const r = await api(`/api/projects/${projectId}/time`, { method: "POST", body: JSON.stringify({ minutes, date: f.date, taskId: f.taskId || null, note: f.note }) });
     setBusy(false);
     if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Couldn't log the time" }); return; }
     setF((v) => ({ ...v, dur: "", note: "" }));
@@ -335,7 +404,7 @@ function LogTime({ projectId, tasks, taskId, onDone, setMsg, compact }: { projec
     onDone();
   }
   return (
-    <form onSubmit={submit} className={`grid gap-2 ${compact ? "grid-cols-2" : "sm:grid-cols-[110px_150px_1fr_1fr_auto_auto]"} items-end`}>
+    <form onSubmit={submit} className={`grid gap-2 ${compact ? "grid-cols-2" : "sm:grid-cols-[110px_150px_1fr_1fr_auto]"} items-end`}>
       <label className="space-y-1"><span className="block text-xs text-muted-foreground">Time</span><input className={field} placeholder="1:30" required value={f.dur} onChange={(e) => setF({ ...f, dur: e.target.value })} /></label>
       <label className="space-y-1"><span className="block text-xs text-muted-foreground">Date</span><input className={field} type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
       {tasks && (
@@ -344,7 +413,6 @@ function LogTime({ projectId, tasks, taskId, onDone, setMsg, compact }: { projec
         </label>
       )}
       <label className={`space-y-1 ${compact ? "col-span-2" : ""}`}><span className="block text-xs text-muted-foreground">What you did</span><input className={field} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
-      <label className="flex items-center gap-2 text-sm pb-2"><input type="checkbox" checked={f.billable} onChange={(e) => setF({ ...f, billable: e.target.checked })} /> Billable</label>
       <button disabled={busy} className={btnPrimary}>{busy ? "Logging…" : "Log time"}</button>
     </form>
   );
@@ -353,7 +421,9 @@ function LogTime({ projectId, tasks, taskId, onDone, setMsg, compact }: { projec
 function TimeTab({ data, meta, reload, setMsg }: { data: Data; meta: Meta; reload: () => void; setMsg: (m: Msg) => void }) {
   const { project: p, time } = data;
   const total = time.reduce((s, l) => s + l.minutes, 0);
-  const unbilled = time.filter((l) => l.billable && !l.invoiceId).reduce((s, l) => s + l.minutes, 0);
+  const weekAgo = new Date(Date.now() - 6 * 864e5).toISOString().slice(0, 10);
+  const week = time.filter((l) => l.date >= weekAgo).reduce((s, l) => s + l.minutes, 0);
+  const byPerson = Object.entries(time.reduce<Record<string, number>>((m, l) => { const k = l.userName ?? "Someone"; m[k] = (m[k] ?? 0) + l.minutes; return m; }, {})).sort((a, b) => b[1] - a[1]);
   async function del(l: TimeLog) {
     const r = await api(`/api/projects/${p.id}/time?timeId=${l.id}`, { method: "DELETE" });
     if (!r.ok) setMsg({ ok: false, text: r.data.error ?? "Couldn't remove it" }); else reload();
@@ -362,9 +432,10 @@ function TimeTab({ data, meta, reload, setMsg }: { data: Data; meta: Meta; reloa
     <div className="space-y-4 max-w-5xl">
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
         <div className="rounded-xl border bg-card p-3"><p className="text-xs text-muted-foreground">Total logged</p><p className="text-lg font-semibold tabular-nums">{hours(total)}</p></div>
-        <div className="rounded-xl border bg-card p-3"><p className="text-xs text-muted-foreground">Billable, not invoiced</p><p className="text-lg font-semibold tabular-nums">{hours(unbilled)}</p></div>
-        {p.billingType === "hourly" && !!p.amount && (
-          <div className="rounded-xl border bg-card p-3"><p className="text-xs text-muted-foreground">Unbilled value (before GST)</p><p className="text-lg font-semibold tabular-nums">{formatINR(Math.round((unbilled / 60) * (p.amount ?? 0)))}</p></div>
+        <div className="rounded-xl border bg-card p-3"><p className="text-xs text-muted-foreground">Last 7 days</p><p className="text-lg font-semibold tabular-nums">{hours(week)}</p></div>
+        {byPerson.length > 0 && (
+          <div className="rounded-xl border bg-card p-3 col-span-2 sm:col-span-1"><p className="text-xs text-muted-foreground">By person</p>
+            <ul className="text-sm mt-1 space-y-0.5">{byPerson.slice(0, 4).map(([n, m]) => <li key={n} className="flex justify-between gap-2"><span className="truncate">{n}</span><span className="tabular-nums">{hours(m)}</span></li>)}</ul></div>
         )}
       </div>
       <section className="rounded-xl border bg-card p-4 space-y-3">
@@ -374,7 +445,7 @@ function TimeTab({ data, meta, reload, setMsg }: { data: Data; meta: Meta; reloa
       <section className="rounded-xl border bg-card overflow-x-auto">
         {time.length === 0 ? <p className="p-6 text-center text-sm text-muted-foreground">No time logged yet.</p> : (
           <table className="w-full text-sm min-w-[560px]">
-            <thead className="text-left text-xs text-muted-foreground border-b"><tr><th className="px-3 py-2 font-medium">Date</th><th className="px-3 py-2 font-medium">Who</th><th className="px-3 py-2 font-medium">Task / note</th><th className="px-3 py-2 font-medium text-right">Time</th><th className="px-3 py-2 font-medium">Billing</th><th className="w-10" /></tr></thead>
+            <thead className="text-left text-xs text-muted-foreground border-b"><tr><th className="px-3 py-2 font-medium">Date</th><th className="px-3 py-2 font-medium">Who</th><th className="px-3 py-2 font-medium">Task / note</th><th className="px-3 py-2 font-medium text-right">Time</th><th className="w-10" /></tr></thead>
             <tbody>
               {time.map((l) => (
                 <tr key={l.id} className="border-b last:border-0">
@@ -382,8 +453,7 @@ function TimeTab({ data, meta, reload, setMsg }: { data: Data; meta: Meta; reloa
                   <td className="px-3 py-2">{l.userName ?? "—"}</td>
                   <td className="px-3 py-2"><span className="block">{l.taskTitle ?? "General"}</span>{l.note && <span className="block text-xs text-muted-foreground">{l.note}</span>}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{hours(l.minutes)}</td>
-                  <td className="px-3 py-2 text-xs">{l.invoiceId ? <Link className="text-indigo-600 hover:underline" href={`/invoicing/invoices/${l.invoiceId}`}>Invoiced</Link> : l.billable ? "Billable" : <span className="text-muted-foreground">Not billable</span>}</td>
-                  <td className="px-2">{!l.invoiceId && (l.userId === meta.me.id || data.canManage) && <button aria-label="Remove entry" className="p-1.5 rounded hover:bg-muted" onClick={() => del(l)}><Trash2 className="w-4 h-4" /></button>}</td>
+                  <td className="px-2">{(l.userId === meta.me.id || data.canManage) && <button aria-label="Remove entry" className="p-1.5 rounded hover:bg-muted" onClick={() => del(l)}><Trash2 className="w-4 h-4" /></button>}</td>
                 </tr>
               ))}
             </tbody>
@@ -411,7 +481,17 @@ function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, onDeleted
   const panel = useRef<HTMLDivElement>(null);
   const t = task;
 
-  useEffect(() => { api<{ comments: Comment[] }>(`/api/projects/tasks/${t.id}`).then((r) => setComments(r.ok ? r.data.comments : [])); }, [t.id]);
+  const [history, setHistory] = useState<Activity[] | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
+  // Comments and history; the history refreshes after each change to the task
+  const histKey = [t.stage, t.assigneeId, t.dueDate, t.priority, t.title, t.description, t.checklist.filter((c) => c.done).length, t.remindAt, t.minutes, comments?.length].join("|");
+  useEffect(() => {
+    const h = setTimeout(() => api<{ comments: Comment[]; activity: Activity[] }>(`/api/projects/tasks/${t.id}`).then((r) => {
+      setComments((c) => c ?? (r.ok ? r.data.comments : []));
+      setHistory(r.ok ? r.data.activity : []);
+    }), 400);
+    return () => clearTimeout(h);
+  }, [t.id, histKey]);
   useEffect(() => {
     panel.current?.focus();
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -476,7 +556,11 @@ function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, onDeleted
                   <option value="none">Doesn&apos;t repeat</option><option value="weekly">Every week: a new copy appears when this one is done</option><option value="monthly">Every month: a new copy appears when this one is done</option>
                 </select>
               </label>
+              <Reminder value={t.remindAt} onChange={(v) => set({ remindAt: v })} />
             </div>
+            <p className="text-xs text-muted-foreground -mt-2">
+              {t.assigneeId ? `${t.assigneeName ?? "The assignee"} gets` : "The project lead gets"} reminders the day before, on the due date and if it&apos;s overdue.
+            </p>
 
             <label className="block"><span className={label}>Description</span>
               <textarea className={field} rows={4} placeholder="Details, links, what done looks like" value={desc} onChange={(e) => setDesc(e.target.value)} onBlur={saveDesc} />
@@ -515,66 +599,62 @@ function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, onDeleted
                       <div className="min-w-0 flex-1">
                         <p className="text-xs"><span className="font-medium">{c.userName ?? "Someone"}</span> <span className="text-muted-foreground">{new Date(c.createdAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span>
                           {(c.userId === meta.me.id || canManage) && <button className="ml-2 text-muted-foreground hover:text-red-600" onClick={() => delComment(c)}>Delete</button>}</p>
-                        <p className="text-sm whitespace-pre-wrap break-words">{c.body}</p>
+                        <p className="text-sm whitespace-pre-wrap break-words"><Linkify text={c.body} /></p>
                       </div>
                     </li>
                   ))}
                 </ul>
               )}
             </div>
+
+            <div className="space-y-2 border-t pt-4">
+              <button className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground" onClick={() => setShowHistory((h) => !h)} aria-expanded={showHistory}>
+                <History className="w-3.5 h-3.5" /> {showHistory ? "Hide" : "Show"} history{history ? ` (${history.length})` : ""}
+              </button>
+              {showHistory && (history === null ? <div className="skeleton h-10 rounded-lg" /> : <ActivityList items={history} empty="No changes yet." />)}
+              <p className="text-xs text-muted-foreground">Added by {t.createdByName ?? "someone"} on {new Date(t.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</p>
+            </div>
           </div>
-          <form onSubmit={addComment} className="border-t p-3 flex gap-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
-            <input className={field} placeholder="Write a comment" aria-label="Write a comment" value={comment} onChange={(e) => setComment(e.target.value)} />
-            <button disabled={!comment.trim()} className={btnPrimary}>Post</button>
-          </form>
+          <CommentBox team={meta.team} meId={meta.me.id} value={comment} onChange={setComment} onSubmit={addComment} />
         </div>
       </div>
     </Portal>
   );
 }
 
-// ── Bill ─────────────────────────────────────────────────────────────────────
-
-function BillDialog({ project, unbilledMinutes, onClose, onDone }: { project: Project; unbilledMinutes: number; onClose: () => void; onDone: (r: { invoiceId: string; number: string }) => void }) {
-  const p = { ...project, amount: project.amount ?? 0 }; // admin-only dialog: the amount is always sent
-  const [gst, setGst] = useState("18");
-  const [amount, setAmount] = useState(p.amount ? String(p.amount / 100) : "");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const base = p.billingType === "retainer" ? p.amount : p.billingType === "fixed" ? Math.round(Number(amount || 0) * 100) : Math.round((unbilledMinutes / 60) * p.amount);
-  const rate = Number(gst) || 0;
-  const what = p.billingType === "retainer" ? "This month's retainer fee" : p.billingType === "fixed" ? "The full price, or part of it (an advance or a milestone)" : `${hours(unbilledMinutes)} of unbilled time at ${formatINR(p.amount)}/hr`;
-
-  async function go() {
-    setBusy(true); setErr("");
-    const body: Record<string, unknown> = { gstRate: rate };
-    if (p.billingType === "fixed") body.amount = base;
-    const r = await api<{ invoiceId: string; number: string }>(`/api/projects/${p.id}/invoice`, { method: "POST", body: JSON.stringify(body) });
-    setBusy(false);
-    if (!r.ok) { setErr(r.data.error ?? "Couldn't create the invoice"); return; }
-    onDone(r.data);
-  }
+/** One-off reminder: a date and time, shown in this device's time. */
+function Reminder({ value, onChange }: { value: string | null; onChange: (v: string | null) => void }) {
+  const local = (iso: string) => { const d = new Date(iso); const p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+  const at = (days: number, hour: number) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(hour, 0, 0, 0); return d.toISOString(); };
+  const quick = "text-xs px-2 py-1 rounded-md border hover:bg-muted";
   return (
-    <Portal>
-      <div className="fixed inset-0 z-[60] grid place-items-center p-4" onClick={onClose}>
-        <div className="absolute inset-0 bg-black/40" />
-        <div role="dialog" aria-modal="true" aria-labelledby="bill-title" onClick={(e) => e.stopPropagation()} className="relative w-full max-w-md rounded-2xl border bg-background p-5 space-y-4 shadow-xl">
-          <div><h2 id="bill-title" className="text-base font-semibold">Create invoice</h2><p className="text-sm text-muted-foreground">{BILLING[p.billingType].label}: {what}.</p></div>
-          {p.billingType === "fixed" && (
-            <label className="block space-y-1"><span className="block text-xs font-medium text-muted-foreground">Amount to bill (₹, before GST)</span>
-              <input className={field} type="number" min="0" step="0.01" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
-          )}
-          <label className="block space-y-1"><span className="block text-xs font-medium text-muted-foreground">GST rate</span>
-            <select className={field} value={gst} onChange={(e) => setGst(e.target.value)}>{["0", "5", "12", "18", "28"].map((g) => <option key={g} value={g}>{g}%</option>)}</select></label>
-          <div className="rounded-lg bg-muted/50 p-3 text-sm flex justify-between"><span>Before GST</span><span className="font-semibold tabular-nums">{formatINR(base)}</span></div>
-          <p className="text-xs text-muted-foreground">It&apos;s made as a draft in Invoicing for {p.clientName || "the client"}, so you can check it, add lines and send it from there.</p>
-          {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
-          <div className="flex justify-end gap-2">
-            <button className={btnGhost} onClick={onClose}>Cancel</button>
-            <button className={btnPrimary} disabled={busy || base <= 0} onClick={go}>{busy ? "Creating…" : "Create draft"}</button>
-          </div>
-        </div>
+    <div className="col-span-2 space-y-1">
+      <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground"><Bell className="w-3.5 h-3.5" /> Remind me</span>
+      <div className="flex flex-wrap items-center gap-2">
+        <input type="datetime-local" aria-label="Reminder time" className={field + " !w-auto"} value={value ? local(value) : ""} onChange={(e) => onChange(e.target.value ? new Date(e.target.value).toISOString() : null)} />
+        {!value && <><button type="button" className={quick} onClick={() => onChange(new Date(Date.now() + 3600e3).toISOString())}>In 1 hour</button><button type="button" className={quick} onClick={() => onChange(at(1, 9))}>Tomorrow 9 am</button></>}
+        {value && <button type="button" className="text-xs text-muted-foreground hover:text-red-600" onClick={() => onChange(null)}>Remove</button>}
       </div>
-    </Portal>
+    </div>
+  );
+}
+
+/** Comment box with @mentions: typing @ suggests teammates; they get notified. */
+function CommentBox({ team, meId, value, onChange, onSubmit }: { team: Meta["team"]; meId: string; value: string; onChange: (v: string) => void; onSubmit: (e: FormEvent) => void }) {
+  const m = value.match(/(?:^|\s)@([\p{L}\d]*)$/u);
+  const matches = m ? team.filter((u) => u.id !== meId && u.name.toLowerCase().startsWith(m[1].toLowerCase())).slice(0, 5) : [];
+  const pick = (name: string) => onChange(value.replace(/@([\p{L}\d]*)$/u, `@${name.split(/\s+/)[0]} `));
+  return (
+    <form onSubmit={onSubmit} className="relative border-t p-3 space-y-1 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+      {matches.length > 0 && (
+        <ul className="absolute bottom-full left-3 mb-1 w-56 rounded-lg border bg-popover shadow-lg overflow-hidden">
+          {matches.map((u) => <li key={u.id}><button type="button" className="w-full text-left px-3 py-2 text-sm hover:bg-muted" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(u.name)}>{u.name}</button></li>)}
+        </ul>
+      )}
+      <div className="flex gap-2">
+        <input className={field} placeholder="Comment (type @ to tag)" aria-label="Write a comment" value={value} onChange={(e) => onChange(e.target.value)} />
+        <button disabled={!value.trim()} className={btnPrimary}>Post</button>
+      </div>
+    </form>
   );
 }

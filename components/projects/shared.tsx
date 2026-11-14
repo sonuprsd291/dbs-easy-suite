@@ -1,13 +1,14 @@
 "use client";
 
 /** DBS Easy Projects: shared types, labels and small pieces for the screens. */
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { formatINR } from "@/lib/gst";
 import { api } from "@/components/invoices/shared";
 
 export { api, btnGhost, btnPrimary, field, useConfirm, Toast, Portal, Shell, fmtDate } from "@/components/invoices/shared";
 
-export type BillingType = "retainer" | "fixed" | "hourly" | "none";
+/** Project type (the API calls it billingType): fixed = one-time, retainer = ongoing, none = internal. */
+export type BillingType = "fixed" | "retainer" | "none";
 export type ProjectStatus = "planning" | "active" | "on_hold" | "completed" | "cancelled";
 export type Priority = "low" | "normal" | "high" | "urgent";
 export type Stage = { id: string; name: string; done: boolean };
@@ -15,16 +16,18 @@ export type Member = { id: string; name: string };
 
 export type Project = {
   id: string; name: string; description: string | null; contactId: string | null; clientName: string | null; status: ProjectStatus;
-  billingType: BillingType; amount: number | null; startDate: string | null; dueDate: string | null; ownerId: string | null; members: string[];
-  color: string; lastInvoicedOn: string | null; createdBy: string | null; createdAt: string; updatedAt: string;
+  billingType: BillingType; startDate: string | null; dueDate: string | null; ownerId: string | null; members: string[];
+  color: string; lastInvoicedOn: string | null; invoiceId: string | null; completedAt: string | null; createdBy: string | null; createdAt: string; updatedAt: string;
 };
-export type ProjectSummary = Project & { taskCount: number; doneCount: number; overdueCount: number; minutes: number; unbilledMinutes: number; ownerName: string | null };
+export type ProjectSummary = Project & { taskCount: number; doneCount: number; overdueCount: number; minutes: number; ownerName: string | null };
 export type Task = {
   id: string; projectId: string; projectName: string; title: string; description: string | null; stage: string; priority: Priority;
   assigneeId: string | null; assigneeName: string | null; dueDate: string | null; repeat: "none" | "weekly" | "monthly";
   checklist: { text: string; done: boolean }[]; position: number; completedAt: string | null; commentCount: number; minutes: number; createdBy: string | null;
+  createdByName: string | null; createdAt: string; remindAt: string | null;
 };
-export type Meta = { stages: Stage[]; team: Member[]; templates: { id: string; name: string; billingType: BillingType; amount: number | null; taskCount: number }[]; me: { id: string; manager: boolean; admin: boolean }; invoicing: boolean };
+export type Activity = { id: string; projectId: string; taskId: string | null; userName: string | null; kind: string; text: string; taskTitle: string | null; projectName: string; createdAt: string };
+export type Meta = { stages: Stage[]; team: Member[]; templates: { id: string; name: string; billingType: BillingType; taskCount: number }[]; me: { id: string; manager: boolean; admin: boolean }; invoicing: boolean };
 
 export const STATUS: Record<ProjectStatus, { label: string; cls: string }> = {
   planning: { label: "Planning", cls: "bg-sky-500/15 text-sky-700 dark:text-sky-300" },
@@ -33,11 +36,10 @@ export const STATUS: Record<ProjectStatus, { label: string; cls: string }> = {
   completed: { label: "Completed", cls: "bg-muted text-muted-foreground" },
   cancelled: { label: "Cancelled", cls: "bg-muted text-muted-foreground line-through" },
 };
-export const BILLING: Record<BillingType, { label: string; amountLabel: string; hint: string }> = {
-  retainer: { label: "Monthly retainer", amountLabel: "Monthly fee (₹)", hint: "A fixed fee every month" },
-  fixed: { label: "Fixed price", amountLabel: "Project price (₹)", hint: "One price for the whole job, billed in full or in parts" },
-  hourly: { label: "Hourly", amountLabel: "Hourly rate (₹)", hint: "Bill the time your team logs" },
-  none: { label: "Not billed", amountLabel: "", hint: "Internal work, or billed some other way" },
+export const BILLING: Record<BillingType, { label: string; hint: string }> = {
+  fixed: { label: "One-time project", hint: "A job with an end, like a website. When it's completed you can create its invoice" },
+  retainer: { label: "Ongoing (retainer)", hint: "Regular monthly work. Bill it with a recurring invoice in Invoicing" },
+  none: { label: "Internal", hint: "Your own work, not for a client" },
 };
 export const PRIORITY: Record<Priority, { label: string; dot: string }> = {
   low: { label: "Low", dot: "bg-slate-400" },
@@ -46,17 +48,29 @@ export const PRIORITY: Record<Priority, { label: string; dot: string }> = {
   urgent: { label: "Urgent", dot: "bg-red-500" },
 };
 
-/** Amount is null for non-admins (the server hides it), so they see only the billing type. */
-export const billingLine = (p: Pick<Project, "billingType" | "amount">) =>
-  p.billingType === "none" ? "Not billed" : `${BILLING[p.billingType].label}${p.amount ? ` · ${formatINR(p.amount, { decimals: false })}${p.billingType === "retainer" ? "/month" : p.billingType === "hourly" ? "/hr" : ""}` : ""}`;
+export const billingLine = (p: Pick<Project, "billingType">) => (BILLING[p.billingType] ?? BILLING.fixed).label;
 export const hours = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `${m}m`);
-export const todayISO = () => new Date().toISOString().slice(0, 10);
+/** Today's date on this device (local, not UTC). */
+export const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+export function ago(iso: string) {
+  const s = Math.round((Date.now() - Date.parse(iso)) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  if (s < 7 * 86400) return `${Math.floor(s / 86400)}d ago`;
+  return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
+/** Text with web links made clickable. */
+export function Linkify({ text }: { text: string }) {
+  const parts = text.split(/(https?:\/\/[^\s<]+)/g);
+  return <>{parts.map((p, i) => (/^https?:\/\//.test(p) ? <a key={i} href={p} target="_blank" rel="noreferrer" className="text-indigo-600 underline break-all">{p}</a> : <span key={i}>{p}</span>))}</>;
+}
 export const isOverdue = (t: Pick<Task, "dueDate">, done: boolean) => !done && !!t.dueDate && t.dueDate < todayISO();
 export function dueLabel(d: string | null) {
   if (!d) return "";
   const t = todayISO();
   if (d === t) return "Today";
-  const diff = Math.round((Date.parse(d) - Date.parse(t)) / 864e5);
+  const diff = Math.round((Date.parse(d + "T00:00:00Z") - Date.parse(t + "T00:00:00Z")) / 864e5);
   if (diff === 1) return "Tomorrow";
   if (diff === -1) return "Yesterday";
   return new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
@@ -131,5 +145,24 @@ export function ClientPicker({ value, onChange }: { value: { id: string | null; 
       )}
       {open && q.trim().length >= 2 && rows.length === 0 && <p className="text-xs text-muted-foreground mt-1">Not in Contacts: the name you typed is used as is.</p>}
     </div>
+  );
+}
+
+/** A history list: "Ravi moved it to Review · 2h ago". `showTask`/`showProject` add context for feeds. */
+export function ActivityList({ items, showTask, showProject, empty = "Nothing yet." }: { items: Activity[]; showTask?: boolean; showProject?: boolean; empty?: string }) {
+  if (!items.length) return <p className="text-sm text-muted-foreground">{empty}</p>;
+  return (
+    <ul className="space-y-2.5">
+      {items.map((a) => (
+        <li key={a.id} className="flex gap-2.5 text-sm">
+          <Initials name={a.userName ?? "?"} size={24} />
+          <div className="min-w-0 flex-1">
+            <p className="break-words"><span className="font-medium">{a.userName ?? "Someone"}</span> {a.text}
+              {showTask && a.taskId && a.taskTitle && <> on <Link className="text-indigo-600 hover:underline" href={`/projects/p/${a.projectId}?task=${a.taskId}`}>{a.taskTitle}</Link></>}</p>
+            <p className="text-xs text-muted-foreground">{showProject ? <><Link className="hover:underline" href={`/projects/p/${a.projectId}`}>{a.projectName}</Link> · </> : null}{ago(a.createdAt)}</p>
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }

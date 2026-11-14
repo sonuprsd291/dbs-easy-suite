@@ -53,8 +53,8 @@ export function ProjectsList() {
             {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
             <option value="all">Everything</option>
           </select>
-          <select aria-label="Billing" className={sel} value={billing} onChange={(e) => setBilling(e.target.value)}>
-            <option value="all">Any billing</option>
+          <select aria-label="Project type" className={sel} value={billing} onChange={(e) => setBilling(e.target.value)}>
+            <option value="all">Any type</option>
             {Object.entries(BILLING).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
           </select>
         </div>
@@ -90,7 +90,6 @@ export function ProjectsList() {
 }
 
 const COLORS = ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444", "#ec4899", "#8b5cf6", "#64748b"];
-const rupees = (paise: number | null | undefined) => (paise ? String(paise / 100) : "");
 
 /** Project form: used to create (with an optional template) and to edit on the project's Details tab. */
 export function ProjectForm({ meta, initial, onSubmit, submitLabel, onCancel, showTemplate }: {
@@ -99,28 +98,25 @@ export function ProjectForm({ meta, initial, onSubmit, submitLabel, onCancel, sh
 }) {
   const [f, setF] = useState({
     name: initial?.name ?? "", description: initial?.description ?? "", status: (initial?.status ?? "active") as ProjectStatus,
-    billingType: (initial?.billingType ?? "fixed") as BillingType, amount: rupees(initial?.amount ?? 0),
+    billingType: (initial?.billingType ?? "fixed") as BillingType,
     startDate: initial?.startDate ?? "", dueDate: initial?.dueDate ?? "", ownerId: initial?.ownerId ?? meta.me.id, color: initial?.color ?? COLORS[0],
   });
   const [client, setClient] = useState<{ id: string | null; label: string }>({ id: initial?.contactId ?? null, label: initial?.clientName ?? "" });
   const [templateId, setTemplateId] = useState("");
-  const money = meta.me.admin; // fees, prices and rates are for admins only
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
   function pickTemplate(id: string) {
     setTemplateId(id);
     const t = meta.templates.find((x) => x.id === id);
-    if (t) setF((v) => ({ ...v, billingType: t.billingType, amount: t.amount ? rupees(t.amount) : v.amount }));
+    if (t) setF((v) => ({ ...v, billingType: t.billingType }));
   }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const amount = f.billingType === "none" ? 0 : Math.round(Number(f.amount || 0) * 100);
-    if (money && (!Number.isFinite(amount) || amount < 0)) { setErr("Enter a valid amount"); return; }
     setBusy(true); setErr("");
     const e2 = await onSubmit({
-      ...f, ...(money ? { amount } : { amount: undefined }), description: f.description || null, startDate: f.startDate || null, dueDate: f.dueDate || null, ownerId: f.ownerId || null,
+      ...f, description: f.description || null, startDate: f.startDate || null, dueDate: f.dueDate || null, ownerId: f.ownerId || null,
       contactId: client.id, clientName: client.id ? undefined : client.label.trim() || null, ...(templateId ? { templateId } : {}),
     });
     setBusy(false);
@@ -143,12 +139,11 @@ export function ProjectForm({ meta, initial, onSubmit, submitLabel, onCancel, sh
             {meta.templates.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.taskCount} tasks)</option>)}
           </select>
         ) })}
-        {L({ label: "Billing", children: (
+        {L({ label: "Project type", children: (
           <select className={field} value={f.billingType} onChange={(e) => setF({ ...f, billingType: e.target.value as BillingType })}>
             {Object.entries(BILLING).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
           </select>
         ) })}
-        {money && f.billingType !== "none" && L({ label: b.amountLabel, children: <input className={field} inputMode="decimal" type="number" min="0" step="0.01" placeholder="0" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /> })}
         {L({ label: "Starts", children: <input className={field} type="date" value={f.startDate} onChange={(e) => setF({ ...f, startDate: e.target.value })} /> })}
         {L({ label: f.billingType === "retainer" ? "Ends (leave empty if ongoing)" : "Due", children: <input className={field} type="date" min={f.startDate || undefined} value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} /> })}
         {L({ label: "Project lead", children: (

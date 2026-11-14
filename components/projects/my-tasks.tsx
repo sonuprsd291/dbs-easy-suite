@@ -10,6 +10,8 @@ export function MyTasks() {
   const { meta } = useMeta();
   const [scope, setScope] = useState(sp.get("scope") === "all" ? "all" : "mine");
   const [who, setWho] = useState("");
+  const [proj, setProj] = useState("");
+  const [q, setQ] = useState("");
   const [data, setData] = useState<{ tasks: Task[]; stages: Stage[] } | null>(null);
   const [today, setToday] = useState("");
   useEffect(() => { setToday(todayISO()); }, []);
@@ -20,7 +22,9 @@ export function MyTasks() {
   }, [scope]);
 
   const g = useMemo(() => {
+    const text = q.trim().toLowerCase();
     const ts = (data?.tasks ?? []).filter((t) => scope === "mine" || !who || (who === "none" ? !t.assigneeId : t.assigneeId === who))
+      .filter((t) => (!proj || t.projectId === proj) && (!text || `${t.title} ${t.projectName}`.toLowerCase().includes(text)))
       .sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999"));
     const week = new Date(Date.parse(today || "2000-01-01") + 7 * 864e5).toISOString().slice(0, 10);
     return {
@@ -31,7 +35,8 @@ export function MyTasks() {
       none: ts.filter((t) => !t.dueDate),
       count: ts.length,
     };
-  }, [data, scope, who, today]);
+  }, [data, scope, who, today, proj, q]);
+  const projects = useMemo(() => [...new Map((data?.tasks ?? []).map((t) => [t.projectId, t.projectName])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [data]);
 
   return (
     <div className="page flex-1 overflow-y-auto">
@@ -44,12 +49,18 @@ export function MyTasks() {
             ))}
           </div>
         </div>
-        {scope === "all" && meta && (
-          <select aria-label="Assigned to" className="px-2.5 py-2 rounded-lg border bg-background text-sm" value={who} onChange={(e) => setWho(e.target.value)}>
-            <option value="">Anyone</option><option value="none">Nobody (unassigned)</option>
-            {meta.team.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+        <div className="flex flex-wrap gap-2">
+          <input aria-label="Search tasks" placeholder="Search tasks" className="flex-1 min-w-[160px] px-2.5 py-2 rounded-lg border bg-background text-sm" value={q} onChange={(e) => setQ(e.target.value)} />
+          <select aria-label="Project" className="px-2.5 py-2 rounded-lg border bg-background text-sm max-w-[220px]" value={proj} onChange={(e) => setProj(e.target.value)}>
+            <option value="">All projects</option>{projects.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
-        )}
+          {scope === "all" && meta && (
+            <select aria-label="Assigned to" className="px-2.5 py-2 rounded-lg border bg-background text-sm" value={who} onChange={(e) => setWho(e.target.value)}>
+              <option value="">Anyone</option><option value="none">Nobody (unassigned)</option>
+              {meta.team.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+          )}
+        </div>
         {!data || !today ? <div className="skeleton h-48 rounded-xl" /> : g.count === 0 ? (
           <div className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">No open tasks {scope === "mine" ? "assigned to you" : "here"}.</div>
         ) : (

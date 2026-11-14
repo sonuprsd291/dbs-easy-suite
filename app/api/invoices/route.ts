@@ -43,5 +43,16 @@ export async function POST(req: NextRequest) {
   const created = createInvoice(input, auth.user.id);
   try { savedItems.used(input.items.map((i) => i.description)); } catch { /* item list not used yet */ }
   audit(auth.user.id, `${input.type}.create`, `${created.number} · ${created.customerName}`);
+  // Made from a finished project (Projects → Create invoice): link it back to the project
+  if (input.type === "invoice" && typeof body.projectId === "string" && body.projectId) {
+    try {
+      const { getProject, updateProject, logActivity } = await import("@/lib/projects-db");
+      const proj = getProject(body.projectId);
+      if (proj) {
+        updateProject(proj.id, { invoiceId: created.id, lastInvoicedOn: created.issueDate });
+        logActivity({ projectId: proj.id, userId: auth.user.id, kind: "project", text: `created invoice ${created.number}` });
+      }
+    } catch (e) { console.warn("[invoice-project]", e); }
+  }
   return NextResponse.json(created, { status: 201 });
 }

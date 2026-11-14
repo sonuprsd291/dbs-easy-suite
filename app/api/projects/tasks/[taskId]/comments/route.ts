@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { notify } from "@/lib/notifications";
+import { commentAdded } from "@/lib/projects-events";
 import { addComment, deleteComment, getComment, getTask } from "@/lib/projects-db";
 import { bad, canManageProject, notFound, requireProjectsUser, visibleProject } from "@/lib/projects-api";
 
@@ -15,8 +15,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const text = typeof body === "string" ? body.trim().slice(0, 5000) : "";
   if (!text) return bad("Write a comment");
   const c = addComment(t.id, auth.user.id, text);
-  const who = [...new Set([t.assigneeId, t.createdBy].filter((x): x is string => !!x && x !== auth.user.id))];
-  if (who.length) notify(who, { kind: "task", title: `${auth.user.name} commented`, body: `${t.title}: ${text.slice(0, 100)}`, url: `/projects/p/${p.id}?task=${t.id}` }, auth.user.id);
+  commentAdded(auth.user, t, text);
   return NextResponse.json(c, { status: 201 });
 }
 

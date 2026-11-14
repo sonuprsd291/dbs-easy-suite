@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
 import { api, BILLING, btnGhost, btnPrimary, field, PRIORITY, Toast, useConfirm, useMeta, type BillingType, type Priority, type Stage } from "./shared";
 
 type TTask = { title: string; dueInDays: number | null; priority: Priority; repeat: "none" | "weekly" | "monthly"; checklist: string[] };
-type Template = { id: string; name: string; billingType: BillingType; amount: number; tasks: TTask[] };
+type Template = { id: string; name: string; billingType: BillingType; tasks: TTask[] };
 type Msg = { ok: boolean; text: string } | null;
 
 export function ProjectsSettings() {
@@ -95,7 +95,7 @@ function Templates({ setMsg }: { setMsg: (m: Msg) => void }) {
     <section className="rounded-xl border bg-card p-4 md:p-6 space-y-4">
       <div className="flex flex-wrap items-start gap-3">
         <div className="mr-auto"><h2 className="font-semibold">Project templates</h2><p className="text-sm text-muted-foreground">Ready-made task lists for work you do again and again. Pick one when starting a project. You can also save any project as a template from its ⋯ menu.</p></div>
-        {!edit && <button className={btnGhost} onClick={() => setEdit({ id: "", name: "", billingType: "fixed", amount: 0, tasks: [blankTask()] })}><Plus className="w-4 h-4" /> New template</button>}
+        {!edit && <button className={btnGhost} onClick={() => setEdit({ id: "", name: "", billingType: "fixed", tasks: [blankTask()] })}><Plus className="w-4 h-4" /> New template</button>}
       </div>
       {edit ? <TemplateEditor t={edit} onCancel={() => setEdit(null)} onSave={save} /> : list === null ? <div className="skeleton h-20 rounded-lg" /> : list.length === 0 ? (
         <p className="text-sm text-muted-foreground">No templates yet.</p>
@@ -117,16 +117,14 @@ function Templates({ setMsg }: { setMsg: (m: Msg) => void }) {
 
 function TemplateEditor({ t, onCancel, onSave }: { t: Template; onCancel: () => void; onSave: (t: Template) => void }) {
   const [v, setV] = useState<Template>({ ...t, tasks: t.tasks.map((x) => ({ ...blankTask(), ...x, checklist: x.checklist ?? [] })) });
-  const [amount, setAmount] = useState(t.amount ? String(t.amount / 100) : "");
   const setTask = (i: number, p: Partial<TTask>) => setV({ ...v, tasks: v.tasks.map((x, j) => (j === i ? { ...x, ...p } : x)) });
   const small = "rounded-lg border bg-background px-2 py-1.5 text-sm";
   return (
-    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onSave({ ...v, amount: v.billingType === "none" ? 0 : Math.round(Number(amount || 0) * 100), tasks: v.tasks.filter((x) => x.title.trim()) }); }}>
+    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onSave({ ...v, tasks: v.tasks.filter((x) => x.title.trim()) }); }}>
       <div className="grid sm:grid-cols-3 gap-3">
         <label className="space-y-1 sm:col-span-3"><span className="block text-xs font-medium text-muted-foreground">Template name</span><input className={field} required value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} placeholder="e.g. Logo design" /></label>
-        <label className="space-y-1"><span className="block text-xs font-medium text-muted-foreground">Billing</span>
+        <label className="space-y-1"><span className="block text-xs font-medium text-muted-foreground">Project type</span>
           <select className={field} value={v.billingType} onChange={(e) => setV({ ...v, billingType: e.target.value as BillingType })}>{Object.entries(BILLING).map(([k, b]) => <option key={k} value={k}>{b.label}</option>)}</select></label>
-        {v.billingType !== "none" && <label className="space-y-1"><span className="block text-xs font-medium text-muted-foreground">{BILLING[v.billingType].amountLabel} (optional)</span><input className={field} type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} /></label>}
       </div>
       <div className="space-y-2">
         <p className="text-xs font-medium text-muted-foreground">Tasks: “Due after” counts days from the project&apos;s start date.</p>
