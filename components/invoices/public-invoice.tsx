@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePublicConfig } from "@/components/auth/use-public-config";
 import { Download } from "lucide-react";
 import { formatINR, amountInWords, stateName } from "@/lib/gst";
 import type { InvoiceFull } from "@/lib/invoice-db";
@@ -9,6 +10,7 @@ import { StatusBadge, fmtDate, api, btnGhost, btnPrimary } from "./shared";
 type Pub = Omit<InvoiceFull, "contactId" | "companyId" | "leadId" | "createdBy"> & { upi: string | null };
 
 export function PublicInvoice({ token }: { token: string }) {
+  const { brandName } = usePublicConfig();
   const [d, setD] = useState<Pub | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -37,7 +39,7 @@ export function PublicInvoice({ token }: { token: string }) {
         <div className="rounded-xl border bg-card p-5 md:p-8 space-y-6">
           <header className="flex flex-wrap justify-between gap-4">
             <div className="min-w-0">
-              <h1 className="text-xl font-bold">{s.name || "Invoice"}</h1>
+              <h1 className="text-xl font-bold">{s.name || brandName}</h1>
               {s.address && <p className="text-sm text-muted-foreground whitespace-pre-line">{s.address}</p>}
               {s.gstin && <p className="text-sm text-muted-foreground">GSTIN {s.gstin}</p>}
             </div>

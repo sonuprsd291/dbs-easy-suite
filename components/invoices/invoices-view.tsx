@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import { FilePlus2, FileText, Search } from "lucide-react";
 import { formatINR } from "@/lib/gst";
 import { StatusBadge, fmtDate, api, btnPrimary, field, useInvoiceRole, type ListItem } from "./shared";
@@ -12,6 +13,7 @@ const QUOTE_FILTERS = ["all", "draft", "sent", "accepted", "rejected", "expired"
 
 export function InvoicesView() {
   const role = useInvoiceRole();
+  const router = useRouter();
   const [type, setType] = useState<"invoice" | "quote">("invoice");
   // Sales only work with quotes
   useEffect(() => { if (role === "sales") setType("quote"); }, [role]);
@@ -75,11 +77,34 @@ export function InvoicesView() {
         {rows === null ? <div className="skeleton h-40 rounded-xl" /> : rows.length === 0 ? (
           <div className="rounded-xl border border-dashed p-10 text-center space-y-2">
             <FileText className="w-8 h-8 mx-auto text-muted-foreground" />
-            <p className="font-medium">No {type === "invoice" ? "invoices" : "quotes"} yet</p>
-            <p className="text-sm text-muted-foreground">Add your business details in Invoicing settings first, then create one.</p>
+            {q || status !== "all" ? (
+              <>
+                <p className="font-medium">Nothing matches</p>
+                <button type="button" className="text-sm text-indigo-600 hover:underline" onClick={() => { setQ(""); setStatus("all"); }}>Clear search and filter</button>
+              </>
+            ) : (
+              <>
+                <p className="font-medium">No {type === "invoice" ? "invoices" : "quotes"} yet</p>
+                {role && role !== "viewer" && <Link href={`/invoicing/invoices/new?type=${type}`} className={btnPrimary + " mt-1"}><FilePlus2 className="w-4 h-4" /> Create your first {type}</Link>}
+              </>
+            )}
           </div>
         ) : (
-          <div className="rounded-xl border bg-card overflow-x-auto">
+          <>
+          <ul className="sm:hidden space-y-2">
+            {rows.map((r) => (
+              <li key={r.id}>
+                <Link href={`/invoicing/invoices/${r.id}`} className="block rounded-xl border bg-card p-3 active:bg-muted">
+                  <div className="flex items-center gap-2"><span className="font-medium truncate mr-auto">{r.customerName}</span><StatusBadge status={r.displayStatus} /></div>
+                  <div className="flex items-center gap-2 text-sm text-muted-foreground mt-1">
+                    <span className="mr-auto">{r.number} · {fmtDate(r.issueDate)}</span>
+                    <span className="font-medium text-foreground tabular-nums">{formatINR(type === "invoice" && !["draft", "cancelled"].includes(r.status) && r.paid > 0 ? r.total - r.paid : r.total)}</span>
+                  </div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden sm:block rounded-xl border bg-card overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left text-xs text-muted-foreground border-b">
                 <th className="p-3 font-medium">Number</th><th className="p-3 font-medium">Customer</th><th className="p-3 font-medium hidden sm:table-cell">Date</th>
@@ -88,8 +113,8 @@ export function InvoicesView() {
               </tr></thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.id} className="border-b last:border-0 hover:bg-muted/50">
-                    <td className="p-3"><Link href={`/invoicing/invoices/${r.id}`} className="font-medium text-indigo-600 hover:underline whitespace-nowrap">{r.number}</Link></td>
+                  <tr key={r.id} onClick={() => router.push(`/invoicing/invoices/${r.id}`)} className="border-b last:border-0 hover:bg-muted/50 cursor-pointer">
+                    <td className="p-3"><Link href={`/invoicing/invoices/${r.id}`} onClick={(e) => e.stopPropagation()} className="font-medium text-indigo-600 hover:underline whitespace-nowrap">{r.number}</Link></td>
                     <td className="p-3 max-w-[220px] truncate">{r.customerName}</td>
                     <td className="p-3 hidden sm:table-cell whitespace-nowrap">{fmtDate(r.issueDate)}</td>
                     <td className="p-3 hidden md:table-cell whitespace-nowrap">{fmtDate(r.dueDate)}</td>
@@ -101,6 +126,7 @@ export function InvoicesView() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
     </div>

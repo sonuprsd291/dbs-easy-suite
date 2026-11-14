@@ -31,7 +31,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   if (channel === "email") {
     const to = typeof body.to === "string" && body.to.trim() ? body.to.trim() : inv.customerEmail ?? "";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return NextResponse.json({ error: "Enter a valid email address" }, { status: 400 });
-    if (!isMailConfigured()) return NextResponse.json({ error: "Email isn't set up yet. An admin can add SMTP details in Settings → Email." }, { status: 400 });
+    if (!isMailConfigured()) return NextResponse.json({ error: "Email isn't connected yet. An admin can add it in Core settings → Email & push." }, { status: 400 });
     const pdf = await renderInvoicePdf(inv, { color: getBrand().color });
     const text = `Hello ${inv.customerName},\n\nPlease find ${label.toLowerCase()} ${inv.number} from ${from} attached.\n${amountLine}\n\nView online: ${link}\n\nThank you,\n${from}`;
     const html = `<p>Hello ${escapeHtml(inv.customerName)},</p><p>Please find ${label.toLowerCase()} <b>${escapeHtml(inv.number)}</b> from ${escapeHtml(from)} attached.<br>${escapeHtml(amountLine)}</p><p><a href="${escapeHtml(link)}">View online</a></p><p>Thank you,<br>${escapeHtml(from)}</p>`;

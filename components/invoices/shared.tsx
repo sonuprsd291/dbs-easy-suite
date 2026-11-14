@@ -1,5 +1,8 @@
 "use client";
 
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { CheckCircle2, AlertCircle, X } from "lucide-react";
 import type { InvoiceFull, InvoiceRow } from "@/lib/invoice-db";
 import { Sidebar } from "@/components/layout/sidebar";
 import { useCurrentUser } from "@/components/auth/use-current-user";
@@ -50,4 +53,61 @@ export function useInvoiceRole(): "accountant" | "sales" | "viewer" | null {
   const { user, loading } = useCurrentUser();
   if (loading || !user) return null;
   return user.role === "admin" ? "accountant" : user.appRoles?.invoice ?? "sales";
+}
+
+type ConfirmOpts = { title: string; body?: string; action: string; danger?: boolean };
+
+/** In-app replacement for window.confirm: `if (!(await confirm({...}))) return;` and render {dialog}. */
+export function useConfirm() {
+  const [opts, setOpts] = useState<ConfirmOpts | null>(null);
+  const resolver = useRef<(v: boolean) => void>(() => {});
+  const confirm = useCallback((o: ConfirmOpts) => new Promise<boolean>((res) => { resolver.current = res; setOpts(o); }), []);
+  const close = (v: boolean) => { resolver.current(v); setOpts(null); };
+  const okRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!opts) return;
+    okRef.current?.focus();
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { resolver.current(false); setOpts(null); } };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [opts]);
+  const dialog = opts ? (
+    <Portal><div className="fixed inset-0 z-[60] grid place-items-center p-4" onClick={() => close(false)}>
+      <div className="absolute inset-0 bg-black/40" />
+      <div role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" onClick={(e) => e.stopPropagation()} className="relative w-full max-w-sm rounded-2xl border bg-background p-5 space-y-4 shadow-xl">
+        <div className="space-y-1"><h2 id="confirm-title" className="text-base font-semibold">{opts.title}</h2>{opts.body && <p className="text-sm text-muted-foreground">{opts.body}</p>}</div>
+        <div className="flex justify-end gap-2">
+          <button type="button" className={btnGhost} onClick={() => close(false)}>Keep it</button>
+          <button ref={okRef} type="button" className={opts.danger ? `${btnPrimary} !bg-red-600 hover:!bg-red-700` : btnPrimary} onClick={() => close(true)}>{opts.action}</button>
+        </div>
+      </div>
+    </div></Portal>
+  ) : null;
+  return { confirm, dialog };
+}
+
+/** Bottom-corner message. Success fades after a few seconds; errors stay until closed. */
+export function Toast({ msg, onClose }: { msg: { ok: boolean; text: string; link?: string } | null; onClose: () => void }) {
+  useEffect(() => {
+    if (!msg?.ok) return;
+    const t = setTimeout(onClose, 3500);
+    return () => clearTimeout(t);
+  }, [msg, onClose]);
+  if (!msg) return null;
+  return (
+    <Portal><div className="fixed z-[55] left-4 right-4 sm:left-auto sm:right-6 sm:w-96 bottom-[calc(var(--mobile-nav-h,0px)+5rem)] lg:bottom-6">
+      <div role={msg.ok ? "status" : "alert"} className={`flex items-start gap-2 rounded-xl border p-3 text-sm shadow-lg bg-background ${msg.ok ? "border-green-500/40" : "border-red-500/40"}`}>
+        {msg.ok ? <CheckCircle2 className="w-4 h-4 mt-0.5 text-green-600 shrink-0" /> : <AlertCircle className="w-4 h-4 mt-0.5 text-red-600 shrink-0" />}
+        <div className="mr-auto min-w-0 space-y-1"><p>{msg.text}</p>{msg.link && <a className="text-indigo-600 hover:underline" href={msg.link} target="_blank" rel="noreferrer">Open in WhatsApp instead</a>}</div>
+        <button type="button" aria-label="Dismiss" className="p-0.5 rounded hover:bg-muted" onClick={onClose}><X className="w-4 h-4" /></button>
+      </div>
+    </div></Portal>
+  );
+}
+
+/** Renders at the end of <body>, so fixed dialogs and bars aren't trapped by an animated page container. */
+export function Portal({ children }: { children: React.ReactNode }) {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  useEffect(() => { setEl(document.body); }, []);
+  return el ? createPortal(children, el) : null;
 }

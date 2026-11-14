@@ -113,7 +113,7 @@ export function ensureLeadForConversation(
  */
 export async function sendWhatsAppText(phone: string, text: string, template?: { name: string; language: string; params: string[] }, leadId?: string): Promise<{ ok: true } | { ok: false; error: string }> {
   const { phoneNumberId, accessToken } = getWAConfig();
-  if (!phoneNumberId || !accessToken) return { ok: false, error: "WhatsApp isn't set up" };
+  if (!phoneNumberId || !accessToken) return { ok: false, error: "WhatsApp isn't connected yet. An admin can add it in Core settings → WhatsApp." };
   const waId = phone.replace(/\D/g, "");
   if (waId.length < 8) return { ok: false, error: "No valid phone number" };
   const conv = db.conversation.upsertByWaId({ waId, phone: waId });

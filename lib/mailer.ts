@@ -29,7 +29,7 @@ export const escapeHtml = (s: string) =>
 /** Sends one email. Throws a readable Error when SMTP isn't set up or the server refuses. */
 export async function sendMail(opts: { to: string | string[]; subject: string; text: string; html?: string; replyTo?: string; attachments?: { filename: string; content: Buffer; contentType?: string }[] }) {
   const c = getSmtpConfig();
-  if (!c.host || !c.from) throw new Error("Email isn't set up yet. An admin can add SMTP details in Settings → Email.");
+  if (!c.host || !c.from) throw new Error("Email isn't set up yet. An admin can add SMTP details in Core settings → Email & push.");
   const transport = nodemailer.createTransport({
     host: c.host, port: c.port, secure: c.secure,
     ...(c.user ? { auth: { user: c.user, pass: c.pass } } : {}),

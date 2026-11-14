@@ -2,25 +2,31 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Download, Loader2, Mail, MessageCircle, Link2, Plus, Trash2, Receipt, CheckCircle2, Ban, ArrowRightCircle } from "lucide-react";
-import { GST_RATES, GST_STATES, amountInWords, calcDoc, formatINR, parseRupees, stateFromGstin, stateName, taxMode } from "@/lib/gst";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowLeft, ArrowRightCircle, Ban, CheckCircle2, Copy, Download, Link2, Loader2, Mail, MessageCircle, MoreHorizontal, Plus, Receipt, Send, Trash2, Undo2, X,
+} from "lucide-react";
+import { GST_RATES, GST_STATES, amountInWords, calcDoc, formatINR, parseRupees, stateFromGstin, stateName, taxMode, type TaxMode } from "@/lib/gst";
 import type { Seller } from "@/lib/invoice-db";
-import { StatusBadge, fmtDate, api, btnGhost, btnPrimary, field, useInvoiceRole, type Doc } from "./shared";
+import { StatusBadge, fmtDate, api, btnGhost, btnPrimary, field, useInvoiceRole, useConfirm, Toast, Portal, type Doc } from "./shared";
 
 type Item = { description: string; hsn: string; qty: string; unit: string; rate: string; discountPct: string; gstRate: string };
-const blankItem = (): Item => ({ description: "", hsn: "", qty: "1", unit: "", rate: "", discountPct: "", gstRate: "18" });
+const blankItem = (gst = "18"): Item => ({ description: "", hsn: "", qty: "1", unit: "", rate: "", discountPct: "", gstRate: gst });
 const today = () => new Date().toISOString().slice(0, 10);
 const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 const METHODS = ["UPI", "Bank transfer", "Cash", "Cheque", "Card", "Other"];
+const toItems = (d: Doc): Item[] => d.items.map((i) => ({ description: i.description, hsn: i.hsn ?? "", qty: String(i.qty), unit: i.unit ?? "", rate: String(i.rate / 100), discountPct: i.discountPct ? String(i.discountPct) : "", gstRate: String(i.gstRate) }));
 
 type Contact = { id: string; name: string; phone: string | null; email: string | null; company: string | null };
+type Msg = { ok: boolean; text: string; link?: string } | null;
 
 export function InvoiceEditor({ id }: { id?: string }) {
   const router = useRouter();
   const sp = useSearchParams();
-  const [seller, setSeller] = useState<(Seller & { }) | null>(null);
-  const [defaults, setDefaults] = useState({ dueDays: 15, quoteDays: 15, terms: "", notes: "" });
+  const role = useInvoiceRole();
+  const viewer = role === "viewer";
+  const { confirm, dialog } = useConfirm();
+  const [seller, setSeller] = useState<Seller | null>(null);
   const [doc, setDoc] = useState<Doc | null>(null);
   const [loadErr, setLoadErr] = useState("");
   const [ready, setReady] = useState(false);
@@ -41,27 +47,44 @@ export function InvoiceEditor({ id }: { id?: string }) {
   const [notes, setNotes] = useState("");
   const [terms, setTerms] = useState("");
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [msg, setMsg] = useState<Msg>(null);
+  const [sendOpen, setSendOpen] = useState(false);
+  const [saved, setSaved] = useState("");
+  const payRef = useRef<HTMLDivElement>(null);
 
   const fill = useCallback((d: Doc) => {
     setType(d.type); setCustomerName(d.customerName); setCustomerGstin(d.customerGstin ?? ""); setCustomerAddress(d.customerAddress ?? "");
     setCustomerPhone(d.customerPhone ?? ""); setCustomerEmail(d.customerEmail ?? ""); setContactId(d.contactId); setLeadId(d.leadId);
     setPlace(d.placeOfSupply ?? ""); setIssueDate(d.issueDate); setDueDate(d.dueDate ?? ""); setNotes(d.notes ?? ""); setTerms(d.terms ?? "");
-    setItems(d.items.map((i) => ({ description: i.description, hsn: i.hsn ?? "", qty: String(i.qty), unit: i.unit ?? "", rate: String(i.rate / 100), discountPct: i.discountPct ? String(i.discountPct) : "", gstRate: String(i.gstRate) })));
+    setItems(toItems(d));
   }, []);
 
   useEffect(() => {
+    setReady(false); // don't snapshot "saved" until the form is filled again
     (async () => {
-      const s = await api<{ seller: Seller; defaults: typeof defaults }>("/api/invoices/settings");
+      const s = await api<{ seller: Seller; defaults: { dueDays: number; quoteDays: number; terms: string; notes: string } }>("/api/invoices/settings");
       if (!s.ok) { setLoadErr(s.data.error ?? "Could not load"); setReady(true); return; }
-      setSeller(s.data.seller); setDefaults(s.data.defaults);
+      setSeller(s.data.seller);
+      setSaved(""); setMsg(null); setSendOpen(false);
       if (id) {
         const d = await api<Doc>(`/api/invoices/${id}`);
-        if (!d.ok) setLoadErr(d.data.error ?? "Not found"); else { setDoc(d.data); fill(d.data); }
+        if (!d.ok) setLoadErr(d.data.error ?? "Not found"); else { setLoadErr(""); setDoc(d.data); fill(d.data); }
       } else {
-        setPlace(s.data.seller.state); setTerms(s.data.defaults.terms); setNotes(s.data.defaults.notes);
+        // Next keeps visited pages alive, so a "new" form must start clean every time it's opened
         const t = sp.get("type") === "quote" ? "quote" : "invoice";
+        setDoc(null); setType(t); setCustomerName(""); setCustomerGstin(""); setCustomerAddress(""); setCustomerPhone(""); setCustomerEmail("");
+        setContactId(null); setLeadId(sp.get("leadId")); setIssueDate(today()); setItems([blankItem()]);
+        setPlace(s.data.seller.state); setTerms(s.data.defaults.terms); setNotes(s.data.defaults.notes);
         setDueDate(addDays(today(), t === "quote" ? s.data.defaults.quoteDays : s.data.defaults.dueDays));
+        const from = sp.get("from");
+        if (from) {
+          // Duplicate: same customer and items, fresh dates
+          const d = await api<Doc>(`/api/invoices/${from}`);
+          if (d.ok) {
+            fill(d.data); setType(t); setIssueDate(today());
+            setDueDate(addDays(today(), t === "quote" ? s.data.defaults.quoteDays : s.data.defaults.dueDays));
+          }
+        }
         const lid = sp.get("leadId");
         if (lid) {
           const l = await api<{ name: string; company: string | null; phone: string | null; email: string | null; contactId?: string | null }>(`/api/leads/${lid}`);
@@ -71,217 +94,388 @@ export function InvoiceEditor({ id }: { id?: string }) {
       setReady(true);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  }, [id, sp.toString()]);
 
-  const role = useInvoiceRole();
-  const viewer = role === "viewer";
   // Sales make quotes only
   useEffect(() => { if (role === "sales" && !id) setType("quote"); }, [role, id]);
   const locked = viewer || (!!doc && doc.status !== "draft");
-  const mode = taxMode(seller?.state ?? "", placeOfSupply, seller?.registered ?? true);
-  const totals = useMemo(() => calcDoc(items.map((i) => ({
+  const liveMode = taxMode(seller?.state ?? "", placeOfSupply, seller?.registered ?? true);
+  // Issued documents keep the tax they were issued with; drafts follow today's settings
+  const mode: TaxMode = locked && doc ? doc.taxMode : liveMode;
+  const calc = useMemo(() => calcDoc(items.map((i) => ({
     description: i.description, hsn: i.hsn, qty: Number(i.qty) || 0, unit: i.unit, rate: parseRupees(i.rate) ?? 0,
     discountPct: Number(i.discountPct) || 0, gstRate: Number(i.gstRate) || 0,
   })), mode), [items, mode]);
+  const totals = locked && doc ? { ...calc, subtotal: doc.subtotal, discount: doc.discount, taxable: doc.taxable, cgst: doc.cgst, sgst: doc.sgst, igst: doc.igst, roundOff: doc.roundOff, total: doc.total } : calc;
 
   const setItem = (i: number, patch: Partial<Item>) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
-  function body() {
-    return {
-      type, contactId, leadId, customerName, customerGstin, customerAddress, customerPhone, customerEmail, placeOfSupply, issueDate, dueDate: dueDate || null, notes, terms,
-      items: items.map((i) => ({ description: i.description, hsn: i.hsn, qty: Number(i.qty), unit: i.unit, rate: parseRupees(i.rate) ?? 0, discountPct: Number(i.discountPct) || 0, gstRate: Number(i.gstRate) || 0 })),
-    };
-  }
+  const body = useCallback(() => ({
+    type, contactId, leadId, customerName, customerGstin, customerAddress, customerPhone, customerEmail, placeOfSupply, issueDate, dueDate: dueDate || null, notes, terms,
+    items: items.map((i) => ({ description: i.description, hsn: i.hsn, qty: Number(i.qty), unit: i.unit, rate: parseRupees(i.rate) ?? 0, discountPct: Number(i.discountPct) || 0, gstRate: Number(i.gstRate) || 0 })),
+  }), [type, contactId, leadId, customerName, customerGstin, customerAddress, customerPhone, customerEmail, placeOfSupply, issueDate, dueDate, notes, terms, items]);
 
-  async function save() {
+  // Unsaved changes: compare with what was last loaded or saved
+  const snapshot = JSON.stringify(body());
+  useEffect(() => { if (ready && !saved) setSaved(snapshot); }, [ready, saved, snapshot]);
+  const dirty = ready && !!saved && snapshot !== saved && !viewer;
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const flash = (m: Msg) => setMsg(m);
+  const clearMsg = useCallback(() => setMsg(null), []);
+
+  async function save(): Promise<Doc | null> {
     setBusy(true); setMsg(null);
     const r = await api<Doc>(id ? `/api/invoices/${id}` : "/api/invoices", { method: id ? "PATCH" : "POST", body: JSON.stringify(body()) });
     setBusy(false);
-    if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Could not save" }); return; }
-    if (!id) { router.replace(`/invoicing/invoices/${r.data.id}`); return; }
-    setDoc(r.data); fill(r.data); setMsg({ ok: true, text: "Saved" });
-  }
-
-  async function act(path: string, init: RequestInit, okText?: string) {
-    setBusy(true); setMsg(null);
-    const r = await api<Doc & { invoice?: Doc }>(`/api/invoices/${id}${path}`, init);
-    setBusy(false);
-    if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Something went wrong" }); return null; }
-    const next = (r.data.invoice ?? r.data) as Doc;
-    if (next?.id === id) { setDoc(next); fill(next); }
-    if (okText) setMsg({ ok: true, text: okText });
+    if (!r.ok) { flash({ ok: false, text: r.data.error ?? "Could not save" }); return null; }
+    if (!id) { setSaved(snapshot); router.replace(`/invoicing/invoices/${r.data.id}`); return r.data; }
+    setDoc(r.data); fill(r.data); setSaved(""); flash({ ok: true, text: "Saved" });
     return r.data;
   }
 
+  /** POST/DELETE to a document sub-route; refreshes the page state. Returns the response even when it failed. */
+  async function act(path: string, init: RequestInit, okText?: string) {
+    setBusy(true); setMsg(null);
+    const r = await api<Doc & { invoice?: Doc; link?: string; waLink?: string }>(`/api/invoices/${id}${path}`, init);
+    setBusy(false);
+    if (!r.ok) { flash({ ok: false, text: r.data.error ?? "Something went wrong", link: r.data.waLink }); return r; }
+    const next = (r.data.invoice ?? r.data) as Doc;
+    if (next?.id === id) { setDoc(next); fill(next); setSaved(""); }
+    if (okText) flash({ ok: true, text: okText });
+    return r;
+  }
+  const post = (path: string, payload: unknown, ok?: string) => act(path, { method: "POST", body: JSON.stringify(payload) }, ok);
+
   async function convert() {
     const r = await act("/convert", { method: "POST" });
-    if (r && (r as Doc).id) router.push(`/invoicing/invoices/${(r as Doc).id}`);
+    if (r.ok && r.data.id) router.push(`/invoicing/invoices/${r.data.id}`);
   }
   async function remove() {
-    if (!confirm(`Delete ${doc?.number}? This can't be undone.`)) return;
+    if (!(await confirm({ title: `Delete ${doc?.number}?`, body: "This draft will be gone for good.", action: "Delete draft", danger: true }))) return;
     setBusy(true);
     const r = await api(`/api/invoices/${id}`, { method: "DELETE" });
     setBusy(false);
-    if (!r.ok) { setMsg({ ok: false, text: (r.data as { error?: string }).error ?? "Could not delete" }); return; }
+    if (!r.ok) { flash({ ok: false, text: (r.data as { error?: string }).error ?? "Could not delete" }); return; }
+    setSaved(snapshot);
     router.push("/invoicing/invoices");
   }
+  async function cancelDoc() {
+    if (!(await confirm({ title: `Cancel ${doc?.number}?`, body: "It stays on record as cancelled and can't be paid. To bill again, duplicate it.", action: "Cancel invoice", danger: true }))) return;
+    await post("/status", { status: "cancelled" }, "Invoice cancelled");
+  }
+  /** Save a dirty draft first, then open the Send dialog. */
+  async function openSend() {
+    if (dirty && !locked) { const d = await save(); if (!d) return; }
+    setSendOpen(true);
+  }
 
-  if (!ready) return <div className="p-8"><div className="skeleton h-64 rounded-xl max-w-4xl mx-auto" /></div>;
-  if (loadErr) return <div className="p-8 max-w-4xl mx-auto"><p role="alert" className="text-sm text-red-500">{loadErr}</p><Link href="/invoicing/invoices" className="text-sm text-indigo-600 hover:underline">Back to invoices</Link></div>;
+  if (!ready) return <div className="p-8"><div className="skeleton h-64 rounded-xl max-w-6xl mx-auto" /></div>;
+  if (loadErr) return <div className="p-8 max-w-4xl mx-auto space-y-2"><p role="alert" className="text-sm text-red-500">{loadErr}</p><Link href="/invoicing/invoices" className="text-sm text-indigo-600 hover:underline">Back to invoices</Link></div>;
 
   const label = type === "quote" ? "Quote" : "Invoice";
   const due = doc ? Math.max(0, doc.total - doc.paid) : 0;
-  const readOnly = locked;
+  const isQuote = type === "quote";
+  const canEdit = !locked;
+  const canConvert = role === "accountant";
+  const showBalance = !!doc && doc.type === "invoice" && doc.paid > 0 && doc.status !== "cancelled";
 
   return (
     <div className="page flex-1 overflow-y-auto">
-      <div className="max-w-4xl mx-auto w-full p-4 md:p-8 space-y-5">
+      {dialog}
+      <div className="max-w-6xl mx-auto w-full p-4 md:p-8 space-y-5 pb-28 lg:pb-8">
         <Link href="/invoicing/invoices" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> All invoices</Link>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="mr-auto min-w-0">
-            <h1 className="text-2xl font-bold flex items-center gap-2 flex-wrap">
-              {doc ? doc.number : `New ${label.toLowerCase()}`} {doc && <StatusBadge status={doc.displayStatus} />}
-            </h1>
-            {doc?.convertedToId && <p className="text-sm text-muted-foreground">Converted to an invoice. <Link className="text-indigo-600 hover:underline" href={`/invoicing/invoices/${doc.convertedToId}`}>Open it</Link></p>}
-            {doc?.convertedFromId && <p className="text-sm text-muted-foreground">Made from a quote. <Link className="text-indigo-600 hover:underline" href={`/invoicing/invoices/${doc.convertedFromId}`}>Open it</Link></p>}
-          </div>
-          {doc && (
-            <a className={btnGhost} href={`/api/invoices/${doc.id}/pdf`} target="_blank" rel="noreferrer"><Download className="w-4 h-4" /> PDF</a>
-          )}
-        </div>
+        <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h1 className="text-2xl font-bold mr-1">{doc ? doc.number : sp.get("from") ? `Copy as new ${label.toLowerCase()}` : `New ${label.toLowerCase()}`}</h1>
+          {doc && <StatusBadge status={doc.displayStatus} />}
+          {dirty && <span className="text-xs rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 px-2 py-0.5">Unsaved changes</span>}
+          {doc?.convertedToId && <p className="basis-full text-sm text-muted-foreground">Turned into an invoice. <Link className="text-indigo-600 hover:underline" href={`/invoicing/invoices/${doc.convertedToId}`}>Open the invoice</Link></p>}
+          {doc?.convertedFromId && <p className="basis-full text-sm text-muted-foreground">Made from a quote. <Link className="text-indigo-600 hover:underline" href={`/invoicing/invoices/${doc.convertedFromId}`}>Open the quote</Link></p>}
+        </header>
 
-        {!seller?.name && (
-          <div role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-            Your business name and GSTIN aren&apos;t set yet, so documents will print without them. <Link href="/invoicing/settings" className="font-medium text-indigo-600 hover:underline">Add them in Invoicing settings</Link>.
+        {!seller?.name && !viewer && (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+            Your business name and GSTIN aren&apos;t set yet, so documents print without them. <Link href="/invoicing/settings" className="font-medium text-indigo-600 hover:underline">Add them in Invoicing settings</Link>.
           </div>
         )}
+        {locked && doc && !viewer && doc.status !== "cancelled" && (
+          <p className="text-sm text-muted-foreground">This {label.toLowerCase()} has been issued, so its customer and items are locked.{doc.type === "invoice" && doc.payments.length === 0 && doc.status === "sent" ? " Use “Edit again” to change it, or cancel it and make a new one." : " To bill differently, cancel it and duplicate."}</p>
+        )}
 
-        {msg && <p role={msg.ok ? "status" : "alert"} className={`text-sm ${msg.ok ? "text-green-600" : "text-red-500"}`}>{msg.text}</p>}
+        <div className="grid lg:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">
+          {/* ── Left: the document ── */}
+          <div className="space-y-5 min-w-0">
+            <fieldset disabled={!canEdit} className="space-y-5 min-w-0">
+              <Card title="Customer">
+                {canEdit && <ContactPicker onPick={(c) => { setCustomerName(c.company || c.name); setCustomerPhone(c.phone ?? ""); setCustomerEmail(c.email ?? ""); setContactId(c.id); }} />}
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <L label="Customer name" required><input className={field} value={customerName} onChange={(e) => setCustomerName(e.target.value)} maxLength={200} placeholder="Business or person" /></L>
+                  <L label="GSTIN" hint="Optional. Fills in the place of supply"><input className={field + " uppercase"} value={customerGstin} placeholder="29ABCDE1234F1Z5"
+                    onChange={(e) => { const v = e.target.value.toUpperCase().replace(/\s/g, ""); setCustomerGstin(v); const st = stateFromGstin(v); if (st) setPlace(st); }} maxLength={15} /></L>
+                  <L label="Phone"><input className={field} type="tel" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} placeholder="+91 98765 43210" /></L>
+                  <L label="Email"><input className={field} type="email" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} placeholder="accounts@customer.com" /></L>
+                  <L label="Billing address" wide><textarea className={field + " resize-y"} rows={2} value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} maxLength={500} /></L>
+                </div>
+              </Card>
 
-        {doc && !viewer && <Actions doc={doc} busy={busy} due={due} act={act} convert={convert} remove={remove} canConvert={role === "accountant"} />}
+              <Card title={`${label} details`}>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <L label="Type">
+                    <select className={field} value={type} disabled={!!doc} onChange={(e) => {
+                      const t = e.target.value as "invoice" | "quote"; setType(t);
+                    }}>{role !== "sales" && <option value="invoice">Tax invoice</option>}<option value="quote">Quote</option></select>
+                  </L>
+                  <L label={isQuote ? "Quote date" : "Invoice date"}><input type="date" className={field} value={issueDate} onChange={(e) => setIssueDate(e.target.value)} /></L>
+                  <L label={isQuote ? "Valid until" : "Due date"}><input type="date" className={field} value={dueDate} min={issueDate} onChange={(e) => setDueDate(e.target.value)} /></L>
+                  <L label="Place of supply">
+                    <select className={field} value={placeOfSupply} onChange={(e) => setPlace(e.target.value)}>
+                      <option value="">{seller?.state ? `Same as mine (${stateName(seller.state)})` : "Same as mine"}</option>
+                      {GST_STATES.map((s) => <option key={s.code} value={s.code}>{s.name} ({s.code})</option>)}
+                    </select>
+                  </L>
+                </div>
+                {canEdit && seller?.registered !== false && (
+                  <p className="text-xs text-muted-foreground">
+                    {mode === "inter" ? `Out-of-state supply to ${stateName(placeOfSupply)}: IGST applies.` : seller?.state ? `Within ${stateName(seller.state)}: CGST + SGST apply.` : <>Set your state in <Link className="text-indigo-600 hover:underline" href="/invoicing/settings">Invoicing settings</Link> so the right tax (CGST/SGST or IGST) is used.</>}
+                  </p>
+                )}
+              </Card>
 
-        <fieldset disabled={readOnly} className="space-y-5 min-w-0">
-          <section className="rounded-xl border bg-card p-4 md:p-5 space-y-4">
-            <h2 className="font-semibold">Customer</h2>
-            {!readOnly && <ContactPicker onPick={(c) => { setCustomerName(c.company || c.name); setCustomerPhone(c.phone ?? ""); setCustomerEmail(c.email ?? ""); setContactId(c.id); }} />}
-            <div className="grid sm:grid-cols-2 gap-3">
-              <L label="Customer name *"><input className={field} value={customerName} onChange={(e) => setCustomerName(e.target.value)} maxLength={200} /></L>
-              <L label="Customer GSTIN (optional)"><input className={field} value={customerGstin} placeholder="27AAPFU0939F1ZV"
-                onChange={(e) => { const v = e.target.value.toUpperCase(); setCustomerGstin(v); const st = stateFromGstin(v); if (st) setPlace(st); }} maxLength={15} /></L>
-              <L label="Phone"><input className={field} value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} placeholder="+91 …" /></L>
-              <L label="Email"><input className={field} type="email" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} /></L>
-              <L label="Billing address" wide><textarea className={field + " resize-y"} rows={2} value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} maxLength={500} /></L>
-            </div>
-          </section>
+              <Card title="Items">
+                <ul className="space-y-3">
+                  {items.map((it, i) => {
+                    const line = calc.lines[i];
+                    return (
+                      <li key={i} className="relative rounded-lg border bg-background/60 p-3 grid grid-cols-6 gap-2 items-end">
+                        <span className="absolute -top-2.5 left-3 bg-card px-1.5 text-[11px] font-medium text-muted-foreground">Item {i + 1}</span>
+                        {canEdit && items.length > 1 && (
+                          <button type="button" aria-label={`Remove item ${i + 1}`} title="Remove item" className="absolute top-1.5 right-1.5 p-1.5 rounded-lg text-muted-foreground hover:text-red-500 hover:bg-muted"
+                            onClick={() => setItems((xs) => xs.filter((_, j) => j !== i))}><Trash2 className="w-4 h-4" /></button>
+                        )}
+                        <div className="col-span-6 sm:col-span-4 sm:pr-8"><L label="Description" required><input className={field} value={it.description} onChange={(e) => setItem(i, { description: e.target.value })} maxLength={500} placeholder="What you're billing for" /></L></div>
+                        <div className="col-span-6 sm:col-span-2 sm:mr-8"><L label="HSN / SAC"><input className={field} value={it.hsn} onChange={(e) => setItem(i, { hsn: e.target.value })} maxLength={20} placeholder="Optional" /></L></div>
+                        <div className="col-span-2 sm:col-span-1"><L label="Qty"><input className={field} inputMode="decimal" value={it.qty} onChange={(e) => setItem(i, { qty: e.target.value })} /></L></div>
+                        <div className="col-span-2 sm:col-span-1"><L label="Unit"><input className={field} value={it.unit} placeholder="nos" onChange={(e) => setItem(i, { unit: e.target.value })} maxLength={20} /></L></div>
+                        <div className="col-span-2 sm:col-span-1"><L label="Price (₹)"><input className={field + " text-right"} inputMode="decimal" value={it.rate} onChange={(e) => setItem(i, { rate: e.target.value })} placeholder="0" /></L></div>
+                        <div className="col-span-2 sm:col-span-1"><L label="Disc %"><input className={field} inputMode="decimal" value={it.discountPct} onChange={(e) => setItem(i, { discountPct: e.target.value })} placeholder="0" /></L></div>
+                        <div className="col-span-2 sm:col-span-1"><L label="GST">
+                          <select className={field} value={mode === "none" ? "0" : it.gstRate} onChange={(e) => setItem(i, { gstRate: e.target.value })} disabled={mode === "none"} title={mode === "none" ? "You're not GST registered (Invoicing settings)" : undefined}>
+                            {[...new Set([...GST_RATES, Number(it.gstRate)])].sort((a, b) => a - b).map((r) => <option key={r} value={r}>{r}%</option>)}
+                          </select></L></div>
+                        <div className="col-span-2 sm:col-span-1 text-right pb-2">
+                          <span className="text-xs text-muted-foreground block">Amount</span>
+                          <span className="font-semibold tabular-nums text-sm">{formatINR(line?.total ?? 0)}</span>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {canEdit && <button type="button" className={btnGhost} onClick={() => setItems((xs) => [...xs, blankItem(xs[xs.length - 1]?.gstRate ?? "18")])}><Plus className="w-4 h-4" /> Add item</button>}
+              </Card>
+            </fieldset>
 
-          <section className="rounded-xl border bg-card p-4 md:p-5 space-y-4">
-            <h2 className="font-semibold">{label} details</h2>
-            <div className="grid sm:grid-cols-4 gap-3">
-              <L label="Type"><select className={field} value={type} onChange={(e) => setType(e.target.value as "invoice" | "quote")} disabled={!!doc}>{role !== "sales" && <option value="invoice">Tax invoice</option>}<option value="quote">Quote</option></select></L>
-              <L label="Date"><input type="date" className={field} value={issueDate} onChange={(e) => setIssueDate(e.target.value)} /></L>
-              <L label={type === "quote" ? "Valid until" : "Due date"}><input type="date" className={field} value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></L>
-              <L label="Place of supply">
-                <select className={field} value={placeOfSupply} onChange={(e) => setPlace(e.target.value)}>
-                  <option value="">Same as mine</option>
-                  {GST_STATES.map((s) => <option key={s.code} value={s.code}>{s.name} ({s.code})</option>)}
-                </select>
-              </L>
-            </div>
-            {seller?.registered !== false && (
-              <p className="text-xs text-muted-foreground">
-                {mode === "inter" ? `Supply to ${stateName(placeOfSupply)}: IGST applies.` : seller?.state ? `Within ${stateName(seller.state)}: CGST + SGST apply.` : "Set your state in Invoicing settings to switch between CGST/SGST and IGST."}
-              </p>
+            <Card title="Notes and terms">
+              <div className="grid md:grid-cols-2 gap-3">
+                <L label="Note to the customer"><textarea className={field + " resize-y"} rows={3} value={notes} disabled={viewer} onChange={(e) => setNotes(e.target.value)} maxLength={2000} placeholder="Thank you for your business!" /></L>
+                <L label="Terms & conditions"><textarea className={field + " resize-y"} rows={3} value={terms} disabled={viewer} onChange={(e) => setTerms(e.target.value)} maxLength={2000} placeholder="Payment due within 15 days." /></L>
+              </div>
+              {locked && !viewer && dirty && <button className={btnGhost} disabled={busy} onClick={save}>Save notes &amp; terms</button>}
+            </Card>
+
+            {doc && doc.type === "invoice" && doc.status !== "draft" && (
+              <div ref={payRef}><Payments doc={doc} act={act} busy={busy} readOnly={viewer} confirm={confirm} /></div>
             )}
-          </section>
-
-          <section className="rounded-xl border bg-card p-4 md:p-5 space-y-3">
-            <h2 className="font-semibold">Items</h2>
-            <ul className="space-y-3">
-              {items.map((it, i) => {
-                const line = totals.lines[i];
-                return (
-                  <li key={i} className="rounded-lg border p-3 space-y-2 bg-background/50">
-                    <div className="grid grid-cols-12 gap-2">
-                      <div className="col-span-12 md:col-span-7"><L label="Description *"><input className={field} value={it.description} onChange={(e) => setItem(i, { description: e.target.value })} maxLength={500} /></L></div>
-                      <div className="col-span-6 md:col-span-3"><L label="HSN / SAC"><input className={field} value={it.hsn} onChange={(e) => setItem(i, { hsn: e.target.value })} maxLength={20} /></L></div>
-                      <div className="col-span-6 md:col-span-2"><L label="GST %"><select className={field} value={it.gstRate} onChange={(e) => setItem(i, { gstRate: e.target.value })} disabled={mode === "none"}>
-                        {[...new Set([...GST_RATES, Number(it.gstRate)])].sort((a, b) => a - b).map((r) => <option key={r} value={r}>{r}%</option>)}</select></L></div>
-                      <div className="col-span-4 md:col-span-2"><L label="Qty"><input className={field} inputMode="decimal" value={it.qty} onChange={(e) => setItem(i, { qty: e.target.value })} /></L></div>
-                      <div className="col-span-4 md:col-span-2"><L label="Unit"><input className={field} value={it.unit} placeholder="nos, hrs" onChange={(e) => setItem(i, { unit: e.target.value })} maxLength={20} /></L></div>
-                      <div className="col-span-4 md:col-span-3"><L label="Price (₹)"><input className={field} inputMode="decimal" value={it.rate} onChange={(e) => setItem(i, { rate: e.target.value })} /></L></div>
-                      <div className="col-span-6 md:col-span-2"><L label="Discount %"><input className={field} inputMode="decimal" value={it.discountPct} onChange={(e) => setItem(i, { discountPct: e.target.value })} /></L></div>
-                      <div className="col-span-6 md:col-span-3 flex items-end justify-between gap-2">
-                        <div><p className="text-xs text-muted-foreground">Line total</p><p className="font-medium tabular-nums">{formatINR(line?.total ?? 0)}</p></div>
-                        {!readOnly && items.length > 1 && <button type="button" aria-label="Remove item" className="p-2 rounded-lg text-muted-foreground hover:text-red-500 hover:bg-muted" onClick={() => setItems((xs) => xs.filter((_, j) => j !== i))}><Trash2 className="w-4 h-4" /></button>}
-                      </div>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-            {!readOnly && <button type="button" className={btnGhost} onClick={() => setItems((xs) => [...xs, blankItem()])}><Plus className="w-4 h-4" /> Add item</button>}
-          </section>
-        </fieldset>
-
-        <div className="grid md:grid-cols-2 gap-5">
-          <section className="space-y-3">
-            <L label="Notes (shown to the customer)"><textarea className={field + " resize-y"} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} /></L>
-            <L label="Terms & conditions"><textarea className={field + " resize-y"} rows={3} value={terms} onChange={(e) => setTerms(e.target.value)} maxLength={2000} /></L>
-            {locked && !viewer && <button className={btnGhost} disabled={busy} onClick={save}>Save notes &amp; terms</button>}
-          </section>
-          <section className="rounded-xl border bg-card p-4 space-y-1.5 text-sm h-fit">
-            <Row k="Subtotal" v={formatINR(totals.subtotal)} />
-            {totals.discount > 0 && <Row k="Discount" v={"−" + formatINR(totals.discount)} />}
-            {mode !== "none" && <Row k="Taxable value" v={formatINR(totals.taxable)} />}
-            {mode === "intra" && <><Row k="CGST" v={formatINR(totals.cgst)} /><Row k="SGST" v={formatINR(totals.sgst)} /></>}
-            {mode === "inter" && <Row k="IGST" v={formatINR(totals.igst)} />}
-            {totals.roundOff !== 0 && <Row k="Round off" v={(totals.roundOff < 0 ? "−" : "") + formatINR(Math.abs(totals.roundOff))} />}
-            <div className="border-t pt-2 mt-1 flex justify-between font-semibold text-base"><span>Total</span><span className="tabular-nums">{formatINR(totals.total)}</span></div>
-            <p className="text-xs text-muted-foreground">{amountInWords(totals.total)}</p>
-            {doc && doc.type === "invoice" && doc.paid > 0 && <><Row k="Paid" v={"−" + formatINR(doc.paid)} /><div className="flex justify-between font-semibold"><span>Balance due</span><span className="tabular-nums">{formatINR(due)}</span></div></>}
-          </section>
-        </div>
-
-        {doc && doc.type === "invoice" && doc.status !== "draft" && !viewer && <Payments doc={doc} act={act} busy={busy} />}
-
-        {!readOnly && (
-          <div className="flex flex-wrap gap-2 sticky bottom-0 bg-background/90 backdrop-blur py-3 border-t">
-            <button className={btnPrimary} disabled={busy} onClick={save}>{busy && <Loader2 className="w-4 h-4 animate-spin" />} {id ? "Save changes" : `Create ${label.toLowerCase()}`}</button>
-            {doc && <button className={btnGhost + " text-red-500 ml-auto"} disabled={busy} onClick={remove}><Trash2 className="w-4 h-4" /> Delete draft</button>}
+            {doc && <p className="text-xs text-muted-foreground">Created {fmtDate(doc.createdAt.slice(0, 10))}{doc.sentAt ? ` · first sent ${fmtDate(doc.sentAt.slice(0, 10))}` : ""}.</p>}
           </div>
-        )}
-        {doc && <p className="text-xs text-muted-foreground">Created {fmtDate(doc.createdAt.slice(0, 10))}{doc.sentAt ? ` · first sent ${fmtDate(doc.sentAt.slice(0, 10))}` : ""}. Once a document is sent its items and amounts are locked; cancel it and make a new one to change them.</p>}
+
+          {/* ── Right: totals and actions (sticky on desktop) ── */}
+          <aside className="space-y-4 lg:sticky lg:top-4">
+            <div className="rounded-xl border bg-card p-4 space-y-1.5 text-sm">
+              <Row k="Subtotal" v={formatINR(totals.subtotal)} />
+              {totals.discount > 0 && <Row k="Discount" v={"−" + formatINR(totals.discount)} />}
+              {mode !== "none" && <Row k="Taxable value" v={formatINR(totals.taxable)} />}
+              {mode === "intra" && <><Row k="CGST" v={formatINR(totals.cgst)} /><Row k="SGST" v={formatINR(totals.sgst)} /></>}
+              {mode === "inter" && <Row k="IGST" v={formatINR(totals.igst)} />}
+              {totals.roundOff !== 0 && <Row k="Round off" v={(totals.roundOff < 0 ? "−" : "+") + formatINR(Math.abs(totals.roundOff))} />}
+              <div className="border-t pt-2 mt-1 flex justify-between items-baseline font-semibold"><span>Total</span><span className="text-xl tabular-nums">{formatINR(totals.total)}</span></div>
+              <p className="text-xs text-muted-foreground">{amountInWords(totals.total)}</p>
+              {doc && doc.type === "invoice" && doc.paid > 0 && (
+                <>
+                  <Row k="Paid" v={"−" + formatINR(doc.paid)} />
+                  <div className="flex justify-between font-semibold"><span>Balance due</span><span className={`tabular-nums ${due > 0 ? "text-red-600 dark:text-red-400" : "text-green-600"}`}>{formatINR(due)}</span></div>
+                </>
+              )}
+            </div>
+
+            {!viewer && (
+              <div className="rounded-xl border bg-card p-3 space-y-2 hidden lg:block">
+                <ActionList
+                  doc={doc} isNew={!id} label={label} busy={busy} dirty={dirty} due={due} canConvert={canConvert}
+                  onSave={save} onSend={openSend} post={post} onConvert={convert} onDelete={remove} onCancel={cancelDoc}
+                  onPay={() => payRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })}
+                  onDuplicate={() => router.push(`/invoicing/invoices/new?type=${doc?.type}&from=${doc?.id}`)}
+                />
+              </div>
+            )}
+          </aside>
+        </div>
       </div>
+
+      {/* Phone: actions in a bar at the bottom */}
+      {!viewer && (
+        <Portal><div className="lg:hidden fixed inset-x-0 z-30 border-t bg-background/95 backdrop-blur px-4 py-2.5 flex items-center gap-2" style={{ bottom: "var(--mobile-nav-h, 0px)" }}>
+          <div className="mr-auto min-w-0">
+            <p className="text-xs text-muted-foreground leading-none">{showBalance ? "Balance due" : doc?.status === "cancelled" ? "Cancelled" : "Total"}</p>
+            <p className="font-semibold tabular-nums">{formatINR(showBalance ? due : totals.total)}</p>
+          </div>
+          <MobileActions doc={doc} isNew={!id} label={label} busy={busy} dirty={dirty} due={due} canConvert={canConvert}
+            onSave={save} onSend={openSend} post={post} onConvert={convert} onDelete={remove} onCancel={cancelDoc}
+            onPay={() => payRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })}
+            onDuplicate={() => router.push(`/invoicing/invoices/new?type=${doc?.type}&from=${doc?.id}`)} />
+        </div></Portal>
+      )}
+
+      {sendOpen && doc && <SendDialog doc={doc} onClose={() => setSendOpen(false)} act={act} />}
+      <Toast msg={msg} onClose={clearMsg} />
     </div>
   );
 }
 
-const L = ({ label, children, wide }: { label: string; children: React.ReactNode; wide?: boolean }) => (
-  <label className={`block space-y-1 ${wide ? "sm:col-span-2" : ""}`}><span className="text-xs font-medium text-muted-foreground">{label}</span>{children}</label>
+// ── Layout bits ──────────────────────────────────────────────────────────────
+
+const Card = ({ title, children }: { title: string; children: React.ReactNode }) => (
+  <section className="rounded-xl border bg-card p-4 md:p-5 space-y-4"><h2 className="font-semibold">{title}</h2>{children}</section>
+);
+const L = ({ label, children, wide, required, hint }: { label: string; children: React.ReactNode; wide?: boolean; required?: boolean; hint?: string }) => (
+  <label className={`block space-y-1 ${wide ? "sm:col-span-2" : ""}`}>
+    <span className="text-xs font-medium text-muted-foreground">{label}{required && <span className="text-red-500"> *</span>}</span>{children}
+    {hint && <span className="block text-[11px] text-muted-foreground">{hint}</span>}
+  </label>
 );
 const Row = ({ k, v }: { k: string; v: string }) => <div className="flex justify-between text-muted-foreground"><span>{k}</span><span className="tabular-nums text-foreground">{v}</span></div>;
+
+// ── Actions ──────────────────────────────────────────────────────────────────
+
+type ActProps = {
+  doc: Doc | null; isNew: boolean; label: string; busy: boolean; dirty: boolean; due: number; canConvert: boolean;
+  onSave: () => Promise<Doc | null>; onSend: () => void; post: (path: string, payload: unknown, ok?: string) => Promise<unknown>;
+  onConvert: () => void; onDelete: () => void; onCancel: () => void; onPay: () => void; onDuplicate: () => void;
+};
+
+type A = { key: string; label: string; icon: React.ElementType; run: () => void; primary?: boolean; danger?: boolean; href?: string };
+
+/** Every action that applies to the document right now, in order of importance. */
+function actionsFor(p: ActProps): A[] {
+  const { doc, isNew, label, dirty, due, canConvert, post } = p;
+  const out: A[] = [];
+  if (isNew || !doc) return [{ key: "create", label: `Create ${label.toLowerCase()}`, icon: CheckCircle2, run: () => { void p.onSave(); }, primary: true }];
+  const isQuote = doc.type === "quote";
+  if (doc.status === "draft") {
+    if (dirty) out.push({ key: "save", label: "Save draft", icon: CheckCircle2, run: () => { void p.onSave(); }, primary: true });
+    out.push({ key: "send", label: dirty ? "Save and send" : "Send to customer", icon: Send, run: p.onSend, primary: !dirty });
+    out.push({ key: "sent", label: "Mark as sent", icon: CheckCircle2, run: () => { void post("/status", { status: "sent" }, "Marked as sent"); } });
+  } else if (doc.status !== "cancelled") {
+    if (!isQuote && due > 0) out.push({ key: "pay", label: "Record payment", icon: Receipt, run: p.onPay, primary: true });
+    if (isQuote && doc.status === "sent") {
+      out.push({ key: "acc", label: "Mark accepted", icon: CheckCircle2, run: () => { void post("/status", { status: "accepted" }, "Marked accepted"); }, primary: true });
+      out.push({ key: "rej", label: "Mark declined", icon: Ban, run: () => { void post("/status", { status: "rejected" }, "Marked declined"); } });
+    }
+    if (isQuote && canConvert && !doc.convertedToId && doc.status !== "rejected") out.push({ key: "conv", label: "Turn into invoice", icon: ArrowRightCircle, run: p.onConvert, primary: doc.status === "accepted" });
+    out.push({ key: "send", label: "Send again", icon: Send, run: p.onSend });
+  }
+  out.push({ key: "pdf", label: "Download PDF", icon: Download, run: () => {}, href: `/api/invoices/${doc.id}/pdf` });
+  out.push({ key: "dup", label: "Duplicate", icon: Copy, run: p.onDuplicate });
+  if (!isQuote && doc.status === "sent" && doc.payments.length === 0) out.push({ key: "edit", label: "Edit again", icon: Undo2, run: () => { void post("/status", { status: "draft" }, "Back to draft. You can edit it again."); } });
+  if (!isQuote && !["draft", "cancelled", "paid"].includes(doc.status)) out.push({ key: "cancel", label: "Cancel invoice", icon: Ban, run: p.onCancel, danger: true });
+  if (doc.status === "draft") out.push({ key: "del", label: "Delete draft", icon: Trash2, run: p.onDelete, danger: true });
+  return out;
+}
+
+function ActionButton({ a, busy, full }: { a: A; busy: boolean; full?: boolean }) {
+  const cls = `${a.primary ? btnPrimary : btnGhost} ${full ? "w-full justify-start" : ""} ${a.danger ? "text-red-600 dark:text-red-400" : ""}`;
+  const inner = <>{busy && a.primary ? <Loader2 className="w-4 h-4 animate-spin" /> : <a.icon className="w-4 h-4" />} {a.label}</>;
+  return a.href
+    ? <a className={cls} href={a.href} target="_blank" rel="noreferrer">{inner}</a>
+    : <button type="button" className={cls} disabled={busy} onClick={a.run}>{inner}</button>;
+}
+
+function ActionList(p: ActProps) {
+  const list = actionsFor(p);
+  const main = list.filter((a) => a.primary);
+  const rest = list.filter((a) => !a.primary);
+  return (
+    <>
+      {main.map((a) => <ActionButton key={a.key} a={a} busy={p.busy} full />)}
+      <div className="grid gap-1 pt-1">
+        {rest.map((a) => <ActionButton key={a.key} a={a} busy={p.busy} full />)}
+      </div>
+    </>
+  );
+}
+
+function MobileActions(p: ActProps) {
+  const [open, setOpen] = useState(false);
+  const list = actionsFor(p);
+  const main = list.find((a) => a.primary) ?? list[0];
+  const rest = list.filter((a) => a !== main);
+  return (
+    <>
+      {main && <ActionButton a={{ ...main, primary: true }} busy={p.busy} />}
+      {rest.length > 0 && <button type="button" className={btnGhost + " !px-2.5"} aria-label="More actions" aria-expanded={open} onClick={() => setOpen(true)}><MoreHorizontal className="w-4 h-4" /></button>}
+      {open && (
+        <Portal><div className="fixed inset-0 z-40" onClick={() => setOpen(false)}>
+          <div className="absolute inset-0 bg-black/40" />
+          <div role="dialog" aria-label="More actions" onClick={(e) => e.stopPropagation()} className="absolute inset-x-0 rounded-t-2xl border-t bg-popover p-3 pb-4 space-y-1" style={{ bottom: "var(--mobile-nav-h, 0px)" }}>
+            {rest.map((a) => (
+              <div key={a.key} onClick={() => setOpen(false)}><ActionButton a={{ ...a, primary: false }} busy={p.busy} full /></div>
+            ))}
+          </div>
+        </div></Portal>
+      )}
+    </>
+  );
+}
+
+// ── Contact search ───────────────────────────────────────────────────────────
 
 function ContactPicker({ onPick }: { onPick: (c: Contact) => void }) {
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<Contact[]>([]);
+  const [active, setActive] = useState(0);
   useEffect(() => {
     if (q.trim().length < 2) { setRows([]); return; }
     const t = setTimeout(async () => {
       const r = await api<{ contacts: Contact[] }>(`/api/contacts?q=${encodeURIComponent(q.trim())}&limit=6`);
-      setRows(r.ok ? r.data.contacts : []);
+      setRows(r.ok ? r.data.contacts : []); setActive(0);
     }, 200);
     return () => clearTimeout(t);
   }, [q]);
+  const pick = (c: Contact) => { onPick(c); setQ(""); setRows([]); };
   return (
     <div className="relative">
-      <input className={field} placeholder="Search your contacts to fill the customer in…" value={q} onChange={(e) => setQ(e.target.value)} />
-      {rows.length > 0 && (
-        <ul className="absolute z-10 mt-1 w-full rounded-lg border bg-popover shadow-lg overflow-hidden">
-          {rows.map((c) => (
-            <li key={c.id}><button type="button" className="w-full text-left px-3 py-2 text-sm hover:bg-muted" onClick={() => { onPick(c); setQ(""); setRows([]); }}>
-              <span className="font-medium">{c.name}</span><span className="text-muted-foreground">{c.company ? ` · ${c.company}` : ""}{c.phone ? ` · ${c.phone}` : ""}</span>
-            </button></li>
+      <input className={field} placeholder="Search your contacts by name, company or phone…" value={q} onChange={(e) => setQ(e.target.value)}
+        role="combobox" aria-expanded={rows.length > 0} aria-controls="contact-results" aria-autocomplete="list"
+        onKeyDown={(e) => {
+          if (!rows.length) return;
+          if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(rows.length - 1, a + 1)); }
+          if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(0, a - 1)); }
+          if (e.key === "Enter") { e.preventDefault(); pick(rows[active]); }
+          if (e.key === "Escape") setRows([]);
+        }} />
+      {q.trim().length >= 2 && (
+        <ul id="contact-results" role="listbox" className="absolute z-10 mt-1 w-full rounded-lg border bg-popover shadow-lg overflow-hidden">
+          {rows.length === 0 ? <li className="px-3 py-2 text-sm text-muted-foreground">No contacts match. Type the customer in below.</li> : rows.map((c, i) => (
+            <li key={c.id} role="option" aria-selected={i === active}>
+              <button type="button" className={`w-full text-left px-3 py-2 text-sm hover:bg-muted ${i === active ? "bg-muted" : ""}`} onMouseEnter={() => setActive(i)} onClick={() => pick(c)}>
+                <span className="font-medium">{c.name}</span><span className="text-muted-foreground">{c.company ? ` · ${c.company}` : ""}{c.phone ? ` · ${c.phone}` : ""}</span>
+              </button>
+            </li>
           ))}
         </ul>
       )}
@@ -289,98 +483,126 @@ function ContactPicker({ onPick }: { onPick: (c: Contact) => void }) {
   );
 }
 
-type Act = (path: string, init: RequestInit, okText?: string) => Promise<(Doc & { link?: string; waLink?: string }) | null>;
+// ── Send dialog ──────────────────────────────────────────────────────────────
 
-function Actions({ doc, busy, due, act, convert, remove, canConvert }: { doc: Doc; busy: boolean; due: number; act: Act; convert: () => void; remove: () => void; canConvert: boolean }) {
-  const [panel, setPanel] = useState<"" | "send">("");
-  const isQuote = doc.type === "quote";
-  const post = (path: string, payload: unknown, ok?: string) => act(path, { method: "POST", body: JSON.stringify(payload) }, ok);
-  void remove;
-  return (
-    <section className="rounded-xl border bg-card p-3 flex flex-wrap items-center gap-2">
-      <button className={btnPrimary} disabled={busy || doc.status === "cancelled"} onClick={() => setPanel(panel === "send" ? "" : "send")}><Mail className="w-4 h-4" /> Send</button>
-      {isQuote && canConvert && !doc.convertedToId && doc.status !== "rejected" && doc.status !== "draft" && <button className={btnGhost} disabled={busy} onClick={convert}><ArrowRightCircle className="w-4 h-4" /> Convert to invoice</button>}
-      {isQuote && doc.status === "sent" && <>
-        <button className={btnGhost} disabled={busy} onClick={() => post("/status", { status: "accepted" }, "Marked accepted")}><CheckCircle2 className="w-4 h-4" /> Mark accepted</button>
-        <button className={btnGhost} disabled={busy} onClick={() => post("/status", { status: "rejected" }, "Marked declined")}><Ban className="w-4 h-4" /> Declined</button>
-      </>}
-      {!isQuote && doc.status === "draft" && <button className={btnGhost} disabled={busy} onClick={() => post("/status", { status: "sent" }, "Marked as sent")}>Mark as sent</button>}
-      {!isQuote && doc.status === "sent" && doc.payments.length === 0 && <button className={btnGhost} disabled={busy} onClick={() => post("/status", { status: "draft" }, "Back to draft. You can edit it again.")}>Edit again</button>}
-      {!isQuote && doc.status !== "cancelled" && doc.status !== "paid" && doc.status !== "draft" && <button className={btnGhost + " text-red-500"} disabled={busy} onClick={() => confirm(`Cancel ${doc.number}?`) && post("/status", { status: "cancelled" }, "Cancelled")}><Ban className="w-4 h-4" /> Cancel invoice</button>}
-      {!isQuote && due > 0 && doc.status !== "draft" && doc.status !== "cancelled" && <span className="ml-auto text-sm text-muted-foreground">Balance due <b className="text-foreground tabular-nums">{formatINR(due)}</b></span>}
-      {panel === "send" && <SendPanel doc={doc} act={act} busy={busy} />}
-    </section>
-  );
-}
+type Act = (path: string, init: RequestInit, okText?: string) => Promise<{ ok: boolean; data: Doc & { link?: string; waLink?: string; error?: string } }>;
 
-function SendPanel({ doc, act, busy }: { doc: Doc; act: Act; busy: boolean }) {
+function SendDialog({ doc, onClose, act }: { doc: Doc; onClose: () => void; act: Act }) {
   const [email, setEmail] = useState(doc.customerEmail ?? "");
   const [phone, setPhone] = useState(doc.customerPhone ?? "");
-  const [out, setOut] = useState<{ link?: string; waLink?: string; note?: string } | null>(null);
+  const [busy, setBusy] = useState<"" | "email" | "whatsapp" | "link">("");
+  const [out, setOut] = useState<{ ok: boolean; text: string; link?: string; waLink?: string } | null>(null);
+  const label = doc.type === "quote" ? "quote" : "invoice";
+
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+
   async function send(channel: "email" | "whatsapp" | "link") {
-    const r = await act("/send", { method: "POST", body: JSON.stringify({ channel, to: channel === "email" ? email : channel === "whatsapp" ? phone : undefined }) }, channel === "email" ? "Email sent" : channel === "whatsapp" ? "WhatsApp message sent" : "Marked as sent");
-    if (r) { setOut({ link: r.link, waLink: r.waLink }); if (channel === "link" && r.link) navigator.clipboard?.writeText(r.link).then(() => setOut({ link: r.link, note: "Link copied" })).catch(() => {}); }
+    setBusy(channel); setOut(null);
+    const r = await act("/send", { method: "POST", body: JSON.stringify({ channel, to: channel === "email" ? email : channel === "whatsapp" ? phone : undefined }) });
+    setBusy("");
+    if (!r.ok) { setOut({ ok: false, text: r.data.error ?? "Couldn't send", waLink: r.data.waLink, link: r.data.link }); return; }
+    let text = channel === "email" ? `Emailed to ${email}` : channel === "whatsapp" ? `Sent on WhatsApp to ${phone}` : `Link ready${doc.status === "draft" ? "; marked as sent" : ""}`;
+    if (channel === "link" && r.data.link) {
+      try { await navigator.clipboard.writeText(r.data.link); text = `Link copied${doc.status === "draft" ? "; marked as sent" : ""}`; } catch { /* the link is shown to copy by hand */ }
+    }
+    setOut({ ok: true, text, link: r.data.link, waLink: r.data.waLink });
   }
+
   return (
-    <div className="basis-full border-t pt-3 mt-1 grid md:grid-cols-2 gap-3">
-      <div className="space-y-2">
-        <p className="text-sm font-medium flex items-center gap-1.5"><Mail className="w-4 h-4" /> Email the PDF</p>
-        <input className={field} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="customer@example.com" />
-        <button className={btnPrimary} disabled={busy || !email} onClick={() => send("email")}>Send email</button>
-      </div>
-      <div className="space-y-2">
-        <p className="text-sm font-medium flex items-center gap-1.5"><MessageCircle className="w-4 h-4" /> WhatsApp the link</p>
-        <input className={field} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91 98765 43210" />
-        <div className="flex flex-wrap gap-2">
-          <button className={btnPrimary} disabled={busy || !phone} onClick={() => send("whatsapp")}>Send on WhatsApp</button>
-          {out?.waLink && <a className={btnGhost} href={out.waLink} target="_blank" rel="noreferrer">Open in WhatsApp</a>}
+    <Portal><div className="fixed inset-0 z-50 grid place-items-end sm:place-items-center" onClick={onClose}>
+      <div className="absolute inset-0 bg-black/40" />
+      <div role="dialog" aria-modal="true" aria-labelledby="send-title" onClick={(e) => e.stopPropagation()}
+        className="relative w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl border bg-background p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="flex items-start gap-3">
+          <div className="mr-auto"><h2 id="send-title" className="text-lg font-semibold">Send {doc.number}</h2>
+            <p className="text-sm text-muted-foreground">{formatINR(doc.type === "invoice" ? Math.max(0, doc.total - doc.paid) : doc.total)} · {doc.customerName}{doc.status === "draft" ? `. Sending issues the ${label} and locks its items.` : ""}</p></div>
+          <button type="button" aria-label="Close" className="p-1.5 rounded-lg hover:bg-muted" onClick={onClose}><X className="w-4 h-4" /></button>
         </div>
-        <p className="text-xs text-muted-foreground">Sends from your WhatsApp Business number. It only delivers within 24 hours of their last message; otherwise use “Open in WhatsApp”.</p>
+
+        <section className="space-y-2">
+          <p className="text-sm font-medium flex items-center gap-1.5"><Mail className="w-4 h-4" /> Email with the PDF attached</p>
+          <div className="flex gap-2">
+            <input className={field} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="customer@example.com" aria-label="Customer email" />
+            <button type="button" className={btnPrimary + " shrink-0"} disabled={!!busy || !email} onClick={() => send("email")}>{busy === "email" ? <Loader2 className="w-4 h-4 animate-spin" /> : null} Send</button>
+          </div>
+        </section>
+
+        <section className="space-y-2">
+          <p className="text-sm font-medium flex items-center gap-1.5"><MessageCircle className="w-4 h-4" /> WhatsApp the link</p>
+          <div className="flex gap-2">
+            <input className={field} type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91 98765 43210" aria-label="Customer WhatsApp number" />
+            <button type="button" className={btnPrimary + " shrink-0"} disabled={!!busy || !phone} onClick={() => send("whatsapp")}>{busy === "whatsapp" ? <Loader2 className="w-4 h-4 animate-spin" /> : null} Send</button>
+          </div>
+          <p className="text-xs text-muted-foreground">Sends from your WhatsApp Business number. WhatsApp only delivers a typed message within 24 hours of the customer&apos;s last message; otherwise use “Open in WhatsApp”.</p>
+        </section>
+
+        <section className="space-y-2">
+          <p className="text-sm font-medium flex items-center gap-1.5"><Link2 className="w-4 h-4" /> Share the link yourself</p>
+          <button type="button" className={btnGhost} disabled={!!busy} onClick={() => send("link")}>{busy === "link" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Copy className="w-4 h-4" />} Copy customer link</button>
+        </section>
+
+        {out && (
+          <div role={out.ok ? "status" : "alert"} className={`rounded-lg p-3 text-sm space-y-2 ${out.ok ? "bg-green-500/10 text-green-700 dark:text-green-300" : "bg-red-500/10 text-red-700 dark:text-red-300"}`}>
+            <p>{out.text}</p>
+            {out.link && <input readOnly className={field + " text-foreground"} value={out.link} onFocus={(e) => e.currentTarget.select()} aria-label="Customer link" />}
+            {out.waLink && <a className={btnGhost + " text-foreground"} href={out.waLink} target="_blank" rel="noreferrer"><MessageCircle className="w-4 h-4" /> Open in WhatsApp instead</a>}
+          </div>
+        )}
       </div>
-      <div className="md:col-span-2 flex flex-wrap items-center gap-2">
-        <button className={btnGhost} disabled={busy} onClick={() => send("link")}><Link2 className="w-4 h-4" /> Copy customer link</button>
-        {out?.link && <input readOnly className={field + " flex-1 min-w-[220px]"} value={out.link} onFocus={(e) => e.currentTarget.select()} />}
-        {out?.note && <span className="text-sm text-green-600">{out.note}</span>}
-      </div>
-    </div>
+    </div></Portal>
   );
 }
 
-function Payments({ doc, act, busy }: { doc: Doc; act: Act; busy: boolean }) {
+// ── Payments ─────────────────────────────────────────────────────────────────
+
+function Payments({ doc, act, busy, readOnly, confirm }: {
+  doc: Doc; act: Act; busy: boolean; readOnly: boolean;
+  confirm: (o: { title: string; body?: string; action: string; danger?: boolean }) => Promise<boolean>;
+}) {
   const due = Math.max(0, doc.total - doc.paid);
   const [amount, setAmount] = useState("");
-  const [paidOn, setPaidOn] = useState(today());
+  const [paidOn, setPaidOn] = useState(new Date().toISOString().slice(0, 10));
   const [method, setMethod] = useState("UPI");
   const [reference, setReference] = useState("");
-  const canPay = doc.status !== "cancelled" && due > 0;
+  const canPay = !readOnly && doc.status !== "cancelled" && due > 0;
   async function add() {
     const p = amount.trim() ? parseRupees(amount) : due;
     if (!p || p <= 0) return;
-    const r = await act("/payments", { method: "POST", body: JSON.stringify({ amount: p, paidOn, method, reference }) }, "Payment recorded");
-    if (r) { setAmount(""); setReference(""); }
+    const r = await act("/payments", { method: "POST", body: JSON.stringify({ amount: p, paidOn, method, reference }) }, p >= due ? "Paid in full" : `Payment of ${formatINR(p)} recorded`);
+    if (r.ok) { setAmount(""); setReference(""); }
+  }
+  async function removePayment(id: string, amt: number) {
+    if (!(await confirm({ title: `Remove the ${formatINR(amt)} payment?`, body: "The balance due goes back up.", action: "Remove payment", danger: true }))) return;
+    await act(`/payments?paymentId=${id}`, { method: "DELETE" }, "Payment removed");
   }
   return (
     <section className="rounded-xl border bg-card p-4 md:p-5 space-y-3">
       <h2 className="font-semibold flex items-center gap-2"><Receipt className="w-4 h-4" /> Payments</h2>
       {doc.payments.length === 0 ? <p className="text-sm text-muted-foreground">No payments recorded yet.</p> : (
-        <ul className="divide-y text-sm">
+        <ul className="divide-y text-sm rounded-lg border">
           {doc.payments.map((p) => (
-            <li key={p.id} className="py-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <li key={p.id} className="px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="font-medium tabular-nums">{formatINR(p.amount)}</span>
               <span className="text-muted-foreground">{fmtDate(p.paidOn)}{p.method ? ` · ${p.method}` : ""}{p.reference ? ` · ${p.reference}` : ""}</span>
-              <button className="ml-auto text-xs text-muted-foreground hover:text-red-500" disabled={busy}
-                onClick={() => confirm("Remove this payment?") && act(`/payments?paymentId=${p.id}`, { method: "DELETE" }, "Payment removed")}>Remove</button>
+              {!readOnly && <button type="button" className="ml-auto text-xs text-muted-foreground hover:text-red-500" disabled={busy} onClick={() => removePayment(p.id, p.amount)}>Remove</button>}
             </li>
           ))}
         </ul>
       )}
       {canPay && (
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-2 items-end">
-          <L label={`Amount (₹) — blank = ${formatINR(due)}`}><input className={field} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={String(due / 100)} /></L>
-          <L label="Received on"><input type="date" className={field} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} /></L>
-          <L label="Method"><select className={field} value={method} onChange={(e) => setMethod(e.target.value)}>{METHODS.map((m) => <option key={m}>{m}</option>)}</select></L>
-          <L label="Reference"><input className={field} value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UTR / cheque no." maxLength={100} /></L>
-          <button className={btnPrimary} disabled={busy} onClick={add}>Record payment</button>
+        <div className="rounded-lg bg-muted/40 p-3 space-y-3">
+          <p className="text-sm font-medium">Record a payment</p>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+            <L label="Amount (₹)" hint={`Leave blank for the full ${formatINR(due)}`}><input className={field} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={String(due / 100)} /></L>
+            <L label="Received on"><input type="date" className={field} value={paidOn} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setPaidOn(e.target.value)} /></L>
+            <L label="Method"><select className={field} value={method} onChange={(e) => setMethod(e.target.value)}>{METHODS.map((m) => <option key={m}>{m}</option>)}</select></L>
+            <L label="Reference"><input className={field} value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UTR / cheque no." maxLength={100} /></L>
+          </div>
+          <button type="button" className={btnPrimary} disabled={busy} onClick={add}><Receipt className="w-4 h-4" /> {amount.trim() ? "Record payment" : `Record full payment (${formatINR(due)})`}</button>
         </div>
       )}
     </section>
