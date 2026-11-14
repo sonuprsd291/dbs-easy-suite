@@ -1,5 +1,6 @@
 "use client";
 
+import { AnimatedValue } from "@/components/ui/animated-value";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Minus, Table2, BarChart3 } from "lucide-react";
 
@@ -106,7 +107,7 @@ export function StatTile({ label, value, sub, spark }: { label: string; value: s
     <div className="rounded-xl border bg-card p-4 min-w-0">
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className="flex flex-wrap items-end justify-between gap-x-2 gap-y-1 mt-1">
-        <div className="text-2xl font-semibold leading-tight whitespace-nowrap">{value}</div>
+        <div className="text-2xl font-semibold leading-tight whitespace-nowrap"><AnimatedValue value={value} /></div>
         {spark && <Sparkline values={spark} />}
       </div>
       <div className="mt-1.5 min-h-4">{sub}</div>

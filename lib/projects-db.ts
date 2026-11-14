@@ -66,7 +66,7 @@ function d() {
       CREATE TABLE IF NOT EXISTS Project (
         id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT, contactId TEXT, clientName TEXT,
         status TEXT NOT NULL DEFAULT 'active', billingType TEXT NOT NULL DEFAULT 'none', amount INTEGER NOT NULL DEFAULT 0,
-        startDate TEXT, dueDate TEXT, ownerId TEXT, members TEXT NOT NULL DEFAULT '[]', color TEXT NOT NULL DEFAULT '#6366f1',
+        startDate TEXT, dueDate TEXT, ownerId TEXT, members TEXT NOT NULL DEFAULT '[]', color TEXT NOT NULL DEFAULT '#2563eb',
         lastInvoicedOn TEXT, createdBy TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_project_contact ON Project(contactId);
@@ -227,7 +227,7 @@ export function createProject(v: ProjectInput, userId: string | null, templateId
   d().prepare(`INSERT INTO Project (id, name, description, contactId, clientName, status, billingType, startDate, dueDate, ownerId, members, color, createdBy, createdAt, updatedAt)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, v.name, v.description ?? null, v.contactId ?? null, v.clientName ?? null, v.status ?? "active",
     v.billingType ?? tpl?.billingType ?? "fixed", v.startDate ?? today(), v.dueDate ?? null, v.ownerId ?? userId,
-    JSON.stringify(v.members ?? []), v.color ?? "#6366f1", userId, ts, ts);
+    JSON.stringify(v.members ?? []), v.color ?? "#2563eb", userId, ts, ts);
   if (tpl) {
     const first = getStages()[0].id;
     const start = Date.parse((v.startDate ?? today()) + "T00:00:00Z");

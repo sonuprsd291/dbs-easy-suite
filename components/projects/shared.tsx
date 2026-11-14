@@ -100,7 +100,7 @@ export function Initials({ name, size = 24 }: { name: string | null; size?: numb
   const i = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("");
   return <span title={name} aria-label={name} className="inline-grid place-items-center rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 font-semibold shrink-0" style={{ width: size, height: size, fontSize: size * 0.4 }}>{i}</span>;
 }
-export function Progress({ done, total, color = "#6366f1" }: { done: number; total: number; color?: string }) {
+export function Progress({ done, total, color = "#2563eb" }: { done: number; total: number; color?: string }) {
   const pct = total ? Math.round((done / total) * 100) : 0;
   return (
     <div className="flex items-center gap-2">

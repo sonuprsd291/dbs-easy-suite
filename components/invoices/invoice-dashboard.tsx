@@ -1,5 +1,6 @@
 "use client";
 
+import { AnimatedValue } from "@/components/ui/animated-value";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AlertTriangle, FilePlus2, FileText } from "lucide-react";
@@ -106,7 +107,7 @@ function Tile({ label, value, sub, tone, href }: { label: string; value: string;
   const body = (
     <>
       <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={`text-xl font-semibold tabular-nums mt-1 ${tone ?? ""}`}>{value}</p>
+      <p className={`text-xl font-semibold tabular-nums mt-1 ${tone ?? ""}`}><AnimatedValue value={value} /></p>
       {sub && <p className="text-xs text-muted-foreground mt-0.5">{sub}</p>}
     </>
   );

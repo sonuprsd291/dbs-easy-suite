@@ -1,5 +1,6 @@
 "use client";
 
+import { AnimatedValue } from "@/components/ui/animated-value";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AlertTriangle, Bell, CalendarClock, Clock, FolderKanban, Plus, Repeat } from "lucide-react";
@@ -100,7 +101,7 @@ function Tile({ icon: Icon, label, value, href, tone }: { icon: React.ElementTyp
   const body = (
     <>
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Icon className="w-3.5 h-3.5" /> {label}</p>
-      <p className={`text-xl font-semibold tabular-nums mt-1 ${tone === "red" ? "text-red-600" : ""}`}>{value}</p>
+      <p className={`text-xl font-semibold tabular-nums mt-1 ${tone === "red" ? "text-red-600" : ""}`}><AnimatedValue value={value} /></p>
     </>
   );
   return href ? <Link href={href} className="rounded-xl border bg-card p-3 sm:p-4 hover:border-indigo-400">{body}</Link> : <div className="rounded-xl border bg-card p-3 sm:p-4">{body}</div>;

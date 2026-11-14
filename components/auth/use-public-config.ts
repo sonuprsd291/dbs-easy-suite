@@ -7,7 +7,7 @@ export type PublicConfig = { brandName: string; brandColor: string; logoUrl: str
 
 const FALLBACK: PublicConfig = {
   brandName: process.env.NEXT_PUBLIC_BRAND_NAME || "DBS Easy Business Suite",
-  brandColor: process.env.NEXT_PUBLIC_BRAND_COLOR || "#6366f1",
+  brandColor: process.env.NEXT_PUBLIC_BRAND_COLOR || "#2563eb",
   logoUrl: process.env.NEXT_PUBLIC_BRAND_LOGO_URL || "",
   soundUrl: "",
   vapidPublicKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "",

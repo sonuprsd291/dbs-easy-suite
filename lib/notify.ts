@@ -40,7 +40,7 @@ export async function emailTeam(
     const html =
       `<div style="font-family:system-ui,sans-serif;font-size:14px;color:#111">` +
       msg.lines.map((l) => `<p style="margin:0 0 8px">${escapeHtml(l)}</p>`).join("") +
-      (link ? `<p style="margin:16px 0"><a href="${escapeHtml(link)}" style="background:#4f46e5;color:#fff;padding:8px 14px;border-radius:8px;text-decoration:none">Open in ${escapeHtml(brand)}</a></p>` : "") +
+      (link ? `<p style="margin:16px 0"><a href="${escapeHtml(link)}" style="background:#2563eb;color:#fff;padding:8px 14px;border-radius:8px;text-decoration:none">Open in ${escapeHtml(brand)}</a></p>` : "") +
       `<p style="color:#888;font-size:12px;margin-top:20px">You get this because email alerts are on in your account settings.</p></div>`;
     await sendMail({ to, subject: msg.subject, text, html });
   } catch (err) {

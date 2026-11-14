@@ -101,7 +101,7 @@ const SECTIONS: SectionDef[] = [
     description: "Customize the name, color, and logo shown throughout the CRM.",
     fields: [
       { key: "brand.name", label: "Business name", placeholder: "DBS Easy Business Suite" },
-      { key: "brand.color", label: "Brand color", type: "color", placeholder: "#6366f1" },
+      { key: "brand.color", label: "Brand color", type: "color", placeholder: "#2563eb" },
       { key: "brand.logoUrl", label: "Logo URL (or upload above)", type: "url", placeholder: "https://yourdomain.com/logo.png", hint: "Optional — leave blank to use initials" },
       { key: "brand.supportEmail", label: "Support email", type: "email", placeholder: "support@yourdomain.com" },
     ],
@@ -468,7 +468,7 @@ function Field({
           <div className="flex items-center gap-3">
             <input
               type="color"
-              value={value || "#6366f1"}
+              value={value || "#2563eb"}
               onChange={(e) => onChange(e.target.value)}
               className="w-10 h-10 rounded-lg border cursor-pointer p-0.5"
             />

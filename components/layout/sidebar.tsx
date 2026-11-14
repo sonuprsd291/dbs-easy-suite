@@ -128,7 +128,7 @@ export function Sidebar() {
     <>
     <MobileNav notifs={notifs} pathname={pathname} isAdmin={isAdmin} user={user} brandColor={brandColor} brandName={brandName} whatsappEnabled={whatsappEnabled}
       notifState={notifState} enableNotifications={enableNotifications} />
-    <aside className={`hidden md:flex ${collapsed ? "w-16" : "w-56"} shrink-0 bg-background border-r flex-col h-full transition-[width] duration-200`}>
+    <aside className={`sidebar-navy hidden md:flex ${collapsed ? "w-16" : "w-56"} shrink-0 border-r flex-col h-full transition-[width] duration-200`}>
       <div className={`border-b ${collapsed ? "p-3" : "p-4"}`}>
         <div className={`flex items-center gap-2 ${collapsed ? "flex-col" : ""}`}>
           <div

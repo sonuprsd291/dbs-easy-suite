@@ -1,5 +1,5 @@
 /** Small moments of delight: confetti + a toast. Pure DOM so any component can call it. Respects reduced-motion. */
-const COLORS = ["#6366f1", "#22c55e", "#f59e0b", "#ec4899", "#38bdf8", "#a78bfa"];
+const COLORS = ["#2563eb", "#22c55e", "#f59e0b", "#ec4899", "#38bdf8", "#a78bfa"];
 
 function toast(text: string, action?: { label: string; run: () => void }) {
   const el = document.createElement("div");

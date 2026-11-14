@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || "DBS Easy Business Suite";
-const brandColor = process.env.NEXT_PUBLIC_BRAND_COLOR || "#6366f1";
+const brandColor = process.env.NEXT_PUBLIC_BRAND_COLOR || "#2563eb";
 
 export default function LeadFormPage() {
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");

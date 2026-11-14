@@ -26,7 +26,7 @@ export function upiLink(inv: Pick<InvoiceFull, "seller" | "number" | "total" | "
 }
 
 export async function renderInvoicePdf(inv: InvoiceFull, opts: { color?: string } = {}): Promise<Buffer> {
-  const color = /^#[0-9a-fA-F]{6}$/.test(opts.color ?? "") ? (opts.color as string) : "#4f46e5";
+  const color = /^#[0-9a-fA-F]{6}$/.test(opts.color ?? "") ? (opts.color as string) : "#2563eb";
   const isQuote = inv.type === "quote";
   const s = inv.seller;
   const gstOn = s.registered && inv.taxMode !== "none";
