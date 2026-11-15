@@ -6,6 +6,11 @@ export async function register() {
   setTimeout(tick, 15_000);
   setInterval(tick, 60_000).unref();
 
+  // Invoicing: recurring invoices (made and sent from 9 am team time)
+  const recurringRun = () => import("@/lib/invoice-recurring").then((m) => m.runRecurringInvoices()).catch((e) => console.warn("[recurring] run failed:", e));
+  setTimeout(recurringRun, 40_000);
+  setInterval(recurringRun, 60_000).unref();
+
   // Projects: task reminders and due tomorrow / today / overdue notices
   const projects = () => import("@/lib/projects-events").then((m) => m.runProjectReminders()).catch((e) => console.warn("[projects] reminders failed:", e));
   setTimeout(projects, 30_000);

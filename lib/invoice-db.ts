@@ -35,6 +35,7 @@ export interface InvoiceRow {
   sentAt: string | null; createdBy: string | null; createdAt: string; updatedAt: string;
   /** Hidden from the lists (still counted in reports); null = not archived */
   archivedAt: string | null;
+  recurringId?: string | null;
 }
 
 export interface InvoiceFull extends InvoiceRow { items: InvoiceItemRow[]; payments: PaymentRow[]; displayStatus: string }
@@ -102,6 +103,7 @@ function d() {
       CREATE INDEX IF NOT EXISTS idx_invoiceevent_time ON InvoiceEvent(createdAt);
     `);
     if (!(db.prepare("PRAGMA table_info(Invoice)").all() as { name: string }[]).some((c) => c.name === "archivedAt")) db.exec("ALTER TABLE Invoice ADD COLUMN archivedAt TEXT");
+    if (!(db.prepare("PRAGMA table_info(Invoice)").all() as { name: string }[]).some((c) => c.name === "recurringId")) db.exec("ALTER TABLE Invoice ADD COLUMN recurringId TEXT");
     ready = true;
   }
   return db;

@@ -1,14 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Plus, Trash2, X, Zap } from "lucide-react";
+import { BellRing, CheckCircle2, FileText, Mail, MessageCircle, Plus, Trash2, Users, X, Zap } from "lucide-react";
 import { useConfirm } from "@/components/invoices/shared";
 
 type App = "invoice" | "core";
-type Trigger = { id: string; label: string; days?: "before" | "after"; stage?: boolean };
+type Trigger = { id: string; label: string; days?: "before" | "after"; daysText?: string; stage?: boolean };
 type Action = Record<string, unknown> & { type: string };
 type Rule = { id: string; name: string; enabled: boolean; trigger: string; config: { days?: number; stageId?: string }; actions: Action[]; runs: number; lastRunAt: string | null };
-type Meta = { rules: Rule[]; triggers: Trigger[]; actions: { id: string; label: string }[]; stages: { id: string; name: string }[]; team: { id: string; name: string }[] };
+type Meta = { rules: Rule[]; triggers: Trigger[]; actions: { id: string; label: string }[]; stages: { id: string; name: string }[]; team: { id: string; name: string }[]; channels?: { email: boolean; whatsapp: boolean } };
 type Log = { id: string; ruleName: string; status: string; detail: string | null; createdAt: string };
 type Draft = { id?: string; name: string; trigger: string; config: { days?: number; stageId?: string }; actions: Action[]; enabled: boolean };
 
@@ -24,21 +24,7 @@ const PLACEHOLDERS: Record<App, string> = {
 
 /** Ready-made rules people can start from. */
 const STARTERS: Record<App, (stages: Meta["stages"]) => Draft[]> = {
-  invoice: () => [
-    { name: "Payment reminder 3 days after due", trigger: "invoice_overdue", config: { days: 3 }, enabled: true, actions: [
-      { type: "whatsapp_customer", text: "Hello {{customer}}, a gentle reminder that invoice {{number}} for {{balance}} was due on {{due_date}}. You can view and pay it here: {{link}}\n\nThank you,\n{{business}}" },
-      { type: "notify_team", to: "creator", message: "{{customer}} hasn't paid {{number}} ({{balance}}) yet. A reminder went out." },
-    ] },
-    { name: "Reminder 2 days before due", trigger: "invoice_due_soon", config: { days: 2 }, enabled: true, actions: [
-      { type: "email_customer", subject: "Invoice {{number}} is due on {{due_date}}", body: "Hello {{customer}},\n\nJust a reminder that invoice {{number}} for {{balance}} is due on {{due_date}}.\nView it online: {{link}}\n\nThank you,\n{{business}}", attachPdf: true },
-    ] },
-    { name: "Thank the customer for payment", trigger: "invoice_paid", config: {}, enabled: true, actions: [
-      { type: "whatsapp_customer", text: "Thank you {{customer}}! We've received full payment for invoice {{number}}.\n\n{{business}}" },
-    ] },
-    { name: "Tell me when a quote is accepted", trigger: "quote_accepted", config: {}, enabled: true, actions: [
-      { type: "notify_team", to: "creator", message: "{{customer}} accepted quote {{number}} ({{total}}). Turn it into an invoice." },
-    ] },
-  ],
+  invoice: () => [], // Invoicing has the ready-made list (RECIPES) instead
   core: (stages) => {
     const won = stages.find((s) => /won/i.test(s.name))?.id ?? stages[stages.length - 1]?.id ?? "";
     return [
@@ -51,6 +37,63 @@ const STARTERS: Record<App, (stages: Meta["stages"]) => Draft[]> = {
     ];
   },
 };
+
+
+/** One-click automations for Invoicing. Each can message the customer by email and/or WhatsApp. */
+type Recipe = {
+  name: string; group: "paid" | "quotes" | "team"; blurb: string; trigger: string; days?: number;
+  email?: { subject: string; body: string; attachPdf?: boolean }; whatsapp?: string; team?: string;
+};
+const SIGN = "\n\nThank you,\n{{business}}";
+const RECIPES: Recipe[] = [
+  { group: "paid", name: "Reminder 3 days before due", blurb: "A friendly heads-up before the due date.", trigger: "invoice_due_soon", days: 3,
+    email: { subject: "Invoice {{number}} is due on {{due_date}}", body: "Hello {{customer}},\n\nA quick reminder that invoice {{number}} for {{balance}} is due on {{due_date}}. The PDF is attached, and you can view or pay it here: {{link}}" + SIGN, attachPdf: true },
+    whatsapp: "Hello {{customer}}, a quick reminder that invoice {{number}} for {{balance}} is due on {{due_date}}. View it here: {{link}}" + SIGN },
+  { group: "paid", name: "Due today reminder", blurb: "On the due date itself.", trigger: "invoice_due_soon", days: 0,
+    email: { subject: "Invoice {{number}} is due today", body: "Hello {{customer}},\n\nInvoice {{number}} for {{balance}} is due today. You can view or pay it here: {{link}}\n\nIf you've already paid, please ignore this message." + SIGN, attachPdf: true },
+    whatsapp: "Hello {{customer}}, invoice {{number}} for {{balance}} is due today. View it here: {{link}}\nIf you've already paid, please ignore this." + SIGN },
+  { group: "paid", name: "Overdue: 1 day after due", blurb: "A polite nudge the day after it was due.", trigger: "invoice_overdue", days: 1,
+    email: { subject: "Payment pending: invoice {{number}}", body: "Hello {{customer}},\n\nOur records show that invoice {{number}} for {{balance}} was due on {{due_date}} and is still pending. You can view and pay it here: {{link}}\n\nIf the payment is already on its way, thank you, and please ignore this." + SIGN, attachPdf: true },
+    whatsapp: "Hello {{customer}}, invoice {{number}} for {{balance}} was due on {{due_date}} and is still pending. View it here: {{link}}" + SIGN },
+  { group: "paid", name: "Overdue: 7 days after due", blurb: "A firmer follow-up a week later.", trigger: "invoice_overdue", days: 7,
+    email: { subject: "Second reminder: invoice {{number}} is overdue", body: "Hello {{customer}},\n\nInvoice {{number}} for {{balance}} is now a week past its due date ({{due_date}}). Please arrange the payment at the earliest: {{link}}\n\nIf there's an issue with the invoice, just reply and let us know." + SIGN, attachPdf: true },
+    whatsapp: "Hello {{customer}}, invoice {{number}} for {{balance}} is now a week overdue (due {{due_date}}). Please arrange the payment: {{link}}\nReply here if there's any issue." + SIGN },
+  { group: "paid", name: "Overdue: 15 days after due", blurb: "Final reminder, and the team is told to call.", trigger: "invoice_overdue", days: 15,
+    email: { subject: "Final reminder: invoice {{number}}", body: "Hello {{customer}},\n\nInvoice {{number}} for {{balance}} has been overdue since {{due_date}}. Please clear it this week: {{link}}\n\nWe'd be glad to help if you need a call to sort it out." + SIGN, attachPdf: true },
+    whatsapp: "Hello {{customer}}, invoice {{number}} for {{balance}} has been overdue since {{due_date}}. Please clear it this week: {{link}}" + SIGN,
+    team: "{{customer}} is 15 days late on {{number}} ({{balance}}). Give them a call." },
+  { group: "paid", name: "Payment receipt", blurb: "Confirms every payment you record, with the balance left.", trigger: "payment_received",
+    email: { subject: "Payment received for invoice {{number}}", body: "Hello {{customer}},\n\nThank you, we've received your payment towards invoice {{number}}. Balance remaining: {{balance}}.\nView the invoice: {{link}}" + SIGN, attachPdf: false },
+    whatsapp: "Thank you {{customer}}! We've received your payment towards invoice {{number}}. Balance remaining: {{balance}}." + SIGN },
+  { group: "paid", name: "Thank-you when fully paid", blurb: "A thank-you once the invoice is cleared.", trigger: "invoice_paid",
+    email: { subject: "Thank you: invoice {{number}} is fully paid", body: "Hello {{customer}},\n\nThank you! Invoice {{number}} for {{total}} is now fully paid. It was a pleasure working with you." + SIGN, attachPdf: true },
+    whatsapp: "Thank you {{customer}}! Invoice {{number}} for {{total}} is now fully paid." + SIGN },
+  { group: "quotes", name: "Quote follow-up after 3 days", blurb: "If they haven't accepted or declined yet.", trigger: "quote_no_reply", days: 3,
+    email: { subject: "Following up on quote {{number}}", body: "Hello {{customer}},\n\nJust following up on the quote {{number}} for {{total}} we sent you. You can view it and accept it online here: {{link}}\n\nHappy to answer any questions." + SIGN, attachPdf: true },
+    whatsapp: "Hello {{customer}}, just following up on quote {{number}} for {{total}}. You can view and accept it here: {{link}}\nHappy to answer any questions." + SIGN,
+    team: "{{customer}} hasn't replied to quote {{number}} ({{total}}) in 3 days. A follow-up went out." },
+  { group: "quotes", name: "Quote expiring in 2 days", blurb: "A last chance before the quote's valid-till date.", trigger: "quote_expiring", days: 2,
+    email: { subject: "Quote {{number}} is valid till {{due_date}}", body: "Hello {{customer}},\n\nA reminder that our quote {{number}} for {{total}} is valid till {{due_date}}. To go ahead, accept it here: {{link}}" + SIGN, attachPdf: false },
+    whatsapp: "Hello {{customer}}, our quote {{number}} for {{total}} is valid till {{due_date}}. To go ahead, accept it here: {{link}}" + SIGN },
+  { group: "team", name: "Alert: quote accepted", blurb: "Tells whoever made the quote, so they can invoice.", trigger: "quote_accepted",
+    team: "{{customer}} accepted quote {{number}} ({{total}}). Turn it into an invoice." },
+  { group: "team", name: "Alert: quote declined", blurb: "So someone can call and ask why.", trigger: "quote_declined",
+    team: "{{customer}} declined quote {{number}} ({{total}})." },
+  { group: "team", name: "Alert: invoice paid", blurb: "Good news to whoever made the invoice.", trigger: "invoice_paid",
+    team: "{{customer}} paid {{number}} in full ({{total}})." },
+];
+const GROUPS: { id: Recipe["group"]; label: string; icon: React.ElementType }[] = [
+  { id: "paid", label: "Get paid on time", icon: BellRing },
+  { id: "quotes", label: "Win more quotes", icon: FileText },
+  { id: "team", label: "Keep the team informed", icon: Users },
+];
+function recipeDraft(r: Recipe, ch: { email: boolean; whatsapp: boolean }): Draft {
+  const actions: Action[] = [];
+  if (r.email && ch.email) actions.push({ type: "email_customer", subject: r.email.subject, body: r.email.body, attachPdf: r.email.attachPdf !== false });
+  if (r.whatsapp && ch.whatsapp) actions.push({ type: "whatsapp_customer", text: r.whatsapp });
+  if (r.team) actions.push({ type: "notify_team", to: "creator", message: r.team });
+  return { name: r.name, trigger: r.trigger, config: r.days !== undefined ? { days: r.days } : {}, actions, enabled: true };
+}
 
 const blankAction = (type: string): Action => {
   if (type === "whatsapp_customer") return { type, text: "" };
@@ -98,7 +141,7 @@ export function RulesPage({ app, embedded = false }: { app: App; embedded?: bool
   const describe = (r: Rule) => {
     const t = trig(r.trigger);
     let when = t?.label ?? r.trigger;
-    if (t?.days) when += ` (${r.config.days ?? 0} day${r.config.days === 1 ? "" : "s"} ${t.days === "before" ? "before" : "after"} the due date)`;
+    if (t?.days) when += ` (${r.config.days ?? 0} day${r.config.days === 1 ? "" : "s"} ${t.daysText ? t.daysText.replace(/^days /, "") : t.days === "before" ? "before the due date" : "after the due date"})`;
     if (t?.stage) when += `: ${m?.stages.find((s) => s.id === r.config.stageId)?.name ?? "?"}`;
     return `${when} → ${r.actions.map((a) => m?.actions.find((x) => x.id === a.type)?.label ?? a.type).join(", ")}`;
   };
@@ -124,7 +167,9 @@ export function RulesPage({ app, embedded = false }: { app: App; embedded?: bool
 
         {draft && m && <Editor app={app} m={m} draft={draft} setDraft={setDraft} save={save} busy={busy} err={err} cancel={() => { setDraft(null); setErr(""); }} />}
 
-        {m && m.rules.length === 0 && !draft && (
+        {m && app === "invoice" && !draft && <Recipes m={m} onCustomise={setDraft} onChanged={load} toggle={toggle} />}
+
+        {m && app === "core" && m.rules.length === 0 && !draft && (
           <section className="rounded-xl border bg-card p-5 space-y-3">
             <p className="text-sm font-medium">Start from a ready-made automation</p>
             <div className="grid sm:grid-cols-2 gap-2">
@@ -139,6 +184,8 @@ export function RulesPage({ app, embedded = false }: { app: App; embedded?: bool
         )}
 
         {m && m.rules.length > 0 && (
+          <>
+          {app === "invoice" && <h2 className="font-semibold pt-2">Your automations</h2>}
           <ul className="space-y-2">
             {m.rules.map((r) => (
               <li key={r.id} className="rounded-xl border bg-card p-4 flex flex-col sm:flex-row sm:items-center gap-3">
@@ -158,6 +205,7 @@ export function RulesPage({ app, embedded = false }: { app: App; embedded?: bool
               </li>
             ))}
           </ul>
+          </>
         )}
 
         <section className="rounded-xl border bg-card p-4 md:p-5 space-y-2">
@@ -179,6 +227,82 @@ export function RulesPage({ app, embedded = false }: { app: App; embedded?: bool
         </section>
       </div>
     </div>
+  );
+}
+
+
+function Recipes({ m, onCustomise, onChanged, toggle }: { m: Meta; onCustomise: (d: Draft) => void; onChanged: () => void; toggle: (r: Rule) => void }) {
+  const ch = m.channels ?? { email: true, whatsapp: true };
+  const [pick, setPick] = useState<Record<string, { email: boolean; whatsapp: boolean }>>({});
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  const chosen = (r: Recipe) => pick[r.name] ?? { email: ch.email || !ch.whatsapp, whatsapp: ch.whatsapp };
+  async function turnOn(r: Recipe) {
+    const d = recipeDraft(r, chosen(r));
+    if (!d.actions.length) { setErr(`Pick email or WhatsApp for “${r.name}”`); return; }
+    setBusy(r.name); setErr("");
+    const res = await fetch("/api/rules?app=invoice", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) });
+    setBusy("");
+    if (!res.ok) { setErr((await res.json().catch(() => ({}))).error ?? "Couldn't switch it on"); return; }
+    onChanged();
+  }
+  const chip = "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs cursor-pointer select-none has-[:checked]:border-indigo-500 has-[:checked]:bg-indigo-50 has-[:checked]:text-indigo-700 dark:has-[:checked]:bg-indigo-950/40 dark:has-[:checked]:text-indigo-300";
+  return (
+    <section className="space-y-4">
+      <div>
+        <h2 className="font-semibold">Ready-made automations</h2>
+        <p className="text-sm text-muted-foreground">Pick how to reach the customer, then switch it on. Each one runs by itself every day and only for invoices from then on. Edit the wording any time.</p>
+      </div>
+      {(!ch.email || !ch.whatsapp) && (
+        <p className="text-xs rounded-lg border border-amber-300/60 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200 px-3 py-2">
+          {!ch.email && "Email isn't connected yet (Core settings → Email & push). "}{!ch.whatsapp && "WhatsApp isn't connected yet (Core settings → WhatsApp). "}Messages on a channel that isn&apos;t connected are skipped.
+        </p>
+      )}
+      {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
+      {GROUPS.map((g) => (
+        <div key={g.id} className="space-y-2">
+          <h3 className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground"><g.icon className="w-3.5 h-3.5" />{g.label}</h3>
+          <ul className="grid sm:grid-cols-2 gap-2">
+            {RECIPES.filter((r) => r.group === g.id).map((r) => {
+              const rule = m.rules.find((x) => x.name === r.name);
+              const c = chosen(r);
+              return (
+                <li key={r.name} className={`rounded-xl border bg-card p-3.5 flex flex-col gap-2.5 ${rule?.enabled ? "border-indigo-300 dark:border-indigo-800" : ""}`}>
+                  <div className="flex items-start gap-2">
+                    <div className="min-w-0 mr-auto">
+                      <p className="text-sm font-medium">{r.name}</p>
+                      <p className="text-xs text-muted-foreground">{r.blurb}</p>
+                    </div>
+                    {rule && (
+                      <label className="flex items-center gap-1.5 text-xs font-medium shrink-0">
+                        <input type="checkbox" checked={rule.enabled} onChange={() => toggle(rule)} aria-label={`${r.name} on or off`} />
+                        {rule.enabled ? <span className="text-indigo-600 flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" />On</span> : "Off"}
+                      </label>
+                    )}
+                  </div>
+                  {rule ? (
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground mt-auto">
+                      {rule.actions.map((a, i) => <span key={i} className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5">{a.type === "email_customer" ? <><Mail className="w-3 h-3" />Email</> : a.type === "whatsapp_customer" ? <><MessageCircle className="w-3 h-3" />WhatsApp</> : <><Users className="w-3 h-3" />Team</>}</span>)}
+                      <span className="mr-auto">{rule.runs} sent</span>
+                      <button className="text-indigo-600 hover:underline" onClick={() => onCustomise({ id: rule.id, name: rule.name, trigger: rule.trigger, config: rule.config, actions: rule.actions, enabled: rule.enabled })}>Edit</button>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-1.5 mt-auto">
+                      {r.email && <label className={chip}><input type="checkbox" className="sr-only" checked={c.email} onChange={(e) => setPick({ ...pick, [r.name]: { ...c, email: e.target.checked } })} /><Mail className="w-3 h-3" />Email</label>}
+                      {r.whatsapp && <label className={chip}><input type="checkbox" className="sr-only" checked={c.whatsapp} onChange={(e) => setPick({ ...pick, [r.name]: { ...c, whatsapp: e.target.checked } })} /><MessageCircle className="w-3 h-3" />WhatsApp</label>}
+                      {r.team && <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs text-muted-foreground"><Users className="w-3 h-3" />Team</span>}
+                      <button className="ml-auto text-xs text-muted-foreground hover:text-foreground hover:underline" onClick={() => { const d = recipeDraft(r, c); onCustomise(d.actions.length ? d : recipeDraft(r, { email: true, whatsapp: true })); }}>Customise</button>
+                      <button className={btnPrimary + " !py-1.5 !px-3 text-xs"} disabled={busy === r.name} onClick={() => turnOn(r)}>{busy === r.name ? "…" : "Turn on"}</button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+      <p className="text-xs text-muted-foreground">WhatsApp only delivers a free-text business message if the customer messaged you in the last 24 hours. For reminders that always arrive, get a template approved in Meta, then add its name under Edit → WhatsApp.</p>
+    </section>
   );
 }
 
@@ -205,7 +329,7 @@ function Editor({ app, m, draft, setDraft, save, busy, err, cancel }: {
             <span className="flex items-center gap-2 text-sm">
               <input className={input + " w-20"} type="number" min={t.days === "after" ? 1 : 0} max={365} value={draft.config.days ?? (t.days === "after" ? 1 : 2)}
                 onChange={(e) => setDraft({ ...draft, config: { ...draft.config, days: Number(e.target.value) } })} />
-              days {t.days === "before" ? "before" : "after"} the due date
+              {t.daysText ?? `days ${t.days === "before" ? "before" : "after"} the due date`}
             </span>
           )}
           {t?.stage && (

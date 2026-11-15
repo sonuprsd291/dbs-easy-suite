@@ -21,7 +21,7 @@ export type RuleApp = "invoice" | "core";
 type Obj = Record<string, unknown>;
 
 /** What can start a rule, per app. `days` = the trigger takes a number of days. */
-export const RULE_TRIGGERS: Record<RuleApp, { id: string; label: string; days?: "before" | "after"; stage?: boolean }[]> = {
+export const RULE_TRIGGERS: Record<RuleApp, { id: string; label: string; days?: "before" | "after"; daysText?: string; stage?: boolean }[]> = {
   invoice: [
     { id: "invoice_sent", label: "An invoice is sent" },
     { id: "invoice_due_soon", label: "An invoice is due soon", days: "before" },
@@ -29,6 +29,7 @@ export const RULE_TRIGGERS: Record<RuleApp, { id: string; label: string; days?: 
     { id: "payment_received", label: "A payment is recorded" },
     { id: "invoice_paid", label: "An invoice is fully paid" },
     { id: "quote_sent", label: "A quote is sent" },
+    { id: "quote_no_reply", label: "A quote gets no reply", days: "after", daysText: "days after it was sent" },
     { id: "quote_expiring", label: "A quote is about to expire", days: "before" },
     { id: "quote_accepted", label: "A customer accepts a quote" },
     { id: "quote_declined", label: "A customer declines a quote" },
@@ -225,6 +226,21 @@ function findEvents(r: Rule): Ev[] {
       if (fireOn > t || fireOn < startDay) continue;
       if (r.trigger !== "invoice_overdue" && t > x.dueDate) continue; // already past due: "soon" no longer applies
       const key = `${r.trigger}:${x.id}:${x.dueDate}:${days}`;
+      if (g.prepare("SELECT 1 FROM SuiteRuleLog WHERE ruleId = ? AND eventKey = ?").get(r.id, key)) continue;
+      out.push({ key, invoiceId: x.id, leadId: x.leadId });
+      if (out.length >= BATCH) break;
+    }
+    return out;
+  }
+  if (r.trigger === "quote_no_reply") {
+    // Still "sent" (not accepted, declined or turned into an invoice) N days after it went out
+    const rows = g.prepare(`SELECT id, leadId, sentAt FROM Invoice WHERE type = 'quote' AND status = 'sent' AND convertedToId IS NULL
+      AND sentAt IS NOT NULL AND archivedAt IS NULL`).all() as { id: string; leadId: string | null; sentAt: string }[];
+    const out: Ev[] = [];
+    for (const x of rows) {
+      const fireOn = addDays(x.sentAt.slice(0, 10), Math.max(1, days));
+      if (fireOn > t || fireOn < startDay) continue;
+      const key = `quote_no_reply:${x.id}:${days}`;
       if (g.prepare("SELECT 1 FROM SuiteRuleLog WHERE ruleId = ? AND eventKey = ?").get(r.id, key)) continue;
       out.push({ key, invoiceId: x.id, leadId: x.leadId });
       if (out.length >= BATCH) break;

@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft, ArrowRightCircle, Ban, Bookmark, CheckCircle2, Copy, Download, Link2, Loader2, Mail, MessageCircle, MoreHorizontal, Plus, Receipt, Send, Trash2, Undo2, X, User, Building2, Archive, ArchiveRestore,
+  ArrowLeft, ArrowRightCircle, Ban, Bookmark, CheckCircle2, Copy, Download, Link2, Loader2, Mail, MessageCircle, MoreHorizontal, Plus, Receipt, Send, Trash2, Undo2, X, User, Building2, Archive, ArchiveRestore, Repeat,
 } from "lucide-react";
 import { GST_RATES, GST_STATES, amountInWords, calcDoc, formatINR, parseRupees, stateFromGstin, stateName, taxMode, type TaxMode } from "@/lib/gst";
 import type { Seller } from "@/lib/invoice-db";
@@ -20,7 +20,7 @@ const METHODS = ["UPI", "Bank transfer", "Cash", "Cheque", "Card", "Other"];
 const toItems = (d: Doc): Item[] => d.items.map((i) => ({ description: i.description, hsn: i.hsn ?? "", qty: String(i.qty), unit: i.unit ?? "", rate: String(i.rate / 100), discountPct: i.discountPct ? String(i.discountPct) : "", gstRate: String(i.gstRate) }));
 
 /** A person (Contact) or a business (Company): same billing details either way. */
-type Customer = Billing & { kind: "person" | "business"; id: string; name: string; phone: string | null; email: string | null; company?: string | null };
+export type Customer = Billing & { kind: "person" | "business"; id: string; name: string; phone: string | null; email: string | null; company?: string | null };
 type SavedItem = { id: string; name: string; hsn: string | null; unit: string | null; rate: number; gstRate: number };
 type Msg = { ok: boolean; text: string; link?: string } | null;
 
@@ -394,7 +394,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
                   doc={doc} isNew={!id} label={label} busy={busy} dirty={dirty} due={due} canConvert={canConvert}
                   onSave={save} onSend={openSend} post={post} onConvert={convert} onDelete={remove} onCancel={cancelDoc} isAdmin={isAdmin}
                   onPay={() => payRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })}
-                  onDuplicate={() => router.push(`/invoicing/invoices/new?type=${doc?.type}&from=${doc?.id}`)}
+                  onDuplicate={() => router.push(`/invoicing/invoices/new?type=${doc?.type}&from=${doc?.id}`)} onRecur={role === "accountant" ? () => router.push(`/invoicing/recurring/new?from=${doc?.id}`) : undefined}
                 />
               </div>
             )}
@@ -412,7 +412,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
           <MobileActions doc={doc} isNew={!id} label={label} busy={busy} dirty={dirty} due={due} canConvert={canConvert}
             onSave={save} onSend={openSend} post={post} onConvert={convert} onDelete={remove} onCancel={cancelDoc} isAdmin={isAdmin}
             onPay={() => payRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })}
-            onDuplicate={() => router.push(`/invoicing/invoices/new?type=${doc?.type}&from=${doc?.id}`)} />
+            onDuplicate={() => router.push(`/invoicing/invoices/new?type=${doc?.type}&from=${doc?.id}`)} onRecur={role === "accountant" ? () => router.push(`/invoicing/recurring/new?from=${doc?.id}`) : undefined} />
         </div></Portal>
       )}
 
@@ -553,7 +553,7 @@ const Row = ({ k, v }: { k: string; v: string }) => <div className="flex justify
 type ActProps = {
   doc: Doc | null; isNew: boolean; label: string; busy: boolean; dirty: boolean; due: number; canConvert: boolean;
   onSave: () => Promise<Doc | null>; onSend: () => void; post: (path: string, payload: unknown, ok?: string) => Promise<unknown>;
-  onConvert: () => void; onDelete: () => void; onCancel: () => void; onPay: () => void; onDuplicate: () => void;
+  onConvert: () => void; onDelete: () => void; onCancel: () => void; onPay: () => void; onDuplicate: () => void; onRecur?: () => void;
   isAdmin: boolean;
 };
 
@@ -580,6 +580,7 @@ function actionsFor(p: ActProps): A[] {
   }
   out.push({ key: "pdf", label: "Download PDF", icon: Download, run: () => {}, href: `/api/invoices/${doc.id}/pdf` });
   out.push({ key: "dup", label: "Duplicate", icon: Copy, run: p.onDuplicate });
+  if (!isQuote && p.onRecur && !doc.recurringId) out.push({ key: "recur", label: "Make recurring", icon: Repeat, run: p.onRecur });
   if (!isQuote && doc.status === "sent" && doc.payments.length === 0) out.push({ key: "edit", label: "Edit again", icon: Undo2, run: () => { void post("/status", { status: "draft" }, "Back to draft. You can edit it again."); } });
   if (!isQuote && !["draft", "cancelled", "paid"].includes(doc.status)) out.push({ key: "cancel", label: "Cancel invoice", icon: Ban, run: p.onCancel, danger: true });
   // Archive hides a finished document from the lists; anything still owed must be paid or cancelled first
@@ -678,7 +679,7 @@ function ItemInput({ value, catalog, onChange, onPick }: { value: string; catalo
 
 // ── Contact search ───────────────────────────────────────────────────────────
 
-function CustomerPicker({ kind, onPick }: { kind: "person" | "business"; onPick: (c: Customer) => void }) {
+export function CustomerPicker({ kind, onPick }: { kind: "person" | "business"; onPick: (c: Customer) => void }) {
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<Customer[]>([]);
   const [active, setActive] = useState(0);

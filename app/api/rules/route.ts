@@ -2,6 +2,8 @@ import { NextRequest, NextResponse, connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import db from "@/lib/db";
+import { getWAConfig } from "@/lib/config";
+import { isMailConfigured } from "@/lib/mailer";
 import { parseEnabled } from "@/lib/modules";
 import { RULE_ACTIONS, RULE_TRIGGERS, cleanRule, rules, type RuleApp } from "@/lib/suite-automations";
 
@@ -20,6 +22,7 @@ export async function GET(req: NextRequest) {
     rules: rules.list(app), triggers: RULE_TRIGGERS[app], actions: RULE_ACTIONS[app],
     stages: db.stage.findMany().map((s) => ({ id: s.id, name: s.name })),
     team: db.user.findAll().filter((u) => u.active).map((u) => ({ id: u.id, name: u.name })),
+    channels: { email: isMailConfigured(), whatsapp: !!(getWAConfig().phoneNumberId && getWAConfig().accessToken) },
   });
 }
 
