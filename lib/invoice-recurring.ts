@@ -5,7 +5,7 @@
  *
  * - Runs every minute from instrumentation.ts; makes invoices from 9 am team time on the due day.
  * - Never back-fills: if the server was off for days, it makes one invoice today and moves on.
- * - Item text can carry the period: {month} {month_short} {year} {period} {next_month} {date}.
+ * - Item text can carry the period: {this_month} {last_month} {month} {month_short} {year} {period} {next_month} {next_month_year} {date}.
  * - Monthly schedules keep the start date's day (31st becomes the month's last day).
  */
 import { createId } from "@paralleldrive/cuid2";

@@ -350,13 +350,17 @@ export function InvoiceEditor({ id }: { id?: string }) {
               </Card>
 
               <Card title={`${label} details`}>
+                {!doc && role !== "sales" && (
+                  <div role="tablist" aria-label="Document type" className="inline-flex rounded-lg border p-0.5">
+                    {([["invoice", "Tax invoice"], ["quote", "Quote"]] as const).map(([t, l]) => (
+                      <button key={t} type="button" role="tab" aria-selected={type === t} onClick={() => setType(t)}
+                        className={`px-3 py-1 rounded-md text-sm ${type === t ? "bg-foreground text-background font-medium" : "text-muted-foreground"}`}>{l}</button>
+                    ))}
+                  </div>
+                )}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <L label="Type">
-                    <select className={field} value={type} disabled={!!doc} onChange={(e) => {
-                      const t = e.target.value as "invoice" | "quote"; setType(t);
-                    }}>{role !== "sales" && <option value="invoice">Tax invoice</option>}<option value="quote">Quote</option></select>
-                  </L>
-                  <L label={isQuote ? "Quote number" : "Invoice number"} hint={doc ? undefined : "Leave blank for the next number"}><input className={field} value={number} onChange={(e) => setNumber(e.target.value.replace(/\s/g, ""))} maxLength={isQuote ? 40 : 16} placeholder={nextNo[type] || "Automatic"} aria-label={isQuote ? "Quote number" : "Invoice number"} /></L>
+                  <L label={isQuote ? "Quote number" : "Invoice number"}><input className={field} value={number} onChange={(e) => setNumber(e.target.value.replace(/\s/g, ""))} maxLength={isQuote ? 40 : 16}
+                    placeholder={nextNo[type] || "Automatic"} aria-label={isQuote ? "Quote number" : "Invoice number"} title={doc ? undefined : "Leave blank to use the next number"} /></L>
                   <L label={isQuote ? "Quote date" : "Invoice date"}><input type="date" className={field} value={issueDate} onChange={(e) => setIssueDate(e.target.value)} /></L>
                   {!isQuote && <L label="Terms">
                     <select className={field} value={termsFor(issueDate, dueDate)} onChange={(e) => { const d = dueFor(issueDate, e.target.value); if (d) setDueDate(d); }}>
@@ -369,14 +373,14 @@ export function InvoiceEditor({ id }: { id?: string }) {
                       {GST_STATES.map((s) => <option key={s.code} value={s.code}>{s.name} ({s.code})</option>)}
                     </select>
                   </L>
-                  <L label="Order number"><input className={field} value={poNumber} onChange={(e) => setPoNumber(e.target.value)} maxLength={60} placeholder="Optional" /></L>
-                  {!isQuote && seller?.registered !== false && <L label="Reverse charge" hint="Yes only if the buyer pays the GST (e.g. GTA, legal services)">
-                    <select className={field} value={reverseCharge ? "yes" : "no"} onChange={(e) => setReverseCharge(e.target.value === "yes")}><option value="no">No</option><option value="yes">Yes</option></select></L>}
+                  <L label="Order / PO number"><input className={field} value={poNumber} onChange={(e) => setPoNumber(e.target.value)} maxLength={60} placeholder="Optional" /></L>
                 </div>
                 {canEdit && seller?.registered !== false && (
-                  <p className="text-xs text-muted-foreground">
-                    {mode === "inter" ? `Out-of-state supply to ${stateName(placeOfSupply)}: IGST applies.` : seller?.state ? `Within ${stateName(seller.state)}: CGST + SGST apply.` : <>Set your state in <Link className="text-indigo-600 hover:underline" href="/invoicing/settings">Invoicing settings</Link> so the right tax (CGST/SGST or IGST) is used.</>}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+                    <span>{mode === "inter" ? `Out-of-state supply to ${stateName(placeOfSupply)}: IGST applies.` : seller?.state ? `Within ${stateName(seller.state)}: CGST + SGST apply.` : <>Set your state in <Link className="text-indigo-600 hover:underline" href="/invoicing/settings">Invoicing settings</Link> so the right tax (CGST/SGST or IGST) is used.</>}</span>
+                    {!isQuote && <label className="inline-flex items-center gap-1.5 cursor-pointer" title="Tick only if the buyer pays the GST to the government (e.g. goods transport, legal services)">
+                      <input type="checkbox" checked={reverseCharge} onChange={(e) => setReverseCharge(e.target.checked)} /> Reverse charge (buyer pays the GST)</label>}
+                  </div>
                 )}
               </Card>
 

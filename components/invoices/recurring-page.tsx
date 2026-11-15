@@ -3,12 +3,12 @@
 import { GstinField, gstAddressText } from "@/components/ui/gst-fetch";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Building2, CalendarClock, Mail, MessageCircle, Pause, Play, Plus, Repeat, Send, Trash2, User, X } from "lucide-react";
 import { billingAddressText } from "@/lib/billing";
 import { GST_RATES, GST_STATES, calcDoc, formatINR, parseRupees, stateFromGstin, stateName, taxMode } from "@/lib/gst";
 import type { InvoiceFull, Seller } from "@/lib/invoice-db";
-import { FREQUENCIES, advance, upcoming, fillPeriod, type Frequency } from "@/lib/recurring-dates";
+import { FREQUENCIES, PERIOD_TAGS, advance, upcoming, fillPeriod, type Frequency } from "@/lib/recurring-dates";
 import { EmptyState } from "@/components/ui/stat-card";
 import { CustomerPicker, type Customer } from "./invoice-editor";
 import { api, btnGhost, btnPrimary, field, fmtDate, StatusBadge, Toast, useConfirm, useInvoiceRole } from "./shared";
@@ -154,7 +154,7 @@ export function RecurringEditor({ id }: { id: string | null }) {
         setFrequency(x.frequency); setStartDate(x.startDate); setDueDays(String(x.dueDays)); setIssueAs(x.issueAs); setSendEmail(x.sendEmail); setSendWhatsApp(x.sendWhatsApp);
         setEnds(x.endDate ? "date" : x.maxCount ? "count" : "never"); setEndDate(x.endDate ?? ""); setMaxCount(String(x.maxCount ?? 12));
       } else {
-        setRec(null); setName(""); setItems([{ ...blankItem(), description: "Services for {month} {year}" }]); setStartDate(localToday());
+        setRec(null); setName(""); setItems([{ ...blankItem(), description: "Services for {last_month}" }]); setStartDate(localToday());
         setDueDays(String(s.ok ? s.data.defaults.dueDays : 7)); setCust((c) => ({ ...c, placeOfSupply: s.ok ? s.data.seller.state : "" }));
         // "Make recurring" from an existing invoice copies its customer and items
         const from = sp.get("from");
@@ -181,7 +181,18 @@ export function RecurringEditor({ id }: { id: string | null }) {
     if (!rec) { let guard = 0; while (next < t && guard++ < 1000) next = advance(next, frequency, Number(startDate.slice(8, 10))); }
     return upcoming({ nextDate: next, frequency, startDate, endDate: ends === "date" ? endDate || null : null, maxCount: ends === "count" ? Number(maxCount) || null : null, count: rec?.count ?? 0 }, 4);
   }, [startDate, frequency, ends, endDate, maxCount, rec]);
-  const sample = preview[0] && items[0]?.description ? fillPeriod(items[0].description, preview[0], frequency, Number(startDate.slice(8, 10))) : "";
+  // The period buttons add their word where the cursor is, in the item last clicked
+  const [focusItem, setFocusItem] = useState(0);
+  const descRefs = useRef<(HTMLInputElement | null)[]>([]);
+  function insertTag(tag: string) {
+    const i = Math.min(focusItem, items.length - 1), el = descRefs.current[i];
+    const cur = items[i]?.description ?? "";
+    const at = el && document.activeElement === el ? el.selectionStart ?? cur.length : cur.length;
+    const before = cur.slice(0, at), after = cur.slice(at);
+    const text = `${before}${before && !before.endsWith(" ") ? " " : ""}${tag}${after && !after.startsWith(" ") ? " " : ""}${after}`;
+    setItem(i, { description: text.slice(0, 500) });
+    requestAnimationFrame(() => { if (el) { el.focus(); const p = (before + (before && !before.endsWith(" ") ? " " : "") + tag).length; el.setSelectionRange(p, p); } });
+  }
 
   async function save() {
     setBusy(true); setMsg(null);
@@ -269,21 +280,30 @@ export function RecurringEditor({ id }: { id: string | null }) {
 
             <section className={card}>
               <div><h2 className="font-semibold">Items</h2>
-                <p className="text-xs text-muted-foreground">Put the period in the text with <code className="rounded bg-muted px-1">{"{month}"}</code> <code className="rounded bg-muted px-1">{"{year}"}</code> or <code className="rounded bg-muted px-1">{"{period}"}</code>. {sample && <>Next one reads: “{sample}”.</>}</p></div>
+                <p className="text-xs text-muted-foreground">Words that change each time: click one to add it to the description you're editing. Use <b>Last month</b> when you bill after the work is done.</p>
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {PERIOD_TAGS.map((t) => (
+                    <button key={t.tag} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insertTag(t.tag)}
+                      className="rounded-full border px-2.5 py-1 text-xs hover:bg-muted" title={preview[0] ? `Next one: ${fillPeriod(t.tag, preview[0], frequency, Number(startDate.slice(8, 10)))}` : t.tag}>
+                      + {t.label}{preview[0] && <span className="text-muted-foreground"> · {fillPeriod(t.tag, preview[0], frequency, Number(startDate.slice(8, 10)))}</span>}</button>
+                  ))}
+                </div></div>
               <ul className="space-y-3">
                 {items.map((it, i) => (
                   <li key={i} className="rounded-xl border p-3 grid grid-cols-2 sm:grid-cols-[1fr_90px_70px_110px_80px_auto] gap-2 items-end">
-                    {L("Description", <input className={field} value={it.description} maxLength={500} onChange={(e) => setItem(i, { description: e.target.value })} />, "col-span-2 sm:col-span-1")}
+                    {L("Description", <><input className={field} value={it.description} maxLength={500} onFocus={() => setFocusItem(i)} ref={(el) => { descRefs.current[i] = el; }}
+                      onChange={(e) => setItem(i, { description: e.target.value })} /></>, "col-span-2 sm:col-span-1 min-w-0")}
                     {L("HSN/SAC", <input className={field} value={it.hsn} maxLength={20} onChange={(e) => setItem(i, { hsn: e.target.value })} />)}
                     {L("Qty", <input className={field} inputMode="decimal" value={it.qty} onChange={(e) => setItem(i, { qty: e.target.value })} />)}
                     {L("Price (₹)", <input className={field} inputMode="decimal" value={it.rate} placeholder="0" onChange={(e) => setItem(i, { rate: e.target.value })} />)}
                     {L("GST", <select className={field} value={it.gstRate} onChange={(e) => setItem(i, { gstRate: Number(e.target.value) })}>{GST_RATES.map((r) => <option key={r} value={r}>{r}%</option>)}</select>)}
                     <button type="button" aria-label="Remove item" disabled={items.length === 1} onClick={() => setItems(items.filter((_, j) => j !== i))} className="p-2 rounded-lg hover:bg-muted disabled:opacity-30 justify-self-end"><X className="w-4 h-4" /></button>
+                    {/\{\w+\}/.test(it.description) && preview[0] && <p className="col-span-full text-xs text-muted-foreground">Next one reads: “{fillPeriod(it.description, preview[0], frequency, Number(startDate.slice(8, 10)))}”</p>}
                   </li>
                 ))}
               </ul>
               <button type="button" className={btnGhost} onClick={() => setItems([...items, blankItem()])}><Plus className="w-4 h-4" /> Add item</button>
-              {L("Note on each invoice (optional)", <textarea className={field + " resize-y"} rows={2} value={notes} maxLength={2000} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. Thank you for your business. Retainer for {month} {year}." />)}
+              {L("Note on each invoice (optional)", <textarea className={field + " resize-y"} rows={2} value={notes} maxLength={2000} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. Thank you for your business. Retainer for {last_month}." />)}
             </section>
           </div>
 
