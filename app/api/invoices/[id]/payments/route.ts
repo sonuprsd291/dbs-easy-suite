@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireInvoiceUser, canSeeInvoice } from "@/lib/invoice-api";
 import { audit } from "@/lib/audit";
+import { accounts } from "@/lib/accounts-db";
 import { addPayment, getInvoice, removePayment } from "@/lib/invoice-db";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -17,9 +18,18 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const body = await req.json().catch(() => ({}));
   const amount = Math.round(Number(body.amount));
   if (!Number.isFinite(amount) || amount <= 0) return NextResponse.json({ error: "Enter the amount received" }, { status: 400 });
-  if (amount > inv.total - inv.paid) return NextResponse.json({ error: "That is more than the balance due" }, { status: 400 });
+  const tds = body.tds === undefined || body.tds === "" ? 0 : Math.round(Number(body.tds));
+  if (!Number.isFinite(tds) || tds < 0) return NextResponse.json({ error: "TDS must be an amount" }, { status: 400 });
+  if (amount + tds > inv.total - inv.paid) return NextResponse.json({ error: "That is more than the balance due" }, { status: 400 });
+  // Which bank/cash account it went into (Accounts app); must be one
+  let accountId: string | null = null;
+  if (typeof body.accountId === "string" && body.accountId) {
+    const a = accounts.get(body.accountId);
+    if (!a || !["bank", "cash"].includes(a.sub)) return NextResponse.json({ error: "Pick a bank or cash account" }, { status: 400 });
+    accountId = a.id;
+  }
   const paidOn = typeof body.paidOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.paidOn) ? body.paidOn : new Date().toISOString().slice(0, 10);
-  const updated = addPayment(id, { amount, paidOn, method: body.method, reference: body.reference, note: body.note });
+  const updated = addPayment(id, { amount, paidOn, method: body.method, reference: body.reference, note: body.note, tds, accountId });
   audit(auth.user.id, "invoice.payment", `${inv.number} · ${amount / 100}`);
   return NextResponse.json(updated, { status: 201 });
 }

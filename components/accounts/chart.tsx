@@ -1,0 +1,204 @@
+"use client";
+
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import { ArrowLeft, Lock, Plus, X } from "lucide-react";
+import {
+  Amt, CsvButton, KIND_LABEL, Page, PageHead, PeriodPicker, Toast, api, btnGhost, btnPrimary, card, csvMoney, downloadCsv, field, fmtDate, fyOf, inr, rupeesIn, sourceHref,
+  toRupees, today, useAcMeta, useConfirm, type AcType, type Msg,
+} from "./shared";
+
+type Acc = {
+  id: string; code: string; name: string; type: AcType; sub: string; sysKey: string | null; description: string | null; bankName: string | null; accountNo: string | null;
+  ifsc: string | null; openingBalance: number; archived: boolean; balance: number;
+};
+const debitNature = (t: AcType) => t === "asset" || t === "expense";
+
+export function ChartPage() {
+  const sp = useSearchParams();
+  const { meta, refresh } = useAcMeta();
+  const { confirm, dialog } = useConfirm();
+  const [rows, setRows] = useState<Acc[] | null>(null);
+  const [edit, setEdit] = useState<Partial<Acc> | null>(sp.get("new") === "bank" ? { type: "asset", sub: "bank" } : null);
+  const [archived, setArchived] = useState(false);
+  const [msg, setMsg] = useState<Msg>(null);
+  const load = () => api<{ accounts: Acc[] }>("/api/accounts/chart").then((r) => setRows(r.ok ? r.data.accounts : []));
+  useEffect(() => { load(); }, []);
+  const canWrite = meta?.role === "accountant";
+
+  async function toggleArchive(a: Acc) {
+    const r = await api(`/api/accounts/chart/${a.id}`, { method: "PATCH", body: JSON.stringify({ archived: !a.archived }) });
+    if (r.ok) { load(); refresh(); } else setMsg({ ok: false, text: r.data.error ?? "Couldn't change it" });
+  }
+  async function remove(a: Acc) {
+    if (!(await confirm({ title: `Delete “${a.name}”?`, action: "Delete", danger: true }))) return;
+    const r = await api(`/api/accounts/chart/${a.id}`, { method: "DELETE" });
+    if (r.ok) { setEdit(null); load(); refresh(); } else setMsg({ ok: false, text: r.data.error ?? "Couldn't delete" });
+  }
+  function csv() {
+    downloadCsv("chart-of-accounts.csv", [["Code", "Account", "Type", "Group", "Balance"], ...(rows ?? []).map((a) => [a.code, a.name, a.type, meta?.types.find((t) => t.id === a.type)?.subs.find((s) => s.id === a.sub)?.label, csvMoney(debitNature(a.type) ? a.balance : -a.balance)])]);
+  }
+
+  return (
+    <Page>
+      <PageHead title="Chart of accounts" sub="Every account in the books with today's balance. Click one for its ledger.">
+        <CsvButton onClick={csv} />
+        {canWrite && <button className={btnPrimary} onClick={() => setEdit(edit ? null : { type: "expense", sub: "expense" })}>{edit ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {edit ? "Close" : "New account"}</button>}
+      </PageHead>
+      {edit && meta && <AccountForm initial={edit} onDone={(t) => { setEdit(null); load(); refresh(); setMsg({ ok: true, text: t }); }} onCancel={() => setEdit(null)} onDelete={edit.id ? () => remove(edit as Acc) : undefined} setMsg={setMsg} />}
+      <label className="flex items-center gap-2 text-sm text-muted-foreground"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} /> Show archived</label>
+      {!rows || !meta ? <div className="skeleton h-96 rounded-2xl" /> : meta.types.map((t) => {
+        const list = rows.filter((a) => a.type === t.id && (archived || !a.archived));
+        if (!list.length) return null;
+        const total = list.reduce((s, a) => s + (debitNature(a.type) ? a.balance : -a.balance), 0);
+        return (
+          <section key={t.id} className={`${card} overflow-hidden`}>
+            <div className="flex items-center px-4 py-3 bg-muted/40"><h2 className="font-semibold mr-auto">{t.label}</h2><span className="text-sm font-semibold tabular-nums">{inr(total)}</span></div>
+            {t.subs.map((s) => {
+              const xs = list.filter((a) => a.sub === s.id);
+              if (!xs.length) return null;
+              return (
+                <div key={s.id}>
+                  <h3 className="px-4 pt-3 pb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{s.label}</h3>
+                  <ul className="divide-y">
+                    {xs.map((a) => (
+                      <li key={a.id} className="flex items-center gap-3 px-4 py-2 text-sm">
+                        <span className="w-12 text-xs text-muted-foreground tabular-nums">{a.code}</span>
+                        <Link href={`/accounts/ledger/${a.id}`} className={`min-w-0 mr-auto truncate hover:underline ${a.archived ? "text-muted-foreground line-through" : ""}`}>{a.name}</Link>
+                        {a.sysKey && <Lock className="w-3.5 h-3.5 text-muted-foreground shrink-0" aria-label="Used by the books" />}
+                        <Amt v={debitNature(a.type) ? a.balance : -a.balance} className="w-28 text-right" />
+                        {canWrite && <button className="text-xs text-muted-foreground hover:text-foreground" onClick={() => setEdit(a)}>Edit</button>}
+                        {canWrite && !a.sysKey && <button className="text-xs text-muted-foreground hover:text-foreground hidden sm:inline" onClick={() => toggleArchive(a)}>{a.archived ? "Restore" : "Archive"}</button>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+          </section>
+        );
+      })}
+      <p className="text-xs text-muted-foreground flex items-center gap-1"><Lock className="w-3 h-3" /> Accounts the books use themselves (cash, bank, receivables, GST, TDS…) can be renamed but not removed.</p>
+      {dialog}
+      <Toast msg={msg} onClose={() => setMsg(null)} />
+    </Page>
+  );
+}
+
+function AccountForm({ initial, onDone, onCancel, onDelete, setMsg }: { initial: Partial<Acc>; onDone: (t: string) => void; onCancel: () => void; onDelete?: () => void; setMsg: (m: Msg) => void }) {
+  const { meta } = useAcMeta();
+  const nat = debitNature((initial.type ?? "expense") as AcType);
+  const [f, setF] = useState({
+    name: initial.name ?? "", code: initial.code ?? "", type: (initial.type ?? "expense") as AcType, sub: initial.sub ?? "expense", description: initial.description ?? "",
+    bankName: initial.bankName ?? "", accountNo: initial.accountNo ?? "", ifsc: initial.ifsc ?? "",
+    opening: toRupees(Math.abs(initial.openingBalance ?? 0)), openingSide: !initial.openingBalance ? "normal" : initial.openingBalance < 0 ? (nat ? "cr" : "normal") : (nat ? "normal" : "dr"),
+  });
+  const sys = !!initial.sysKey;
+  const t = meta?.types.find((x) => x.id === f.type);
+  const isBank = f.sub === "bank";
+  const normalDebit = debitNature(f.type);
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    const amt = rupeesIn(f.opening || "0") || 0;
+    // Stored as debit-positive; "normal" means the usual side for this kind of account
+    const debitSide = f.openingSide === "normal" ? normalDebit : f.openingSide === "dr";
+    const body = { name: f.name, code: f.code || undefined, type: f.type, sub: f.sub, description: f.description || null, bankName: f.bankName || null, accountNo: f.accountNo || null, ifsc: f.ifsc || null, openingBalance: debitSide ? amt : -amt };
+    const r = await api(initial.id ? `/api/accounts/chart/${initial.id}` : "/api/accounts/chart", { method: initial.id ? "PATCH" : "POST", body: JSON.stringify(body) });
+    if (r.ok) onDone(initial.id ? "Saved" : "Account added"); else setMsg({ ok: false, text: r.data.error ?? "Couldn't save" });
+  }
+  const L = (l: string, el: React.ReactNode, cls = "") => <label className={`block space-y-1 ${cls}`}><span className="text-xs font-medium text-muted-foreground">{l}</span>{el}</label>;
+  return (
+    <form onSubmit={save} className={`${card} p-4 md:p-5 space-y-3`}>
+      <h2 className="font-semibold">{initial.id ? `Edit ${initial.name}` : "New account"}</h2>
+      <div className="grid sm:grid-cols-[1fr_100px] gap-3">
+        {L("Name", <input className={field} required maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder={isBank ? "e.g. HDFC current account" : "e.g. Courier charges"} />)}
+        {L("Code", <input className={field} maxLength={12} value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} placeholder="Auto" />)}
+      </div>
+      <div className="grid sm:grid-cols-2 gap-3">
+        {L("Type", <select className={field} disabled={sys} value={f.type} onChange={(e) => { const nt = e.target.value as AcType; setF({ ...f, type: nt, sub: meta?.types.find((x) => x.id === nt)?.subs[0].id ?? "" }); }}>
+          {meta?.types.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select>)}
+        {L("Group", <select className={field} disabled={sys} value={f.sub} onChange={(e) => setF({ ...f, sub: e.target.value })}>{t?.subs.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>)}
+      </div>
+      {isBank && <div className="grid sm:grid-cols-3 gap-3">
+        {L("Bank", <input className={field} maxLength={80} value={f.bankName} onChange={(e) => setF({ ...f, bankName: e.target.value })} />)}
+        {L("Account number", <input className={field} maxLength={40} value={f.accountNo} onChange={(e) => setF({ ...f, accountNo: e.target.value })} />)}
+        {L("IFSC", <input className={field + " uppercase"} maxLength={20} value={f.ifsc} onChange={(e) => setF({ ...f, ifsc: e.target.value.toUpperCase() })} />)}
+      </div>}
+      {(f.type === "asset" || f.type === "liability" || f.type === "equity") && (
+        <div className="grid sm:grid-cols-[1fr_1fr] gap-3">
+          {L(`Opening balance on ${fmtDate(meta?.settings.startDate)} (₹)`, <input className={field} inputMode="decimal" value={f.opening} onChange={(e) => setF({ ...f, opening: e.target.value })} placeholder="0" />)}
+          {L("Which side", <select className={field} value={f.openingSide} onChange={(e) => setF({ ...f, openingSide: e.target.value })}>
+            <option value="normal">{f.type === "asset" ? "Have (normal)" : "Owe (normal)"}</option><option value={normalDebit ? "cr" : "dr"}>{f.type === "asset" ? "Overdrawn / negative" : "Negative"}</option></select>)}
+        </div>
+      )}
+      {L("Description", <input className={field} maxLength={300} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="Optional" />)}
+      <div className="flex flex-wrap gap-2"><button className={btnPrimary}>{initial.id ? "Save" : "Add account"}</button><button type="button" className={btnGhost} onClick={onCancel}>Cancel</button>
+        {onDelete && !sys && <button type="button" className={btnGhost + " text-red-600 ml-auto"} onClick={onDelete}>Delete</button>}</div>
+    </form>
+  );
+}
+
+type LedgerData = {
+  account: Acc; from: string; to: string; party: string | null; opening: number; closing: number; sign: number; debit: number; credit: number; parties: string[];
+  rows: { id: string; journalId: string; date: string; kind: string; number: string | null; narration: string | null; refType: string | null; refId: string | null; debit: number; credit: number; balance: number; partyName: string | null; memo: string | null; against: string | null }[];
+};
+
+export function LedgerPage({ id }: { id: string }) {
+  const [fy] = useState(() => fyOf(today()));
+  const [from, setFrom] = useState(fy[0]);
+  const [to, setTo] = useState(fy[1]);
+  const [party, setParty] = useState("");
+  const [d, setD] = useState<LedgerData | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    const u = new URLSearchParams({ accountId: id, from, to });
+    if (party) u.set("party", party);
+    api<LedgerData>(`/api/accounts/ledger?${u}`).then((r) => (r.ok ? setD(r.data) : setErr(r.data.error ?? "Couldn't load")));
+  }, [id, from, to, party]);
+  const show = (v: number) => (d ? v * d.sign : v);
+  function csv() {
+    if (!d) return;
+    downloadCsv(`ledger-${d.account.name.replace(/\W+/g, "-")}.csv`, [["Date", "Entry", "Number", "Party", "Against", "Debit", "Credit", "Balance"],
+      ["", "Opening balance", "", "", "", "", "", csvMoney(show(d.opening))],
+      ...d.rows.map((r) => [r.date, r.narration ?? KIND_LABEL[r.kind], r.number, r.partyName, r.against, r.debit ? csvMoney(r.debit) : "", r.credit ? csvMoney(r.credit) : "", csvMoney(show(r.balance))]),
+      ["", "Closing balance", "", "", "", csvMoney(d.debit), csvMoney(d.credit), csvMoney(show(d.closing))]]);
+  }
+  return (
+    <Page wide>
+      <Link href="/accounts/chart" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Chart of accounts</Link>
+      <PageHead title={d?.account.name ?? "Ledger"} sub={d ? `${d.account.code} · balance ${inr(show(d.closing))} on ${fmtDate(d.to)}` : ""}><CsvButton onClick={csv} /></PageHead>
+      <div className="flex flex-wrap items-center gap-2">
+        <PeriodPicker from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} />
+        {d && d.parties.length > 0 && <select aria-label="Party" className="rounded-lg border bg-background px-2.5 py-2 text-sm" value={party} onChange={(e) => setParty(e.target.value)}>
+          <option value="">Everyone</option>{d.parties.map((p) => <option key={p} value={p}>{p}</option>)}</select>}
+      </div>
+      {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
+      {!d ? <div className="skeleton h-64 rounded-2xl" /> : (
+        <div className={`${card} overflow-x-auto`}>
+          <table className="w-full text-sm min-w-[720px]">
+            <thead className="bg-muted/40 text-xs text-muted-foreground"><tr className="text-left">
+              <th className="px-4 py-2.5 font-medium">Date</th><th className="px-3 py-2.5 font-medium">Entry</th><th className="px-3 py-2.5 font-medium text-right">Debit</th>
+              <th className="px-3 py-2.5 font-medium text-right">Credit</th><th className="px-4 py-2.5 font-medium text-right">Balance</th></tr></thead>
+            <tbody className="divide-y">
+              <tr className="bg-muted/20"><td className="px-4 py-2" /><td className="px-3 py-2 font-medium">Opening balance</td><td /><td /><td className="px-4 py-2 text-right"><Amt v={show(d.opening)} dash={false} /></td></tr>
+              {d.rows.map((r) => (
+                <tr key={r.id} className="hover:bg-muted/30">
+                  <td className="px-4 py-2 whitespace-nowrap">{fmtDate(r.date)}</td>
+                  <td className="px-3 py-2 max-w-[360px]"><Link href={sourceHref({ refType: r.refType, refId: r.refId, journalId: r.journalId })} className="block truncate hover:underline">{r.narration ?? KIND_LABEL[r.kind]}</Link>
+                    <span className="block text-xs text-muted-foreground truncate">{[KIND_LABEL[r.kind], r.number, r.against && `against ${r.against}`].filter(Boolean).join(" · ")}</span></td>
+                  <td className="px-3 py-2 text-right tabular-nums">{r.debit ? inr(r.debit) : ""}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{r.credit ? inr(r.credit) : ""}</td>
+                  <td className="px-4 py-2 text-right"><Amt v={show(r.balance)} dash={false} /></td>
+                </tr>
+              ))}
+              <tr className="font-semibold bg-muted/30"><td className="px-4 py-2.5" /><td className="px-3 py-2.5">Closing balance</td><td className="px-3 py-2.5 text-right tabular-nums">{inr(d.debit)}</td>
+                <td className="px-3 py-2.5 text-right tabular-nums">{inr(d.credit)}</td><td className="px-4 py-2.5 text-right"><Amt v={show(d.closing)} dash={false} /></td></tr>
+            </tbody>
+          </table>
+          {!d.rows.length && <p className="px-4 py-3 text-sm text-muted-foreground">No entries in this period.</p>}
+        </div>
+      )}
+    </Page>
+  );
+}

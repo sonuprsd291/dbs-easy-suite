@@ -9,7 +9,7 @@
  * To add a product: register it here, give its nav items `module: "<id>"`, and keep its
  * code under its own folders (see docs/ARCHITECTURE.md).
  */
-export type ModuleId = "core" | "crm" | "invoice" | "projects" | "inventory";
+export type ModuleId = "core" | "crm" | "invoice" | "projects" | "accounts" | "inventory";
 
 export type ModuleDef = {
   id: ModuleId;
@@ -26,6 +26,7 @@ export const MODULES: ModuleDef[] = [
   { id: "crm", name: "DBS EasyCRM", tagline: "Leads, pipeline, WhatsApp inbox, tasks and automations", available: true },
   { id: "invoice", name: "DBS Easy Invoice", tagline: "GST quotes, invoices and payment links", available: true },
   { id: "projects", name: "DBS Easy Projects", tagline: "Clients, projects, tasks, time and retainers", available: true },
+  { id: "accounts", name: "DBS Easy Accounts", tagline: "Double-entry books, expenses, banking, GST and TDS", available: true },
   { id: "inventory", name: "DBS Easy Inventory", tagline: "Products, stock and purchase orders", available: false },
 ];
 

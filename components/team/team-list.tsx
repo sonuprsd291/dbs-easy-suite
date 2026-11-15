@@ -126,7 +126,7 @@ function AddMember({ apps, onDone }: { apps: ReturnType<typeof enabledApps>; onD
   const defaultApps = apps.some((a) => a.module === "crm") ? ["crm"] : apps.map((a) => a.module);
   const [f, setF] = useState({ name: "", email: "", password: "", role: "user" as "admin" | "user", title: "", department: "" });
   const [picked, setPicked] = useState<string[]>(defaultApps);
-  const [roles, setRoles] = useState<AppRoles>({ crm: "sales", invoice: "sales", projects: "member" });
+  const [roles, setRoles] = useState<AppRoles>({ crm: "sales", invoice: "sales", projects: "member", accounts: "staff" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
@@ -175,7 +175,7 @@ export function AppAccess({ apps, picked, roles, onToggle, onRole }: {
       {apps.map((a) => {
         const def = APP_ROLES[a.module];
         const on = picked.includes(a.module);
-        const cur = def ? (roles[def.key] ?? (def.key === "projects" ? "member" : "sales")) : "";
+        const cur = def ? (roles[def.key] ?? (def.key === "projects" ? "member" : def.key === "accounts" ? "staff" : "sales")) : "";
         return (
           <div key={a.id} className={`rounded-lg border p-3 flex flex-wrap items-center gap-3 ${on ? "" : "opacity-70"}`}>
             <label className="flex items-center gap-2 text-sm font-medium mr-auto min-w-[160px]">

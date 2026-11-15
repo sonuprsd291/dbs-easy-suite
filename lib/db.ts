@@ -1329,7 +1329,7 @@ export interface User {
   updatedAt: string;
 }
 
-export type AppRoles = { crm?: "manager" | "sales"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member" };
+export type AppRoles = { crm?: "manager" | "sales"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member"; accounts?: "accountant" | "staff" | "viewer" };
 export type PublicUser = Omit<User, "passwordHash" | "sessionVersion" | "active" | "totpSecret" | "totpEnabled" | "apps" | "appRoles" | "isOwner"> & {
   active: boolean; totpEnabled: boolean; apps: string[] | null; appRoles: AppRoles; owner: boolean;
 };
@@ -1337,6 +1337,7 @@ export type PublicUser = Omit<User, "passwordHash" | "sessionVersion" | "active"
 export const CRM_ROLES = ["manager", "sales"] as const;
 export const INVOICE_ROLES = ["accountant", "sales", "viewer"] as const;
 export const PROJECT_ROLES = ["manager", "member"] as const;
+export const ACCOUNTS_ROLES = ["accountant", "staff", "viewer"] as const;
 
 /** Stored app roles; anything missing falls back to the safe default (Sales). */
 /** Admins and CRM Managers see everyone's leads, contacts and companies (same rule as lib/access seesAllLeads). */
@@ -1353,6 +1354,7 @@ export function parseAppRoles(raw: string | null | undefined): AppRoles {
     crm: (CRM_ROLES as readonly string[]).includes(o.crm as string) ? (o.crm as AppRoles["crm"]) : "sales",
     invoice: (INVOICE_ROLES as readonly string[]).includes(o.invoice as string) ? (o.invoice as AppRoles["invoice"]) : "sales",
     projects: (PROJECT_ROLES as readonly string[]).includes(o.projects as string) ? (o.projects as AppRoles["projects"]) : "member",
+    accounts: (ACCOUNTS_ROLES as readonly string[]).includes(o.accounts as string) ? (o.accounts as AppRoles["accounts"]) : "staff",
   };
 }
 
@@ -1371,7 +1373,7 @@ export function toPublicUser(u: User): PublicUser {
     active: !!u.active,
     totpEnabled: !!u.totpEnabled,
     apps: u.role === "admin" ? null : parseUserApps(u.apps),
-    appRoles: u.role === "admin" ? { crm: "manager", invoice: "accountant", projects: "manager" } : parseAppRoles(u.appRoles),
+    appRoles: u.role === "admin" ? { crm: "manager", invoice: "accountant", projects: "manager", accounts: "accountant" } : parseAppRoles(u.appRoles),
     owner: !!u.isOwner,
     phone: u.phone ?? null, title: u.title ?? null, department: u.department ?? null, managerId: u.managerId ?? null, joinedOn: u.joinedOn ?? null,
     lastLoginAt: u.lastLoginAt,

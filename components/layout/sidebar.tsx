@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat } from "lucide-react";
+import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -17,7 +17,7 @@ import { moduleOn } from "@/lib/modules";
 import { APPS, appOf, appsForUser, userHasApp, type AppId } from "@/lib/apps";
 import { useRouter } from "next/navigation";
 
-const NAV: { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string; app?: AppId }[] = [
+const NAV: { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string; app?: AppId; roles?: string[] }[] = [
   { icon: CalendarCheck, label: "Today", href: "/crm/today", admin: false, module: "crm", app: "crm" },
   { icon: LayoutDashboard, label: "Dashboard", href: "/crm/dashboard", admin: false, module: "crm", app: "crm" },
   { icon: Kanban, label: "Pipeline", href: "/crm/pipeline", admin: false, module: "crm", app: "crm" },
@@ -37,8 +37,25 @@ const NAV: { icon: typeof Zap; label: string; href: string; admin: boolean; more
   { icon: FolderKanban, label: "Projects", href: "/projects/all", admin: false, module: "projects", app: "projects" },
   { icon: ListChecks, label: "My tasks", href: "/projects/tasks", admin: false, module: "projects", app: "projects" },
   { icon: SlidersHorizontal, label: "Project settings", href: "/projects/settings", admin: true, module: "projects", app: "projects" },
+  { icon: LayoutDashboard, label: "Dashboard", href: "/accounts", admin: false, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
+  { icon: ReceiptText, label: "Expenses", href: "/accounts/expenses", admin: false, module: "accounts", app: "accounts" },
+  { icon: Landmark, label: "Banking", href: "/accounts/banking", admin: false, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
+  { icon: BarChart3, label: "Reports", href: "/accounts/reports", admin: false, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
+  { icon: Percent, label: "GST & TDS", href: "/accounts/tax", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
+  { icon: Truck, label: "Vendors", href: "/accounts/vendors", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
+  { icon: BookOpen, label: "Journals", href: "/accounts/journals", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
+  { icon: ListTree, label: "Chart of accounts", href: "/accounts/chart", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
+  { icon: SlidersHorizontal, label: "Accounts settings", href: "/accounts/settings", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant"] },
   { icon: Settings, label: "Core settings", href: "/settings", admin: true },
 ];
+
+/** Items limited to some roles inside an app (today: Accounts). Admins count as Accountant. */
+function roleOk(n: { roles?: string[]; app?: AppId }, user: { role: string; appRoles?: { accounts?: string } } | null | undefined) {
+  if (!n.roles) return true;
+  if (!user) return false;
+  const r = user.role === "admin" ? "accountant" : user.appRoles?.accounts ?? "staff";
+  return n.roles.includes(r);
+}
 
 /** Nav items for the app being used; shared items (contacts, team, settings) show everywhere. */
 function navFor(app: AppId) {
@@ -49,7 +66,7 @@ function navFor(app: AppId) {
 /** The app the person is in. On shared pages (contacts, settings) it sticks to the last app they used. */
 function useCurrentApp(pathname: string): AppId {
   const [last, setLast] = useState<AppId>("crm");
-  useEffect(() => { try { const v = localStorage.getItem("suite.app"); if (v === "crm" || v === "invoice" || v === "projects") setLast(v); } catch { /* ignore */ } }, []);
+  useEffect(() => { try { const v = localStorage.getItem("suite.app"); if (v === "crm" || v === "invoice" || v === "projects" || v === "accounts") setLast(v); } catch { /* ignore */ } }, []);
   const app = appOf(pathname, last);
   useEffect(() => { try { if (APPS.some((a) => pathname === a.home || a.prefixes.some((p) => pathname.startsWith(p)))) localStorage.setItem("suite.app", app); } catch { /* ignore */ } }, [app, pathname]);
   return app;
@@ -107,8 +124,8 @@ export function Sidebar() {
 
   const app = useCurrentApp(pathname);
   useAppGuard(pathname, modules, loaded ? user : null);
-  const navItems = navFor(app).filter((n) => moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? ""))  && (!n.admin || isAdmin) && (n.href !== "/crm/inbox" || whatsappEnabled));
-  const isOn = (href: string) => (href === "/invoicing" || href === "/projects" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
+  const navItems = navFor(app).filter((n) => moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.admin || isAdmin) && (n.href !== "/crm/inbox" || whatsappEnabled));
+  const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
   const activeIdx = pendingIdx >= 0 ? pendingIdx : navItems.findIndex((n) => isOn(n.href));
 
@@ -297,10 +314,10 @@ function MobileNav({
   const app = useCurrentApp(pathname);
   const { user: me } = useCurrentUser();
   const myApps = appsForUser(modules, me);
-  const appNav = navFor(app).filter((n) => !n.app || userHasApp(me, n.module ?? ""));
+  const appNav = navFor(app).filter((n) => (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me));
   const tabs = appNav.filter((n) => moduleOn(modules, n.module) && !n.admin && !n.more && (n.href !== "/crm/inbox" || whatsappEnabled));
-  const isActive = (href: string) => (href === "/invoicing" || href === "/projects" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
-  const moreActive = appNav.filter((n) => moduleOn(modules, n.module) && (n.admin || n.more)).some((n) => pathname.startsWith(n.href)) || pathname.startsWith("/account");
+  const isActive = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
+  const moreActive = appNav.filter((n) => moduleOn(modules, n.module) && (n.admin || n.more)).some((n) => pathname.startsWith(n.href)) || pathname === "/account" || pathname.startsWith("/account/");
 
   // The highlight follows the finger straight away; it doesn't wait for the page to load
   const pendingIdx = pending ? tabs.findIndex((t) => t.href === pending) : -1;

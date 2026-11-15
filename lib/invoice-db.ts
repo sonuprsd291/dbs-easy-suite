@@ -22,7 +22,13 @@ export interface InvoiceItemRow {
   unit: string | null; rate: number; discountPct: number; gstRate: number;
 }
 
-export interface PaymentRow { id: string; invoiceId: string; amount: number; paidOn: string; method: string | null; reference: string | null; note: string | null; createdAt: string }
+export interface PaymentRow {
+  id: string; invoiceId: string; amount: number; paidOn: string; method: string | null; reference: string | null; note: string | null; createdAt: string;
+  /** TDS the customer deducted (counts towards settling the invoice) */
+  tds: number;
+  /** Accounts: the bank/cash account it went into (null = by method) */
+  accountId: string | null;
+}
 
 export interface InvoiceRow {
   id: string; type: DocType; number: string; status: InvoiceStatus;
@@ -104,6 +110,9 @@ function d() {
     `);
     if (!(db.prepare("PRAGMA table_info(Invoice)").all() as { name: string }[]).some((c) => c.name === "archivedAt")) db.exec("ALTER TABLE Invoice ADD COLUMN archivedAt TEXT");
     if (!(db.prepare("PRAGMA table_info(Invoice)").all() as { name: string }[]).some((c) => c.name === "recurringId")) db.exec("ALTER TABLE Invoice ADD COLUMN recurringId TEXT");
+    const payCols = (db.prepare("PRAGMA table_info(InvoicePayment)").all() as { name: string }[]).map((c) => c.name);
+    if (!payCols.includes("tds")) db.exec("ALTER TABLE InvoicePayment ADD COLUMN tds INTEGER NOT NULL DEFAULT 0");
+    if (!payCols.includes("accountId")) db.exec("ALTER TABLE InvoicePayment ADD COLUMN accountId TEXT");
     ready = true;
   }
   return db;
@@ -352,18 +361,18 @@ function refreshPaid(id: string) {
   const db = d();
   const inv = getInvoice(id);
   if (!inv) return;
-  const paid = (db.prepare("SELECT COALESCE(SUM(amount),0) s FROM InvoicePayment WHERE invoiceId = ?").get(id) as { s: number }).s;
+  const paid = (db.prepare("SELECT COALESCE(SUM(amount + tds),0) s FROM InvoicePayment WHERE invoiceId = ?").get(id) as { s: number }).s;
   let status: InvoiceStatus = inv.status;
   if (inv.status !== "cancelled" && inv.status !== "draft") status = paid >= inv.total && inv.total > 0 ? "paid" : paid > 0 ? "partial" : "sent";
   db.prepare("UPDATE Invoice SET paid = ?, status = ?, updatedAt = ? WHERE id = ?").run(paid, status, new Date().toISOString(), id);
   if (status === "paid" && inv.status !== "paid") emitInvoiceEvent("paid", id);
 }
 
-export function addPayment(id: string, p: { amount: number; paidOn: string; method?: string | null; reference?: string | null; note?: string | null }): InvoiceFull | null {
+export function addPayment(id: string, p: { amount: number; paidOn: string; method?: string | null; reference?: string | null; note?: string | null; tds?: number; accountId?: string | null }): InvoiceFull | null {
   const inv = getInvoice(id);
   if (!inv || inv.type !== "invoice") return null;
-  d().prepare("INSERT INTO InvoicePayment (id, invoiceId, amount, paidOn, method, reference, note, createdAt) VALUES (?,?,?,?,?,?,?,?)")
-    .run(createId(), id, Math.round(p.amount), p.paidOn, clean(p.method, 40), clean(p.reference, 100), clean(p.note, 300), new Date().toISOString());
+  d().prepare("INSERT INTO InvoicePayment (id, invoiceId, amount, paidOn, method, reference, note, tds, accountId, createdAt) VALUES (?,?,?,?,?,?,?,?,?,?)")
+    .run(createId(), id, Math.round(p.amount), p.paidOn, clean(p.method, 40), clean(p.reference, 100), clean(p.note, 300), Math.max(0, Math.round(p.tds ?? 0)), p.accountId ?? null, new Date().toISOString());
   // Recording a payment on a draft sends it out as issued
   if (inv.status === "draft") setStatus(id, "sent");
   emitInvoiceEvent("payment", id, String(Math.round(p.amount)));

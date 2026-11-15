@@ -1,0 +1,780 @@
+/**
+ * DBS Easy Accounts: double-entry books.
+ *
+ * Every money event becomes a balanced journal (debits = credits) on the chart of accounts:
+ * - Invoicing's invoices and their payments are copied in automatically (syncSales), never edited here.
+ * - Bills, expenses and vendor payments (with TDS), bank transfers, opening balances and manual
+ *   journals are made here.
+ * A journal made from a document carries `src` ("inv:<id>", "bill:<id>", "open:<accountId>"…) so it
+ * can be rebuilt whenever the document changes. Money is whole paise. Dates are yyyy-mm-dd.
+ */
+import { createId } from "@paralleldrive/cuid2";
+import { getDb, settings } from "@/lib/db";
+import { getInvoice } from "@/lib/invoice-db";
+import { financialYear, stateFromGstin, taxMode, type TaxMode } from "@/lib/gst";
+
+export type AcType = "asset" | "liability" | "equity" | "income" | "expense";
+
+export const AC_TYPES: { id: AcType; label: string; subs: { id: string; label: string }[] }[] = [
+  { id: "asset", label: "Assets", subs: [
+    { id: "bank", label: "Bank accounts" }, { id: "cash", label: "Cash" }, { id: "receivable", label: "Receivables" },
+    { id: "tax", label: "Tax credits" }, { id: "current", label: "Other current assets" }, { id: "fixed", label: "Fixed assets" },
+  ] },
+  { id: "liability", label: "Liabilities", subs: [
+    { id: "payable", label: "Payables" }, { id: "tax", label: "Taxes payable" }, { id: "current", label: "Other current liabilities" }, { id: "loan", label: "Loans" },
+  ] },
+  { id: "equity", label: "Equity", subs: [{ id: "equity", label: "Capital & reserves" }] },
+  { id: "income", label: "Income", subs: [{ id: "sales", label: "Sales" }, { id: "other", label: "Other income" }] },
+  { id: "expense", label: "Expenses", subs: [{ id: "cogs", label: "Cost of sales" }, { id: "expense", label: "Operating expenses" }, { id: "other", label: "Other expenses" }] },
+];
+/** Assets and expenses grow with debits; the rest with credits. */
+export const debitNature = (t: AcType) => t === "asset" || t === "expense";
+
+export interface Account {
+  id: string; code: string; name: string; type: AcType; sub: string; sysKey: string | null; description: string | null;
+  bankName: string | null; accountNo: string | null; ifsc: string | null; openingBalance: number; archived: boolean;
+  createdAt: string; updatedAt: string;
+}
+
+export interface JournalLine {
+  id: string; journalId: string; accountId: string; debit: number; credit: number;
+  partyType: "customer" | "vendor" | null; partyId: string | null; partyName: string | null; memo: string | null; position: number;
+}
+export interface Journal {
+  id: string; number: string | null; date: string; kind: string; src: string | null; refType: string | null; refId: string | null;
+  narration: string | null; createdBy: string | null; createdAt: string; updatedAt: string;
+}
+export type JournalFull = Journal & { lines: (JournalLine & { accountName: string; accountCode: string })[]; total: number };
+
+export interface Vendor {
+  id: string; name: string; gstin: string | null; pan: string | null; state: string | null; email: string | null; phone: string | null;
+  address: string | null; tdsSection: string | null; tdsRate: number; contactId: string | null; companyId: string | null; archived: boolean;
+  createdAt: string; updatedAt: string;
+}
+
+export type BillItem = { description: string; accountId: string; amount: number; gstRate: number };
+export type BillKind = "bill" | "expense";
+export type BillStatus = "open" | "partial" | "paid" | "void";
+export interface Bill {
+  id: string; kind: BillKind; number: string; vendorId: string | null; vendorName: string; vendorGstin: string | null; billNo: string | null;
+  date: string; dueDate: string | null; placeOfSupply: string | null; taxMode: TaxMode; items: BillItem[];
+  taxable: number; cgst: number; sgst: number; igst: number; total: number; claimItc: boolean;
+  tdsSection: string | null; tdsRate: number; paid: number; status: BillStatus; paidFromAccountId: string | null;
+  notes: string | null; attachments: { id: string; name: string; mime: string; size: number }[];
+  createdBy: string | null; createdAt: string; updatedAt: string;
+}
+export interface BillPayment { id: string; billId: string; date: string; accountId: string; amount: number; tds: number; reference: string | null; createdAt: string }
+export type BillFull = Bill & { payments: (BillPayment & { accountName: string })[]; due: number; overdue: boolean };
+
+/** Common TDS sections for payments to vendors (rates are suggestions; change them per bill). */
+export const TDS_SECTIONS: { id: string; label: string; rate: number }[] = [
+  { id: "194C", label: "194C · Contractors (company/firm)", rate: 2 },
+  { id: "194C-I", label: "194C · Contractors (individual/HUF)", rate: 1 },
+  { id: "194J", label: "194J · Professional fees", rate: 10 },
+  { id: "194J-T", label: "194J · Technical services", rate: 2 },
+  { id: "194H", label: "194H · Commission / brokerage", rate: 2 },
+  { id: "194I-B", label: "194I · Rent of building/land", rate: 10 },
+  { id: "194I-P", label: "194I · Rent of plant/machinery", rate: 2 },
+  { id: "194Q", label: "194Q · Purchase of goods", rate: 0.1 },
+];
+
+// ── storage ──────────────────────────────────────────────────────────────────
+
+let ready = false;
+export function acDb() {
+  const g = getDb();
+  if (!ready) {
+    g.exec(`
+      CREATE TABLE IF NOT EXISTS AcAccount (
+        id TEXT PRIMARY KEY, code TEXT NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL, sub TEXT NOT NULL,
+        sysKey TEXT UNIQUE, description TEXT, bankName TEXT, accountNo TEXT, ifsc TEXT,
+        openingBalance INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0,
+        createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS AcJournal (
+        id TEXT PRIMARY KEY, number TEXT, date TEXT NOT NULL, kind TEXT NOT NULL, src TEXT,
+        refType TEXT, refId TEXT, narration TEXT, createdBy TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_acj_date ON AcJournal(date);
+      CREATE INDEX IF NOT EXISTS idx_acj_src ON AcJournal(src);
+      CREATE TABLE IF NOT EXISTS AcLine (
+        id TEXT PRIMARY KEY, journalId TEXT NOT NULL REFERENCES AcJournal(id) ON DELETE CASCADE,
+        accountId TEXT NOT NULL, debit INTEGER NOT NULL DEFAULT 0, credit INTEGER NOT NULL DEFAULT 0,
+        partyType TEXT, partyId TEXT, partyName TEXT, memo TEXT, position INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_acl_journal ON AcLine(journalId);
+      CREATE INDEX IF NOT EXISTS idx_acl_account ON AcLine(accountId);
+      CREATE TABLE IF NOT EXISTS AcVendor (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, gstin TEXT, pan TEXT, state TEXT, email TEXT, phone TEXT, address TEXT,
+        tdsSection TEXT, tdsRate REAL NOT NULL DEFAULT 0, contactId TEXT, companyId TEXT, archived INTEGER NOT NULL DEFAULT 0,
+        createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS AcBill (
+        id TEXT PRIMARY KEY, kind TEXT NOT NULL, number TEXT NOT NULL, vendorId TEXT, vendorName TEXT NOT NULL, vendorGstin TEXT, billNo TEXT,
+        date TEXT NOT NULL, dueDate TEXT, placeOfSupply TEXT, taxMode TEXT NOT NULL DEFAULT 'intra', items TEXT NOT NULL DEFAULT '[]',
+        taxable INTEGER NOT NULL DEFAULT 0, cgst INTEGER NOT NULL DEFAULT 0, sgst INTEGER NOT NULL DEFAULT 0, igst INTEGER NOT NULL DEFAULT 0,
+        total INTEGER NOT NULL DEFAULT 0, claimItc INTEGER NOT NULL DEFAULT 1, tdsSection TEXT, tdsRate REAL NOT NULL DEFAULT 0,
+        paid INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'open', paidFromAccountId TEXT, notes TEXT,
+        attachments TEXT NOT NULL DEFAULT '[]', createdBy TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_acbill_date ON AcBill(date);
+      CREATE INDEX IF NOT EXISTS idx_acbill_vendor ON AcBill(vendorId);
+      CREATE TABLE IF NOT EXISTS AcBillPayment (
+        id TEXT PRIMARY KEY, billId TEXT NOT NULL REFERENCES AcBill(id) ON DELETE CASCADE, date TEXT NOT NULL, accountId TEXT NOT NULL,
+        amount INTEGER NOT NULL, tds INTEGER NOT NULL DEFAULT 0, reference TEXT, createdAt TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_acbillpay_bill ON AcBillPayment(billId);
+      CREATE TABLE IF NOT EXISTS AcSync (ref TEXT PRIMARY KEY, sig TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS AcBankLine (
+        id TEXT PRIMARY KEY, accountId TEXT NOT NULL, date TEXT NOT NULL, description TEXT NOT NULL, reference TEXT,
+        amount INTEGER NOT NULL, hash TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new', journalId TEXT, createdAt TEXT NOT NULL,
+        UNIQUE (accountId, hash)
+      );
+      CREATE INDEX IF NOT EXISTS idx_acbank_acc ON AcBankLine(accountId, date);
+      CREATE INDEX IF NOT EXISTS idx_acbank_journal ON AcBankLine(journalId);
+    `);
+    ready = true;
+    seedAccounts(g);
+  }
+  return g;
+}
+
+/** The starter chart of accounts for an Indian small business. `sys` accounts are used by the books themselves. */
+const STARTER: [code: string, name: string, type: AcType, sub: string, sys?: string][] = [
+  ["1000", "Cash in hand", "asset", "cash", "cash"],
+  ["1010", "Bank account", "asset", "bank", "bank"],
+  ["1100", "Accounts receivable (customers)", "asset", "receivable", "ar"],
+  ["1200", "GST input: CGST", "asset", "tax", "in_cgst"],
+  ["1201", "GST input: SGST", "asset", "tax", "in_sgst"],
+  ["1202", "GST input: IGST", "asset", "tax", "in_igst"],
+  ["1210", "TDS receivable (deducted by customers)", "asset", "tax", "tds_recv"],
+  ["1300", "Advances & deposits", "asset", "current"],
+  ["1500", "Furniture & fittings", "asset", "fixed"],
+  ["1510", "Computers & equipment", "asset", "fixed"],
+  ["2000", "Accounts payable (vendors)", "liability", "payable", "ap"],
+  ["2100", "GST output: CGST", "liability", "tax", "out_cgst"],
+  ["2101", "GST output: SGST", "liability", "tax", "out_sgst"],
+  ["2102", "GST output: IGST", "liability", "tax", "out_igst"],
+  ["2200", "TDS payable (deducted from vendors)", "liability", "tax", "tds_pay"],
+  ["2300", "Salaries payable", "liability", "current"],
+  ["2310", "Reimbursements payable (paid by staff)", "liability", "current", "reimb"],
+  ["2400", "Loans", "liability", "loan"],
+  ["3000", "Owner's capital", "equity", "equity", "capital"],
+  ["3100", "Owner's drawings", "equity", "equity", "drawings"],
+  ["3200", "Opening balance adjustments", "equity", "equity", "opening"],
+  ["4000", "Sales", "income", "sales", "sales"],
+  ["4100", "Other income", "income", "other"],
+  ["4200", "Interest received", "income", "other"],
+  ["4900", "Round off", "income", "other", "roundoff"],
+  ["5000", "Purchases (cost of goods)", "expense", "cogs"],
+  ["6000", "Rent", "expense", "expense"],
+  ["6010", "Salaries & wages", "expense", "expense"],
+  ["6020", "Electricity & utilities", "expense", "expense"],
+  ["6030", "Internet & phone", "expense", "expense"],
+  ["6040", "Software & subscriptions", "expense", "expense"],
+  ["6050", "Advertising & marketing", "expense", "expense"],
+  ["6060", "Travel & conveyance", "expense", "expense"],
+  ["6070", "Office supplies", "expense", "expense"],
+  ["6080", "Professional fees", "expense", "expense"],
+  ["6090", "Bank charges", "expense", "expense", "bank_charges"],
+  ["6100", "Repairs & maintenance", "expense", "expense"],
+  ["6110", "Food & refreshments", "expense", "expense"],
+  ["6120", "Printing & stationery", "expense", "expense"],
+  ["6130", "Insurance", "expense", "expense"],
+  ["6140", "Depreciation", "expense", "other"],
+  ["6150", "Miscellaneous expenses", "expense", "expense", "misc"],
+];
+
+function seedAccounts(g: ReturnType<typeof getDb>) {
+  const have = new Set((g.prepare("SELECT sysKey FROM AcAccount WHERE sysKey IS NOT NULL").all() as { sysKey: string }[]).map((r) => r.sysKey));
+  const empty = !(g.prepare("SELECT 1 FROM AcAccount LIMIT 1").get());
+  const now = new Date().toISOString();
+  const ins = g.prepare("INSERT INTO AcAccount (id, code, name, type, sub, sysKey, bankName, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?,?,?)");
+  const bankName = settings.get("inv.bankName") || null;
+  g.transaction(() => {
+    for (const [code, name, type, sub, sys] of STARTER) {
+      // A fresh install gets the whole chart; later, only missing system accounts are added back
+      if (!empty && (!sys || have.has(sys))) continue;
+      ins.run(createId(), code, sys === "bank" && bankName ? bankName : name, type, sub, sys ?? null, sys === "bank" ? bankName : null, now, now);
+    }
+  })();
+}
+
+// ── small helpers ────────────────────────────────────────────────────────────
+
+const now = () => new Date().toISOString();
+const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+const opt = (v: unknown, max: number) => str(v, max) || null;
+export const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v));
+export const acToday = () => {
+  try { return new Intl.DateTimeFormat("en-CA", { timeZone: settings.get("game.tz") || "Asia/Kolkata" }).format(new Date()); } catch { return new Date().toISOString().slice(0, 10); }
+};
+/** Indian financial year that a date falls in, as [start, end] dates. */
+export function fyRange(date: string = acToday()): [string, string] {
+  const fy = financialYear(date + "T00:00:00");
+  const y = Number(fy.slice(0, 4));
+  return [`${y}-04-01`, `${y + 1}-03-31`];
+}
+
+/** A running number per financial year, e.g. EXP/2026-27/0007. */
+function nextSeq(prefix: string, date: string): string {
+  const fy = financialYear(date + "T00:00:00");
+  const key = `ac.seq.${prefix}.${fy}`;
+  const n = (Number(settings.get(key) ?? "0") || 0) + 1;
+  settings.set(key, String(n));
+  return `${prefix}/${fy}/${String(n).padStart(4, "0")}`;
+}
+
+// ── settings ─────────────────────────────────────────────────────────────────
+
+export function acSettings() {
+  const [fyStart] = fyRange();
+  return {
+    startDate: settings.get("ac.startDate") || fyStart,
+    lockDate: settings.get("ac.lockDate") || "",
+    depositAccountId: settings.get("ac.depositAccount") || "",
+  };
+}
+export function saveAcSettings(v: { startDate?: string; lockDate?: string; depositAccountId?: string }): string | null {
+  if (v.startDate !== undefined) { if (!isDate(v.startDate)) return "Books start date must be a date"; settings.set("ac.startDate", v.startDate); repostOpenings(); }
+  if (v.lockDate !== undefined) { if (v.lockDate && !isDate(v.lockDate)) return "Lock date must be a date"; settings.set("ac.lockDate", v.lockDate); }
+  if (v.depositAccountId !== undefined) {
+    if (v.depositAccountId && !["bank", "cash"].includes(accounts.get(v.depositAccountId)?.sub ?? "")) return "Pick a bank or cash account";
+    settings.set("ac.depositAccount", v.depositAccountId);
+    acDb().prepare("DELETE FROM AcSync WHERE ref LIKE 'inv:%'").run(); // payments may move to the new account
+  }
+  return null;
+}
+/** Books are closed up to the lock date: nothing dated on or before it can be added, changed or removed here. */
+export function lockError(...dates: (string | null | undefined)[]): string | null {
+  const lock = acSettings().lockDate;
+  if (!lock) return null;
+  return dates.some((d) => d && d <= lock) ? `Books are closed up to ${lock}. Change the lock date in Accounts settings to edit entries on or before it.` : null;
+}
+
+// ── accounts ─────────────────────────────────────────────────────────────────
+
+type AccRow = Omit<Account, "archived"> & { archived: number };
+const accRow = (r: AccRow): Account => ({ ...r, archived: !!r.archived });
+
+export const accounts = {
+  list(includeArchived = false): Account[] {
+    return (acDb().prepare(`SELECT * FROM AcAccount ${includeArchived ? "" : "WHERE archived = 0"} ORDER BY code, name`).all() as AccRow[]).map(accRow);
+  },
+  get(id: string): Account | null {
+    const r = acDb().prepare("SELECT * FROM AcAccount WHERE id = ?").get(id) as AccRow | undefined;
+    return r ? accRow(r) : null;
+  },
+  sys(key: string): Account {
+    const g = acDb();
+    let r = g.prepare("SELECT * FROM AcAccount WHERE sysKey = ?").get(key) as AccRow | undefined;
+    if (!r) { seedAccounts(g); r = g.prepare("SELECT * FROM AcAccount WHERE sysKey = ?").get(key) as AccRow; }
+    return accRow(r);
+  },
+  clean(b: Record<string, unknown>, cur?: Account): { error: string } | { v: Omit<Account, "id" | "sysKey" | "archived" | "createdAt" | "updatedAt"> } {
+    const name = str(b.name ?? cur?.name, 120);
+    if (!name) return { error: "Give the account a name" };
+    const type = (cur?.sysKey ? cur.type : b.type ?? cur?.type) as AcType;
+    const t = AC_TYPES.find((x) => x.id === type);
+    if (!t) return { error: "Choose the account type" };
+    const sub = String(cur?.sysKey ? cur.sub : b.sub ?? cur?.sub ?? t.subs[0].id);
+    if (!t.subs.some((s) => s.id === sub)) return { error: "Choose the group" };
+    const code = str(b.code ?? cur?.code, 12) || nextCode(type);
+    const ob = b.openingBalance === undefined ? cur?.openingBalance ?? 0 : Math.round(Number(b.openingBalance));
+    if (!Number.isFinite(ob) || Math.abs(ob) > 1e13) return { error: "Opening balance must be an amount" };
+    const pick = (k: "description" | "bankName" | "accountNo" | "ifsc", max: number) => (b[k] === undefined ? cur?.[k] ?? null : opt(b[k], max));
+    return { v: { code, name, type, sub, description: pick("description", 300), bankName: pick("bankName", 80), accountNo: pick("accountNo", 40), ifsc: pick("ifsc", 20), openingBalance: ob } };
+  },
+  create(v: Omit<Account, "id" | "sysKey" | "archived" | "createdAt" | "updatedAt">): Account {
+    const id = createId(), t = now();
+    acDb().prepare(`INSERT INTO AcAccount (id, code, name, type, sub, description, bankName, accountNo, ifsc, openingBalance, createdAt, updatedAt)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, v.code, v.name, v.type, v.sub, v.description, v.bankName, v.accountNo, v.ifsc, v.openingBalance, t, t);
+    postOpening(id);
+    return accounts.get(id)!;
+  },
+  update(id: string, v: Omit<Account, "id" | "sysKey" | "archived" | "createdAt" | "updatedAt">): Account | null {
+    acDb().prepare(`UPDATE AcAccount SET code=?, name=?, type=?, sub=?, description=?, bankName=?, accountNo=?, ifsc=?, openingBalance=?, updatedAt=? WHERE id=?`)
+      .run(v.code, v.name, v.type, v.sub, v.description, v.bankName, v.accountNo, v.ifsc, v.openingBalance, now(), id);
+    postOpening(id);
+    return accounts.get(id);
+  },
+  setArchived(id: string, on: boolean) { acDb().prepare("UPDATE AcAccount SET archived = ?, updatedAt = ? WHERE id = ?").run(on ? 1 : 0, now(), id); },
+  used(id: string): boolean {
+    return !!acDb().prepare("SELECT 1 FROM AcLine l JOIN AcJournal j ON j.id = l.journalId WHERE l.accountId = ? AND (j.src IS NULL OR j.src != ?) LIMIT 1").get(id, `open:${id}`);
+  },
+  remove(id: string) { unpostSrc(`open:${id}`); acDb().prepare("DELETE FROM AcAccount WHERE id = ?").run(id); },
+};
+
+function nextCode(type: AcType): string {
+  const base = { asset: 1000, liability: 2000, equity: 3000, income: 4000, expense: 6000 }[type];
+  const codes = new Set((acDb().prepare("SELECT code FROM AcAccount").all() as { code: string }[]).map((r) => r.code));
+  for (let c = base; c < base + 1000; c += 10) if (!codes.has(String(c))) return String(c);
+  return String(base + 999);
+}
+
+/** Opening balance of an account (debit positive) posted against "Opening balance adjustments" on the books start date. */
+function postOpening(accountId: string) {
+  const a = accounts.get(accountId);
+  if (!a) return;
+  if (!a.openingBalance || a.sysKey === "opening") { unpostSrc(`open:${a.id}`); return; }
+  const eq = accounts.sys("opening").id, amt = Math.abs(a.openingBalance), dr = a.openingBalance > 0;
+  replaceSrc(`open:${a.id}`, { date: acSettings().startDate, kind: "opening", narration: `Opening balance: ${a.name}`, refType: "account", refId: a.id }, [
+    { accountId: a.id, debit: dr ? amt : 0, credit: dr ? 0 : amt },
+    { accountId: eq, debit: dr ? 0 : amt, credit: dr ? amt : 0 },
+  ]);
+}
+function repostOpenings() { for (const a of accounts.list(true)) if (a.openingBalance) postOpening(a.id); }
+
+// ── journals ─────────────────────────────────────────────────────────────────
+
+export type LineIn = { accountId: string; debit?: number; credit?: number; partyType?: "customer" | "vendor" | null; partyId?: string | null; partyName?: string | null; memo?: string | null };
+type JournalIn = { date: string; kind: string; narration?: string | null; number?: string | null; refType?: string | null; refId?: string | null; createdBy?: string | null };
+
+/** Lines must balance and be positive; zero lines are dropped; same-account lines stay separate (they may carry different parties). */
+export function checkLines(lines: LineIn[]): string | null {
+  const ls = lines.filter((l) => (l.debit ?? 0) || (l.credit ?? 0));
+  if (ls.length < 2) return "An entry needs at least two lines";
+  for (const l of ls) {
+    if ((l.debit ?? 0) < 0 || (l.credit ?? 0) < 0 || !Number.isInteger(l.debit ?? 0) || !Number.isInteger(l.credit ?? 0)) return "Amounts must be positive";
+    if ((l.debit ?? 0) && (l.credit ?? 0)) return "A line is either a debit or a credit";
+  }
+  const dr = ls.reduce((s, l) => s + (l.debit ?? 0), 0), cr = ls.reduce((s, l) => s + (l.credit ?? 0), 0);
+  if (dr !== cr) return `Debits (${(dr / 100).toFixed(2)}) and credits (${(cr / 100).toFixed(2)}) must be equal`;
+  return null;
+}
+
+function insertJournal(src: string | null, j: JournalIn, lines: LineIn[]): string {
+  const g = acDb(), id = createId(), t = now();
+  const ls = lines.filter((l) => (l.debit ?? 0) || (l.credit ?? 0));
+  const err = checkLines(ls);
+  if (err) throw new Error(err);
+  g.prepare("INSERT INTO AcJournal (id, number, date, kind, src, refType, refId, narration, createdBy, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+    .run(id, j.number ?? null, j.date, j.kind, src, j.refType ?? null, j.refId ?? null, j.narration ?? null, j.createdBy ?? null, t, t);
+  const ins = g.prepare("INSERT INTO AcLine (id, journalId, accountId, debit, credit, partyType, partyId, partyName, memo, position) VALUES (?,?,?,?,?,?,?,?,?,?)");
+  ls.forEach((l, i) => ins.run(createId(), id, l.accountId, l.debit ?? 0, l.credit ?? 0, l.partyType ?? null, l.partyId ?? null, l.partyName ?? null, l.memo ?? null, i));
+  return id;
+}
+export function unpostSrc(src: string) {
+  const g = acDb();
+  const ids = (g.prepare("SELECT id FROM AcJournal WHERE src = ?").all(src) as { id: string }[]).map((r) => r.id);
+  for (const id of ids) dropJournal(id);
+}
+/** Delete a journal; a bank statement line matched to it goes back to "to match". */
+function dropJournal(id: string) {
+  const g = acDb();
+  g.prepare("DELETE FROM AcLine WHERE journalId = ?").run(id);
+  g.prepare("DELETE FROM AcJournal WHERE id = ?").run(id);
+  g.prepare("UPDATE AcBankLine SET status = 'new', journalId = NULL WHERE journalId = ?").run(id);
+}
+/** Rebuild the journal(s) made from one source. */
+export function replaceSrc(src: string, j: JournalIn, lines: LineIn[]) {
+  acDb().transaction(() => { unpostSrc(src); insertJournal(src, j, lines); })();
+}
+
+export const journals = {
+  /** A journal typed in by hand (or a transfer / bank entry made here). */
+  createManual(j: JournalIn, lines: LineIn[]): JournalFull {
+    const g = acDb();
+    const id = g.transaction(() => insertJournal(null, { ...j, number: j.number || nextSeq(j.kind === "transfer" ? "TR" : "JV", j.date) }, lines))();
+    return journals.get(id)!;
+  },
+  updateManual(id: string, j: JournalIn, lines: LineIn[]): JournalFull | null {
+    const g = acDb();
+    const cur = journals.get(id);
+    if (!cur || cur.src) return null;
+    g.transaction(() => {
+      const err = checkLines(lines);
+      if (err) throw new Error(err);
+      g.prepare("DELETE FROM AcLine WHERE journalId = ?").run(id);
+      g.prepare("UPDATE AcJournal SET date = ?, narration = ?, updatedAt = ? WHERE id = ?").run(j.date, j.narration ?? null, now(), id);
+      const ins = g.prepare("INSERT INTO AcLine (id, journalId, accountId, debit, credit, partyType, partyId, partyName, memo, position) VALUES (?,?,?,?,?,?,?,?,?,?)");
+      lines.filter((l) => (l.debit ?? 0) || (l.credit ?? 0)).forEach((l, i) => ins.run(createId(), id, l.accountId, l.debit ?? 0, l.credit ?? 0, l.partyType ?? null, l.partyId ?? null, l.partyName ?? null, l.memo ?? null, i));
+    })();
+    return journals.get(id);
+  },
+  remove(id: string) { dropJournal(id); },
+  get(id: string): JournalFull | null {
+    const g = acDb();
+    const j = g.prepare("SELECT * FROM AcJournal WHERE id = ?").get(id) as Journal | undefined;
+    if (!j) return null;
+    const lines = g.prepare(`SELECT l.*, a.name AS accountName, a.code AS accountCode FROM AcLine l JOIN AcAccount a ON a.id = l.accountId
+      WHERE l.journalId = ? ORDER BY l.position`).all(id) as JournalFull["lines"];
+    return { ...j, lines, total: lines.reduce((s, l) => s + l.debit, 0) };
+  },
+  list(f: { from?: string; to?: string; kind?: string; q?: string; limit?: number; offset?: number } = {}): { rows: (Journal & { total: number; accounts: string })[]; count: number } {
+    const g = acDb();
+    const where: string[] = [], args: unknown[] = [];
+    if (f.from) { where.push("j.date >= ?"); args.push(f.from); }
+    if (f.to) { where.push("j.date <= ?"); args.push(f.to); }
+    if (f.kind) { where.push("j.kind = ?"); args.push(f.kind); }
+    if (f.q) { where.push("(j.narration LIKE ? OR j.number LIKE ? OR EXISTS (SELECT 1 FROM AcLine x WHERE x.journalId = j.id AND x.partyName LIKE ?))"); const q = `%${f.q}%`; args.push(q, q, q); }
+    const w = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    const count = (g.prepare(`SELECT COUNT(*) c FROM AcJournal j ${w}`).get(...args) as { c: number }).c;
+    const rows = g.prepare(`SELECT j.*, (SELECT SUM(debit) FROM AcLine WHERE journalId = j.id) AS total,
+      (SELECT GROUP_CONCAT(name, ' · ') FROM (SELECT DISTINCT a.name FROM AcLine l JOIN AcAccount a ON a.id = l.accountId WHERE l.journalId = j.id)) AS accounts
+      FROM AcJournal j ${w} ORDER BY j.date DESC, j.createdAt DESC LIMIT ? OFFSET ?`).all(...args, Math.min(f.limit ?? 50, 500), f.offset ?? 0) as (Journal & { total: number; accounts: string })[];
+    return { rows, count };
+  },
+};
+
+// ── vendors ──────────────────────────────────────────────────────────────────
+
+type VendorRow = Omit<Vendor, "archived"> & { archived: number };
+const vendorRow = (r: VendorRow): Vendor => ({ ...r, archived: !!r.archived });
+
+export const vendors = {
+  list(q = ""): (Vendor & { payable: number; billCount: number })[] {
+    const rows = acDb().prepare(`SELECT v.*, (SELECT COALESCE(SUM(total - paid),0) FROM AcBill b WHERE b.vendorId = v.id AND b.status IN ('open','partial')) AS payable,
+      (SELECT COUNT(*) FROM AcBill b WHERE b.vendorId = v.id AND b.status != 'void') AS billCount FROM AcVendor v ORDER BY v.name COLLATE NOCASE`).all() as (VendorRow & { payable: number; billCount: number })[];
+    const t = q.trim().toLowerCase();
+    return rows.map((r) => ({ ...vendorRow(r), payable: r.payable, billCount: r.billCount }))
+      .filter((v) => !t || [v.name, v.gstin, v.pan, v.phone, v.email].some((x) => (x ?? "").toLowerCase().includes(t)));
+  },
+  get(id: string): Vendor | null {
+    const r = acDb().prepare("SELECT * FROM AcVendor WHERE id = ?").get(id) as VendorRow | undefined;
+    return r ? vendorRow(r) : null;
+  },
+  findByName(name: string): Vendor | null {
+    const r = acDb().prepare("SELECT * FROM AcVendor WHERE name = ? COLLATE NOCASE").get(name.trim()) as VendorRow | undefined;
+    return r ? vendorRow(r) : null;
+  },
+  clean(b: Record<string, unknown>, cur?: Vendor): { error: string } | { v: Omit<Vendor, "id" | "archived" | "createdAt" | "updatedAt"> } {
+    const g = <K extends keyof Vendor>(k: K, max: number) => (b[k] === undefined ? (cur?.[k] as string | null) ?? null : opt(b[k], max));
+    const name = str(b.name ?? cur?.name, 160);
+    if (!name) return { error: "Vendor name is required" };
+    const gstin = (g("gstin", 15) ?? "")?.toUpperCase() || null;
+    if (gstin && !/^[0-9]{2}[A-Z0-9]{13}$/.test(gstin)) return { error: "GSTIN should be 15 characters" };
+    const pan = (g("pan", 10) ?? (gstin ? gstin.slice(2, 12) : ""))?.toUpperCase() || null;
+    if (pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) return { error: "PAN should look like ABCDE1234F" };
+    const tdsSection = g("tdsSection", 12);
+    if (tdsSection && !TDS_SECTIONS.some((s) => s.id === tdsSection)) return { error: "Unknown TDS section" };
+    const tdsRate = b.tdsRate === undefined ? cur?.tdsRate ?? (TDS_SECTIONS.find((s) => s.id === tdsSection)?.rate ?? 0) : Number(b.tdsRate);
+    if (!Number.isFinite(tdsRate) || tdsRate < 0 || tdsRate > 30) return { error: "TDS rate must be between 0 and 30%" };
+    return { v: {
+      name, gstin, pan, state: g("state", 2) || (gstin ? stateFromGstin(gstin) : null), email: g("email", 160), phone: g("phone", 40), address: g("address", 500),
+      tdsSection: tdsSection || null, tdsRate: tdsSection ? tdsRate : 0, contactId: g("contactId", 40), companyId: g("companyId", 40),
+    } };
+  },
+  create(v: Omit<Vendor, "id" | "archived" | "createdAt" | "updatedAt">): Vendor {
+    const id = createId(), t = now();
+    acDb().prepare(`INSERT INTO AcVendor (id, name, gstin, pan, state, email, phone, address, tdsSection, tdsRate, contactId, companyId, createdAt, updatedAt)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, v.name, v.gstin, v.pan, v.state, v.email, v.phone, v.address, v.tdsSection, v.tdsRate, v.contactId, v.companyId, t, t);
+    return vendors.get(id)!;
+  },
+  update(id: string, v: Omit<Vendor, "id" | "archived" | "createdAt" | "updatedAt">): Vendor | null {
+    acDb().prepare(`UPDATE AcVendor SET name=?, gstin=?, pan=?, state=?, email=?, phone=?, address=?, tdsSection=?, tdsRate=?, contactId=?, companyId=?, updatedAt=? WHERE id=?`)
+      .run(v.name, v.gstin, v.pan, v.state, v.email, v.phone, v.address, v.tdsSection, v.tdsRate, v.contactId, v.companyId, now(), id);
+    // Their name on ledger lines follows
+    acDb().prepare("UPDATE AcLine SET partyName = ? WHERE partyType = 'vendor' AND partyId = ?").run(v.name, id);
+    acDb().prepare("UPDATE AcBill SET vendorName = ? WHERE vendorId = ?").run(v.name, id);
+    return vendors.get(id);
+  },
+  setArchived(id: string, on: boolean) { acDb().prepare("UPDATE AcVendor SET archived = ?, updatedAt = ? WHERE id = ?").run(on ? 1 : 0, now(), id); },
+  remove(id: string): string | null {
+    if (acDb().prepare("SELECT 1 FROM AcBill WHERE vendorId = ? LIMIT 1").get(id)) return "This vendor has bills. Archive them instead.";
+    acDb().prepare("DELETE FROM AcVendor WHERE id = ?").run(id);
+    return null;
+  },
+};
+
+// ── bills & expenses ─────────────────────────────────────────────────────────
+
+type BillRow = Omit<Bill, "items" | "claimItc" | "attachments"> & { items: string; claimItc: number; attachments: string };
+const billRow = (r: BillRow): Bill => ({ ...r, items: JSON.parse(r.items || "[]"), claimItc: !!r.claimItc, attachments: JSON.parse(r.attachments || "[]") });
+
+export type BillInput = {
+  kind: BillKind; vendorId: string | null; vendorName: string; vendorGstin: string | null; billNo: string | null; date: string; dueDate: string | null;
+  placeOfSupply: string | null; items: BillItem[]; claimItc: boolean; tdsSection: string | null; tdsRate: number;
+  paidFromAccountId: string | null; notes: string | null;
+};
+
+/** GST on a purchase: our state vs where it was supplied (the vendor's state when not given). */
+export function billTotals(v: Pick<BillInput, "items" | "placeOfSupply" | "vendorGstin">) {
+  const seller = settings.get("inv.state") || stateFromGstin(settings.get("inv.gstin") ?? "");
+  const pos = v.placeOfSupply || stateFromGstin(v.vendorGstin) || seller;
+  const mode = taxMode(seller, pos, true);
+  let taxable = 0, cgst = 0, sgst = 0, igst = 0;
+  const lines = v.items.map((it) => {
+    const tax = Math.round((it.amount * it.gstRate) / 100);
+    const c = mode === "intra" ? Math.floor(tax / 2) : 0, s = mode === "intra" ? tax - c : 0, i = mode === "inter" ? tax : 0;
+    taxable += it.amount; cgst += c; sgst += s; igst += i;
+    return { ...it, cgst: c, sgst: s, igst: i };
+  });
+  return { mode, lines, taxable, cgst, sgst, igst, total: taxable + cgst + sgst + igst };
+}
+/** TDS to hold back on a bill: the rate on the amount before GST. */
+export const tdsFor = (b: Pick<Bill, "taxable" | "tdsRate">) => Math.round((b.taxable * (b.tdsRate || 0)) / 100);
+
+export function cleanBill(b: Record<string, unknown>): { error: string } | { v: BillInput } {
+  const kind: BillKind = b.kind === "bill" ? "bill" : "expense";
+  const vendorId = opt(b.vendorId, 40);
+  const ven = vendorId ? vendors.get(vendorId) : null;
+  if (vendorId && !ven) return { error: "Vendor not found" };
+  const vendorName = ven?.name ?? str(b.vendorName, 160);
+  if (kind === "bill" && !vendorName) return { error: "Choose the vendor" };
+  if (!isDate(b.date)) return { error: "Enter the date" };
+  const dueDate = b.dueDate ? (isDate(b.dueDate) ? b.dueDate : "bad") : null;
+  if (dueDate === "bad") return { error: "Invalid due date" };
+  if (dueDate && dueDate < b.date) return { error: "Due date can't be before the bill date" };
+  const raw = Array.isArray(b.items) ? (b.items as Record<string, unknown>[]) : [];
+  const items: BillItem[] = [];
+  for (const it of raw.slice(0, 50)) {
+    const amount = Math.round(Number(it?.amount));
+    const description = str(it?.description, 300);
+    if (!amount && !description) continue;
+    if (!Number.isFinite(amount) || amount <= 0) return { error: "Each line needs an amount" };
+    const acc = accounts.get(String(it?.accountId ?? ""));
+    if (!acc || acc.archived) return { error: "Choose what each line was for (the expense account)" };
+    if (["receivable", "payable", "bank", "cash"].includes(acc.sub) || acc.type === "income") return { error: `“${acc.name}” can't be used on a bill line` };
+    const gstRate = Number(it?.gstRate ?? 0);
+    if (!Number.isFinite(gstRate) || gstRate < 0 || gstRate > 28) return { error: "GST must be between 0 and 28%" };
+    items.push({ description, accountId: acc.id, amount, gstRate });
+  }
+  if (!items.length) return { error: "Add at least one line with an amount" };
+  const vendorGstin = (ven?.gstin ?? opt(b.vendorGstin, 15))?.toUpperCase() || null;
+  if (vendorGstin && !/^[0-9]{2}[A-Z0-9]{13}$/.test(vendorGstin)) return { error: "Vendor GSTIN should be 15 characters" };
+  const tdsSection = opt(b.tdsSection, 12);
+  if (tdsSection && !TDS_SECTIONS.some((s) => s.id === tdsSection)) return { error: "Unknown TDS section" };
+  const tdsRate = tdsSection ? Number(b.tdsRate ?? TDS_SECTIONS.find((s) => s.id === tdsSection)?.rate ?? 0) : 0;
+  if (!Number.isFinite(tdsRate) || tdsRate < 0 || tdsRate > 30) return { error: "TDS rate must be between 0 and 30%" };
+  const paidFromAccountId = kind === "expense" ? opt(b.paidFromAccountId, 40) : null;
+  if (kind === "expense") {
+    const pa = paidFromAccountId ? accounts.get(paidFromAccountId) : null;
+    if (!pa || !["bank", "cash"].includes(pa.sub) && !(pa.type === "liability" || pa.type === "equity")) return { error: "Choose what it was paid from (cash, bank, or an owner/card account)" };
+  }
+  return { v: {
+    kind, vendorId: ven?.id ?? null, vendorName: vendorName || "Expense", vendorGstin, billNo: opt(b.billNo, 60), date: b.date as string,
+    dueDate: kind === "bill" ? dueDate : null, placeOfSupply: opt(b.placeOfSupply, 2), items, claimItc: b.claimItc !== false && !!vendorGstin,
+    tdsSection, tdsRate, paidFromAccountId, notes: opt(b.notes, 2000),
+  } };
+}
+
+function billJournal(bill: Bill) {
+  const t = billTotals(bill);
+  const party = { partyType: "vendor" as const, partyId: bill.vendorId, partyName: bill.vendorName };
+  const lines: LineIn[] = [];
+  // Expense lines carry the GST too when the credit isn't claimed
+  for (const l of t.lines) lines.push({ accountId: l.accountId, debit: l.amount + (bill.claimItc ? 0 : l.cgst + l.sgst + l.igst), memo: l.description || null });
+  if (bill.claimItc) {
+    lines.push({ accountId: accounts.sys("in_cgst").id, debit: t.cgst }, { accountId: accounts.sys("in_sgst").id, debit: t.sgst }, { accountId: accounts.sys("in_igst").id, debit: t.igst });
+  }
+  lines.push({ accountId: accounts.sys("ap").id, credit: t.total, ...party });
+  replaceSrc(`bill:${bill.id}`, {
+    date: bill.date, kind: bill.kind, number: bill.billNo ? `${bill.number} · ${bill.billNo}` : bill.number, refType: "bill", refId: bill.id,
+    narration: `${bill.kind === "expense" ? "Expense" : "Bill"}: ${bill.vendorName}${bill.items[0]?.description ? ` · ${bill.items[0].description}` : ""}`, createdBy: bill.createdBy,
+  }, lines);
+}
+function paymentJournal(bill: Bill, p: BillPayment) {
+  const party = { partyType: "vendor" as const, partyId: bill.vendorId, partyName: bill.vendorName };
+  replaceSrc(`billpay:${p.id}`, { date: p.date, kind: "payment", number: bill.number, refType: "bill", refId: bill.id, narration: `Paid ${bill.vendorName}${p.reference ? ` · ${p.reference}` : ""}` }, [
+    { accountId: accounts.sys("ap").id, debit: p.amount + p.tds, ...party },
+    { accountId: p.accountId, credit: p.amount },
+    { accountId: accounts.sys("tds_pay").id, credit: p.tds, ...party, memo: p.tds ? `TDS ${bill.tdsSection ?? ""}`.trim() : null },
+  ]);
+}
+
+function refreshBill(id: string) {
+  const g = acDb();
+  const b = bills.get(id);
+  if (!b || b.status === "void") return;
+  const paid = (g.prepare("SELECT COALESCE(SUM(amount + tds),0) s FROM AcBillPayment WHERE billId = ?").get(id) as { s: number }).s;
+  const status: BillStatus = paid >= b.total ? "paid" : paid > 0 ? "partial" : "open";
+  g.prepare("UPDATE AcBill SET paid = ?, status = ?, updatedAt = ? WHERE id = ?").run(paid, status, now(), id);
+}
+
+export const bills = {
+  get(id: string): BillFull | null {
+    const g = acDb();
+    const r = g.prepare("SELECT * FROM AcBill WHERE id = ?").get(id) as BillRow | undefined;
+    if (!r) return null;
+    const b = billRow(r);
+    const payments = g.prepare(`SELECT p.*, a.name AS accountName FROM AcBillPayment p LEFT JOIN AcAccount a ON a.id = p.accountId WHERE p.billId = ? ORDER BY p.date, p.createdAt`).all(id) as BillFull["payments"];
+    const due = b.status === "void" ? 0 : Math.max(0, b.total - b.paid);
+    return { ...b, payments, due, overdue: due > 0 && !!b.dueDate && b.dueDate < acToday() };
+  },
+  list(f: { kind?: string; status?: string; vendorId?: string; from?: string; to?: string; q?: string; createdBy?: string; limit?: number } = {}): (Bill & { due: number; overdue: boolean })[] {
+    const where: string[] = [], args: unknown[] = [];
+    if (f.kind) { where.push("kind = ?"); args.push(f.kind); }
+    if (f.vendorId) { where.push("vendorId = ?"); args.push(f.vendorId); }
+    if (f.from) { where.push("date >= ?"); args.push(f.from); }
+    if (f.to) { where.push("date <= ?"); args.push(f.to); }
+    if (f.createdBy) { where.push("createdBy = ?"); args.push(f.createdBy); }
+    if (f.status === "unpaid") where.push("status IN ('open','partial')");
+    else if (f.status === "overdue") { where.push("status IN ('open','partial') AND dueDate IS NOT NULL AND dueDate < ?"); args.push(acToday()); }
+    else if (f.status) { where.push("status = ?"); args.push(f.status); }
+    if (f.q) { where.push("(vendorName LIKE ? OR billNo LIKE ? OR number LIKE ? OR notes LIKE ? OR items LIKE ?)"); const q = `%${f.q}%`; args.push(q, q, q, q, q); }
+    const rows = acDb().prepare(`SELECT * FROM AcBill ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY date DESC, createdAt DESC LIMIT ?`).all(...args, Math.min(f.limit ?? 500, 2000)) as BillRow[];
+    const today = acToday();
+    return rows.map(billRow).map((b) => { const due = b.status === "void" ? 0 : Math.max(0, b.total - b.paid); return { ...b, due, overdue: due > 0 && !!b.dueDate && b.dueDate < today }; });
+  },
+  create(v: BillInput, userId: string | null): BillFull {
+    const g = acDb();
+    const id = createId(), t = now(), tot = billTotals(v);
+    g.transaction(() => {
+      const number = nextSeq(v.kind === "expense" ? "EXP" : "BILL", v.date);
+      g.prepare(`INSERT INTO AcBill (id, kind, number, vendorId, vendorName, vendorGstin, billNo, date, dueDate, placeOfSupply, taxMode, items, taxable, cgst, sgst, igst, total,
+        claimItc, tdsSection, tdsRate, paidFromAccountId, notes, createdBy, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+        id, v.kind, number, v.vendorId, v.vendorName, v.vendorGstin, v.billNo, v.date, v.dueDate, v.placeOfSupply, tot.mode, JSON.stringify(v.items),
+        tot.taxable, tot.cgst, tot.sgst, tot.igst, tot.total, v.claimItc ? 1 : 0, v.tdsSection, v.tdsRate, v.paidFromAccountId, v.notes, userId, t, t);
+      const b = bills.get(id)!;
+      billJournal(b);
+      // An expense is paid on the spot from the account chosen
+      if (v.kind === "expense" && v.paidFromAccountId) addPaymentRow(b, { date: v.date, accountId: v.paidFromAccountId, amount: b.total - tdsFor(b), tds: tdsFor(b), reference: null });
+    })();
+    return bills.get(id)!;
+  },
+  update(id: string, v: BillInput): BillFull | string {
+    const g = acDb();
+    const cur = bills.get(id);
+    if (!cur) return "Not found";
+    if (cur.status === "void") return "This bill is void";
+    const tot = billTotals(v);
+    const auto = cur.kind === "expense" && cur.payments.length <= 1;
+    if (!auto && tot.total < cur.paid) return "The new total is less than what's already been paid. Remove a payment first.";
+    g.transaction(() => {
+      g.prepare(`UPDATE AcBill SET vendorId=?, vendorName=?, vendorGstin=?, billNo=?, date=?, dueDate=?, placeOfSupply=?, taxMode=?, items=?, taxable=?, cgst=?, sgst=?, igst=?, total=?,
+        claimItc=?, tdsSection=?, tdsRate=?, paidFromAccountId=?, notes=?, updatedAt=? WHERE id=?`).run(
+        v.vendorId, v.vendorName, v.vendorGstin, v.billNo, v.date, v.dueDate, v.placeOfSupply, tot.mode, JSON.stringify(v.items), tot.taxable, tot.cgst, tot.sgst, tot.igst, tot.total,
+        v.claimItc ? 1 : 0, v.tdsSection, v.tdsRate, v.paidFromAccountId, v.notes, now(), id);
+      const b = bills.get(id)!;
+      billJournal(b);
+      if (auto && v.paidFromAccountId) {
+        // The on-the-spot payment of an expense follows its edits
+        for (const p of cur.payments) { unpostSrc(`billpay:${p.id}`); g.prepare("DELETE FROM AcBillPayment WHERE id = ?").run(p.id); }
+        addPaymentRow(b, { date: v.date, accountId: v.paidFromAccountId, amount: b.total - tdsFor(b), tds: tdsFor(b), reference: null });
+      } else refreshBill(id);
+    })();
+    return bills.get(id)!;
+  },
+  void(id: string): string | null {
+    const b = bills.get(id);
+    if (!b) return "Not found";
+    if (b.kind === "bill" && b.payments.length) return "Remove its payments first.";
+    const g = acDb();
+    g.transaction(() => {
+      for (const p of b.payments) { unpostSrc(`billpay:${p.id}`); g.prepare("DELETE FROM AcBillPayment WHERE id = ?").run(p.id); }
+      unpostSrc(`bill:${id}`);
+      g.prepare("UPDATE AcBill SET status = 'void', paid = 0, updatedAt = ? WHERE id = ?").run(now(), id);
+    })();
+    return null;
+  },
+  remove(id: string) {
+    const g = acDb();
+    const b = bills.get(id);
+    if (!b) return;
+    g.transaction(() => {
+      for (const p of b.payments) unpostSrc(`billpay:${p.id}`);
+      unpostSrc(`bill:${id}`);
+      g.prepare("DELETE FROM AcBillPayment WHERE billId = ?").run(id);
+      g.prepare("DELETE FROM AcBill WHERE id = ?").run(id);
+    })();
+  },
+  addPayment(id: string, p: { date: string; accountId: string; amount: number; tds: number; reference: string | null }): BillFull | string {
+    const b = bills.get(id);
+    if (!b) return "Not found";
+    if (b.status === "void") return "This bill is void";
+    if (p.amount + p.tds > b.due) return "That's more than what's due on this bill";
+    acDb().transaction(() => addPaymentRow(b, p))();
+    return bills.get(id)!;
+  },
+  removePayment(id: string, paymentId: string): BillFull | string {
+    const b = bills.get(id);
+    if (!b?.payments.some((p) => p.id === paymentId)) return "Payment not found";
+    acDb().transaction(() => { unpostSrc(`billpay:${paymentId}`); acDb().prepare("DELETE FROM AcBillPayment WHERE id = ?").run(paymentId); refreshBill(id); })();
+    return bills.get(id)!;
+  },
+  setAttachments(id: string, list: Bill["attachments"]) { acDb().prepare("UPDATE AcBill SET attachments = ?, updatedAt = ? WHERE id = ?").run(JSON.stringify(list), now(), id); },
+};
+
+function addPaymentRow(b: Bill, p: { date: string; accountId: string; amount: number; tds: number; reference: string | null }) {
+  const pay: BillPayment = { id: createId(), billId: b.id, date: p.date, accountId: p.accountId, amount: p.amount, tds: p.tds, reference: p.reference, createdAt: now() };
+  acDb().prepare("INSERT INTO AcBillPayment (id, billId, date, accountId, amount, tds, reference, createdAt) VALUES (?,?,?,?,?,?,?,?)")
+    .run(pay.id, b.id, pay.date, pay.accountId, pay.amount, pay.tds, pay.reference, pay.createdAt);
+  paymentJournal(b, pay);
+  refreshBill(b.id);
+}
+
+// ── sales from Invoicing ─────────────────────────────────────────────────────
+
+type InvSync = {
+  id: string; number: string; status: string; updatedAt: string; issueDate: string; customerName: string; contactId: string | null; companyId: string | null;
+  taxable: number; cgst: number; sgst: number; igst: number; total: number;
+};
+type PaySync = { id: string; invoiceId: string; amount: number; paidOn: string; method: string | null; reference: string | null; tds: number; accountId: string | null };
+
+let lastStamp = "";
+/**
+ * Copy issued invoices and their payments from Invoicing into the books. Cheap when nothing changed
+ * (one signature per invoice), so it runs before every Accounts screen loads and once a minute.
+ * The invoice and each payment are separate journals, rebuilt only when they themselves change, so a
+ * payment matched to a bank statement line stays matched.
+ */
+export function syncSales(force = false) {
+  const g = acDb();
+  try { getInvoice("__none__"); } catch { return; } // makes sure Invoicing's tables (and their newer columns) exist
+  // Nothing changed in Invoicing since last time (any edit or payment moves updatedAt): skip
+  const st = g.prepare("SELECT COUNT(*) n, MAX(updatedAt) u FROM Invoice WHERE type = 'invoice'").get() as { n: number; u: string | null };
+  const stamp = `${st.n}|${st.u}|${acSettings().depositAccountId}`;
+  if (!force && stamp === lastStamp) return;
+  lastStamp = stamp;
+  const rows = g.prepare(`SELECT id, number, status, updatedAt, issueDate, customerName, contactId, companyId, taxable, cgst, sgst, igst, total FROM Invoice WHERE type = 'invoice'`).all() as InvSync[];
+  const seen = new Map((g.prepare("SELECT ref, sig FROM AcSync WHERE ref LIKE 'inv%'").all() as { ref: string; sig: string }[]).map((r) => [r.ref, r.sig]));
+  const deposit = acSettings().depositAccountId || "";
+  const outer = (r: InvSync) => `${r.updatedAt}|${r.status}|${deposit}`;
+  const changed = rows.filter((r) => seen.get(`inv:${r.id}`) !== outer(r));
+  const ids = new Set(rows.map((r) => r.id));
+  const gone = [...seen.keys()].filter((k) => k.startsWith("inv:") && !ids.has(k.slice(4)));
+  if (!changed.length && !gone.length) return;
+  const pays = g.prepare("SELECT id, invoiceId, amount, paidOn, method, reference, tds, accountId FROM InvoicePayment WHERE invoiceId = ?");
+  const cash = accounts.sys("cash").id, bank = deposit && accounts.get(deposit) ? deposit : accounts.sys("bank").id;
+  const setSig = g.prepare("INSERT INTO AcSync (ref, sig) VALUES (?, ?) ON CONFLICT(ref) DO UPDATE SET sig = excluded.sig");
+  const dropSig = g.prepare("DELETE FROM AcSync WHERE ref = ?");
+  const dropAll = (invId: string) => {
+    unpostSrc(`inv:${invId}`);
+    for (const k of [...seen.keys()].filter((k) => k.startsWith(`invpay:${invId}:`))) { unpostSrc(`invpay:${k.split(":")[2]}`); dropSig.run(k); }
+    dropSig.run(`invj:${invId}`);
+  };
+  g.transaction(() => {
+    for (const ref of gone) { dropAll(ref.slice(4)); dropSig.run(ref); }
+    for (const r of changed) {
+      if (r.status === "draft" || r.status === "cancelled" || r.total <= 0) { dropAll(r.id); setSig.run(`inv:${r.id}`, outer(r)); continue; }
+      const party = { partyType: "customer" as const, partyId: r.companyId || r.contactId, partyName: r.customerName };
+      const jsig = [r.number, r.issueDate, r.customerName, party.partyId, r.taxable, r.cgst, r.sgst, r.igst, r.total].join("|");
+      if (seen.get(`invj:${r.id}`) !== jsig) {
+        const tax = r.cgst + r.sgst + r.igst, diff = r.total - r.taxable - tax;
+        replaceSrc(`inv:${r.id}`, { date: r.issueDate, kind: "invoice", number: r.number, refType: "invoice", refId: r.id, narration: `Invoice to ${r.customerName}` }, [
+          { accountId: accounts.sys("ar").id, debit: r.total, ...party },
+          { accountId: accounts.sys("sales").id, credit: r.taxable },
+          { accountId: accounts.sys("out_cgst").id, credit: r.cgst },
+          { accountId: accounts.sys("out_sgst").id, credit: r.sgst },
+          { accountId: accounts.sys("out_igst").id, credit: r.igst },
+          { accountId: accounts.sys("roundoff").id, credit: Math.max(0, diff), debit: Math.max(0, -diff) },
+        ]);
+        setSig.run(`invj:${r.id}`, jsig);
+      }
+      const list = pays.all(r.id) as PaySync[];
+      const live = new Set(list.map((p) => `invpay:${r.id}:${p.id}`));
+      for (const k of [...seen.keys()].filter((k) => k.startsWith(`invpay:${r.id}:`) && !live.has(k))) { unpostSrc(`invpay:${k.split(":")[2]}`); dropSig.run(k); }
+      for (const p of list) {
+        const into = p.accountId && accounts.get(p.accountId) ? p.accountId : /cash/i.test(p.method ?? "") ? cash : bank;
+        const psig = [into, p.amount, p.tds, p.paidOn, r.customerName, party.partyId].join("|");
+        if (seen.get(`invpay:${r.id}:${p.id}`) === psig) continue;
+        replaceSrc(`invpay:${p.id}`, { date: p.paidOn, kind: "receipt", number: r.number, refType: "invoice", refId: r.id,
+          narration: `Received from ${r.customerName}${p.method ? ` · ${p.method}` : ""}${p.reference ? ` · ${p.reference}` : ""}` }, [
+          { accountId: into, debit: p.amount },
+          { accountId: accounts.sys("tds_recv").id, debit: p.tds || 0, ...party, memo: p.tds ? "TDS deducted by customer" : null },
+          { accountId: accounts.sys("ar").id, credit: p.amount + (p.tds || 0), ...party },
+        ]);
+        setSig.run(`invpay:${r.id}:${p.id}`, psig);
+      }
+      setSig.run(`inv:${r.id}`, outer(r));
+    }
+  })();
+}
+
+/** Balance of one account (debit minus credit) up to a date. */
+export function accountBalance(accountId: string, asOf?: string): number {
+  const r = acDb().prepare(`SELECT COALESCE(SUM(l.debit - l.credit),0) b FROM AcLine l JOIN AcJournal j ON j.id = l.journalId WHERE l.accountId = ? ${asOf ? "AND j.date <= ?" : ""}`)
+    .get(...(asOf ? [accountId, asOf] : [accountId])) as { b: number };
+  return r.b;
+}

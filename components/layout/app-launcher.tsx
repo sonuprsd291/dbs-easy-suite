@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { FileText, FolderKanban, Kanban, type LucideIcon } from "lucide-react";
+import { BookOpenCheck, FileText, FolderKanban, Kanban, type LucideIcon } from "lucide-react";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { APPS, appsForUser, type AppId } from "@/lib/apps";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 
-const ICON: Record<AppId, LucideIcon> = { crm: Kanban, invoice: FileText, projects: FolderKanban };
+const ICON: Record<AppId, LucideIcon> = { crm: Kanban, invoice: FileText, projects: FolderKanban, accounts: BookOpenCheck };
 
 export function AppLauncher() {
   const { modules, brandName, brandColor } = usePublicConfig();

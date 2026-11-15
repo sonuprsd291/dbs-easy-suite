@@ -11,6 +11,14 @@ export async function register() {
   setTimeout(recurringRun, 40_000);
   setInterval(recurringRun, 60_000).unref();
 
+  // Accounts: keep the books in step with Invoicing (only when Accounts is switched on)
+  const books = () => Promise.resolve().then(async () => {
+    const [{ default: db }, { parseEnabled }, { syncSales }] = await Promise.all([import("@/lib/db"), import("@/lib/modules"), import("@/lib/accounts-db")]);
+    if (parseEnabled(db.settings.get("modules.enabled")).includes("accounts")) syncSales(true);
+  }).catch((e) => console.warn("[accounts] sync failed:", e));
+  setTimeout(books, 45_000);
+  setInterval(books, 60_000).unref();
+
   // Projects: task reminders and due tomorrow / today / overdue notices
   const projects = () => import("@/lib/projects-events").then((m) => m.runProjectReminders()).catch((e) => console.warn("[projects] reminders failed:", e));
   setTimeout(projects, 30_000);

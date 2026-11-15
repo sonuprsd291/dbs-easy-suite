@@ -814,12 +814,22 @@ function Payments({ doc, act, busy, readOnly, confirm }: {
   const [paidOn, setPaidOn] = useState(new Date().toISOString().slice(0, 10));
   const [method, setMethod] = useState("UPI");
   const [reference, setReference] = useState("");
+  const [tds, setTds] = useState("");
+  const [into, setInto] = useState("");
+  const [deposit, setDeposit] = useState<{ id: string; name: string; sub: string }[]>([]);
   const canPay = !readOnly && doc.status !== "cancelled" && due > 0;
+  useEffect(() => {
+    if (!canPay) return;
+    api<{ accounts: { id: string; name: string; sub: string }[]; defaultId: string }>("/api/invoices/deposit-accounts").then((r) => { if (r.ok) { setDeposit(r.data.accounts); setInto(r.data.defaultId); } });
+  }, [canPay]);
+  // Cash goes to the cash account; anything else to the bank picked (Accounts on)
+  useEffect(() => { if (!deposit.length) return; const c = deposit.find((a) => a.sub === "cash"); if (/cash/i.test(method) && c) setInto(c.id); else if (into === c?.id) setInto(deposit.find((a) => a.sub === "bank")?.id ?? into); }, [method, deposit]); // eslint-disable-line react-hooks/exhaustive-deps
   async function add() {
-    const p = amount.trim() ? parseRupees(amount) : due;
+    const t = tds.trim() ? parseRupees(tds) ?? 0 : 0;
+    const p = amount.trim() ? parseRupees(amount) : due - t;
     if (!p || p <= 0) return;
-    const r = await act("/payments", { method: "POST", body: JSON.stringify({ amount: p, paidOn, method, reference }) }, p >= due ? "Paid in full" : `Payment of ${formatINR(p)} recorded`);
-    if (r.ok) { setAmount(""); setReference(""); }
+    const r = await act("/payments", { method: "POST", body: JSON.stringify({ amount: p, paidOn, method, reference, tds: t, accountId: into || undefined }) }, p + t >= due ? "Paid in full" : `Payment of ${formatINR(p)} recorded`);
+    if (r.ok) { setAmount(""); setReference(""); setTds(""); }
   }
   async function removePayment(id: string, amt: number) {
     if (!(await confirm({ title: `Remove the ${formatINR(amt)} payment?`, body: "The balance due goes back up.", action: "Remove payment", danger: true }))) return;
@@ -832,7 +842,7 @@ function Payments({ doc, act, busy, readOnly, confirm }: {
         <ul className="divide-y text-sm rounded-lg border">
           {doc.payments.map((p) => (
             <li key={p.id} className="px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="font-medium tabular-nums">{formatINR(p.amount)}</span>
+              <span className="font-medium tabular-nums">{formatINR(p.amount)}{p.tds ? <span className="text-muted-foreground font-normal"> + {formatINR(p.tds)} TDS</span> : null}</span>
               <span className="text-muted-foreground">{fmtDate(p.paidOn)}{p.method ? ` · ${p.method}` : ""}{p.reference ? ` · ${p.reference}` : ""}</span>
               {!readOnly && <button type="button" className="ml-auto text-xs text-muted-foreground hover:text-red-500" disabled={busy} onClick={() => removePayment(p.id, p.amount)}>Remove</button>}
             </li>
@@ -847,8 +857,10 @@ function Payments({ doc, act, busy, readOnly, confirm }: {
             <L label="Received on"><input type="date" className={field} value={paidOn} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setPaidOn(e.target.value)} /></L>
             <L label="Method"><select className={field} value={method} onChange={(e) => setMethod(e.target.value)}>{METHODS.map((m) => <option key={m}>{m}</option>)}</select></L>
             <L label="Reference"><input className={field} value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UTR / cheque no." maxLength={100} /></L>
+            <L label="TDS deducted (₹)" hint="If the customer held back TDS"><input className={field} inputMode="decimal" value={tds} onChange={(e) => setTds(e.target.value)} placeholder="0" /></L>
+            {deposit.length > 0 && <L label="Received into"><select className={field} value={into} onChange={(e) => setInto(e.target.value)}>{deposit.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></L>}
           </div>
-          <button type="button" className={btnPrimary} disabled={busy} onClick={add}><Receipt className="w-4 h-4" /> {amount.trim() ? "Record payment" : `Record full payment (${formatINR(due)})`}</button>
+          <button type="button" className={btnPrimary} disabled={busy} onClick={add}><Receipt className="w-4 h-4" /> {amount.trim() ? "Record payment" : `Record full payment (${formatINR(due - (tds.trim() ? parseRupees(tds) ?? 0 : 0))}${tds.trim() ? " + TDS" : ""})`}</button>
         </div>
       )}
     </section>
