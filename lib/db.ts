@@ -268,6 +268,8 @@ function migrate(d: Database.Database) {
     const have = (d.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((x) => x.name);
     for (const c of BILLING_KEYS) if (!have.includes(c)) d.exec(`ALTER TABLE ${t} ADD COLUMN ${c} TEXT`);
   }
+  // Labels on companies too (Customer, Vendor, …), same as on people
+  if (!(d.prepare("PRAGMA table_info(Company)").all() as { name: string }[]).some((x) => x.name === "labels")) d.exec("ALTER TABLE Company ADD COLUMN labels TEXT");
   // Columns added after the first release
   const cols = (t: string) =>
     (d.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
@@ -530,7 +532,7 @@ const emailKeyOf = (e: string | null | undefined) => { const t = (e ?? "").trim(
 const labelsOf = (raw: string | null | undefined): string[] => { try { return raw ? cleanTags(JSON.parse(raw)) : []; } catch { return []; } };
 const hasLabel = (ls: string[], l: string) => ls.some((x) => x.toLowerCase() === l.toLowerCase());
 
-export type Company = { id: string; name: string; nameKey: string; website: string | null; phone: string | null; email: string | null; notes: string | null; createdAt: string; updatedAt: string } & Billing;
+export type Company = { id: string; name: string; nameKey: string; website: string | null; phone: string | null; email: string | null; notes: string | null; labels: string | null; createdAt: string; updatedAt: string } & Billing;
 const companyKeyOf = (n: string | null | undefined) => (n ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 
 /** Find a company by name (case-insensitive) or create it. */
@@ -683,21 +685,21 @@ export const company = {
        WHERE (? = 1 OR co.id IN (SELECT c.companyId FROM Contact c WHERE c.companyId IS NOT NULL AND (c.createdBy = ? OR c.id IN (SELECT contactId FROM Lead WHERE assignedTo = ? AND contactId IS NOT NULL))))
        ORDER BY co.name COLLATE NOCASE`).all(admin ? 1 : 0, user.id, user.id) as (Company & { contactCount: number })[];
     const t = q.trim().toLowerCase();
-    return t ? rows.filter((r) => [r.name, r.website, r.email, r.phone].some((v) => (v ?? "").toLowerCase().includes(t))) : rows;
+    return t ? rows.filter((r) => [r.name, r.website, r.email, r.phone, r.billingName, r.gstin, r.labels].some((v) => (v ?? "").toLowerCase().includes(t))) : rows;
   },
   findById(id: string): Company | null { return (getDb().prepare("SELECT * FROM Company WHERE id = ?").get(id) as Company) ?? null; },
   contacts(id: string): Contact[] { return getDb().prepare("SELECT * FROM Contact WHERE companyId = ? ORDER BY name COLLATE NOCASE").all(id) as Contact[]; },
-  create(data: { name: string; website?: string | null; phone?: string | null; email?: string | null; notes?: string | null }): { company: Company; existing: boolean } {
+  create(data: { name: string; website?: string | null; phone?: string | null; email?: string | null; notes?: string | null; labels?: string[] }): { company: Company; existing: boolean } {
     const d = getDb();
     const key = companyKeyOf(data.name);
     const hit = d.prepare("SELECT * FROM Company WHERE nameKey = ?").get(key) as Company | undefined;
     if (hit) return { company: hit, existing: true };
     const id = createId(), now = new Date().toISOString();
-    d.prepare("INSERT INTO Company (id, name, nameKey, website, phone, email, notes, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?,?,?)")
-      .run(id, data.name.trim().replace(/\s+/g, " "), key, data.website || null, data.phone || null, data.email || null, data.notes || null, now, now);
+    d.prepare("INSERT INTO Company (id, name, nameKey, website, phone, email, notes, labels, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?)")
+      .run(id, data.name.trim().replace(/\s+/g, " "), key, data.website || null, data.phone || null, data.email || null, data.notes || null, JSON.stringify(cleanTags(data.labels ?? [])), now, now);
     return { company: d.prepare("SELECT * FROM Company WHERE id = ?").get(id) as Company, existing: false };
   },
-  update(id: string, data: { name?: string; website?: string | null; phone?: string | null; email?: string | null; notes?: string | null }): Company | null {
+  update(id: string, data: { name?: string; website?: string | null; phone?: string | null; email?: string | null; notes?: string | null; labels?: string[] }): Company | null {
     const d = getDb();
     const cur = d.prepare("SELECT * FROM Company WHERE id = ?").get(id) as Company | undefined;
     if (!cur) return null;
@@ -708,6 +710,7 @@ export const company = {
       d.prepare("UPDATE Company SET name=?, nameKey=?, website=?, phone=?, email=?, notes=?, updatedAt=? WHERE id=?")
         .run(name, companyKeyOf(name), data.website !== undefined ? data.website || null : cur.website, data.phone !== undefined ? data.phone || null : cur.phone,
           data.email !== undefined ? data.email || null : cur.email, data.notes !== undefined ? data.notes || null : cur.notes, new Date().toISOString(), id);
+      if (data.labels) d.prepare("UPDATE Company SET labels = ? WHERE id = ?").run(JSON.stringify(cleanTags(data.labels)), id);
       d.prepare("UPDATE Contact SET company = ? WHERE companyId = ?").run(name, id);
     })();
     return d.prepare("SELECT * FROM Company WHERE id = ?").get(id) as Company;

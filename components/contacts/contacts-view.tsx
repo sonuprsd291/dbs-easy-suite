@@ -24,9 +24,38 @@ const LABEL_STYLE: Record<string, string> = {
   customer: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
   prospect: "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300",
   lead: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
+  vendor: "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300",
+  supplier: "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300",
+  partner: "bg-cyan-100 text-cyan-800 dark:bg-cyan-950 dark:text-cyan-300",
 };
 const chip = (l: string) => LABEL_STYLE[l.toLowerCase()] ?? "bg-muted text-foreground";
 const json = { "Content-Type": "application/json" };
+
+/** Add / remove labels: current chips, quick suggestions, and a box for a new one. */
+function LabelEditor({ labels, setLabels, suggestions }: { labels: string[]; setLabels: (l: string[]) => void; suggestions: string[] }) {
+  const [newLabel, setNewLabel] = useState("");
+  const addLabel = (l: string) => {
+    const v = l.trim().slice(0, 30);
+    if (v && !labels.some((x) => x.toLowerCase() === v.toLowerCase())) setLabels([...labels, v]);
+    setNewLabel("");
+  };
+  return (
+    <div>
+      <span className="text-xs text-muted-foreground block mb-1">Labels</span>
+      <div className="flex flex-wrap gap-1.5 mb-2">
+        {labels.length === 0 && <span className="text-xs text-muted-foreground">None yet</span>}
+        {labels.map((l) => <LabelChip key={l} l={l} onRemove={() => setLabels(labels.filter((x) => x !== l))} />)}
+      </div>
+      <div className="flex flex-wrap gap-1.5 mb-2">
+        {suggestions.filter((s) => !labels.some((x) => x.toLowerCase() === s.toLowerCase())).slice(0, 8).map((s) => (
+          <button key={s} type="button" onClick={() => addLabel(s)} className="rounded-full border border-dashed px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground">+ {s}</button>
+        ))}
+      </div>
+      <input value={newLabel} onChange={(e) => setNewLabel(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addLabel(newLabel); } }}
+        placeholder="New label, press Enter" className="w-full rounded-lg border bg-background px-3 py-2 text-sm" />
+    </div>
+  );
+}
 
 function LabelChip({ l, onRemove }: { l: string; onRemove?: () => void }) {
   return (
@@ -152,71 +181,92 @@ function Header({ tab, setTab, onAdd }: { tab: "people" | "companies"; setTab: (
   );
 }
 
-interface CompanyRow { id: string; name: string; website: string | null; phone: string | null; email: string | null; notes: string | null; contactCount: number }
+interface CompanyRow { id: string; name: string; website: string | null; phone: string | null; email: string | null; notes: string | null; labels: string | null; gstin?: string | null; billingName?: string | null; contactCount: number }
+const COMPANY_LABELS = ["Customer", "Prospect", "Vendor", "Partner"];
 
 function CompaniesPane({ isAdmin }: { isAdmin: boolean }) {
   const [rows, setRows] = useState<CompanyRow[]>([]);
   const [q, setQ] = useState("");
+  const [label, setLabel] = useState("");
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState<string | "new" | null>(null);
   const load = useCallback(async () => {
     try {
-      const r = await fetch(`/api/companies${q ? `?q=${encodeURIComponent(q)}` : ""}`, { cache: "no-store" });
+      const r = await fetch("/api/companies", { cache: "no-store" });
       if (r.ok) setRows(await r.json());
     } finally { setLoading(false); }
-  }, [q]);
-  useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [load, q]);
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  // Label counts and filtering happen here: the list is all companies you can see
+  const counts: Record<string, number> = {};
+  for (const r of rows) for (const l of parse(r.labels)) counts[l] = (counts[l] ?? 0) + 1;
+  const chips = [...new Set([...COMPANY_LABELS, ...Object.keys(counts)])];
+  const t = q.trim().toLowerCase();
+  const shown = rows.filter((r) => (!label || parse(r.labels).some((l) => l.toLowerCase() === label.toLowerCase()))
+    && (!t || [r.name, r.website, r.email, r.phone, r.billingName, r.gstin, ...parse(r.labels)].some((v) => (v ?? "").toLowerCase().includes(t))));
   return (
     <>
-      <div className="flex gap-2 mb-3">
+      <div className="flex gap-2 overflow-x-auto pb-2 -mx-1 px-1">
+        {[{ key: "", name: "All companies", n: rows.length }, ...chips.map((c) => ({ key: c, name: c, n: counts[c] ?? 0 }))].map((c) => (
+          <button key={c.key} onClick={() => setLabel(c.key)}
+            className={`shrink-0 rounded-full border px-3 py-1 text-sm ${label === c.key ? "bg-foreground text-background border-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+            {c.name} <span className="opacity-60 tabular-nums">{c.n}</span>
+          </button>
+        ))}
+      </div>
+      <div className="flex gap-2 my-3">
         <div className="relative flex-1">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search companies" className="w-full rounded-lg border bg-card pl-9 pr-3 py-2 text-sm" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, GSTIN, phone, email or label" className="w-full rounded-lg border bg-card pl-9 pr-3 py-2 text-sm" />
         </div>
         <button onClick={() => setOpen("new")} className="inline-flex items-center gap-1.5 rounded-lg bg-foreground text-background px-3 py-2 text-sm font-medium shrink-0"><Plus className="w-4 h-4" /> Add company</button>
       </div>
-      {loading ? <RowsSkeleton rows={4} /> : rows.length === 0 ? (
-        <p className="text-center text-muted-foreground py-16">{q ? "No companies match." : "No companies yet. They appear when a lead or contact has a company name."}</p>
+      {loading ? <RowsSkeleton rows={4} /> : shown.length === 0 ? (
+        <p className="text-center text-muted-foreground py-16">{q || label ? "No companies match." : "No companies yet. They appear when a lead or contact has a company name."}</p>
       ) : (
         <ul className="divide-y rounded-xl border bg-card">
-          {rows.map((c) => (
+          {shown.map((c) => (
             <li key={c.id}>
               <button onClick={() => setOpen(c.id)} className="w-full text-left px-4 py-3 flex items-center gap-3 hover:bg-muted/50">
                 <Building2 className="w-4 h-4 text-muted-foreground shrink-0" />
                 <div className="min-w-0 flex-1">
                   <div className="font-medium truncate">{c.name}</div>
-                  <div className="text-xs text-muted-foreground truncate">{[c.website, c.phone, c.email].filter(Boolean).join(" · ") || "No details"}</div>
+                  <div className="text-xs text-muted-foreground truncate">{[c.gstin, c.website, c.phone, c.email].filter(Boolean).join(" · ") || "No details"}</div>
+                  {parse(c.labels).length > 0 && <div className="flex sm:hidden flex-wrap gap-1 mt-1">{parse(c.labels).map((l) => <LabelChip key={l} l={l} />)}</div>}
                 </div>
+                <div className="hidden sm:flex flex-wrap gap-1 justify-end max-w-[40%]">{parse(c.labels).map((l) => <LabelChip key={l} l={l} />)}</div>
                 <span className="text-xs text-muted-foreground tabular-nums shrink-0">{c.contactCount} {c.contactCount === 1 ? "contact" : "contacts"}</span>
               </button>
             </li>
           ))}
         </ul>
       )}
-      {open && <CompanyPanel id={open === "new" ? null : open} isAdmin={isAdmin} onClose={() => setOpen(null)} onChanged={load} onCreated={(id) => { setOpen(id); load(); }} />}
+      {open && <CompanyPanel id={open === "new" ? null : open} isAdmin={isAdmin} suggestions={chips} onClose={() => setOpen(null)} onChanged={load} onCreated={(id) => { setOpen(id); load(); }} />}
     </>
   );
 }
 
-function CompanyPanel({ id, isAdmin, onClose, onChanged, onCreated }: { id: string | null; isAdmin: boolean; onClose: () => void; onChanged: () => void; onCreated: (id: string) => void }) {
+function CompanyPanel({ id, isAdmin, suggestions, onClose, onChanged, onCreated }: { id: string | null; isAdmin: boolean; suggestions: string[]; onClose: () => void; onChanged: () => void; onCreated: (id: string) => void }) {
   const [f, setF] = useState({ name: "", website: "", phone: "", email: "", notes: "" });
   const [bill, setBill] = useState<BillingForm>(emptyBilling());
+  const [labels, setLabels] = useState<string[]>([]);
   const [people, setPeople] = useState<{ id: string; name: string; phone: string | null; email: string | null; labels: string | null }[]>([]);
   const [msg, setMsg] = useState("");
   useEffect(() => {
     setMsg("");
-    if (!id) { setF({ name: "", website: "", phone: "", email: "", notes: "" }); setBill(emptyBilling()); return; }
+    if (!id) { setF({ name: "", website: "", phone: "", email: "", notes: "" }); setBill(emptyBilling()); setLabels([]); return; }
     fetch(`/api/companies/${id}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((x) => {
       if (!x) return;
       const c = x.company;
       setF({ name: c.name, website: c.website ?? "", phone: c.phone ?? "", email: c.email ?? "", notes: c.notes ?? "" });
       setBill(billingForm(c));
+      setLabels(parse(c.labels));
       setPeople(x.contacts);
     });
   }, [id]);
   async function save() {
     if (!f.name.trim()) { setMsg("Name is required"); return; }
-    const r = await fetch(id ? `/api/companies/${id}` : "/api/companies", { method: id ? "PATCH" : "POST", headers: json, body: JSON.stringify({ ...f, ...bill }) });
+    const r = await fetch(id ? `/api/companies/${id}` : "/api/companies", { method: id ? "PATCH" : "POST", headers: json, body: JSON.stringify({ ...f, ...bill, labels }) });
     const x = await r.json().catch(() => ({}));
     if (!r.ok) { setMsg(x.error ?? "Couldn't save"); return; }
     if (!id) onCreated(x.company.id); else { setMsg("Saved"); onChanged(); }
@@ -244,6 +294,7 @@ function CompanyPanel({ id, isAdmin, onClose, onChanged, onCreated }: { id: stri
         {inp("phone", "Phone", Phone)}
         {inp("email", "Email", Mail)}
         <BillingFields kind="business" value={bill} onChange={setBill} />
+        <LabelEditor labels={labels} setLabels={setLabels} suggestions={suggestions} />
         <label className="block">
           <span className="text-xs text-muted-foreground mb-1 block">Notes</span>
           <textarea value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} rows={3} className="w-full rounded-lg border bg-background px-3 py-2 text-sm" />
@@ -281,7 +332,6 @@ function ContactPanel({ id, isAdmin, suggestions, onClose, onChanged, onCreated 
   const [f, setF] = useState({ name: "", phone: "", email: "", company: "", notes: "" });
   const [bill, setBill] = useState<BillingForm>(emptyBilling());
   const [labels, setLabels] = useState<string[]>([]);
-  const [newLabel, setNewLabel] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
 
@@ -297,12 +347,6 @@ function ContactPanel({ id, isAdmin, suggestions, onClose, onChanged, onCreated 
       setLabels(parse(c.labels));
     });
   }, [id]);
-
-  const addLabel = (l: string) => {
-    const v = l.trim().slice(0, 30);
-    if (v && !labels.some((x) => x.toLowerCase() === v.toLowerCase())) setLabels([...labels, v]);
-    setNewLabel("");
-  };
 
   async function save() {
     if (!f.name.trim()) { setMsg("Name is required"); return; }
@@ -348,20 +392,7 @@ function ContactPanel({ id, isAdmin, suggestions, onClose, onChanged, onCreated 
         {field("company", "Company", Building2)}
         <BillingFields kind="person" value={bill} onChange={setBill} />
 
-        <div>
-          <span className="text-xs text-muted-foreground block mb-1">Labels</span>
-          <div className="flex flex-wrap gap-1.5 mb-2">
-            {labels.length === 0 && <span className="text-xs text-muted-foreground">None yet</span>}
-            {labels.map((l) => <LabelChip key={l} l={l} onRemove={() => setLabels(labels.filter((x) => x !== l))} />)}
-          </div>
-          <div className="flex flex-wrap gap-1.5 mb-2">
-            {suggestions.filter((s) => !labels.some((x) => x.toLowerCase() === s.toLowerCase())).slice(0, 8).map((s) => (
-              <button key={s} onClick={() => addLabel(s)} className="rounded-full border border-dashed px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground">+ {s}</button>
-            ))}
-          </div>
-          <input value={newLabel} onChange={(e) => setNewLabel(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addLabel(newLabel); } }}
-            placeholder="New label, press Enter" className="w-full rounded-lg border bg-background px-3 py-2 text-sm" />
-        </div>
+        <LabelEditor labels={labels} setLabels={setLabels} suggestions={suggestions} />
 
         <label className="block">
           <span className="text-xs text-muted-foreground mb-1 block">Notes</span>

@@ -1,4 +1,5 @@
 import { seesAllLeads } from "@/lib/access";
+import { cleanTags } from "@/lib/tags";
 import { cleanBilling } from "@/lib/billing";
 import { NextRequest, NextResponse } from "next/server";
 import { connection } from "next/server";
@@ -36,7 +37,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const bill = cleanBilling(b);
   if ("error" in bill) return NextResponse.json({ error: bill.error }, { status: 400 });
   try {
-    db.company.update(id, { name: name ?? undefined, website: str(b.website, 200), phone: str(b.phone, 40), email: str(b.email, 200), notes: str(b.notes, 5000) });
+    db.company.update(id, { name: name ?? undefined, website: str(b.website, 200), phone: str(b.phone, 40), email: str(b.email, 200), notes: str(b.notes, 5000), labels: Array.isArray(b.labels) ? cleanTags(b.labels) : undefined });
     db.company.setBilling(id, bill.value);
     return NextResponse.json(db.company.findById(id));
   } catch (e) {

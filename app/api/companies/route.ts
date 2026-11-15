@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { cleanTags } from "@/lib/tags";
 import { cleanBilling } from "@/lib/billing";
 import { connection } from "next/server";
 import db from "@/lib/db";
@@ -8,7 +9,9 @@ export async function GET(req: NextRequest) {
   await connection();
   const auth = requireUser(req);
   if ("error" in auth) return auth.error;
-  return NextResponse.json(db.company.list(auth.user, req.nextUrl.searchParams.get("q") ?? ""));
+  const label = (req.nextUrl.searchParams.get("label") ?? "").toLowerCase();
+  const rows = db.company.list(auth.user, req.nextUrl.searchParams.get("q") ?? "");
+  return NextResponse.json(label ? rows.filter((r) => { try { return (JSON.parse(r.labels ?? "[]") as string[]).some((l) => l.toLowerCase() === label); } catch { return false; } }) : rows);
 }
 
 export async function POST(req: NextRequest) {
@@ -20,7 +23,7 @@ export async function POST(req: NextRequest) {
   if (!name) return NextResponse.json({ error: "Company name is required" }, { status: 400 });
   const bill = cleanBilling(b);
   if ("error" in bill) return NextResponse.json({ error: bill.error }, { status: 400 });
-  const r = db.company.create({ name, website: str(b.website, 200), phone: str(b.phone, 40), email: str(b.email, 200), notes: str(b.notes, 5000) });
+  const r = db.company.create({ name, website: str(b.website, 200), phone: str(b.phone, 40), email: str(b.email, 200), notes: str(b.notes, 5000), labels: cleanTags(b.labels) });
   if (!r.existing) db.company.setBilling(r.company.id, bill.value);
   return NextResponse.json({ ...r, company: db.company.findById(r.company.id) }, { status: r.existing ? 200 : 201 });
 }
