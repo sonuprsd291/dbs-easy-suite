@@ -1,7 +1,7 @@
 /** Public (no sign-in) view of one invoice/quote by its secret link. The link is the credential. */
 import { NextRequest, NextResponse } from "next/server";
 import { notify } from "@/lib/notifications";
-import { getByToken, respondToQuote } from "@/lib/invoice-db";
+import { getByToken, getInvoiceAssets, respondToQuote } from "@/lib/invoice-db";
 import { upiLink } from "@/lib/invoice-pdf";
 import { invoiceModuleOn } from "@/lib/invoice-api";
 
@@ -11,7 +11,7 @@ function shape(inv: NonNullable<ReturnType<typeof getByToken>>) {
   // No internal ids, no creator, no lead link
   const { contactId, companyId, leadId, createdBy, ...rest } = inv;
   void contactId; void companyId; void leadId; void createdBy;
-  return { ...rest, upi: upiLink(inv) };
+  return { ...rest, upi: upiLink(inv), assets: getInvoiceAssets() };
 }
 
 export async function GET(_req: NextRequest, { params }: Ctx) {

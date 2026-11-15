@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireInvoiceUser, canSeeInvoice, publicBase } from "@/lib/invoice-api";
 import { audit } from "@/lib/audit";
-import { getInvoice, setStatus } from "@/lib/invoice-db";
+import { getInvoice, issueBlock, setStatus } from "@/lib/invoice-db";
 import { emailDocument, whatsappDocument } from "@/lib/invoice-send";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -14,6 +14,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const inv = getInvoice(id);
   if (!inv || !canSeeInvoice(auth.user, inv)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (inv.status === "cancelled") return NextResponse.json({ error: "This document is cancelled" }, { status: 400 });
+  if (inv.status === "draft") { const b = issueBlock(inv); if (b) return NextResponse.json({ error: b }, { status: 400 }); }
   const body = await req.json().catch(() => ({}));
   const channel = body.channel;
   const link = `${publicBase(req)}/i/${inv.publicToken}`;

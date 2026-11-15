@@ -46,6 +46,8 @@ export function publicBase(req: NextRequest) {
 
 const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v));
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+/** Optional text: undefined when not sent (leave as is), null when cleared. */
+const opt = (v: unknown, max: number) => (v === undefined ? undefined : str(v, max) || null);
 
 /** Validate a request body into an InvoiceInput. Money is whole paise. */
 export function parseInvoiceBody(body: Record<string, unknown>, fallbackType?: "invoice" | "quote"): { error: string } | { input: InvoiceInput } {
@@ -61,6 +63,7 @@ export function parseInvoiceBody(body: Record<string, unknown>, fallbackType?: "
   const gstin = str(body.customerGstin, 20).toUpperCase();
   if (gstin && !/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) return { error: "Customer GSTIN doesn't look right (15 characters)" };
 
+  if (typeof body.irn === "string" && body.irn.trim() && !/^[0-9a-f]{64}$/i.test(body.irn.trim())) return { error: "IRN is the 64-character code from the e-invoice portal" };
   const raw = Array.isArray(body.items) ? body.items : [];
   if (raw.length === 0) return { error: "Add at least one item" };
   if (raw.length > 100) return { error: "Too many items (100 max)" };
@@ -86,6 +89,9 @@ export function parseInvoiceBody(body: Record<string, unknown>, fallbackType?: "
       notes: body.notes === undefined ? undefined : str(body.notes, 2000) || null,
       terms: body.terms === undefined ? undefined : str(body.terms, 2000) || null,
       items,
+      shipTo: opt(body.shipTo, 500), poNumber: opt(body.poNumber, 60),
+      reverseCharge: body.reverseCharge === undefined ? undefined : body.reverseCharge === true,
+      irn: opt(body.irn, 64), ackNo: opt(body.ackNo, 30), ackDate: opt(body.ackDate, 30), einvoiceQr: opt(body.einvoiceQr, 4000),
     },
   };
 }

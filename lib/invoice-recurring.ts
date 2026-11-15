@@ -11,7 +11,7 @@
 import { createId } from "@paralleldrive/cuid2";
 import { getDb } from "@/lib/db";
 import db from "@/lib/db";
-import { createInvoice, getInvoice, getInvoiceDefaults, setStatus, type InvoiceInput } from "@/lib/invoice-db";
+import { createInvoice, getInvoice, getInvoiceDefaults, issueBlock, setStatus, type InvoiceInput } from "@/lib/invoice-db";
 import { emailDocument, whatsappDocument } from "@/lib/invoice-send";
 import { notify } from "@/lib/notifications";
 import { dayKey, teamTz } from "@/lib/projects-db";
@@ -116,7 +116,9 @@ export async function makeInvoice(r: Recurring, forDate: string, opts: { advance
 
   const results: string[] = [];
   let failed = false;
-  if (r.issueAs === "send") {
+  const blocked = r.issueAs === "send" ? issueBlock(inv) : null;
+  if (blocked) { results.push(`Kept as a draft: ${blocked}`); failed = true; }
+  else if (r.issueAs === "send") {
     setStatus(inv.id, "sent");
     const fresh = getInvoice(inv.id)!;
     if (r.sendEmail) {

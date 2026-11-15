@@ -1,15 +1,18 @@
 "use client";
 
 import { GstinField, gstAddressText } from "@/components/ui/gst-fetch";
+import { checkInvoice } from "@/lib/invoice-compliance";
+import { upiLink } from "@/lib/upi";
+import { InvoiceDocument, type InvoiceAssets } from "./invoice-document";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { billingAddressText, type Billing } from "@/lib/billing";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft, ArrowRightCircle, Ban, Bookmark, CheckCircle2, Copy, Download, Link2, Loader2, Mail, MessageCircle, MoreHorizontal, Plus, Receipt, Send, Trash2, Undo2, X, User, Building2, Archive, ArchiveRestore, Repeat,
+  ArrowLeft, ArrowRightCircle, Ban, Bookmark, CheckCircle2, Copy, Download, Link2, Loader2, Mail, MessageCircle, MoreHorizontal, Plus, Receipt, Send, Trash2, Undo2, X, User, Building2, Archive, ArchiveRestore, Repeat, ShieldAlert, ShieldCheck,
 } from "lucide-react";
-import { GST_RATES, GST_STATES, amountInWords, calcDoc, formatINR, parseRupees, stateFromGstin, stateName, taxMode, type TaxMode } from "@/lib/gst";
+import { GST_STATES, OLD_GST_RATES, rateChoices, amountInWords, calcDoc, formatINR, parseRupees, stateFromGstin, stateName, taxMode, type TaxMode } from "@/lib/gst";
 import type { Seller } from "@/lib/invoice-db";
 import { StatusBadge, fmtDate, api, btnGhost, btnPrimary, field, useInvoiceRole, useConfirm, Toast, Portal, type Doc } from "./shared";
 
@@ -18,6 +21,18 @@ const blankItem = (gst = "18"): Item => ({ description: "", hsn: "", qty: "1", u
 const today = () => new Date().toISOString().slice(0, 10);
 const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 const METHODS = ["UPI", "Bank transfer", "Cash", "Cheque", "Card", "Other"];
+/** Payment terms as in Zoho, so moved-over customers keep the same choices. */
+const PAY_TERMS: [string, string][] = [["0", "Due on receipt"], ["15", "Net 15"], ["30", "Net 30"], ["45", "Net 45"], ["60", "Net 60"], ["eom", "Due end of the month"], ["eonm", "Due end of next month"]];
+const endOfMonth = (d: string, add: number) => { const t = new Date(d + "T00:00:00Z"); return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1 + add, 0)).toISOString().slice(0, 10); };
+function dueFor(issue: string, term: string): string | null {
+  if (term === "eom") return endOfMonth(issue, 0);
+  if (term === "eonm") return endOfMonth(issue, 1);
+  return /^\d+$/.test(term) ? addDays(issue, Number(term)) : null;
+}
+function termsFor(issue: string, due: string): string {
+  if (!due) return "custom";
+  return PAY_TERMS.find(([v]) => dueFor(issue, v) === due)?.[0] ?? "custom";
+}
 const toItems = (d: Doc): Item[] => d.items.map((i) => ({ description: i.description, hsn: i.hsn ?? "", qty: String(i.qty), unit: i.unit ?? "", rate: String(i.rate / 100), discountPct: i.discountPct ? String(i.discountPct) : "", gstRate: String(i.gstRate) }));
 
 /** A person (Contact) or a business (Company): same billing details either way. */
@@ -55,6 +70,13 @@ export function InvoiceEditor({ id }: { id?: string }) {
   const [items, setItems] = useState<Item[]>([blankItem()]);
   const [notes, setNotes] = useState("");
   const [terms, setTerms] = useState("");
+  const [shipTo, setShipTo] = useState("");
+  const [otherShip, setOtherShip] = useState(false);
+  const [poNumber, setPoNumber] = useState("");
+  const [reverseCharge, setReverseCharge] = useState(false);
+  const [einv, setEinv] = useState({ irn: "", ackNo: "", ackDate: "", einvoiceQr: "" });
+  const [assets, setAssets] = useState<InvoiceAssets>({ logo: "", signature: "" });
+  const [view, setView] = useState<"edit" | "preview">("edit");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
   const [sendOpen, setSendOpen] = useState(false);
@@ -70,14 +92,16 @@ export function InvoiceEditor({ id }: { id?: string }) {
     setCustomerPhone(d.customerPhone ?? ""); setCustomerEmail(d.customerEmail ?? ""); setContactId(d.contactId); setCompanyId(d.companyId); setKind(d.companyId ? "business" : "person"); setLeadId(d.leadId);
     setPlace(d.placeOfSupply ?? ""); setIssueDate(d.issueDate); setDueDate(d.dueDate ?? ""); setNotes(d.notes ?? ""); setTerms(d.terms ?? "");
     setItems(toItems(d));
+    setShipTo(d.shipTo ?? ""); setOtherShip(!!d.shipTo); setPoNumber(d.poNumber ?? ""); setReverseCharge(!!d.reverseCharge);
+    setEinv({ irn: d.irn ?? "", ackNo: d.ackNo ?? "", ackDate: d.ackDate ?? "", einvoiceQr: d.einvoiceQr ?? "" });
   }, []);
 
   useEffect(() => {
     setReady(false); // don't snapshot "saved" until the form is filled again
     (async () => {
-      const s = await api<{ seller: Seller; defaults: { dueDays: number; quoteDays: number; terms: string; notes: string } }>("/api/invoices/settings");
+      const s = await api<{ seller: Seller; defaults: { dueDays: number; quoteDays: number; terms: string; notes: string }; assets: InvoiceAssets }>("/api/invoices/settings");
       if (!s.ok) { setLoadErr(s.data.error ?? "Could not load"); setReady(true); return; }
-      setSeller(s.data.seller);
+      setSeller(s.data.seller); if (s.data.assets) setAssets(s.data.assets); setView("edit");
       setSaved(""); setMsg(null); setSendOpen(false); setEditNotes(false);
       if (id) {
         const d = await api<Doc>(`/api/invoices/${id}`);
@@ -87,6 +111,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
         const t = sp.get("type") === "quote" ? "quote" : "invoice";
         setDoc(null); setType(t); setCustomerName(""); setCustomerGstin(""); setCustomerAddress(""); setCustomerPhone(""); setCustomerEmail("");
         setContactId(null); setCompanyId(null); setKind("person"); setLeadId(sp.get("leadId")); setIssueDate(today()); setItems([blankItem()]);
+        setShipTo(""); setOtherShip(false); setPoNumber(""); setReverseCharge(false); setEinv({ irn: "", ackNo: "", ackDate: "", einvoiceQr: "" });
         setPlace(s.data.seller.state); setTerms(s.data.defaults.terms); setNotes(s.data.defaults.notes);
         setDueDate(addDays(today(), t === "quote" ? s.data.defaults.quoteDays : s.data.defaults.dueDays));
         const from = sp.get("from");
@@ -135,12 +160,29 @@ export function InvoiceEditor({ id }: { id?: string }) {
   })), mode), [items, mode]);
   const totals = locked && doc ? { ...calc, subtotal: doc.subtotal, discount: doc.discount, taxable: doc.taxable, cgst: doc.cgst, sgst: doc.sgst, igst: doc.igst, roundOff: doc.roundOff, total: doc.total } : calc;
 
+  // The draft as it will print, for the Preview tab
+  const previewDoc = useMemo(() => ({
+    ...(doc ?? {}), id: doc?.id ?? "new", type, number: doc?.number ?? "(number on save)", status: "draft", displayStatus: "draft",
+    customerName: customerName || "Customer name", customerGstin: customerGstin || null, customerAddress: customerAddress || null, customerPhone: customerPhone || null, customerEmail: customerEmail || null,
+    placeOfSupply: placeOfSupply || seller?.state || null, taxMode: mode, issueDate, dueDate: dueDate || null, notes: notes || null, terms: terms || null,
+    seller: seller ?? ({} as Seller), subtotal: calc.subtotal, discount: calc.discount, taxable: calc.taxable, cgst: calc.cgst, sgst: calc.sgst, igst: calc.igst, roundOff: calc.roundOff, total: calc.total, paid: 0,
+    items: items.map((i, n) => ({ id: String(n), invoiceId: "", position: n, description: i.description || "Item", hsn: i.hsn || null, qty: Number(i.qty) || 0, unit: i.unit || null, rate: parseRupees(i.rate) ?? 0, discountPct: Number(i.discountPct) || 0, gstRate: mode === "none" ? 0 : Number(i.gstRate) || 0 })),
+    payments: [], shipTo: otherShip ? shipTo || null : null, poNumber: poNumber || null, reverseCharge, irn: einv.irn || null, ackNo: einv.ackNo || null, ackDate: einv.ackDate || null, einvoiceQr: einv.einvoiceQr || null,
+  }) as unknown as Doc, [doc, type, customerName, customerGstin, customerAddress, customerPhone, customerEmail, placeOfSupply, seller, mode, issueDate, dueDate, notes, terms, calc, items, otherShip, shipTo, poNumber, reverseCharge, einv]);
+  // GST invoice rules, checked as you type (the server checks the same before issuing)
+  const check = useMemo(() => seller ? checkInvoice({
+    type, number: doc?.number, issueDate, customerName, customerGstin, customerAddress, placeOfSupply, irn: einv.irn, total: totals.total, taxable: totals.taxable,
+    items: (locked && doc ? doc.items : previewDoc.items).map((i) => ({ description: i.description, hsn: i.hsn, gstRate: i.gstRate, qty: i.qty, unit: i.unit })),
+  }, { ...seller, ...(locked && doc ? { name: doc.seller.name, gstin: doc.seller.gstin, state: doc.seller.state, address: doc.seller.address, registered: doc.seller.registered } : {}) }) : { errors: [], warnings: [] },
+  [seller, type, doc, issueDate, customerName, customerGstin, customerAddress, placeOfSupply, einv.irn, totals.total, totals.taxable, locked, previewDoc.items]);
+
   const setItem = (i: number, patch: Partial<Item>) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
   const body = useCallback(() => ({
     type, contactId, companyId, customerKind: kind, leadId, customerName, customerGstin, customerAddress, customerPhone, customerEmail, placeOfSupply, issueDate, dueDate: dueDate || null, notes, terms,
     items: items.map((i) => ({ description: i.description, hsn: i.hsn, qty: Number(i.qty), unit: i.unit, rate: parseRupees(i.rate) ?? 0, discountPct: Number(i.discountPct) || 0, gstRate: Number(i.gstRate) || 0 })),
-  }), [type, contactId, companyId, kind, leadId, customerName, customerGstin, customerAddress, customerPhone, customerEmail, placeOfSupply, issueDate, dueDate, notes, terms, items]);
+    shipTo: otherShip ? shipTo : "", poNumber, reverseCharge, ...einv,
+  }), [type, contactId, companyId, kind, leadId, customerName, customerGstin, customerAddress, customerPhone, customerEmail, placeOfSupply, issueDate, dueDate, notes, terms, items, otherShip, shipTo, poNumber, reverseCharge, einv]);
 
   // Unsaved changes: compare with what was last loaded or saved
   const snapshot = JSON.stringify(body());
@@ -245,8 +287,16 @@ export function InvoiceEditor({ id }: { id?: string }) {
         <div className="grid lg:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">
           {/* ── Left: the document ── */}
           <div className="space-y-5 min-w-0">
-            {locked && doc && <DocPreview doc={doc} />}
-            {!(locked && doc) && <fieldset disabled={!canEdit} className="space-y-5 min-w-0">
+            {locked && doc && <InvoiceDocument doc={doc} assets={assets} upi={upiLink(doc)} />}
+            {!(locked && doc) && (
+              <div role="tablist" aria-label="Edit or preview" className="inline-flex rounded-lg border p-0.5">
+                {([["edit", "Edit"], ["preview", "Preview"]] as const).map(([k, l]) => (
+                  <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)} className={`px-3 py-1 rounded-md text-sm ${view === k ? "bg-foreground text-background font-medium" : "text-muted-foreground"}`}>{l}</button>
+                ))}
+              </div>
+            )}
+            {!(locked && doc) && view === "preview" && <InvoiceDocument doc={previewDoc} assets={assets} />}
+            {!(locked && doc) && view === "edit" && <fieldset disabled={!canEdit} className="space-y-5 min-w-0">
               <Card title="Customer">
                 {canEdit && (
                   <div role="tablist" aria-label="Bill to" className="inline-flex rounded-lg border p-0.5">
@@ -263,6 +313,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
                   setCustomerName(c.billingName || c.name); setCustomerPhone(c.phone ?? ""); setCustomerEmail(c.email ?? "");
                   setCustomerGstin(c.gstin ?? ""); setCustomerAddress(billingAddressText(c));
                   const st = c.billingState || stateFromGstin(c.gstin); if (st) setPlace(st);
+                  setShipTo(c.shippingAddress ?? ""); setOtherShip(!!c.shippingAddress);
                 }} />}
                 {(contactId || companyId) && canEdit && (
                   <p className="text-xs text-muted-foreground">Linked to {kind === "business" ? "the business" : "the person"} in Contacts. Changes here are saved there for next time.</p>
@@ -275,6 +326,8 @@ export function InvoiceEditor({ id }: { id?: string }) {
                   <L label="Phone"><input className={field} type="tel" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} placeholder="Mobile, with country code" /></L>
                   <L label="Email"><input className={field} type="email" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} placeholder="Where to email invoices" /></L>
                   <L label="Billing address" wide><textarea className={field + " resize-y"} rows={3} value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} maxLength={500} /></L>
+                  {!isQuote && <label className="sm:col-span-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={otherShip} onChange={(e) => setOtherShip(e.target.checked)} /> Deliver to a different address (ship to)</label>}
+                  {!isQuote && otherShip && <L label="Ship-to (delivery) address" wide><textarea className={field + " resize-y"} rows={2} value={shipTo} onChange={(e) => setShipTo(e.target.value)} maxLength={500} placeholder="Where the goods or services are delivered" /></L>}
                 </div>
               </Card>
 
@@ -286,6 +339,10 @@ export function InvoiceEditor({ id }: { id?: string }) {
                     }}>{role !== "sales" && <option value="invoice">Tax invoice</option>}<option value="quote">Quote</option></select>
                   </L>
                   <L label={isQuote ? "Quote date" : "Invoice date"}><input type="date" className={field} value={issueDate} onChange={(e) => setIssueDate(e.target.value)} /></L>
+                  {!isQuote && <L label="Terms">
+                    <select className={field} value={termsFor(issueDate, dueDate)} onChange={(e) => { const d = dueFor(issueDate, e.target.value); if (d) setDueDate(d); }}>
+                      {PAY_TERMS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}<option value="custom">Custom</option>
+                    </select></L>}
                   <L label={isQuote ? "Valid until" : "Due date"}><input type="date" className={field} value={dueDate} min={issueDate} onChange={(e) => setDueDate(e.target.value)} /></L>
                   <L label="Place of supply">
                     <select className={field} value={placeOfSupply} onChange={(e) => setPlace(e.target.value)}>
@@ -293,6 +350,9 @@ export function InvoiceEditor({ id }: { id?: string }) {
                       {GST_STATES.map((s) => <option key={s.code} value={s.code}>{s.name} ({s.code})</option>)}
                     </select>
                   </L>
+                  <L label="Order number"><input className={field} value={poNumber} onChange={(e) => setPoNumber(e.target.value)} maxLength={60} placeholder="Optional" /></L>
+                  {!isQuote && seller?.registered !== false && <L label="Reverse charge" hint="Yes only if the buyer pays the GST (e.g. GTA, legal services)">
+                    <select className={field} value={reverseCharge ? "yes" : "no"} onChange={(e) => setReverseCharge(e.target.value === "yes")}><option value="no">No</option><option value="yes">Yes</option></select></L>}
                 </div>
                 {canEdit && seller?.registered !== false && (
                   <p className="text-xs text-muted-foreground">
@@ -335,7 +395,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
                         <div className="col-span-2 sm:col-span-1"><L label="Disc %"><input className={field} inputMode="decimal" value={it.discountPct} onChange={(e) => setItem(i, { discountPct: e.target.value })} placeholder="0" /></L></div>
                         <div className="col-span-2 sm:col-span-1"><L label="GST">
                           <select className={field} value={mode === "none" ? "0" : it.gstRate} onChange={(e) => setItem(i, { gstRate: e.target.value })} disabled={mode === "none"} title={mode === "none" ? "You're not GST registered (Invoicing settings)" : undefined}>
-                            {[...new Set([...GST_RATES, Number(it.gstRate)])].sort((a, b) => a - b).map((r) => <option key={r} value={r}>{r}%</option>)}
+                            {rateChoices(Number(it.gstRate)).map((r) => <option key={r} value={r}>{r}%{OLD_GST_RATES.includes(r) ? " (old)" : ""}</option>)}
                           </select></L></div>
                         <div className="col-span-2 sm:col-span-1 text-right pb-2">
                           <span className="text-xs text-muted-foreground block">Amount</span>
@@ -349,9 +409,9 @@ export function InvoiceEditor({ id }: { id?: string }) {
               </Card>
             </fieldset>}
 
-            {(!locked || (!viewer && editNotes)) && <Card title="Notes and terms">
+            {(!locked || (!viewer && editNotes)) && <Card title="Customer notes and terms">
               <div className="grid md:grid-cols-2 gap-3">
-                <L label="Note to the customer"><textarea className={field + " resize-y"} rows={3} value={notes} disabled={viewer} onChange={(e) => setNotes(e.target.value)} maxLength={2000} placeholder="Thank you for your business!" /></L>
+                <L label="Customer notes"><textarea className={field + " resize-y"} rows={3} value={notes} disabled={viewer} onChange={(e) => setNotes(e.target.value)} maxLength={2000} placeholder="Thank you for your business!" /></L>
                 <L label="Terms & conditions"><textarea className={field + " resize-y"} rows={3} value={terms} disabled={viewer} onChange={(e) => setTerms(e.target.value)} maxLength={2000} placeholder="Payment due within 15 days." /></L>
               </div>
               {locked && !viewer && (
@@ -363,6 +423,19 @@ export function InvoiceEditor({ id }: { id?: string }) {
             </Card>}
             {locked && doc && !viewer && !editNotes && doc.status !== "cancelled" && (
               <button type="button" className="text-sm text-indigo-600 hover:underline" onClick={() => setEditNotes(true)}>Edit the note or terms</button>
+            )}
+
+            {type === "invoice" && seller?.einvoice && customerGstin && seller.registered && (
+              <Card title="E-invoice (IRN)">
+                <p className="text-xs text-muted-foreground">E-invoicing applies to you, so this B2B invoice needs an IRN. Upload it on the e-invoice portal (einvoice1.gst.gov.in) or through your GSP, then paste what it returns. The signed QR code prints on the invoice.</p>
+                <div className="grid sm:grid-cols-3 gap-3">
+                  <L label="IRN (64 characters)" wide><input className={field + " font-mono text-xs"} value={einv.irn} disabled={viewer} maxLength={64} onChange={(e) => setEinv({ ...einv, irn: e.target.value.trim() })} /></L>
+                  <L label="Ack no."><input className={field} value={einv.ackNo} disabled={viewer} maxLength={30} onChange={(e) => setEinv({ ...einv, ackNo: e.target.value })} /></L>
+                  <L label="Ack date"><input className={field} value={einv.ackDate} disabled={viewer} maxLength={30} placeholder="e.g. 15-11-2026 10:42" onChange={(e) => setEinv({ ...einv, ackDate: e.target.value })} /></L>
+                  <L label="Signed QR code (text)" wide><textarea className={field + " resize-y font-mono text-xs"} rows={2} value={einv.einvoiceQr} disabled={viewer} maxLength={4000} onChange={(e) => setEinv({ ...einv, einvoiceQr: e.target.value.trim() })} /></L>
+                </div>
+                {locked && !viewer && dirty && <button className={btnPrimary} disabled={busy} onClick={() => save()}>Save e-invoice details</button>}
+              </Card>
             )}
 
             {doc && doc.type === "invoice" && doc.status !== "draft" && (
@@ -390,6 +463,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
               )}
             </div>
 
+            {type === "invoice" && doc?.status !== "cancelled" && <Compliance check={check} issued={locked && !!doc} />}
             {!viewer && (
               <div className="rounded-xl border bg-card p-3 space-y-2 hidden lg:block">
                 <ActionList
@@ -424,116 +498,21 @@ export function InvoiceEditor({ id }: { id?: string }) {
   );
 }
 
-// ── The document as the customer sees it (issued invoices and quotes) ───────
+// ── GST rules check ──────────────────────────────────────────────────────────
 
-function DocPreview({ doc }: { doc: Doc }) {
-  const s = doc.seller;
-  const isQuote = doc.type === "quote";
-  const tax = doc.taxMode;
+function Compliance({ check, issued }: { check: { errors: string[]; warnings: string[] }; issued: boolean }) {
+  const ok = !check.errors.length && !check.warnings.length;
   return (
-    <article className="rounded-xl border bg-card text-sm overflow-hidden" aria-label={`${isQuote ? "Quote" : "Invoice"} ${doc.number}`}>
-      <div className="h-1.5 bg-indigo-600" aria-hidden />
-      <div className="p-4 md:p-6 space-y-5">
-        <header className="flex flex-wrap justify-between gap-4">
-          <div className="min-w-0 space-y-0.5">
-            <p className="text-base font-semibold">{s.name || "Your business"}</p>
-            {s.address && <p className="text-muted-foreground whitespace-pre-line">{s.address}</p>}
-            {s.gstin && <p className="text-muted-foreground">GSTIN {s.gstin}</p>}
-            {(s.phone || s.email) && <p className="text-muted-foreground">{[s.phone, s.email].filter(Boolean).join(" · ")}</p>}
-          </div>
-          <div className="text-left sm:text-right space-y-0.5">
-            <p className="text-xs uppercase tracking-wider text-muted-foreground">{isQuote ? "Quotation" : tax === "none" ? "Invoice" : "Tax invoice"}</p>
-            <p className="text-lg font-semibold">{doc.number}</p>
-            <p className="text-muted-foreground">Date {fmtDate(doc.issueDate)}</p>
-            {doc.dueDate && <p className="text-muted-foreground">{isQuote ? "Valid until" : "Due"} {fmtDate(doc.dueDate)}</p>}
-          </div>
-        </header>
-
-        <div className="grid sm:grid-cols-2 gap-4 rounded-lg bg-muted/40 p-3">
-          <div className="min-w-0 space-y-0.5">
-            <p className="text-xs uppercase tracking-wider text-muted-foreground">Bill to</p>
-            <p className="font-medium">{doc.customerName}</p>
-            {doc.customerAddress && <p className="text-muted-foreground whitespace-pre-line">{doc.customerAddress}</p>}
-            {doc.customerGstin && <p className="text-muted-foreground">GSTIN {doc.customerGstin}</p>}
-            {(doc.customerPhone || doc.customerEmail) && <p className="text-muted-foreground break-words">{[doc.customerPhone, doc.customerEmail].filter(Boolean).join(" · ")}</p>}
-          </div>
-          {doc.placeOfSupply && (
-            <div className="space-y-0.5">
-              <p className="text-xs uppercase tracking-wider text-muted-foreground">Place of supply</p>
-              <p>{stateName(doc.placeOfSupply)} ({doc.placeOfSupply})</p>
-              {tax !== "none" && <p className="text-muted-foreground">{tax === "inter" ? "IGST" : "CGST + SGST"}</p>}
-            </div>
-          )}
-        </div>
-
-        {/* Phones: one block per item */}
-        <ul className="sm:hidden divide-y border-y">
-          {doc.items.map((i, n) => {
-            const amt = Math.round(i.qty * i.rate), disc = Math.round((amt * i.discountPct) / 100);
-            return (
-              <li key={i.id} className="py-2.5 space-y-0.5">
-                <div className="flex gap-2"><span className="text-muted-foreground">{n + 1}.</span><span className="font-medium mr-auto">{i.description}</span><span className="font-medium tabular-nums">{formatINR(amt - disc)}</span></div>
-                <p className="pl-5 text-xs text-muted-foreground">{i.qty}{i.unit ? ` ${i.unit}` : ""} × {formatINR(i.rate)}{i.discountPct > 0 ? ` · ${i.discountPct}% off` : ""}{tax !== "none" ? ` · GST ${i.gstRate}%` : ""}{i.hsn ? ` · HSN/SAC ${i.hsn}` : ""}</p>
-              </li>
-            );
-          })}
-        </ul>
-        <div className="hidden sm:block">
-          <table className="w-full">
-            <thead>
-              <tr className="text-left text-xs text-muted-foreground border-b">
-                <th className="py-2 pr-2 font-medium w-8">#</th><th className="py-2 pr-2 font-medium">Item</th><th className="py-2 pr-2 font-medium text-right">Qty</th>
-                <th className="py-2 pr-2 font-medium text-right">Rate</th>{tax !== "none" && <th className="py-2 pr-2 font-medium text-right">GST</th>}<th className="py-2 font-medium text-right">Amount</th>
-              </tr>
-            </thead>
-            <tbody>
-              {doc.items.map((i, n) => {
-                const amt = Math.round(i.qty * i.rate), disc = Math.round((amt * i.discountPct) / 100);
-                return (
-                  <tr key={i.id} className="border-b align-top">
-                    <td className="py-2 pr-2 text-muted-foreground">{n + 1}</td>
-                    <td className="py-2 pr-2">{i.description}
-                      {(i.hsn || i.discountPct > 0) && <span className="block text-xs text-muted-foreground">{[i.hsn && `HSN/SAC ${i.hsn}`, i.discountPct > 0 && `${i.discountPct}% off`].filter(Boolean).join(" · ")}</span>}</td>
-                    <td className="py-2 pr-2 text-right whitespace-nowrap tabular-nums">{i.qty}{i.unit ? ` ${i.unit}` : ""}</td>
-                    <td className="py-2 pr-2 text-right tabular-nums">{formatINR(i.rate)}</td>
-                    {tax !== "none" && <td className="py-2 pr-2 text-right tabular-nums">{i.gstRate}%</td>}
-                    <td className="py-2 text-right tabular-nums">{formatINR(amt - disc)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="ml-auto max-w-xs space-y-1">
-          <Row k="Taxable value" v={formatINR(doc.taxable)} />
-          {doc.cgst > 0 && <Row k="CGST" v={formatINR(doc.cgst)} />}
-          {doc.sgst > 0 && <Row k="SGST" v={formatINR(doc.sgst)} />}
-          {doc.igst > 0 && <Row k="IGST" v={formatINR(doc.igst)} />}
-          {doc.roundOff !== 0 && <Row k="Round off" v={(doc.roundOff < 0 ? "−" : "+") + formatINR(Math.abs(doc.roundOff))} />}
-          <div className="flex justify-between border-t pt-1.5 font-semibold"><span>Total</span><span className="tabular-nums">{formatINR(doc.total)}</span></div>
-          <p className="text-xs text-muted-foreground">{amountInWords(doc.total)}</p>
-        </div>
-
-        {(doc.notes || doc.terms || (!isQuote && (s.upi || s.accountNo))) && (
-          <div className="grid sm:grid-cols-2 gap-4 border-t pt-4">
-            {!isQuote && (s.upi || s.accountNo) && (
-              <div className="space-y-0.5">
-                <p className="text-xs uppercase tracking-wider text-muted-foreground">Pay to</p>
-                {s.upi && <p>UPI {s.upi}</p>}
-                {s.accountNo && <p className="text-muted-foreground">{s.bankName} · A/c {s.accountNo} · IFSC {s.ifsc}</p>}
-              </div>
-            )}
-            {(doc.notes || doc.terms) && (
-              <div className="space-y-2">
-                {doc.notes && <p className="whitespace-pre-line">{doc.notes}</p>}
-                {doc.terms && <div><p className="text-xs uppercase tracking-wider text-muted-foreground">Terms</p><p className="whitespace-pre-line text-muted-foreground">{doc.terms}</p></div>}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-    </article>
+    <div className={`rounded-xl border p-3 space-y-1.5 text-sm ${check.errors.length ? "border-red-500/40 bg-red-500/5" : check.warnings.length ? "border-amber-500/40 bg-amber-500/5" : "border-green-500/40 bg-green-500/5"}`}>
+      <p className="font-medium flex items-center gap-1.5">
+        {ok ? <><ShieldCheck className="w-4 h-4 text-green-600" /> Meets GST invoice rules</> : check.errors.length ? <><ShieldAlert className="w-4 h-4 text-red-600" /> {issued ? "GST check" : "Fix before issuing"}</> : <><ShieldAlert className="w-4 h-4 text-amber-600" /> GST check</>}
+      </p>
+      {ok && <p className="text-xs text-muted-foreground">All Rule 46 details are on it: GSTIN, HSN/SAC, place of supply, tax split, reverse charge and signature.</p>}
+      <ul className="space-y-1 text-xs">
+        {check.errors.map((e) => <li key={e} className="text-red-700 dark:text-red-400">• {e}</li>)}
+        {check.warnings.map((w) => <li key={w} className="text-amber-800 dark:text-amber-300">• {w}</li>)}
+      </ul>
+    </div>
   );
 }
 

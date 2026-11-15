@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireInvoiceUser, canSeeInvoice } from "@/lib/invoice-api";
 import { audit } from "@/lib/audit";
 import { accounts } from "@/lib/accounts-db";
-import { addPayment, getInvoice, removePayment } from "@/lib/invoice-db";
+import { addPayment, getInvoice, issueBlock, removePayment } from "@/lib/invoice-db";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -15,6 +15,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   if (!inv || !canSeeInvoice(auth.user, inv)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (inv.type !== "invoice") return NextResponse.json({ error: "Payments can only be recorded on invoices" }, { status: 400 });
   if (inv.status === "cancelled") return NextResponse.json({ error: "This invoice is cancelled" }, { status: 400 });
+  if (inv.status === "draft") { const b = issueBlock(inv); if (b) return NextResponse.json({ error: `Recording a payment issues the invoice, but: ${b}` }, { status: 400 }); }
   const body = await req.json().catch(() => ({}));
   const amount = Math.round(Number(body.amount));
   if (!Number.isFinite(amount) || amount <= 0) return NextResponse.json({ error: "Enter the amount received" }, { status: 400 });

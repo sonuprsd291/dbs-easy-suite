@@ -22,7 +22,13 @@ export const GST_STATES: { code: string; name: string }[] = [
 export const stateName = (code: string | null | undefined) => GST_STATES.find((s) => s.code === code)?.name ?? "";
 
 /** GST slabs offered in the item dropdown. */
-export const GST_RATES = [0, 0.25, 3, 5, 12, 18, 28];
+/** GST rates in force since 22 Sep 2025 (GST 2.0): nil, 0.25% (rough diamonds), 3% (gold, silver), 5%, 18% and 40% (demerit goods). */
+export const GST_RATES = [0, 0.25, 3, 5, 18, 40];
+/** Rates removed on 22 Sep 2025 for almost everything; kept so older documents still open and print. */
+export const OLD_GST_RATES = [12, 28];
+export const GST_2_DATE = "2025-09-22";
+/** Rate choices for a line: today's rates, plus an old rate if the line already uses one. */
+export const rateChoices = (current?: number) => [...new Set([...GST_RATES, ...(current !== undefined && Number.isFinite(current) ? [current] : [])])].sort((a, b) => a - b);
 
 /** First two characters of a GSTIN are the state code. Returns "" when it doesn't look like one. */
 export function stateFromGstin(gstin: string | null | undefined): string {

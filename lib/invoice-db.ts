@@ -7,6 +7,7 @@
 import crypto from "crypto";
 import { createId } from "@paralleldrive/cuid2";
 import { getDb, settings } from "@/lib/db";
+import { checkInvoice } from "@/lib/invoice-compliance";
 import { calcDoc, financialYear, taxMode, stateFromGstin, type ItemInput, type TaxMode } from "@/lib/gst";
 
 export type DocType = "invoice" | "quote";
@@ -15,6 +16,12 @@ export type InvoiceStatus = "draft" | "sent" | "partial" | "paid" | "cancelled" 
 export interface Seller {
   name: string; address: string; gstin: string; state: string; phone: string; email: string; pan: string;
   bankName: string; accountName: string; accountNo: string; ifsc: string; upi: string; registered: boolean;
+  /** Authorised signatory printed under the signature */
+  signatory?: string; designation?: string;
+  /** Aggregate turnover above ₹5 crore: 6-digit HSN/SAC on every invoice */
+  bigTurnover?: boolean;
+  /** E-invoicing applies: B2B invoices need an IRN from the IRP */
+  einvoice?: boolean;
 }
 
 export interface InvoiceItemRow {
@@ -42,6 +49,13 @@ export interface InvoiceRow {
   /** Hidden from the lists (still counted in reports); null = not archived */
   archivedAt: string | null;
   recurringId?: string | null;
+  /** Delivery address when it isn't the billing address (Rule 46) */
+  shipTo: string | null;
+  poNumber: string | null;
+  /** Tax payable on reverse charge (printed Yes/No on every tax invoice) */
+  reverseCharge: boolean;
+  /** E-invoice details from the IRP */
+  irn: string | null; ackNo: string | null; ackDate: string | null; einvoiceQr: string | null;
 }
 
 export interface InvoiceFull extends InvoiceRow { items: InvoiceItemRow[]; payments: PaymentRow[]; displayStatus: string }
@@ -113,6 +127,9 @@ function d() {
     const payCols = (db.prepare("PRAGMA table_info(InvoicePayment)").all() as { name: string }[]).map((c) => c.name);
     if (!payCols.includes("tds")) db.exec("ALTER TABLE InvoicePayment ADD COLUMN tds INTEGER NOT NULL DEFAULT 0");
     if (!payCols.includes("accountId")) db.exec("ALTER TABLE InvoicePayment ADD COLUMN accountId TEXT");
+    const invCols = (db.prepare("PRAGMA table_info(Invoice)").all() as { name: string }[]).map((c) => c.name);
+    for (const [c, t] of [["shipTo", "TEXT"], ["poNumber", "TEXT"], ["reverseCharge", "INTEGER NOT NULL DEFAULT 0"], ["irn", "TEXT"], ["ackNo", "TEXT"], ["ackDate", "TEXT"], ["einvoiceQr", "TEXT"]])
+      if (!invCols.includes(c)) db.exec(`ALTER TABLE Invoice ADD COLUMN ${c} ${t}`);
     ready = true;
   }
   return db;
@@ -130,11 +147,16 @@ export function emitInvoiceEvent(kind: InvoiceEventKind, invoiceId: string, deta
 
 // ── Business settings (Settings table, keys inv.*) ───────────────────────────
 
-const SELLER_KEYS = ["name", "address", "gstin", "state", "phone", "email", "pan", "bankName", "accountName", "accountNo", "ifsc", "upi", "registered"] as const;
+const SELLER_KEYS = ["name", "address", "gstin", "state", "phone", "email", "pan", "bankName", "accountName", "accountNo", "ifsc", "upi", "registered",
+  "signatory", "designation", "bigTurnover", "einvoice"] as const;
 export const INVOICE_SETTING_KEYS = [
   ...SELLER_KEYS.map((k) => `inv.${k}`),
-  "inv.prefixInvoice", "inv.prefixQuote", "inv.terms", "inv.notes", "inv.dueDays", "inv.quoteDays",
+  "inv.prefixInvoice", "inv.prefixQuote", "inv.terms", "inv.notes", "inv.dueDays", "inv.quoteDays", "inv.logo", "inv.signature", "inv.numberStyle",
 ];
+/** Logo and signature images (data URLs), read when a document is shown, not copied into every document. */
+export function getInvoiceAssets(): { logo: string; signature: string } {
+  return { logo: settings.get("inv.logo") ?? "", signature: settings.get("inv.signature") ?? "" };
+}
 
 export function getSeller(): Seller {
   const g = (k: string) => settings.get(`inv.${k}`) ?? "";
@@ -143,6 +165,7 @@ export function getSeller(): Seller {
     name: g("name"), address: g("address"), gstin, state: g("state") || stateFromGstin(gstin), phone: g("phone"), email: g("email"), pan: g("pan"),
     bankName: g("bankName"), accountName: g("accountName"), accountNo: g("accountNo"), ifsc: g("ifsc"), upi: g("upi"),
     registered: g("registered") !== "0",
+    signatory: g("signatory"), designation: g("designation"), bigTurnover: g("bigTurnover") === "1", einvoice: g("einvoice") === "1",
   };
 }
 
@@ -150,6 +173,8 @@ export function getInvoiceDefaults() {
   const g = (k: string, f = "") => settings.get(`inv.${k}`) ?? f;
   return {
     prefixInvoice: g("prefixInvoice", "INV/"), prefixQuote: g("prefixQuote", "QT/"),
+    /** "fy": INV/2026-27/0001, restarting every April. "continuous": INV-000001 running on (Zoho style, easy to carry on after moving over). */
+    numberStyle: (g("numberStyle", "fy") === "continuous" ? "continuous" : "fy") as "fy" | "continuous",
     terms: g("terms"), notes: g("notes"),
     dueDays: Math.max(0, Number(g("dueDays", "15")) || 0), quoteDays: Math.max(1, Number(g("quoteDays", "15")) || 15),
   };
@@ -157,18 +182,34 @@ export function getInvoiceDefaults() {
 
 // ── Numbering: PREFIX + financial year + running number, restarting every April ──
 
+/** Which counter a document type uses: per financial year, or one running counter. */
+function seqKey(type: DocType, issueDate: string) {
+  return getInvoiceDefaults().numberStyle === "continuous" ? `inv.seq.${type}.all` : `inv.seq.${type}.${financialYear(issueDate)}`;
+}
+export function formatNumber(type: DocType, n: number, issueDate: string): string {
+  const d = getInvoiceDefaults();
+  const prefix = type === "invoice" ? d.prefixInvoice : d.prefixQuote;
+  return d.numberStyle === "continuous" ? `${prefix}${String(n).padStart(6, "0")}` : `${prefix}${financialYear(issueDate)}/${String(n).padStart(4, "0")}`;
+}
+/** The number the next document will get (for settings), and setting it (to carry on from another app). */
+export function peekNextNumber(type: DocType): { n: number; number: string } {
+  const today = new Date().toISOString().slice(0, 10);
+  const n = (Number(settings.get(seqKey(type, today)) ?? "0") || 0) + 1;
+  return { n, number: formatNumber(type, n, today) };
+}
+export function setNextNumber(type: DocType, n: number) {
+  settings.set(seqKey(type, new Date().toISOString().slice(0, 10)), String(Math.max(0, Math.floor(n) - 1)));
+}
+
 export function nextNumber(type: DocType, issueDate: string): string {
   const db = d();
-  const defaults = getInvoiceDefaults();
-  const prefix = type === "invoice" ? defaults.prefixInvoice : defaults.prefixQuote;
-  const fy = financialYear(issueDate);
-  const key = `inv.seq.${type}.${fy}`;
+  const key = seqKey(type, issueDate);
   const run = db.transaction(() => {
     for (;;) {
       const cur = Number(settings.get(key) ?? "0") || 0;
       const n = cur + 1;
       settings.set(key, String(n));
-      const number = `${prefix}${fy}/${String(n).padStart(4, "0")}`;
+      const number = formatNumber(type, n, issueDate);
       if (!db.prepare("SELECT 1 FROM Invoice WHERE type = ? AND number = ?").get(type, number)) return number;
     }
   });
@@ -177,11 +218,11 @@ export function nextNumber(type: DocType, issueDate: string): string {
 
 // ── Reading ──────────────────────────────────────────────────────────────────
 
-type RawRow = Omit<InvoiceRow, "seller"> & { seller: string };
+type RawRow = Omit<InvoiceRow, "seller" | "reverseCharge"> & { seller: string; reverseCharge: number };
 const parseRow = (r: RawRow): InvoiceRow => {
   let seller = {} as Seller;
   try { seller = JSON.parse(r.seller); } catch { /* keep empty */ }
-  return { ...r, seller };
+  return { ...r, seller, reverseCharge: !!r.reverseCharge };
 };
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -253,6 +294,8 @@ export interface InvoiceInput {
   issueDate: string; dueDate?: string | null;
   notes?: string | null; terms?: string | null;
   items: ItemInput[];
+  shipTo?: string | null; poNumber?: string | null; reverseCharge?: boolean;
+  irn?: string | null; ackNo?: string | null; ackDate?: string | null; einvoiceQr?: string | null;
 }
 
 const clean = (v: unknown, max = 500) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
@@ -287,8 +330,23 @@ export function createInvoice(input: InvoiceInput, userId: string | null, extra:
       t.subtotal, t.discount, t.taxable, t.cgst, t.sgst, t.igst, t.roundOff, t.total,
       crypto.randomBytes(18).toString("base64url"), extra.convertedFromId ?? null, userId, now, now);
     writeItems(id, input.items);
+    writeExtras(id, input);
   })();
   return getInvoice(id)!;
+}
+
+/** Ship-to, PO number, reverse charge and e-invoice details. Undefined fields are left as they are. */
+function writeExtras(id: string, input: Pick<InvoiceInput, "shipTo" | "poNumber" | "reverseCharge" | "irn" | "ackNo" | "ackDate" | "einvoiceQr">) {
+  const sets: string[] = [], vals: unknown[] = [];
+  const put = (col: string, v: unknown) => { sets.push(`${col} = ?`); vals.push(v); };
+  if (input.shipTo !== undefined) put("shipTo", clean(input.shipTo, 500));
+  if (input.poNumber !== undefined) put("poNumber", clean(input.poNumber, 60));
+  if (input.reverseCharge !== undefined) put("reverseCharge", input.reverseCharge ? 1 : 0);
+  if (input.irn !== undefined) put("irn", clean(input.irn, 64));
+  if (input.ackNo !== undefined) put("ackNo", clean(input.ackNo, 30));
+  if (input.ackDate !== undefined) put("ackDate", clean(input.ackDate, 30));
+  if (input.einvoiceQr !== undefined) put("einvoiceQr", clean(input.einvoiceQr, 4000));
+  if (sets.length) d().prepare(`UPDATE Invoice SET ${sets.join(", ")} WHERE id = ?`).run(...vals, id);
 }
 
 /** Edit a document. Drafts can change everything; once sent only notes, terms and due date can change. */
@@ -301,6 +359,8 @@ export function updateInvoice(id: string, input: InvoiceInput): InvoiceFull | nu
     const keep = <T,>(v: T | undefined, old: T | null) => (v === undefined ? old : v);
     db.prepare("UPDATE Invoice SET notes = ?, terms = ?, dueDate = ?, updatedAt = ? WHERE id = ?").run(
       clean(keep(input.notes, cur.notes), 2000), clean(keep(input.terms, cur.terms), 2000), clean(keep(input.dueDate, cur.dueDate), 10), now, id);
+    // E-invoice details are often added once the IRP has answered, so they stay editable
+    writeExtras(id, { irn: input.irn, ackNo: input.ackNo, ackDate: input.ackDate, einvoiceQr: input.einvoiceQr });
     return getInvoice(id);
   }
   const seller = getSeller();
@@ -313,6 +373,7 @@ export function updateInvoice(id: string, input: InvoiceInput): InvoiceFull | nu
       clean(input.placeOfSupply, 2), mode, input.issueDate, clean(input.dueDate, 10), clean(input.notes, 2000), clean(input.terms, 2000), JSON.stringify(seller),
       t.subtotal, t.discount, t.taxable, t.cgst, t.sgst, t.igst, t.roundOff, t.total, now, id);
     writeItems(id, input.items);
+    writeExtras(id, input);
   })();
   return getInvoice(id);
 }
@@ -373,7 +434,7 @@ export function addPayment(id: string, p: { amount: number; paidOn: string; meth
   if (!inv || inv.type !== "invoice") return null;
   d().prepare("INSERT INTO InvoicePayment (id, invoiceId, amount, paidOn, method, reference, note, tds, accountId, createdAt) VALUES (?,?,?,?,?,?,?,?,?,?)")
     .run(createId(), id, Math.round(p.amount), p.paidOn, clean(p.method, 40), clean(p.reference, 100), clean(p.note, 300), Math.max(0, Math.round(p.tds ?? 0)), p.accountId ?? null, new Date().toISOString());
-  // Recording a payment on a draft sends it out as issued
+  // Recording a payment on a draft sends it out as issued (the route checks it can be issued first)
   if (inv.status === "draft") setStatus(id, "sent");
   emitInvoiceEvent("payment", id, String(Math.round(p.amount)));
   refreshPaid(id);
@@ -442,4 +503,12 @@ export function dashboard(canSee: (r: InvoiceListItem) => boolean = () => true) 
     needsAttention: invoices.filter((r) => r.displayStatus === "overdue").sort((a, b) => (a.dueDate ?? "").localeCompare(b.dueDate ?? "")).slice(0, 5),
     recent: [...invoices, ...quotes].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 6),
   };
+}
+
+/** Why this invoice can't be issued yet (GST rules), or null. Uses current settings for turnover and e-invoicing. */
+export function issueBlock(inv: InvoiceFull): string | null {
+  if (inv.type !== "invoice") return null;
+  const cur = getSeller();
+  const { errors } = checkInvoice({ ...inv, type: "invoice" }, { ...inv.seller, bigTurnover: cur.bigTurnover, einvoice: cur.einvoice });
+  return errors.length ? errors.join(" ") : null;
 }

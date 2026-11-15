@@ -21,9 +21,9 @@ export function InvoiceSettings() {
 
   useEffect(() => {
     (async () => {
-      const r = await api<{ seller: Form; defaults: Form }>("/api/invoices/settings");
+      const r = await api<{ seller: Form; defaults: Form; assets?: Form }>("/api/invoices/settings");
       if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Could not load" }); return; }
-      setF({ ...r.data.seller, ...r.data.defaults });
+      setF({ ...r.data.seller, ...r.data.defaults, ...(r.data.assets ?? {}) });
     })();
   }, []);
 
@@ -33,10 +33,10 @@ export function InvoiceSettings() {
 
   async function save() {
     setBusy(true); setMsg(null);
-    const r = await api<{ seller: Form; defaults: Form }>("/api/invoices/settings", { method: "PUT", body: JSON.stringify(f) });
+    const r = await api<{ seller: Form; defaults: Form; assets?: Form }>("/api/invoices/settings", { method: "PUT", body: JSON.stringify(f) });
     setBusy(false);
     if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Could not save" }); return; }
-    setF({ ...r.data.seller, ...r.data.defaults }); setMsg({ ok: true, text: "Saved" });
+    setF({ ...r.data.seller, ...r.data.defaults, ...(r.data.assets ?? {}) }); setMsg({ ok: true, text: "Saved" });
   }
 
   return (
@@ -61,6 +61,24 @@ export function InvoiceSettings() {
       </section>
 
       <section className="rounded-xl border bg-card p-6 space-y-4">
+        <div><h2 className="text-base font-semibold">GST compliance</h2><p className="text-sm text-muted-foreground">Sets which rules every invoice is checked against before it&apos;s issued.</p></div>
+        <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={f.bigTurnover === true} onChange={(e) => set("bigTurnover", e.target.checked)} />
+          <span>Turnover was above ₹5 crore in a financial year<span className="block text-xs text-muted-foreground">Then every invoice needs a 6-digit HSN/SAC code. Up to ₹5 crore, B2B invoices need at least 4 digits.</span></span></label>
+        <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={f.einvoice === true} onChange={(e) => set("einvoice", e.target.checked)} />
+          <span>E-invoicing applies to me<span className="block text-xs text-muted-foreground">Required once turnover has crossed ₹5 crore in any year since 2017-18. B2B invoices then need an IRN and signed QR code from the e-invoice portal before they&apos;re issued.</span></span></label>
+      </section>
+
+      <section className="rounded-xl border bg-card p-6 space-y-4">
+        <div><h2 className="text-base font-semibold">Logo and signature</h2><p className="text-sm text-muted-foreground">Printed on every document. A tax invoice must be signed by you or an authorised signatory.</p></div>
+        <div className="grid sm:grid-cols-2 gap-4">
+          <ImagePick label="Logo" value={s("logo")} onChange={(v) => set("logo", v)} />
+          <ImagePick label="Signature (on white or transparent)" value={s("signature")} onChange={(v) => set("signature", v)} />
+          <L label="Authorised signatory"><input className={field} value={s("signatory")} maxLength={80} placeholder="e.g. Rahul Sharma" onChange={(e) => set("signatory", e.target.value)} /></L>
+          <L label="Designation"><input className={field} value={s("designation")} maxLength={80} placeholder="e.g. Proprietor, Director" onChange={(e) => set("designation", e.target.value)} /></L>
+        </div>
+      </section>
+
+      <section className="rounded-xl border bg-card p-6 space-y-4">
         <div><h2 className="text-base font-semibold">Payment details</h2><p className="text-sm text-muted-foreground">Shown on the invoice. A UPI ID adds a scan-to-pay QR code.</p></div>
         <div className="grid sm:grid-cols-2 gap-3">
           <L label="UPI ID"><input className={field} value={s("upi")} placeholder="name@bank" onChange={(e) => set("upi", e.target.value.trim())} /></L>
@@ -72,14 +90,18 @@ export function InvoiceSettings() {
       </section>
 
       <section className="rounded-xl border bg-card p-6 space-y-4">
-        <div><h2 className="text-base font-semibold">Numbering &amp; defaults</h2><p className="text-sm text-muted-foreground">Numbers look like INV/2026-27/0001 and restart every April.</p></div>
+        <div><h2 className="text-base font-semibold">Numbering &amp; defaults</h2><p className="text-sm text-muted-foreground">Next invoice: <b>{s("nextInvoicePreview")}</b>. Moving from Zoho or another app? Pick the same style and set the next number to carry on your series.</p></div>
         <div className="grid sm:grid-cols-4 gap-3">
-          <L label="Invoice prefix"><input className={field} value={s("prefixInvoice")} onChange={(e) => set("prefixInvoice", e.target.value)} maxLength={12} /></L>
-          <L label="Quote prefix"><input className={field} value={s("prefixQuote")} onChange={(e) => set("prefixQuote", e.target.value)} maxLength={12} /></L>
+          <L label="Numbering style" wide><select className={field} value={s("numberStyle") || "fy"} onChange={(e) => set("numberStyle", e.target.value)}>
+            <option value="fy">INV/2026-27/0001, restarts every April</option><option value="continuous">INV-000001, keeps counting (like Zoho)</option></select></L>
+          <L label="Next invoice number"><input className={field} inputMode="numeric" value={s("nextInvoiceNumber")} onChange={(e) => set("nextInvoiceNumber", e.target.value.replace(/\D/g, ""))} /></L>
+          <L label="Next quote number"><input className={field} inputMode="numeric" value={s("nextQuoteNumber")} onChange={(e) => set("nextQuoteNumber", e.target.value.replace(/\D/g, ""))} /></L>
+          <L label="Invoice prefix" hint={s("numberStyle") === "continuous" ? "Up to 10 characters, e.g. INV-" : "Up to 4 characters: GST numbers are at most 16"}><input className={field} value={s("prefixInvoice")} onChange={(e) => set("prefixInvoice", e.target.value)} maxLength={s("numberStyle") === "continuous" ? 10 : 4} /></L>
+          <L label="Quote prefix"><input className={field} value={s("prefixQuote")} onChange={(e) => set("prefixQuote", e.target.value)} maxLength={s("numberStyle") === "continuous" ? 10 : 4} /></L>
           <L label="Due in (days)"><input className={field} inputMode="numeric" value={s("dueDays")} onChange={(e) => set("dueDays", e.target.value)} /></L>
           <L label="Quote valid (days)"><input className={field} inputMode="numeric" value={s("quoteDays")} onChange={(e) => set("quoteDays", e.target.value)} /></L>
-          <L label="Default terms" wide><textarea className={field + " resize-y"} rows={3} value={s("terms")} onChange={(e) => set("terms", e.target.value)} /></L>
-          <L label="Default note" wide><textarea className={field + " resize-y"} rows={2} value={s("notes")} onChange={(e) => set("notes", e.target.value)} /></L>
+          <L label="Default terms & conditions" wide><textarea className={field + " resize-y"} rows={3} value={s("terms")} onChange={(e) => set("terms", e.target.value)} /></L>
+          <L label="Default customer notes" wide><textarea className={field + " resize-y"} rows={2} value={s("notes")} onChange={(e) => set("notes", e.target.value)} /></L>
         </div>
       </section>
 
@@ -87,6 +109,38 @@ export function InvoiceSettings() {
         <button className={btnPrimary} disabled={busy} onClick={save}>{busy && <Loader2 className="w-4 h-4 animate-spin" />} Save</button>
         {msg && <span role={msg.ok ? "status" : "alert"} className={`text-sm ${msg.ok ? "text-green-600" : "text-red-500"}`}>{msg.text}</span>}
       </div>
+    </div>
+  );
+}
+
+/** Pick a PNG/JPG, shrink it to fit 600×240 and keep it as a data URL. */
+function ImagePick({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  const [err, setErr] = useState("");
+  function pick(f: File | undefined) {
+    setErr("");
+    if (!f) return;
+    if (!/^image\/(png|jpeg)$/.test(f.type)) { setErr("PNG or JPG only"); return; }
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 600 / img.width, 240 / img.height);
+      const c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+      const url = c.toDataURL("image/png");
+      if (url.length > 400_000) { setErr("That image is too big. Try a smaller one."); return; }
+      onChange(url); URL.revokeObjectURL(img.src);
+    };
+    img.onerror = () => setErr("Couldn't read that image");
+    img.src = URL.createObjectURL(f);
+  }
+  return (
+    <div className="space-y-1.5">
+      <span className="text-xs font-medium text-muted-foreground block">{label}</span>
+      <div className="flex items-center gap-3">
+        <div className="h-16 w-32 rounded-lg border bg-white grid place-items-center overflow-hidden">{value ? <img src={value} alt="" className="max-h-14 max-w-[120px] object-contain" /> : <span className="text-xs text-slate-400">None</span>}</div>
+        <label className="text-sm text-indigo-600 hover:underline cursor-pointer">{value ? "Change" : "Upload"}<input type="file" accept="image/png,image/jpeg" className="hidden" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} /></label>
+        {value && <button type="button" className="text-sm text-muted-foreground hover:text-red-500" onClick={() => onChange("")}>Remove</button>}
+      </div>
+      {err && <p role="alert" className="text-xs text-red-500">{err}</p>}
     </div>
   );
 }
