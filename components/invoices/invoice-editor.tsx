@@ -1,11 +1,12 @@
 "use client";
 
+import { useCurrentUser } from "@/components/auth/use-current-user";
 import { billingAddressText, type Billing } from "@/lib/billing";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft, ArrowRightCircle, Ban, Bookmark, CheckCircle2, Copy, Download, Link2, Loader2, Mail, MessageCircle, MoreHorizontal, Plus, Receipt, Send, Trash2, Undo2, X, User, Building2,
+  ArrowLeft, ArrowRightCircle, Ban, Bookmark, CheckCircle2, Copy, Download, Link2, Loader2, Mail, MessageCircle, MoreHorizontal, Plus, Receipt, Send, Trash2, Undo2, X, User, Building2, Archive, ArchiveRestore,
 } from "lucide-react";
 import { GST_RATES, GST_STATES, amountInWords, calcDoc, formatINR, parseRupees, stateFromGstin, stateName, taxMode, type TaxMode } from "@/lib/gst";
 import type { Seller } from "@/lib/invoice-db";
@@ -27,6 +28,8 @@ export function InvoiceEditor({ id }: { id?: string }) {
   const router = useRouter();
   const sp = useSearchParams();
   const role = useInvoiceRole();
+  const { user: me } = useCurrentUser();
+  const isAdmin = me?.role === "admin";
   const viewer = role === "viewer";
   const { confirm, dialog } = useConfirm();
   const [seller, setSeller] = useState<Seller | null>(null);
@@ -180,7 +183,11 @@ export function InvoiceEditor({ id }: { id?: string }) {
     if (r.ok && r.data.id) router.push(`/invoicing/invoices/${r.data.id}`);
   }
   async function remove() {
-    if (!(await confirm({ title: `Delete ${doc?.number}?`, body: "This draft will be gone for good.", action: "Delete draft", danger: true }))) return;
+    const draft = doc?.status === "draft";
+    const body = draft ? "This draft will be gone for good."
+      : doc?.type === "invoice" ? "This cancelled invoice will be gone for good, and its number will be missing from your GST records. Archiving keeps it on record instead."
+      : "This quote will be gone for good. Archiving hides it but keeps it on record.";
+    if (!(await confirm({ title: `Delete ${doc?.number}?`, body, action: draft ? "Delete draft" : "Delete for good", danger: true }))) return;
     setBusy(true);
     const r = await api(`/api/invoices/${id}`, { method: "DELETE" });
     setBusy(false);
@@ -226,6 +233,9 @@ export function InvoiceEditor({ id }: { id?: string }) {
           <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
             Your business name and GSTIN aren&apos;t set yet, so documents print without them. <Link href="/invoicing/settings" className="font-medium text-indigo-600 hover:underline">Add them in Invoicing settings</Link>.
           </div>
+        )}
+        {doc?.archivedAt && (
+          <p className="flex items-center gap-2 rounded-lg border bg-muted/60 px-3 py-2 text-sm"><Archive className="w-4 h-4 text-muted-foreground" /> Archived on {fmtDate(doc.archivedAt.slice(0, 10))}. It&apos;s hidden from the lists but still counts in reports.</p>
         )}
         {locked && doc && !viewer && doc.status !== "cancelled" && (
           <p className="text-sm text-muted-foreground">Issued {label.toLowerCase()}: the customer and items can&apos;t be changed.{doc.type === "invoice" && doc.payments.length === 0 && doc.status === "sent" ? " Use “Edit again” to change it, or cancel it and make a new one." : doc.status === "paid" ? " It's fully paid; use Duplicate to bill again." : doc.type === "quote" ? " Use Duplicate to make a revised quote." : " To bill differently, cancel it and duplicate."}</p>
@@ -382,7 +392,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
               <div className="rounded-xl border bg-card p-3 space-y-2 hidden lg:block">
                 <ActionList
                   doc={doc} isNew={!id} label={label} busy={busy} dirty={dirty} due={due} canConvert={canConvert}
-                  onSave={save} onSend={openSend} post={post} onConvert={convert} onDelete={remove} onCancel={cancelDoc}
+                  onSave={save} onSend={openSend} post={post} onConvert={convert} onDelete={remove} onCancel={cancelDoc} isAdmin={isAdmin}
                   onPay={() => payRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })}
                   onDuplicate={() => router.push(`/invoicing/invoices/new?type=${doc?.type}&from=${doc?.id}`)}
                 />
@@ -400,7 +410,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
             <p className={`font-semibold tabular-nums ${doc?.status === "paid" ? "text-green-600" : ""}`}>{formatINR(showBalance && doc?.status !== "paid" ? due : totals.total)}</p>
           </div>
           <MobileActions doc={doc} isNew={!id} label={label} busy={busy} dirty={dirty} due={due} canConvert={canConvert}
-            onSave={save} onSend={openSend} post={post} onConvert={convert} onDelete={remove} onCancel={cancelDoc}
+            onSave={save} onSend={openSend} post={post} onConvert={convert} onDelete={remove} onCancel={cancelDoc} isAdmin={isAdmin}
             onPay={() => payRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })}
             onDuplicate={() => router.push(`/invoicing/invoices/new?type=${doc?.type}&from=${doc?.id}`)} />
         </div></Portal>
@@ -544,6 +554,7 @@ type ActProps = {
   doc: Doc | null; isNew: boolean; label: string; busy: boolean; dirty: boolean; due: number; canConvert: boolean;
   onSave: () => Promise<Doc | null>; onSend: () => void; post: (path: string, payload: unknown, ok?: string) => Promise<unknown>;
   onConvert: () => void; onDelete: () => void; onCancel: () => void; onPay: () => void; onDuplicate: () => void;
+  isAdmin: boolean;
 };
 
 type A = { key: string; label: string; icon: React.ElementType; run: () => void; primary?: boolean; danger?: boolean; href?: string };
@@ -571,7 +582,13 @@ function actionsFor(p: ActProps): A[] {
   out.push({ key: "dup", label: "Duplicate", icon: Copy, run: p.onDuplicate });
   if (!isQuote && doc.status === "sent" && doc.payments.length === 0) out.push({ key: "edit", label: "Edit again", icon: Undo2, run: () => { void post("/status", { status: "draft" }, "Back to draft. You can edit it again."); } });
   if (!isQuote && !["draft", "cancelled", "paid"].includes(doc.status)) out.push({ key: "cancel", label: "Cancel invoice", icon: Ban, run: p.onCancel, danger: true });
-  if (doc.status === "draft") out.push({ key: "del", label: "Delete draft", icon: Trash2, run: p.onDelete, danger: true });
+  // Archive hides a finished document from the lists; anything still owed must be paid or cancelled first
+  const owed = !isQuote && ["sent", "partial", "overdue"].includes(doc.displayStatus);
+  if (doc.archivedAt) out.push({ key: "unarch", label: "Unarchive", icon: ArchiveRestore, run: () => { void post("/archive", { archived: false }, "Back in the list"); } });
+  else if (!owed) out.push({ key: "arch", label: "Archive", icon: Archive, run: () => { void post("/archive", { archived: true }, "Archived. Find it under Status → Archived."); } });
+  // Delete: drafts; for admins also quotes and cancelled invoices without payments
+  const canDelete = doc.status === "draft" || (p.isAdmin && doc.payments.length === 0 && (isQuote || doc.status === "cancelled"));
+  if (canDelete) out.push({ key: "del", label: doc.status === "draft" ? "Delete draft" : `Delete ${isQuote ? "quote" : "invoice"}`, icon: Trash2, run: p.onDelete, danger: true });
   return out;
 }
 

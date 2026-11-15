@@ -33,6 +33,8 @@ export interface InvoiceRow {
   subtotal: number; discount: number; taxable: number; cgst: number; sgst: number; igst: number; roundOff: number; total: number; paid: number;
   publicToken: string; convertedToId: string | null; convertedFromId: string | null;
   sentAt: string | null; createdBy: string | null; createdAt: string; updatedAt: string;
+  /** Hidden from the lists (still counted in reports); null = not archived */
+  archivedAt: string | null;
 }
 
 export interface InvoiceFull extends InvoiceRow { items: InvoiceItemRow[]; payments: PaymentRow[]; displayStatus: string }
@@ -99,6 +101,7 @@ function d() {
       );
       CREATE INDEX IF NOT EXISTS idx_invoiceevent_time ON InvoiceEvent(createdAt);
     `);
+    if (!(db.prepare("PRAGMA table_info(Invoice)").all() as { name: string }[]).some((c) => c.name === "archivedAt")) db.exec("ALTER TABLE Invoice ADD COLUMN archivedAt TEXT");
     ready = true;
   }
   return db;
@@ -198,8 +201,11 @@ export function getByToken(token: string): InvoiceFull | null {
 
 export type InvoiceListItem = InvoiceRow & { displayStatus: string };
 
-export function listInvoices(f: { type?: DocType; status?: string; q?: string; contactId?: string; leadId?: string; limit?: number } = {}): InvoiceListItem[] {
+/** `archived`: "include" (default, for reports and totals), "exclude" (the lists) or "only" (the Archived filter). */
+export function listInvoices(f: { type?: DocType; status?: string; q?: string; contactId?: string; leadId?: string; limit?: number; archived?: "include" | "exclude" | "only" } = {}): InvoiceListItem[] {
   const where: string[] = [], args: unknown[] = [];
+  if (f.archived === "exclude") where.push("archivedAt IS NULL");
+  if (f.archived === "only") where.push("archivedAt IS NOT NULL");
   if (f.type) { where.push("type = ?"); args.push(f.type); }
   if (f.contactId) { where.push("contactId = ?"); args.push(f.contactId); }
   if (f.leadId) { where.push("leadId = ?"); args.push(f.leadId); }
@@ -315,6 +321,31 @@ export function setStatus(id: string, status: InvoiceStatus): InvoiceFull | null
 
 export function removeInvoice(id: string) { d().prepare("DELETE FROM Invoice WHERE id = ?").run(id); }
 
+export function setArchived(id: string, on: boolean) {
+  d().prepare("UPDATE Invoice SET archivedAt = ?, updatedAt = ? WHERE id = ?").run(on ? new Date().toISOString() : null, new Date().toISOString(), id);
+}
+
+/**
+ * Archive hides a finished document from the lists. Invoices still owed (sent, part paid, overdue)
+ * can't be archived: they'd vanish while money is due. Record the payment or cancel first.
+ */
+export function archiveBlock(inv: Pick<InvoiceFull, "type" | "displayStatus">): string | null {
+  if (inv.type === "invoice" && ["sent", "partial", "overdue"].includes(inv.displayStatus)) return "Money is still owed on this invoice. Record the payment or cancel it first.";
+  return null;
+}
+
+/**
+ * Delete removes a document for good. Drafts: anyone who can edit them. Quotes and cancelled invoices
+ * without payments: admins only. Issued invoices must be cancelled first, so the GST record stays complete.
+ */
+export function deleteBlock(inv: Pick<InvoiceFull, "type" | "status" | "payments">, isAdmin: boolean): string | null {
+  if (inv.status === "draft") return null;
+  if (!isAdmin) return "Only an admin can delete a document that was already issued.";
+  if (inv.payments.length) return "This invoice has payments recorded. Remove them first.";
+  if (inv.type === "invoice" && inv.status !== "cancelled") return "Issued invoices can't be deleted. Cancel it first (it stays on record), then delete if you really need to.";
+  return null;
+}
+
 function refreshPaid(id: string) {
   const db = d();
   const inv = getInvoice(id);
@@ -381,7 +412,7 @@ export function dashboard(canSee: (r: InvoiceListItem) => boolean = () => true) 
   const aging = { current: 0, d1_30: 0, d31_60: 0, d60: 0 };
   const today = Date.now();
   for (const r of invoices) {
-    if (r.status === "draft") { drafts++; continue; }
+    if (r.status === "draft") { if (!r.archivedAt) drafts++; continue; }
     if (r.status === "cancelled") continue;
     const due = r.total - r.paid;
     if (r.issueDate.startsWith(month)) { billedMonth += r.total; taxMonth += r.cgst + r.sgst + r.igst; }

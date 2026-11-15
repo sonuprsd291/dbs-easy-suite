@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { syncCustomer } from "@/lib/invoice-customers";
 import { requireInvoiceUser, canSeeInvoice, parseInvoiceBody } from "@/lib/invoice-api";
 import { audit } from "@/lib/audit";
-import { getInvoice, removeInvoice, updateInvoice } from "@/lib/invoice-db";
+import { deleteBlock, getInvoice, removeInvoice, updateInvoice } from "@/lib/invoice-db";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -39,8 +39,8 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
   const { id } = await params;
   const cur = getInvoice(id);
   if (!cur || !canSeeInvoice(auth.user, cur)) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  if (cur.status !== "draft" && auth.user.role !== "admin") return NextResponse.json({ error: "Only an admin can delete a document that was already issued. Cancel it instead." }, { status: 403 });
-  if (cur.payments.length) return NextResponse.json({ error: "This invoice has payments recorded. Remove them first, or cancel the invoice." }, { status: 400 });
+  const why = deleteBlock(cur, auth.user.role === "admin");
+  if (why) return NextResponse.json({ error: why }, { status: cur.status !== "draft" && auth.user.role !== "admin" ? 403 : 400 });
   removeInvoice(id);
   audit(auth.user.id, `${cur.type}.delete`, cur.number);
   return NextResponse.json({ ok: true });

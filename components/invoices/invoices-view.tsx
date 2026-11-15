@@ -3,14 +3,15 @@
 import Link from "next/link";
 import { useEffect, useState, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { FilePlus2, FileText, Search } from "lucide-react";
+import { Archive, ArchiveRestore, FilePlus2, FileText, Search, Trash2, X } from "lucide-react";
+import { useCurrentUser } from "@/components/auth/use-current-user";
 import { formatINR } from "@/lib/gst";
-import { StatusBadge, fmtDate, api, btnPrimary, field, useInvoiceRole, type ListItem } from "./shared";
+import { StatusBadge, fmtDate, api, btnGhost, btnPrimary, field, useInvoiceRole, useConfirm, Toast, type ListItem } from "./shared";
 
 type Summary = { outstanding: number; overdue: number; billed: number; collected: number };
-const INVOICE_FILTERS = ["all", "unpaid", "draft", "sent", "partial", "overdue", "paid", "cancelled"];
-const LABEL: Record<string, string> = { all: "All statuses", unpaid: "Unpaid (owed to you)", partial: "Part paid", rejected: "Declined" };
-const QUOTE_FILTERS = ["all", "draft", "sent", "accepted", "rejected", "expired"];
+const INVOICE_FILTERS = ["all", "unpaid", "draft", "sent", "partial", "overdue", "paid", "cancelled", "archived"];
+const LABEL: Record<string, string> = { all: "All (not archived)", unpaid: "Unpaid (owed to you)", partial: "Part paid", rejected: "Declined", archived: "Archived" };
+const QUOTE_FILTERS = ["all", "draft", "sent", "accepted", "rejected", "expired", "archived"];
 
 export function InvoicesView() {
   const role = useInvoiceRole();
@@ -26,6 +27,13 @@ export function InvoicesView() {
   const [rows, setRows] = useState<ListItem[] | null>(null);
   const [sum, setSum] = useState<Summary | null>(null);
   const [err, setErr] = useState("");
+  // Selecting several to archive or delete together
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const { confirm, dialog } = useConfirm();
+  const { user } = useCurrentUser();
+  const canChange = !!role && role !== "viewer";
 
   const load = useCallback(async () => {
     const p = new URLSearchParams({ type });
@@ -34,7 +42,28 @@ export function InvoicesView() {
     const r = await api<{ invoices: ListItem[]; summary: Summary }>(`/api/invoices?${p}`);
     if (!r.ok) { setErr(r.data.error ?? "Could not load"); setRows([]); return; }
     setErr(""); setRows(r.data.invoices); setSum(r.data.summary);
+    setSel((s) => new Set([...s].filter((id) => r.data.invoices.some((x) => x.id === id))));
   }, [type, status, q]);
+  useEffect(() => { setSel(new Set()); }, [type, status]);
+
+  const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const allOn = !!rows?.length && rows.every((r) => sel.has(r.id));
+  async function bulk(action: "archive" | "unarchive" | "delete") {
+    const ids = [...sel];
+    if (action === "delete" && !(await confirm({
+      title: `Delete ${ids.length} ${type === "invoice" ? "invoice" : "quote"}${ids.length > 1 ? "s" : ""}?`,
+      body: user?.role === "admin" ? "Drafts, quotes and cancelled invoices without payments are deleted for good. Anything else is skipped (cancel issued invoices first)." : "Only drafts can be deleted; anything else is skipped.",
+      action: "Delete for good", danger: true,
+    }))) return;
+    setBusy(true);
+    const r = await api<{ done: string[]; skipped: { number: string; reason: string }[] }>("/api/invoices/bulk", { method: "POST", body: JSON.stringify({ ids, action }) });
+    setBusy(false);
+    if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Couldn't do that" }); return; }
+    const verb = action === "archive" ? "Archived" : action === "unarchive" ? "Unarchived" : "Deleted";
+    const skip = r.data.skipped;
+    setMsg({ ok: skip.length === 0, text: `${verb} ${r.data.done.length}.${skip.length ? ` Skipped ${skip.length}: ${skip.slice(0, 3).map((s) => s.number).join(", ")}${skip.length > 3 ? "…" : ""} (${skip[0].reason})` : ""}` });
+    setSel(new Set()); load();
+  }
   useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [load, q]);
 
   const filters = type === "invoice" ? INVOICE_FILTERS : QUOTE_FILTERS;
@@ -78,6 +107,16 @@ export function InvoicesView() {
         </div>
 
         {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
+        {canChange && sel.size > 0 && (
+          <div className="sticky top-2 z-20 flex flex-wrap items-center gap-2 rounded-xl border bg-card p-2 pl-3 shadow-lg">
+            <span className="text-sm font-medium mr-auto">{sel.size} selected</span>
+            {status === "archived"
+              ? <button className={btnGhost} disabled={busy} onClick={() => bulk("unarchive")}><ArchiveRestore className="w-4 h-4" /> Unarchive</button>
+              : <button className={btnGhost} disabled={busy} onClick={() => bulk("archive")}><Archive className="w-4 h-4" /> Archive</button>}
+            <button className={btnGhost + " text-red-600 dark:text-red-400"} disabled={busy} onClick={() => bulk("delete")}><Trash2 className="w-4 h-4" /> Delete</button>
+            <button className="p-2 rounded-lg hover:bg-muted" aria-label="Clear selection" onClick={() => setSel(new Set())}><X className="w-4 h-4" /></button>
+          </div>
+        )}
         {rows === null ? <div className="skeleton h-40 rounded-xl" /> : rows.length === 0 ? (
           <div className="rounded-xl border border-dashed p-10 text-center space-y-2">
             <FileText className="w-8 h-8 mx-auto text-muted-foreground" />
@@ -97,8 +136,9 @@ export function InvoicesView() {
           <>
           <ul className="sm:hidden space-y-2">
             {rows.map((r) => (
-              <li key={r.id}>
-                <Link href={`/invoicing/invoices/${r.id}`} className="block rounded-xl border bg-card p-3 active:bg-muted">
+              <li key={r.id} className="flex items-stretch gap-2">
+                {canChange && <label className="grid place-items-center px-1"><input type="checkbox" className="w-5 h-5" checked={sel.has(r.id)} onChange={() => toggle(r.id)} aria-label={`Select ${r.number}`} /></label>}
+                <Link href={`/invoicing/invoices/${r.id}`} className="block flex-1 min-w-0 rounded-xl border bg-card p-3 active:bg-muted">
                   <div className="flex items-center gap-2"><span className="font-medium truncate mr-auto">{r.customerName}</span><StatusBadge status={r.displayStatus} /></div>
                   <div className="flex items-center gap-2 text-sm text-muted-foreground mt-1">
                     <span className="mr-auto">{r.number} · {fmtDate(r.issueDate)}</span>
@@ -111,13 +151,15 @@ export function InvoicesView() {
           <div className="hidden sm:block rounded-xl border bg-card overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left text-xs text-muted-foreground border-b">
+                {canChange && <th className="pl-3 w-8"><input type="checkbox" checked={allOn} onChange={() => setSel(allOn ? new Set() : new Set(rows.map((r) => r.id)))} aria-label="Select all" /></th>}
                 <th className="p-3 font-medium">Number</th><th className="p-3 font-medium">Customer</th><th className="p-3 font-medium hidden sm:table-cell">Date</th>
                 <th className="p-3 font-medium hidden md:table-cell">{type === "invoice" ? "Due" : "Valid until"}</th><th className="p-3 font-medium text-right">Total</th>
                 {type === "invoice" && <th className="p-3 font-medium text-right hidden sm:table-cell">Balance</th>}<th className="p-3 font-medium">Status</th>
               </tr></thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.id} onClick={() => router.push(`/invoicing/invoices/${r.id}`)} className="border-b last:border-0 hover:bg-muted/50 cursor-pointer">
+                  <tr key={r.id} onClick={() => router.push(`/invoicing/invoices/${r.id}`)} className={`border-b last:border-0 hover:bg-muted/50 cursor-pointer ${sel.has(r.id) ? "bg-indigo-50/60 dark:bg-indigo-950/30" : ""}`}>
+                    {canChange && <td className="pl-3" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={sel.has(r.id)} onChange={() => toggle(r.id)} aria-label={`Select ${r.number}`} /></td>}
                     <td className="p-3"><Link href={`/invoicing/invoices/${r.id}`} onClick={(e) => e.stopPropagation()} className="font-medium text-indigo-600 hover:underline whitespace-nowrap">{r.number}</Link></td>
                     <td className="p-3 max-w-[220px] truncate">{r.customerName}</td>
                     <td className="p-3 hidden sm:table-cell whitespace-nowrap">{fmtDate(r.issueDate)}</td>
@@ -133,6 +175,8 @@ export function InvoicesView() {
           </>
         )}
       </div>
+      {dialog}
+      <Toast msg={msg} onClose={() => setMsg(null)} />
     </div>
   );
 }

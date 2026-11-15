@@ -14,7 +14,9 @@ export async function GET(req: NextRequest) {
   const type = q.get("type");
   const rows = listInvoices({
     type: type === "invoice" || type === "quote" ? (type as DocType) : undefined,
-    status: q.get("status") ?? undefined, q: q.get("q")?.slice(0, 100) || undefined,
+    // The lists leave archived documents out; ?status=archived shows only them
+    status: q.get("status") && q.get("status") !== "archived" ? q.get("status")! : undefined, q: q.get("q")?.slice(0, 100) || undefined,
+    archived: q.get("status") === "archived" ? "only" : "exclude",
     leadId: q.get("leadId") ?? undefined, contactId: q.get("contactId") ?? undefined,
   }).filter((r) => canSeeInvoice(auth.user, r));
   // Totals only for people who may see invoices
