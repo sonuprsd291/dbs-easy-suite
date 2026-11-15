@@ -74,7 +74,7 @@ export function ExpensesList({ kind }: { kind: "expense" | "bill" }) {
 
       <div className="flex flex-wrap gap-2">
         <label className="relative flex-1 min-w-[200px]"><span className="sr-only">Search</span>
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
           <input className={field + " !py-2 pl-9"} placeholder={isBill ? "Search vendor, bill# or item" : "Search vendor, account or reference"} value={q} onChange={(e) => setQ(e.target.value)} /></label>
         <select aria-label="Status" className={sel} value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">{isBill ? "All bills" : "All expenses"}</option>

@@ -284,7 +284,7 @@ function Recipes({ m, onCustomise, onChanged, toggle }: { m: Meta; onCustomise: 
                     <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground mt-auto">
                       {rule.actions.map((a, i) => <span key={i} className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5">{a.type === "email_customer" ? <><Mail className="w-3 h-3" />Email</> : a.type === "whatsapp_customer" ? <><MessageCircle className="w-3 h-3" />WhatsApp</> : <><Users className="w-3 h-3" />Team</>}</span>)}
                       <span className="mr-auto">{rule.runs} sent</span>
-                      <button className="text-indigo-600 hover:underline" onClick={() => onCustomise({ id: rule.id, name: rule.name, trigger: rule.trigger, config: rule.config, actions: rule.actions, enabled: rule.enabled })}>Edit</button>
+                      <button className="-my-1.5 px-2 py-1.5 rounded-md text-indigo-600 hover:underline hover:bg-muted" onClick={() => onCustomise({ id: rule.id, name: rule.name, trigger: rule.trigger, config: rule.config, actions: rule.actions, enabled: rule.enabled })}>Edit</button>
                     </div>
                   ) : (
                     <div className="flex flex-wrap items-center gap-1.5 mt-auto">

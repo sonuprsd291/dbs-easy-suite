@@ -56,7 +56,7 @@ function CompanyInput({ value, onChange }: { value: string; onChange: (v: string
     <div className="relative">
       <label className="block">
         <span className="text-xs text-muted-foreground flex items-center gap-1 mb-1"><Building2 className="w-3 h-3" /> Company</span>
-        <input value={value} autoComplete="off" placeholder="Search companies or type a new one"
+        <input aria-label="Search companies or type a new one" value={value} autoComplete="off" placeholder="Search companies or type a new one"
           role="combobox" aria-expanded={open && rows.length > 0} aria-controls="company-options" aria-autocomplete="list"
           onChange={(e) => { onChange(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
           onKeyDown={(e) => {
@@ -187,8 +187,8 @@ export function ContactsView() {
           </div>
 
           <div className="relative my-3">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, phone, email or company"
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+            <input aria-label="Search contacts" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, phone, email or company"
               className="w-full rounded-lg border bg-card pl-9 pr-3 py-2 text-sm" />
           </div>
 
@@ -278,7 +278,7 @@ function CompaniesPane({ isAdmin }: { isAdmin: boolean }) {
       </div>
       <div className="flex gap-2 my-3">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, GSTIN, phone, email or label" className="w-full rounded-lg border bg-card pl-9 pr-3 py-2 text-sm" />
         </div>
         <button onClick={() => setOpen("new")} className="inline-flex items-center gap-1.5 rounded-lg bg-foreground text-background px-3 py-2 text-sm font-medium shrink-0"><Plus className="w-4 h-4" /> Add company</button>

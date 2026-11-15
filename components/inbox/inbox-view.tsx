@@ -109,7 +109,7 @@ export function InboxView() {
         <div className="px-4 pt-4 pb-3 space-y-3 border-b">
           <h1 className="font-semibold text-lg">WhatsApp</h1>
           <div className="relative">
-            <Search className="absolute left-3 top-2.5 w-4 h-4 text-muted-foreground" />
+            <Search className="absolute left-3 top-2.5 w-4 h-4 text-muted-foreground pointer-events-none" />
             <input
               className="w-full h-9 pl-9 pr-3 rounded-full bg-muted text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-indigo-500"
               placeholder="Search name, number or message"

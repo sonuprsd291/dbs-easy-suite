@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
   try {
     return NextResponse.json(await listWaTemplates());
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Could not load templates" }, { status: 502 });
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Could not load templates" }, { status: (e as { status?: number }).status ?? 502 });
   }
 }
 
@@ -71,6 +71,6 @@ export async function POST(req: NextRequest) {
     audit(auth.user.id, "wa.template.create", name);
     return NextResponse.json({ ...r, name }, { status: 201 });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Meta rejected the template" }, { status: 502 });
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Meta rejected the template" }, { status: (e as { status?: number }).status ?? 502 });
   }
 }

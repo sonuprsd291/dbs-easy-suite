@@ -38,8 +38,8 @@ export function VendorsList() {
       </PageHead>
       {adding && <section className={`${card} p-4 md:p-5`}><VendorForm onSaved={(v) => { refresh(); router.push(`/accounts/vendors/${v.id}`); }} onCancel={() => setAdding(false)} /></section>}
       <div className="flex flex-wrap items-center gap-2">
-        <label className="relative flex-1 min-w-[200px]"><span className="sr-only">Search vendors</span><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <input className={field + " !py-2 pl-9"} placeholder="Search name, GSTIN, PAN or phone" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+        <label className="relative flex-1 min-w-[200px]"><span className="sr-only">Search vendors</span><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+          <input aria-label="Search name, GSTIN, PAN or phone" className={field + " !py-2 pl-9"} placeholder="Search name, GSTIN, PAN or phone" value={q} onChange={(e) => setQ(e.target.value)} /></label>
         <label className="flex items-center gap-2 text-sm text-muted-foreground"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Show archived</label>
       </div>
       {rows === null ? <div className="skeleton h-48 rounded-2xl" /> : shown.length === 0 ? (

@@ -42,8 +42,8 @@ export function JournalsList() {
       <div className="flex flex-wrap gap-2 items-center">
         <PeriodPicker from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); setOffset(0); }} />
         <select aria-label="Kind" className={sel} value={kind} onChange={(e) => { setKind(e.target.value); setOffset(0); }}><option value="">All entries (journal report)</option>{Object.entries(KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-        <label className="relative flex-1 min-w-[180px]"><span className="sr-only">Search</span><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <input className={field + " !py-2 pl-9"} placeholder="Search narration, number, party" value={q} onChange={(e) => { setQ(e.target.value); setOffset(0); }} /></label>
+        <label className="relative flex-1 min-w-[180px]"><span className="sr-only">Search</span><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+          <input aria-label="Search narration, number, party" className={field + " !py-2 pl-9"} placeholder="Search narration, number, party" value={q} onChange={(e) => { setQ(e.target.value); setOffset(0); }} /></label>
       </div>
       {!d ? <div className="skeleton h-64 rounded-2xl" /> : !d.rows.length ? <div className={card}><EmptyState icon={BookOpen} title="No entries" text="Nothing in this period." /></div> : (
         <>

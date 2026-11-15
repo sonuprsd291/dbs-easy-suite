@@ -67,11 +67,11 @@ export function ChartPage() {
                   <ul className="divide-y">
                     {xs.map((a) => (
                       <li key={a.id} className="flex items-center gap-3 px-4 py-2 text-sm">
-                        <span className="w-12 text-xs text-muted-foreground tabular-nums">{a.code}</span>
-                        <Link href={`/accounts/ledger/${a.id}`} className={`min-w-0 mr-auto truncate hover:underline ${a.archived ? "text-muted-foreground line-through" : ""}`}>{a.name}</Link>
+                        <span className="w-10 sm:w-12 shrink-0 text-xs text-muted-foreground tabular-nums">{a.code}</span>
+                        <Link href={`/accounts/ledger/${a.id}`} className={`min-w-0 mr-auto break-words sm:truncate hover:underline ${a.archived ? "text-muted-foreground line-through" : ""}`}>{a.name}</Link>
                         {a.sysKey && <Lock className="w-3.5 h-3.5 text-muted-foreground shrink-0" aria-label="Used by the books" />}
-                        <Amt v={debitNature(a.type) ? a.balance : -a.balance} className="w-28 text-right" />
-                        {canWrite && <button className="text-xs text-muted-foreground hover:text-foreground" onClick={() => setEdit(a)}>Edit</button>}
+                        <Amt v={debitNature(a.type) ? a.balance : -a.balance} className="w-24 sm:w-28 shrink-0 text-right" />
+                        {canWrite && <button className="shrink-0 -my-1.5 -mx-1 px-2 py-2 rounded-md text-xs text-muted-foreground hover:text-foreground hover:bg-muted" onClick={() => setEdit(a)} aria-label={`Edit ${a.name}`}>Edit</button>}
                         {canWrite && !a.sysKey && <button className="text-xs text-muted-foreground hover:text-foreground hidden sm:inline" onClick={() => toggleArchive(a)}>{a.archived ? "Restore" : "Archive"}</button>}
                       </li>
                     ))}

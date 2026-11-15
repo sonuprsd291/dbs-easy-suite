@@ -146,7 +146,7 @@ export function ClientPicker({ value, onChange }: { value: { id: string | null; 
   }
   return (
     <div className="relative">
-      <input className="rounded-lg border bg-background px-2.5 py-1.5 text-sm w-full" placeholder="Search Contacts, or type a client name" value={q || value.label}
+      <input aria-label="Search Contacts, or type a client name" className="rounded-lg border bg-background px-2.5 py-1.5 text-sm w-full" placeholder="Search Contacts, or type a client name" value={q || value.label}
         onChange={(e) => { setQ(e.target.value); onChange({ id: null, label: e.target.value }); }} onBlur={() => setTimeout(() => setOpen(false), 150)} onFocus={() => setOpen(true)} />
       {open && rows.length > 0 && (
         <ul className="absolute z-20 mt-1 w-full rounded-lg border bg-popover shadow-lg overflow-hidden">

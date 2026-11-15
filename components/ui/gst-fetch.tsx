@@ -79,7 +79,7 @@ export function GstinField({ value, onChange, onFetched, className = "", inputCl
   return (
     <span className={`block space-y-1 ${className}`}>
       <span className="flex gap-2">
-        <input aria-label={ariaLabel} className={`${inputClassName} uppercase min-w-0 flex-1`} value={value} maxLength={15} placeholder={placeholder} disabled={disabled}
+        <input aria-label={ariaLabel} className={`${inputClassName} uppercase placeholder:normal-case min-w-0 flex-1`} value={value} maxLength={15} placeholder={placeholder} disabled={disabled}
           onChange={(e) => { onChange(e.target.value.toUpperCase().replace(/\s/g, "")); setNote(null); setRecord(null); setPaste(null); }}
           onKeyDown={(e) => { if (e.key === "Enter" && api && valid(g)) { e.preventDefault(); go(); } }} />
         {api && !disabled && <button type="button" onClick={go} disabled={busy || !valid(g)} title={valid(g) ? "Fill in the registered name and address from the GST records" : "Enter the full 15-character GSTIN first"}

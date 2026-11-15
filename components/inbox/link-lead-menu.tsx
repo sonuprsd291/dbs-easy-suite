@@ -61,7 +61,7 @@ export function LinkLeadMenu({ phone, onPick }: { phone: string; onPick: (leadId
       {open && (
         <div className="pop-in origin-top-right absolute right-0 top-full mt-1 w-72 rounded-xl border bg-popover shadow-xl z-30 p-2">
           <div className="relative mb-2">
-            <Search className="absolute left-2.5 top-2.5 w-3.5 h-3.5 text-muted-foreground" />
+            <Search className="absolute left-2.5 top-2.5 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
             <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search leads…"
               className="w-full h-9 pl-8 pr-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           </div>

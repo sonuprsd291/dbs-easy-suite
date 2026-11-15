@@ -22,7 +22,7 @@ const th = "px-3 py-2.5 font-medium";
 function Filters({ q, setQ, period, setPeriod, placeholder, onCsv }: { q: string; setQ: (v: string) => void; period?: string; setPeriod?: (v: string) => void; placeholder: string; onCsv: () => void }) {
   return (
     <div className="flex flex-wrap gap-2">
-      <label className="relative flex-1 min-w-[200px]"><span className="sr-only">Search</span><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+      <label className="relative flex-1 min-w-[200px]"><span className="sr-only">Search</span><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
         <input className={field + " !py-2 pl-9"} placeholder={placeholder} value={q} onChange={(e) => setQ(e.target.value)} /></label>
       {setPeriod && <select aria-label="Period" className={sel} value={period} onChange={(e) => setPeriod(e.target.value)}><option value="all">Any date</option>{presets().map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select>}
       <CsvButton onClick={onCsv} />

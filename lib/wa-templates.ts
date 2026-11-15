@@ -19,7 +19,7 @@ const varCount = (body: string) => Math.max(0, ...[...body.matchAll(/\{\{\s*(\d+
 
 function cfg() {
   const { wabaId, accessToken } = getWAConfig();
-  if (!wabaId || !accessToken) throw new Error("Add your WhatsApp Business Account ID and access token in Settings → WhatsApp first.");
+  if (!wabaId || !accessToken) throw Object.assign(new Error("Add your WhatsApp Business Account ID and access token in Settings → WhatsApp first."), { status: 400 });
   return { wabaId, accessToken };
 }
 

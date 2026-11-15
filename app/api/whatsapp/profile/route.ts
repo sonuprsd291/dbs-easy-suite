@@ -8,7 +8,7 @@ export async function GET(req: NextRequest) {
   const auth = requireAdmin(req);
   if ("error" in auth) return auth.error;
   try { return NextResponse.json(await getWaProfile()); }
-  catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Could not reach WhatsApp" }, { status: 502 }); }
+  catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Could not reach WhatsApp" }, { status: (e as { status?: number }).status ?? 502 }); }
 }
 
 export async function POST(req: NextRequest) {
@@ -22,5 +22,5 @@ export async function POST(req: NextRequest) {
     await updateWaProfile({ about: str(b.about), description: str(b.description), email: str(b.email), address: str(b.address), vertical: str(b.vertical), websites });
     audit(auth.user.id, "whatsapp.profile", "Updated WhatsApp business profile");
     return NextResponse.json({ ok: true });
-  } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Update failed" }, { status: 502 }); }
+  } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Update failed" }, { status: (e as { status?: number }).status ?? 502 }); }
 }

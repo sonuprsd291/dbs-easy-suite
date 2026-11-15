@@ -58,8 +58,8 @@ export function TeamList() {
         <div className="flex flex-wrap gap-2">
           <label className="relative flex-1 min-w-[200px]">
             <span className="sr-only">Search the team</span>
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <input className={input + " pl-9"} placeholder="Search name, email, title or department" value={q} onChange={(e) => setQ(e.target.value)} />
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+            <input aria-label="Search name, email, title or department" className={input + " pl-9"} placeholder="Search name, email, title or department" value={q} onChange={(e) => setQ(e.target.value)} />
           </label>
           <select aria-label="Role" className={sel} value={role} onChange={(e) => setRole(e.target.value)}>
             <option value="all">All roles</option><option value="owner">Owner</option><option value="admin">Admin</option><option value="member">Member</option>

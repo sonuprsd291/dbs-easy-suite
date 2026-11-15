@@ -696,7 +696,7 @@ export function CustomerPicker({ kind, onPick }: { kind: "person" | "business"; 
   const pick = (c: Customer) => { onPick(c); setQ(""); setRows([]); };
   return (
     <div className="relative">
-      <input className={field} placeholder={kind === "business" ? "Search businesses and people in Contacts…" : "Search people and businesses in Contacts…"} value={q} onChange={(e) => setQ(e.target.value)}
+      <input className={field} aria-label="Search Contacts" placeholder={kind === "business" ? "Search businesses in Contacts…" : "Search Contacts…"} value={q} onChange={(e) => setQ(e.target.value)}
         role="combobox" aria-expanded={rows.length > 0} aria-controls="contact-results" aria-autocomplete="list"
         onKeyDown={(e) => {
           if (!rows.length) return;

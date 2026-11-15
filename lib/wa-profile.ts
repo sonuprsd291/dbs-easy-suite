@@ -19,7 +19,7 @@ async function graph(path: string, token: string, init?: RequestInit) {
 
 function creds() {
   const { phoneNumberId, accessToken, wabaId } = getWAConfig();
-  if (!phoneNumberId || !accessToken) throw new Error("Add the Phone Number ID and Access Token above first");
+  if (!phoneNumberId || !accessToken) throw Object.assign(new Error("Add the Phone Number ID and Access Token above first"), { status: 400 });
   return { phoneNumberId, accessToken, wabaId };
 }
 

@@ -104,8 +104,8 @@ export function InvoicesView() {
             {filters.map((f) => <option key={f} value={f}>{LABEL[f] ?? f[0].toUpperCase() + f.slice(1)}</option>)}
           </select>
           <div className="relative ml-auto w-full sm:w-64">
-            <Search className="w-4 h-4 absolute left-2.5 top-2.5 text-muted-foreground" />
-            <input className={field + " pl-8"} placeholder="Search customer or number" value={q} onChange={(e) => setQ(e.target.value)} />
+            <Search className="w-4 h-4 absolute left-2.5 top-2.5 text-muted-foreground pointer-events-none" />
+            <input aria-label="Search customer or number" className={field + " pl-8"} placeholder="Search customer or number" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
         </div>
 

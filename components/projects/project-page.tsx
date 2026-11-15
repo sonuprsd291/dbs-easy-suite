@@ -188,8 +188,8 @@ export function ProjectPage({ id }: { id: string }) {
           <div className="flex flex-wrap items-center gap-2">
             <label className="relative flex-1 min-w-[180px] max-w-sm">
               <span className="sr-only">Search tasks</span>
-              <Search className="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <input className={field + " pl-8"} placeholder="Search tasks" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
+              <Search className="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+              <input aria-label="Search tasks" className={field + " pl-8"} placeholder="Search tasks" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
             </label>
             <select aria-label="Assigned to" className={sel} value={filter.who} onChange={(e) => setFilter({ ...filter, who: e.target.value })}>
               <option value="">Anyone</option><option value="me">Me</option><option value="none">Unassigned</option>

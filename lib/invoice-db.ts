@@ -8,7 +8,7 @@ import crypto from "crypto";
 import { createId } from "@paralleldrive/cuid2";
 import { getDb, settings } from "@/lib/db";
 import { checkInvoice } from "@/lib/invoice-compliance";
-import { calcDoc, financialYear, taxMode, stateFromGstin, type ItemInput, type TaxMode } from "@/lib/gst";
+import { calcDoc, financialYear, taxMode, stateFromGstin, validGstin, type ItemInput, type TaxMode } from "@/lib/gst";
 
 export type DocType = "invoice" | "quote";
 export type InvoiceStatus = "draft" | "sent" | "partial" | "paid" | "cancelled" | "accepted" | "rejected";
@@ -162,7 +162,7 @@ export function getSeller(): Seller {
   const g = (k: string) => settings.get(`inv.${k}`) ?? "";
   const gstin = g("gstin").toUpperCase();
   return {
-    name: g("name"), address: g("address"), gstin, state: g("state") || stateFromGstin(gstin), phone: g("phone"), email: g("email"), pan: g("pan"),
+    name: g("name"), address: g("address"), gstin, state: g("state") || stateFromGstin(gstin), phone: g("phone"), email: g("email"), pan: g("pan") || (validGstin(gstin) ? gstin.slice(2, 12) : ""),
     bankName: g("bankName"), accountName: g("accountName"), accountNo: g("accountNo"), ifsc: g("ifsc"), upi: g("upi"),
     registered: g("registered") !== "0",
     signatory: g("signatory"), designation: g("designation"), bigTurnover: g("bigTurnover") === "1", einvoice: g("einvoice") === "1",

@@ -276,12 +276,12 @@ export function SettingsView({ scope }: { scope: Scope }) {
 
       {/* Category switcher (phones: segmented row; desktop: left rail below) */}
       <div className="md:hidden mb-4 space-y-3">
-        <div role="tablist" aria-label="Settings category" className="grid gap-1 rounded-xl border p-1 bg-card" style={{ gridTemplateColumns: `repeat(${GROUPS.length}, minmax(0, 1fr))` }}>
+        {GROUPS.length > 1 && <div role="tablist" aria-label="Settings category" className="grid gap-1 rounded-xl border p-1 bg-card" style={{ gridTemplateColumns: `repeat(${GROUPS.length}, minmax(0, 1fr))` }}>
           {GROUPS.map((g) => (
             <button key={g.id} role="tab" aria-selected={group.id === g.id} onClick={() => pickTab(g.items[0].id)}
               className={`py-1.5 rounded-lg text-xs font-medium ${group.id === g.id ? "bg-foreground text-background" : "text-muted-foreground"}`}>{g.label}</button>
           ))}
-        </div>
+        </div>}
         {group.items.length > 1 && (
           <div className="flex gap-1 overflow-x-auto -mx-1 px-1 pb-1">
             {group.items.map((t) => (

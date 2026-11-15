@@ -79,8 +79,8 @@ export function ItemsPage() {
 
         <label className="relative block">
           <span className="sr-only">Search items</span>
-          <Search className="w-4 h-4 absolute left-2.5 top-2.5 text-muted-foreground" />
-          <input className={field + " pl-8"} placeholder="Search by name or HSN" value={q} onChange={(e) => setQ(e.target.value)} />
+          <Search className="w-4 h-4 absolute left-2.5 top-2.5 text-muted-foreground pointer-events-none" />
+          <input aria-label="Search by name or HSN" className={field + " pl-8"} placeholder="Search by name or HSN" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
 
         {rows === null ? <div className="skeleton h-32 rounded-xl" /> : shown.length === 0 ? (
