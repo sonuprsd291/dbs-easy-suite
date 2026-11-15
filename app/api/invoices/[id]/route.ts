@@ -25,7 +25,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const input = { ...parsed.input, type: cur.type };
   if (cur.status === "draft") {
-    try { input.contactId = syncCustomer(input, auth.user.id); } catch (e) { console.warn("[invoice-customer]", e); }
+    try { Object.assign(input, syncCustomer({ ...input, customerKind: body.customerKind === "business" || body.customerKind === "person" ? body.customerKind : undefined }, auth.user.id)); } catch (e) { console.warn("[invoice-customer]", e); }
   }
   const updated = updateInvoice(id, input);
   audit(auth.user.id, `${cur.type}.update`, cur.number);

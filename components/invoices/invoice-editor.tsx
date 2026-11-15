@@ -1,10 +1,11 @@
 "use client";
 
+import { billingAddressText, type Billing } from "@/lib/billing";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft, ArrowRightCircle, Ban, Bookmark, CheckCircle2, Copy, Download, Link2, Loader2, Mail, MessageCircle, MoreHorizontal, Plus, Receipt, Send, Trash2, Undo2, X,
+  ArrowLeft, ArrowRightCircle, Ban, Bookmark, CheckCircle2, Copy, Download, Link2, Loader2, Mail, MessageCircle, MoreHorizontal, Plus, Receipt, Send, Trash2, Undo2, X, User, Building2,
 } from "lucide-react";
 import { GST_RATES, GST_STATES, amountInWords, calcDoc, formatINR, parseRupees, stateFromGstin, stateName, taxMode, type TaxMode } from "@/lib/gst";
 import type { Seller } from "@/lib/invoice-db";
@@ -17,7 +18,8 @@ const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 864e5).to
 const METHODS = ["UPI", "Bank transfer", "Cash", "Cheque", "Card", "Other"];
 const toItems = (d: Doc): Item[] => d.items.map((i) => ({ description: i.description, hsn: i.hsn ?? "", qty: String(i.qty), unit: i.unit ?? "", rate: String(i.rate / 100), discountPct: i.discountPct ? String(i.discountPct) : "", gstRate: String(i.gstRate) }));
 
-type Contact = { id: string; name: string; phone: string | null; email: string | null; company: string | null; gstin?: string | null; billingAddress?: string | null };
+/** A person (Contact) or a business (Company): same billing details either way. */
+type Customer = Billing & { kind: "person" | "business"; id: string; name: string; phone: string | null; email: string | null; company?: string | null };
 type SavedItem = { id: string; name: string; hsn: string | null; unit: string | null; rate: number; gstRate: number };
 type Msg = { ok: boolean; text: string; link?: string } | null;
 
@@ -40,6 +42,8 @@ export function InvoiceEditor({ id }: { id?: string }) {
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
   const [contactId, setContactId] = useState<string | null>(null);
+  const [companyId, setCompanyId] = useState<string | null>(null);
+  const [kind, setKind] = useState<"person" | "business">("person");
   const [leadId, setLeadId] = useState<string | null>(sp.get("leadId"));
   const [placeOfSupply, setPlace] = useState("");
   const [issueDate, setIssueDate] = useState(today());
@@ -59,7 +63,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
 
   const fill = useCallback((d: Doc) => {
     setType(d.type); setCustomerName(d.customerName); setCustomerGstin(d.customerGstin ?? ""); setCustomerAddress(d.customerAddress ?? "");
-    setCustomerPhone(d.customerPhone ?? ""); setCustomerEmail(d.customerEmail ?? ""); setContactId(d.contactId); setLeadId(d.leadId);
+    setCustomerPhone(d.customerPhone ?? ""); setCustomerEmail(d.customerEmail ?? ""); setContactId(d.contactId); setCompanyId(d.companyId); setKind(d.companyId ? "business" : "person"); setLeadId(d.leadId);
     setPlace(d.placeOfSupply ?? ""); setIssueDate(d.issueDate); setDueDate(d.dueDate ?? ""); setNotes(d.notes ?? ""); setTerms(d.terms ?? "");
     setItems(toItems(d));
   }, []);
@@ -78,7 +82,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
         // Next keeps visited pages alive, so a "new" form must start clean every time it's opened
         const t = sp.get("type") === "quote" ? "quote" : "invoice";
         setDoc(null); setType(t); setCustomerName(""); setCustomerGstin(""); setCustomerAddress(""); setCustomerPhone(""); setCustomerEmail("");
-        setContactId(null); setLeadId(sp.get("leadId")); setIssueDate(today()); setItems([blankItem()]);
+        setContactId(null); setCompanyId(null); setKind("person"); setLeadId(sp.get("leadId")); setIssueDate(today()); setItems([blankItem()]);
         setPlace(s.data.seller.state); setTerms(s.data.defaults.terms); setNotes(s.data.defaults.notes);
         setDueDate(addDays(today(), t === "quote" ? s.data.defaults.quoteDays : s.data.defaults.dueDays));
         const from = sp.get("from");
@@ -93,13 +97,13 @@ export function InvoiceEditor({ id }: { id?: string }) {
         const pid = sp.get("project");
         if (pid) {
           // From a finished project: the client and one line named after the project; the price is filled in by hand
-          const r = await api<{ project: { name: string; clientName: string | null }; client: { id: string; name: string; company: string | null; phone: string | null; email: string | null; gstin: string | null; billingAddress: string | null } | null }>(`/api/projects/${pid}`);
+          const r = await api<{ project: { name: string; clientName: string | null }; client: (Billing & { id: string; name: string; company: string | null; phone: string | null; email: string | null }) | null }>(`/api/projects/${pid}`);
           if (r.ok) {
             const c = r.data.client;
-            setCustomerName(c ? c.company || c.name : r.data.project.clientName ?? "");
+            setCustomerName(c ? c.billingName || c.company || c.name : r.data.project.clientName ?? "");
             if (c) {
-              setContactId(c.id); setCustomerPhone(c.phone ?? ""); setCustomerEmail(c.email ?? ""); setCustomerGstin(c.gstin ?? ""); setCustomerAddress(c.billingAddress ?? "");
-              const st = stateFromGstin(c.gstin); if (st) setPlace(st);
+              setContactId(c.id); setCustomerPhone(c.phone ?? ""); setCustomerEmail(c.email ?? ""); setCustomerGstin(c.gstin ?? ""); setCustomerAddress(billingAddressText(c));
+              const st = c.billingState || stateFromGstin(c.gstin); if (st) setPlace(st);
             }
             setItems([{ ...blankItem(), description: r.data.project.name }]);
           }
@@ -130,9 +134,9 @@ export function InvoiceEditor({ id }: { id?: string }) {
   const setItem = (i: number, patch: Partial<Item>) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
   const body = useCallback(() => ({
-    type, contactId, leadId, customerName, customerGstin, customerAddress, customerPhone, customerEmail, placeOfSupply, issueDate, dueDate: dueDate || null, notes, terms,
+    type, contactId, companyId, customerKind: kind, leadId, customerName, customerGstin, customerAddress, customerPhone, customerEmail, placeOfSupply, issueDate, dueDate: dueDate || null, notes, terms,
     items: items.map((i) => ({ description: i.description, hsn: i.hsn, qty: Number(i.qty), unit: i.unit, rate: parseRupees(i.rate) ?? 0, discountPct: Number(i.discountPct) || 0, gstRate: Number(i.gstRate) || 0 })),
-  }), [type, contactId, leadId, customerName, customerGstin, customerAddress, customerPhone, customerEmail, placeOfSupply, issueDate, dueDate, notes, terms, items]);
+  }), [type, contactId, companyId, kind, leadId, customerName, customerGstin, customerAddress, customerPhone, customerEmail, placeOfSupply, issueDate, dueDate, notes, terms, items]);
 
   // Unsaved changes: compare with what was last loaded or saved
   const snapshot = JSON.stringify(body());
@@ -233,18 +237,32 @@ export function InvoiceEditor({ id }: { id?: string }) {
             {locked && doc && <DocPreview doc={doc} />}
             {!(locked && doc) && <fieldset disabled={!canEdit} className="space-y-5 min-w-0">
               <Card title="Customer">
-                {canEdit && <ContactPicker onPick={(c) => {
-                  setCustomerName(c.company || c.name); setCustomerPhone(c.phone ?? ""); setCustomerEmail(c.email ?? ""); setContactId(c.id);
-                  setCustomerGstin(c.gstin ?? ""); setCustomerAddress(c.billingAddress ?? "");
-                  const st = stateFromGstin(c.gstin); if (st) setPlace(st);
+                {canEdit && (
+                  <div role="tablist" aria-label="Bill to" className="inline-flex rounded-lg border p-0.5">
+                    {([["person", "Individual", User], ["business", "Business", Building2]] as const).map(([k, l, Icon]) => (
+                      <button key={k} type="button" role="tab" aria-selected={kind === k}
+                        onClick={() => { if (kind !== k) { setKind(k); setContactId(null); setCompanyId(null); } }}
+                        className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-sm ${kind === k ? "bg-foreground text-background font-medium" : "text-muted-foreground"}`}><Icon className="w-3.5 h-3.5" />{l}</button>
+                    ))}
+                  </div>
+                )}
+                {canEdit && <CustomerPicker kind={kind} onPick={(c) => {
+                  setKind(c.kind);
+                  setContactId(c.kind === "person" ? c.id : null); setCompanyId(c.kind === "business" ? c.id : null);
+                  setCustomerName(c.billingName || c.name); setCustomerPhone(c.phone ?? ""); setCustomerEmail(c.email ?? "");
+                  setCustomerGstin(c.gstin ?? ""); setCustomerAddress(billingAddressText(c));
+                  const st = c.billingState || stateFromGstin(c.gstin); if (st) setPlace(st);
                 }} />}
+                {(contactId || companyId) && canEdit && (
+                  <p className="text-xs text-muted-foreground">Linked to {kind === "business" ? "the business" : "the person"} in Contacts. Changes here are saved there for next time.</p>
+                )}
                 <div className="grid sm:grid-cols-2 gap-3">
-                  <L label="Customer name" required><input className={field} value={customerName} onChange={(e) => setCustomerName(e.target.value)} maxLength={200} placeholder="Business or person" /></L>
-                  <L label="GSTIN" hint="Optional. Fills in the place of supply"><input className={field + " uppercase"} value={customerGstin} placeholder="15-character GSTIN"
+                  <L label={kind === "business" ? "Business name" : "Customer name"} required><input className={field} value={customerName} onChange={(e) => setCustomerName(e.target.value)} maxLength={200} placeholder={kind === "business" ? "Registered name, e.g. Sharma Traders Pvt Ltd" : "Full name"} /></L>
+                  <L label="GSTIN" hint={kind === "business" ? "Fills in the place of supply. Needed for the buyer to claim GST" : "Optional. Most individuals don't have one"}><input className={field + " uppercase"} value={customerGstin} placeholder="15-character GSTIN"
                     onChange={(e) => { const v = e.target.value.toUpperCase().replace(/\s/g, ""); setCustomerGstin(v); const st = stateFromGstin(v); if (st) setPlace(st); }} maxLength={15} /></L>
                   <L label="Phone"><input className={field} type="tel" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} placeholder="Mobile, with country code" /></L>
                   <L label="Email"><input className={field} type="email" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} placeholder="Where to email invoices" /></L>
-                  <L label="Billing address" wide><textarea className={field + " resize-y"} rows={2} value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} maxLength={500} /></L>
+                  <L label="Billing address" wide><textarea className={field + " resize-y"} rows={3} value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} maxLength={500} /></L>
                 </div>
               </Card>
 
@@ -643,22 +661,29 @@ function ItemInput({ value, catalog, onChange, onPick }: { value: string; catalo
 
 // ── Contact search ───────────────────────────────────────────────────────────
 
-function ContactPicker({ onPick }: { onPick: (c: Contact) => void }) {
+function CustomerPicker({ kind, onPick }: { kind: "person" | "business"; onPick: (c: Customer) => void }) {
   const [q, setQ] = useState("");
-  const [rows, setRows] = useState<Contact[]>([]);
+  const [rows, setRows] = useState<Customer[]>([]);
   const [active, setActive] = useState(0);
   useEffect(() => {
     if (q.trim().length < 2) { setRows([]); return; }
     const t = setTimeout(async () => {
-      const r = await api<{ contacts: Contact[] }>(`/api/contacts?q=${encodeURIComponent(q.trim())}&limit=6`);
-      setRows(r.ok ? r.data.contacts : []); setActive(0);
+      const term = encodeURIComponent(q.trim());
+      const [p, b] = await Promise.all([
+        api<{ contacts: Omit<Customer, "kind">[] }>(`/api/contacts?q=${term}&limit=6`),
+        api<Omit<Customer, "kind">[]>(`/api/companies?q=${term}`),
+      ]);
+      const people = (p.ok ? p.data.contacts : []).map((c) => ({ ...c, kind: "person" as const }));
+      const firms = (b.ok && Array.isArray(b.data) ? b.data : []).slice(0, 6).map((c) => ({ ...c, kind: "business" as const }));
+      // The kind chosen above comes first
+      setRows(kind === "business" ? [...firms, ...people] : [...people, ...firms]); setActive(0);
     }, 200);
     return () => clearTimeout(t);
-  }, [q]);
-  const pick = (c: Contact) => { onPick(c); setQ(""); setRows([]); };
+  }, [q, kind]);
+  const pick = (c: Customer) => { onPick(c); setQ(""); setRows([]); };
   return (
     <div className="relative">
-      <input className={field} placeholder="Search your contacts by name, company or phone…" value={q} onChange={(e) => setQ(e.target.value)}
+      <input className={field} placeholder={kind === "business" ? "Search businesses and people in Contacts…" : "Search people and businesses in Contacts…"} value={q} onChange={(e) => setQ(e.target.value)}
         role="combobox" aria-expanded={rows.length > 0} aria-controls="contact-results" aria-autocomplete="list"
         onKeyDown={(e) => {
           if (!rows.length) return;
@@ -668,11 +693,15 @@ function ContactPicker({ onPick }: { onPick: (c: Contact) => void }) {
           if (e.key === "Escape") setRows([]);
         }} />
       {q.trim().length >= 2 && (
-        <ul id="contact-results" role="listbox" className="absolute z-10 mt-1 w-full rounded-lg border bg-popover shadow-lg overflow-hidden">
-          {rows.length === 0 ? <li className="px-3 py-2 text-sm text-muted-foreground">No contacts match. Type the customer in below.</li> : rows.map((c, i) => (
-            <li key={c.id} role="option" aria-selected={i === active}>
-              <button type="button" className={`w-full text-left px-3 py-2 text-sm hover:bg-muted ${i === active ? "bg-muted" : ""}`} onMouseEnter={() => setActive(i)} onClick={() => pick(c)}>
-                <span className="font-medium">{c.name}</span><span className="text-muted-foreground">{c.company ? ` · ${c.company}` : ""}{c.phone ? ` · ${c.phone}` : ""}</span>
+        <ul id="contact-results" role="listbox" className="absolute z-10 mt-1 w-full rounded-xl border bg-popover shadow-lg overflow-hidden max-h-80 overflow-y-auto">
+          {rows.length === 0 ? <li className="px-3 py-2 text-sm text-muted-foreground">Nobody matches. Type the customer in below; they&apos;re saved to Contacts.</li> : rows.map((c, i) => (
+            <li key={c.kind + c.id} role="option" aria-selected={i === active}>
+              <button type="button" className={`w-full text-left px-3 py-2 text-sm hover:bg-muted flex items-center gap-2.5 ${i === active ? "bg-muted" : ""}`} onMouseEnter={() => setActive(i)} onClick={() => pick(c)}>
+                <span className={`grid place-items-center w-7 h-7 rounded-lg shrink-0 ${c.kind === "business" ? "tone-violet" : "tone-blue"}`}>{c.kind === "business" ? <Building2 className="w-3.5 h-3.5" /> : <User className="w-3.5 h-3.5" />}</span>
+                <span className="min-w-0">
+                  <span className="block font-medium truncate">{c.billingName || c.name}</span>
+                  <span className="block text-xs text-muted-foreground truncate">{[c.kind === "business" ? "Business" : "Person", c.kind === "person" ? c.company : null, c.gstin, c.phone].filter(Boolean).join(" · ")}</span>
+                </span>
               </button>
             </li>
           ))}

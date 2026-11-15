@@ -1,4 +1,5 @@
 import { seesAllLeads } from "@/lib/access";
+import { cleanBilling } from "@/lib/billing";
 import { NextRequest, NextResponse } from "next/server";
 import { connection } from "next/server";
 import db, { getDb } from "@/lib/db";
@@ -41,13 +42,13 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const str = (v: unknown, n: number) => (typeof v === "string" ? (v.trim().slice(0, n) || null) : undefined);
   const name = str(b.name, 200);
   if (name === null) return NextResponse.json({ error: "Name can't be empty" }, { status: 400 });
-  const gstin = str(b.gstin, 15)?.toUpperCase() ?? str(b.gstin, 15);
-  if (gstin && !/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) return NextResponse.json({ error: "GSTIN doesn't look right (15 characters)" }, { status: 400 });
+  const bill = cleanBilling(b);
+  if ("error" in bill) return NextResponse.json({ error: bill.error }, { status: 400 });
   db.contact.update(c.id, {
     name: name ?? undefined, phone: str(b.phone, 40), email: str(b.email, 200), company: str(b.company, 200), notes: str(b.notes, 5000),
     labels: Array.isArray(b.labels) ? cleanTags(b.labels) : undefined,
   });
-  db.contact.setBilling(c.id, { gstin, billingAddress: str(b.billingAddress, 500) });
+  db.contact.setBilling(c.id, bill.value);
   return NextResponse.json(db.contact.findById(c.id));
 }
 

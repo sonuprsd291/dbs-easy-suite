@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, connection } from "next/server";
+import { BILLING_KEYS } from "@/lib/billing";
 import { audit } from "@/lib/audit";
 import db from "@/lib/db";
 import { deleteProject, getStages, listActivity, listTasks, listTime, updateProject } from "@/lib/projects-db";
@@ -15,7 +16,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   if (!p) return notFound();
   const client = p.contactId ? db.contact.findById(p.contactId) : null;
   return NextResponse.json({
-    project: p, client: client ? { id: client.id, name: client.name, company: client.company, phone: client.phone, email: client.email, gstin: client.gstin ?? null, billingAddress: client.billingAddress ?? null } : null,
+    project: p, client: client ? { id: client.id, name: client.name, company: client.company, phone: client.phone, email: client.email, ...Object.fromEntries(BILLING_KEYS.map((k) => [k, client[k] ?? null])) } : null,
     canInvoice: canInvoice(auth.user), activity: listActivity({ projectId: p.id, limit: 100 }),
     tasks: listTasks({ projectId: p.id }), time: listTime(p.id), stages: getStages(), canManage: canManageProject(auth.user, p),
   }, { headers: { "Cache-Control": "private, no-store" } });

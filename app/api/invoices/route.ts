@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
   if (input.terms === undefined) input.terms = defaults.terms || null;
   if (input.notes === undefined) input.notes = defaults.notes || null;
   // Save the customer (and their GSTIN / billing address) to Contacts for next time
-  try { input.contactId = syncCustomer(input, auth.user.id); } catch (e) { console.warn("[invoice-customer]", e); }
+  try { Object.assign(input, syncCustomer({ ...input, customerKind: body.customerKind === "business" || body.customerKind === "person" ? body.customerKind : undefined }, auth.user.id)); } catch (e) { console.warn("[invoice-customer]", e); }
   const created = createInvoice(input, auth.user.id);
   try { savedItems.used(input.items.map((i) => i.description)); } catch { /* item list not used yet */ }
   audit(auth.user.id, `${input.type}.create`, `${created.number} · ${created.customerName}`);

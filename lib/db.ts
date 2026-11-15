@@ -1,4 +1,5 @@
 import Database from "better-sqlite3";
+import { BILLING_KEYS, type Billing } from "@/lib/billing";
 import path from "path";
 import fs from "fs";
 import { createId } from "@paralleldrive/cuid2";
@@ -262,9 +263,10 @@ function migrate(d: Database.Database) {
   d.exec(SCHEMA);
   d.exec(CONTACT_SCHEMA);
   if (!(d.prepare("PRAGMA table_info(Contact)").all() as { name: string }[]).some((c) => c.name === "companyId")) d.exec("ALTER TABLE Contact ADD COLUMN companyId TEXT");
-  // Billing details kept on the contact so invoices fill them in (Invoicing)
-  for (const c of ["gstin", "billingAddress"]) {
-    if (!(d.prepare("PRAGMA table_info(Contact)").all() as { name: string }[]).some((x) => x.name === c)) d.exec(`ALTER TABLE Contact ADD COLUMN ${c} TEXT`);
+  // Billing details, the same set on people and businesses, so either can be invoiced (Invoicing)
+  for (const t of ["Contact", "Company"]) {
+    const have = (d.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((x) => x.name);
+    for (const c of BILLING_KEYS) if (!have.includes(c)) d.exec(`ALTER TABLE ${t} ADD COLUMN ${c} TEXT`);
   }
   // Columns added after the first release
   const cols = (t: string) =>
@@ -515,11 +517,10 @@ export const stage = {
 
 // --------------- Contact ---------------
 
-export interface Contact {
+export type Contact = {
   id: string; name: string; phone: string | null; phoneKey: string | null; email: string | null; emailKey: string | null;
   company: string | null; companyId: string | null; labels: string | null; notes: string | null; createdBy: string | null; createdAt: string; updatedAt: string;
-  gstin?: string | null; billingAddress?: string | null;
-}
+} & Billing;
 export type ContactRow = Contact & { leadCount: number };
 
 export const DEFAULT_CONTACT_LABELS = ["Customer", "Prospect", "Lead", "Partner", "Vendor"];
@@ -529,7 +530,7 @@ const emailKeyOf = (e: string | null | undefined) => { const t = (e ?? "").trim(
 const labelsOf = (raw: string | null | undefined): string[] => { try { return raw ? cleanTags(JSON.parse(raw)) : []; } catch { return []; } };
 const hasLabel = (ls: string[], l: string) => ls.some((x) => x.toLowerCase() === l.toLowerCase());
 
-export interface Company { id: string; name: string; nameKey: string; website: string | null; phone: string | null; email: string | null; notes: string | null; createdAt: string; updatedAt: string }
+export type Company = { id: string; name: string; nameKey: string; website: string | null; phone: string | null; email: string | null; notes: string | null; createdAt: string; updatedAt: string } & Billing;
 const companyKeyOf = (n: string | null | undefined) => (n ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 
 /** Find a company by name (case-insensitive) or create it. */
@@ -619,13 +620,7 @@ export const contact = {
   },
 
   /** Billing details used on invoices (GSTIN, billing address). Undefined keeps the current value. */
-  setBilling(id: string, data: { gstin?: string | null; billingAddress?: string | null }) {
-    const sets: string[] = [], vals: unknown[] = [];
-    if (data.gstin !== undefined) { sets.push("gstin = ?"); vals.push(data.gstin ? data.gstin.toUpperCase().slice(0, 15) : null); }
-    if (data.billingAddress !== undefined) { sets.push("billingAddress = ?"); vals.push(data.billingAddress ? data.billingAddress.slice(0, 500) : null); }
-    if (!sets.length) return;
-    getDb().prepare(`UPDATE Contact SET ${sets.join(", ")}, updatedAt = ? WHERE id = ?`).run(...vals, new Date().toISOString(), id);
-  },
+  setBilling(id: string, data: Billing) { setBillingOn("Contact", id, data); },
 
   update(id: string, data: { name?: string; phone?: string | null; email?: string | null; company?: string | null; notes?: string | null; labels?: string[] }): Contact | null {
     const d = getDb();
@@ -721,7 +716,16 @@ export const company = {
     const d = getDb();
     d.transaction(() => { d.prepare("UPDATE Contact SET companyId = NULL WHERE companyId = ?").run(id); d.prepare("DELETE FROM Company WHERE id = ?").run(id); })();
   },
+  setBilling(id: string, data: Billing) { setBillingOn("Company", id, data); },
 };
+
+/** Write billing details (only the keys given; null clears) to a person or a business. */
+function setBillingOn(table: "Contact" | "Company", id: string, data: Billing) {
+  const keys = BILLING_KEYS.filter((k) => data[k] !== undefined);
+  if (!keys.length) return;
+  getDb().prepare(`UPDATE ${table} SET ${keys.map((k) => `${k} = ?`).join(", ")}, updatedAt = ? WHERE id = ?`)
+    .run(...keys.map((k) => data[k] ?? null), new Date().toISOString(), id);
+}
 
 // --------------- Lead ---------------
 

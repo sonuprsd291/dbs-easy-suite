@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { cleanBilling } from "@/lib/billing";
 import { connection } from "next/server";
 import db, { DEFAULT_CONTACT_LABELS } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
@@ -24,13 +25,12 @@ export async function POST(req: NextRequest) {
   const str = (v: unknown, n: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
   const name = str(b.name, 200);
   if (!name) return NextResponse.json({ error: "Name is required" }, { status: 400 });
+  const bill = cleanBilling(b);
+  if ("error" in bill) return NextResponse.json({ error: bill.error }, { status: 400 });
   const r = db.contact.create({
     name, phone: str(b.phone, 40), email: str(b.email, 200), company: str(b.company, 200), notes: str(b.notes, 5000),
     labels: cleanTags(b.labels), createdBy: auth.user.id,
   });
-  if (!r.existing) {
-    const g = str(b.gstin, 15)?.toUpperCase() ?? null;
-    if (g || str(b.billingAddress, 500)) db.contact.setBilling(r.contact.id, { gstin: g && /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(g) ? g : undefined, billingAddress: str(b.billingAddress, 500) ?? undefined });
-  }
-  return NextResponse.json(r, { status: r.existing ? 200 : 201 });
+  if (!r.existing) db.contact.setBilling(r.contact.id, bill.value);
+  return NextResponse.json({ ...r, contact: db.contact.findById(r.contact.id) }, { status: r.existing ? 200 : 201 });
 }

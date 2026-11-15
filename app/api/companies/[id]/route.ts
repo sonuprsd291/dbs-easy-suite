@@ -1,4 +1,5 @@
 import { seesAllLeads } from "@/lib/access";
+import { cleanBilling } from "@/lib/billing";
 import { NextRequest, NextResponse } from "next/server";
 import { connection } from "next/server";
 import db from "@/lib/db";
@@ -32,8 +33,12 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const str = (v: unknown, n: number) => (typeof v === "string" ? (v.trim().slice(0, n) || null) : undefined);
   const name = str(b.name, 200);
   if (name === null) return NextResponse.json({ error: "Name can't be empty" }, { status: 400 });
+  const bill = cleanBilling(b);
+  if ("error" in bill) return NextResponse.json({ error: bill.error }, { status: 400 });
   try {
-    return NextResponse.json(db.company.update(id, { name: name ?? undefined, website: str(b.website, 200), phone: str(b.phone, 40), email: str(b.email, 200), notes: str(b.notes, 5000) }));
+    db.company.update(id, { name: name ?? undefined, website: str(b.website, 200), phone: str(b.phone, 40), email: str(b.email, 200), notes: str(b.notes, 5000) });
+    db.company.setBilling(id, bill.value);
+    return NextResponse.json(db.company.findById(id));
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Couldn't save" }, { status: 409 });
   }

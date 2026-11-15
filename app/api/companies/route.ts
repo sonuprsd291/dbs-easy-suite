@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { cleanBilling } from "@/lib/billing";
 import { connection } from "next/server";
 import db from "@/lib/db";
 import { requireUser } from "@/lib/auth";
@@ -17,6 +18,9 @@ export async function POST(req: NextRequest) {
   const str = (v: unknown, n: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
   const name = str(b.name, 200);
   if (!name) return NextResponse.json({ error: "Company name is required" }, { status: 400 });
+  const bill = cleanBilling(b);
+  if ("error" in bill) return NextResponse.json({ error: bill.error }, { status: 400 });
   const r = db.company.create({ name, website: str(b.website, 200), phone: str(b.phone, 40), email: str(b.email, 200), notes: str(b.notes, 5000) });
-  return NextResponse.json(r, { status: r.existing ? 200 : 201 });
+  if (!r.existing) db.company.setBilling(r.company.id, bill.value);
+  return NextResponse.json({ ...r, company: db.company.findById(r.company.id) }, { status: r.existing ? 200 : 201 });
 }

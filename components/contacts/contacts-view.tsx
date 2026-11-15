@@ -6,11 +6,13 @@ import { Plus, Search, X, MessageSquare, Phone, Mail, Building2, Trash2, Globe }
 import { Sidebar } from "@/components/layout/sidebar";
 import { RowsSkeleton } from "@/components/ui/skeletons";
 import { useCurrentUser } from "@/components/auth/use-current-user";
+import type { Billing } from "@/lib/billing";
+import { BillingFields, billingForm, emptyBilling, type BillingForm } from "./billing-fields";
 
-interface ContactRow {
-  id: string; name: string; phone: string | null; email: string | null; company: string | null; gstin?: string | null; billingAddress?: string | null;
+type ContactRow = Billing & {
+  id: string; name: string; phone: string | null; email: string | null; company: string | null;
   labels: string | null; notes: string | null; leadCount: number; createdAt: string;
-}
+};
 interface Detail {
   contact: ContactRow;
   conversationId: string | null;
@@ -198,21 +200,23 @@ function CompaniesPane({ isAdmin }: { isAdmin: boolean }) {
 
 function CompanyPanel({ id, isAdmin, onClose, onChanged, onCreated }: { id: string | null; isAdmin: boolean; onClose: () => void; onChanged: () => void; onCreated: (id: string) => void }) {
   const [f, setF] = useState({ name: "", website: "", phone: "", email: "", notes: "" });
+  const [bill, setBill] = useState<BillingForm>(emptyBilling());
   const [people, setPeople] = useState<{ id: string; name: string; phone: string | null; email: string | null; labels: string | null }[]>([]);
   const [msg, setMsg] = useState("");
   useEffect(() => {
     setMsg("");
-    if (!id) return;
+    if (!id) { setF({ name: "", website: "", phone: "", email: "", notes: "" }); setBill(emptyBilling()); return; }
     fetch(`/api/companies/${id}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((x) => {
       if (!x) return;
       const c = x.company;
       setF({ name: c.name, website: c.website ?? "", phone: c.phone ?? "", email: c.email ?? "", notes: c.notes ?? "" });
+      setBill(billingForm(c));
       setPeople(x.contacts);
     });
   }, [id]);
   async function save() {
     if (!f.name.trim()) { setMsg("Name is required"); return; }
-    const r = await fetch(id ? `/api/companies/${id}` : "/api/companies", { method: id ? "PATCH" : "POST", headers: json, body: JSON.stringify(f) });
+    const r = await fetch(id ? `/api/companies/${id}` : "/api/companies", { method: id ? "PATCH" : "POST", headers: json, body: JSON.stringify({ ...f, ...bill }) });
     const x = await r.json().catch(() => ({}));
     if (!r.ok) { setMsg(x.error ?? "Couldn't save"); return; }
     if (!id) onCreated(x.company.id); else { setMsg("Saved"); onChanged(); }
@@ -239,6 +243,7 @@ function CompanyPanel({ id, isAdmin, onClose, onChanged, onCreated }: { id: stri
         {inp("website", "Website", Globe)}
         {inp("phone", "Phone", Phone)}
         {inp("email", "Email", Mail)}
+        <BillingFields kind="business" value={bill} onChange={setBill} />
         <label className="block">
           <span className="text-xs text-muted-foreground mb-1 block">Notes</span>
           <textarea value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} rows={3} className="w-full rounded-lg border bg-background px-3 py-2 text-sm" />
@@ -273,7 +278,8 @@ function ContactPanel({ id, isAdmin, suggestions, onClose, onChanged, onCreated 
   id: string | null; isAdmin: boolean; suggestions: string[]; onClose: () => void; onChanged: () => void; onCreated: (id: string) => void;
 }) {
   const [d, setD] = useState<Detail | null>(null);
-  const [f, setF] = useState({ name: "", phone: "", email: "", company: "", notes: "", gstin: "", billingAddress: "" });
+  const [f, setF] = useState({ name: "", phone: "", email: "", company: "", notes: "" });
+  const [bill, setBill] = useState<BillingForm>(emptyBilling());
   const [labels, setLabels] = useState<string[]>([]);
   const [newLabel, setNewLabel] = useState("");
   const [busy, setBusy] = useState(false);
@@ -281,12 +287,13 @@ function ContactPanel({ id, isAdmin, suggestions, onClose, onChanged, onCreated 
 
   useEffect(() => {
     setD(null); setMsg("");
-    if (!id) { setF({ name: "", phone: "", email: "", company: "", notes: "", gstin: "", billingAddress: "" }); setLabels([]); return; }
+    if (!id) { setF({ name: "", phone: "", email: "", company: "", notes: "" }); setBill(emptyBilling()); setLabels([]); return; }
     fetch(`/api/contacts/${id}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((x: Detail | null) => {
       if (!x) return;
       setD(x);
       const c = x.contact;
-      setF({ name: c.name, phone: c.phone ?? "", email: c.email ?? "", company: c.company ?? "", notes: c.notes ?? "", gstin: c.gstin ?? "", billingAddress: c.billingAddress ?? "" });
+      setF({ name: c.name, phone: c.phone ?? "", email: c.email ?? "", company: c.company ?? "", notes: c.notes ?? "" });
+      setBill(billingForm(c));
       setLabels(parse(c.labels));
     });
   }, [id]);
@@ -301,7 +308,7 @@ function ContactPanel({ id, isAdmin, suggestions, onClose, onChanged, onCreated 
     if (!f.name.trim()) { setMsg("Name is required"); return; }
     setBusy(true); setMsg("");
     try {
-      const body = JSON.stringify({ ...f, labels });
+      const body = JSON.stringify({ ...f, ...bill, labels });
       const r = id
         ? await fetch(`/api/contacts/${id}`, { method: "PATCH", headers: json, body })
         : await fetch("/api/contacts", { method: "POST", headers: json, body });
@@ -339,19 +346,7 @@ function ContactPanel({ id, isAdmin, suggestions, onClose, onChanged, onCreated 
         {field("phone", "Phone", Phone, "tel")}
         {field("email", "Email", Mail, "email")}
         {field("company", "Company", Building2)}
-        <details className="rounded-lg border px-3 py-2" open={!!(f.gstin || f.billingAddress)}>
-          <summary className="text-sm font-medium cursor-pointer">Billing details (used on invoices)</summary>
-          <div className="space-y-3 pt-3">
-            <label className="block">
-              <span className="text-xs text-muted-foreground block mb-1">GSTIN</span>
-              <input value={f.gstin} maxLength={15} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase().replace(/\s/g, "") })} className="w-full rounded-lg border bg-background px-3 py-2 text-sm uppercase" placeholder="15-character GSTIN" />
-            </label>
-            <label className="block">
-              <span className="text-xs text-muted-foreground block mb-1">Billing address</span>
-              <textarea rows={3} value={f.billingAddress} maxLength={500} onChange={(e) => setF({ ...f, billingAddress: e.target.value })} className="w-full rounded-lg border bg-background px-3 py-2 text-sm resize-y" />
-            </label>
-          </div>
-        </details>
+        <BillingFields kind="person" value={bill} onChange={setBill} />
 
         <div>
           <span className="text-xs text-muted-foreground block mb-1">Labels</span>
