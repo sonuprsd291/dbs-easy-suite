@@ -84,7 +84,7 @@ export function VendorForm({ initial, onSaved, onCancel }: { initial?: Vendor; o
     <form onSubmit={save} className="space-y-3">
       <div className="grid sm:grid-cols-2 gap-3">
         {L("Name", <input className={field} required maxLength={160} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />, "sm:col-span-2")}
-        {L("GSTIN", <GstinField inputClassName={field} value={f.gstin} onChange={(v) => setF({ ...f, gstin: v, state: stateFromGstin(v) || f.state, pan: v.length >= 12 ? v.slice(2, 12) : f.pan })}
+        {L("GSTIN", <GstinField inputClassName={field} value={f.gstin} filled={!!f.name.trim() && !!(f.address ?? "").trim()} onChange={(v) => setF({ ...f, gstin: v, state: stateFromGstin(v) || f.state, pan: v.length >= 12 ? v.slice(2, 12) : f.pan })}
           onFetched={(d) => setF((x) => ({ ...x, name: x.name.trim() ? x.name : d.tradeName || d.legalName, pan: d.pan, state: d.state || x.state, address: gstAddressText(d) || x.address }))} />)}
         {L("PAN", <input className={field + " uppercase"} maxLength={10} value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} />)}
         {L("State", <select className={field} value={f.state} onChange={(e) => setF({ ...f, state: e.target.value })}><option value="">Not set</option>{GST_STATES.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}</select>)}

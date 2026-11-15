@@ -253,7 +253,7 @@ export function RecurringEditor({ id }: { id: string | null }) {
               }} />
               <div className="grid sm:grid-cols-2 gap-3">
                 {L(kind === "business" ? "Business name" : "Customer name", <input className={field} value={cust.customerName} maxLength={200} onChange={(e) => setCust({ ...cust, customerName: e.target.value })} />)}
-                {L("GSTIN", <GstinField inputClassName={field} value={cust.customerGstin} onChange={(v) => { const st = stateFromGstin(v); setCust({ ...cust, customerGstin: v, ...(st ? { placeOfSupply: st } : {}) }); }}
+                {L("GSTIN", <GstinField inputClassName={field} value={cust.customerGstin} filled={!!cust.customerName.trim() && !!cust.customerAddress.trim()} onChange={(v) => { const st = stateFromGstin(v); setCust({ ...cust, customerGstin: v, ...(st ? { placeOfSupply: st } : {}) }); }}
                   onFetched={(d) => setCust((c) => ({ ...c, customerName: c.customerName.trim() ? c.customerName : d.legalName || d.tradeName, customerAddress: gstAddressText(d) || c.customerAddress, placeOfSupply: d.state || c.placeOfSupply }))} />)}
                 {L("Email", <input className={field} type="email" value={cust.customerEmail} onChange={(e) => setCust({ ...cust, customerEmail: e.target.value })} />, "", sendEmail && issueAs === "send" && !cust.customerEmail ? "Needed to email it automatically" : undefined)}
                 {L("Phone (WhatsApp)", <input className={field} type="tel" value={cust.customerPhone} placeholder="With country code" onChange={(e) => setCust({ ...cust, customerPhone: e.target.value })} />, "", sendWhatsApp && issueAs === "send" && !cust.customerPhone ? "Needed to WhatsApp it automatically" : undefined)}

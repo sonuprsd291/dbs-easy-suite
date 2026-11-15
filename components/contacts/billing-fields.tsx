@@ -34,7 +34,7 @@ export function BillingFields({ value, onChange, kind }: { value: BillingForm; o
       </summary>
       <div className="grid grid-cols-2 gap-3 pt-3">
         {L(kind === "business" ? "Registered (legal) name" : "Name on invoices", <input className={inp} value={value.billingName} maxLength={200} placeholder={kind === "business" ? "e.g. Sharma Traders Pvt Ltd" : "Leave empty to use their name"} onChange={(e) => set({ billingName: e.target.value })} />, true)}
-        {L("GSTIN", <GstinField inputClassName={inp} value={value.gstin} placeholder={kind === "business" ? "15 characters" : "If registered"}
+        {L("GSTIN", <GstinField inputClassName={inp} value={value.gstin} filled={!!value.billingName.trim() && !!value.billingAddress.trim()} placeholder={kind === "business" ? "15 characters" : "If registered"}
           onChange={(g) => {
             const st = stateFromGstin(g), pan = panFromGstin(g);
             set({ gstin: g, ...(st && !value.billingState ? { billingState: st } : {}), ...(pan && !value.pan ? { pan } : {}) });

@@ -24,8 +24,10 @@ type Record_ = GstDetails & { source: string };
  * state, PAN and kind of taxpayer, offers details already in your records, and reads details pasted
  * from the GST portal's search page.
  */
-export function GstinField({ value, onChange, onFetched, className = "", inputClassName = "", placeholder = "15-character GSTIN", disabled, ariaLabel = "GSTIN" }: {
+export function GstinField({ value, onChange, onFetched, className = "", inputClassName = "", placeholder = "15-character GSTIN", disabled, ariaLabel = "GSTIN", filled = false }: {
   value: string; onChange: (v: string) => void; onFetched: (d: GstDetails) => void; className?: string; inputClassName?: string; placeholder?: string; disabled?: boolean; ariaLabel?: string;
+  /** The name and address are already filled in: keep quiet (no "found in records", no portal help unless asked). */
+  filled?: boolean;
 }) {
   const [api, setApi] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
@@ -48,7 +50,7 @@ export function GstinField({ value, onChange, onFetched, className = "", inputCl
     return () => { on = false; };
   }, [api, disabled, g, info?.ok]);
 
-  function filled(d: GstDetails, from: string) {
+  function filled_(d: GstDetails, from: string) {
     onFetched(d);
     const bad = /cancel|suspend|inactive/i.test(d.status);
     setNote({ ok: !bad, text: bad ? `This GSTIN is ${d.status.toLowerCase()}. Check before billing.` : `Filled from ${from}${d.status ? ` · ${d.status}` : ""}${d.type ? ` · ${d.type}` : ""}` });
@@ -59,7 +61,7 @@ export function GstinField({ value, onChange, onFetched, className = "", inputCl
       const r = await fetch(`/api/gst/lookup?gstin=${encodeURIComponent(g)}`, { cache: "no-store" });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) { setNote({ ok: false, text: j.error ?? "Lookup failed" }); return; }
-      filled(j as GstDetails, "GST records");
+      filled_(j as GstDetails, "GST records");
     } catch { setNote({ ok: false, text: "Network problem. Try again." }); }
     finally { setBusy(false); }
   }
@@ -70,7 +72,7 @@ export function GstinField({ value, onChange, onFetched, className = "", inputCl
       const r = await fetch("/api/gst/lookup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ gstin: g, text: paste }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) { setNote({ ok: false, text: j.error ?? "Couldn't read that" }); return; }
-      filled(j as GstDetails, "the GST portal"); setPaste(null); setRecord(null);
+      filled_(j as GstDetails, "the GST portal"); setPaste(null); setRecord(null);
     } catch { setNote({ ok: false, text: "Network problem. Try again." }); }
     finally { setBusy(false); }
   }
@@ -88,19 +90,20 @@ export function GstinField({ value, onChange, onFetched, className = "", inputCl
         </button>}
       </span>
       {free && info && (info.ok
-        ? <span className="block text-[11px] leading-snug text-muted-foreground">
-            <CheckCircle2 className="w-3 h-3 inline -mt-0.5 mr-0.5 text-green-600" />Valid · {info.stateName} · PAN {info.pan}{info.entity && ` · ${info.entity}`}
-            {" · "}<a href={GST_PORTAL_SEARCH} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline whitespace-nowrap" onClick={() => setPaste((p) => p ?? "")}>Look up on GST portal<ExternalLink className="w-3 h-3 inline -mt-0.5 ml-0.5" /></a>
-            {" · "}<button type="button" className="text-indigo-600 hover:underline" onClick={() => setPaste((p) => (p === null ? "" : null))}>Paste details</button>
+        ? <span className="flex flex-wrap items-center gap-x-1.5 text-[11px] leading-snug text-muted-foreground">
+            <span><CheckCircle2 className="w-3 h-3 inline -mt-0.5 mr-0.5 text-green-600" />Valid GSTIN · {info.stateName}</span>
+            {!filled && !record && paste === null && <><span aria-hidden>·</span><button type="button" className="text-indigo-600 hover:underline" onClick={() => setPaste("")}>Get details from GST portal</button></>}
           </span>
         : <span role="alert" className="block text-[11px] leading-snug text-red-600"><AlertTriangle className="w-3 h-3 inline -mt-0.5 mr-0.5" />{info.error}</span>)}
-      {free && record && !note && <span className="flex flex-wrap items-center gap-x-2 text-[11px] leading-snug rounded-md bg-indigo-50 dark:bg-indigo-950/40 px-2 py-1">
-        <span>Found in {record.source}: <b>{record.legalName || record.tradeName}</b></span>
-        <button type="button" className="font-medium text-indigo-600 hover:underline" onClick={() => { const { source, ...d } = record; filled(d, source); setRecord(null); }}>Fill details</button>
+      {free && record && !filled && !note && <span className="flex flex-wrap items-center gap-x-2 text-[11px] leading-snug rounded-md bg-indigo-50 dark:bg-indigo-950/40 px-2 py-1">
+        <span>Saved before: <b>{record.legalName || record.tradeName}</b></span>
+        <button type="button" className="font-medium text-indigo-600 hover:underline" onClick={() => { const { source, ...d } = record; filled_(d, source); setRecord(null); }}>Use these details</button>
       </span>}
-      {free && paste !== null && info?.ok && <span className="block space-y-1 rounded-md border p-2">
-        <span className="block text-[11px] text-muted-foreground">On the GST portal, search this GSTIN, then select everything from &ldquo;Legal Name of Business&rdquo; to the address, copy and paste it here.</span>
-        <textarea aria-label="Details copied from the GST portal" rows={4} className="w-full rounded-md border bg-background px-2 py-1 text-xs" value={paste} onChange={(e) => setPaste(e.target.value)} />
+      {free && paste !== null && info?.ok && <span className="block space-y-1.5 rounded-md border p-2">
+        <span className="block text-[11px] text-muted-foreground">
+          1. <a href={GST_PORTAL_SEARCH} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline">Open the GST portal search<ExternalLink className="w-3 h-3 inline -mt-0.5 ml-0.5" /></a> and search this GSTIN.
+          2. Copy the result (from &ldquo;Legal Name of Business&rdquo; to the address). 3. Paste it here.</span>
+        <textarea aria-label="Details copied from the GST portal" rows={3} className="w-full rounded-md border bg-background px-2 py-1 text-xs" value={paste} onChange={(e) => setPaste(e.target.value)} />
         <span className="flex gap-2">
           <button type="button" disabled={busy || !paste.trim()} onClick={readPaste} className="inline-flex items-center gap-1 rounded-md bg-indigo-600 text-white px-2.5 py-1 text-xs font-medium hover:bg-indigo-700 disabled:opacity-50">
             {busy ? <Loader2 className="w-3 h-3 animate-spin" /> : <ClipboardPaste className="w-3 h-3" />}Fill details</button>

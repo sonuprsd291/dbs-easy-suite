@@ -16,7 +16,7 @@ import {
 import { GST_STATES, OLD_GST_RATES, rateChoices, amountInWords, calcDoc, formatINR, parseRupees, stateFromGstin, stateName, taxMode, type TaxMode } from "@/lib/gst";
 import type { Seller } from "@/lib/invoice-db";
 import { StatusBadge, fmtDate, api, btnGhost, btnPrimary, field, useInvoiceRole, useConfirm, Toast, Portal, type Doc } from "./shared";
-import { UNITS } from "@/lib/units";
+import { UNITS, cleanUnit } from "@/lib/units";
 
 type Item = { description: string; hsn: string; qty: string; unit: string; rate: string; discountPct: string; gstRate: string };
 const blankItem = (gst = "18"): Item => ({ description: "", hsn: "", qty: "1", unit: "", rate: "", discountPct: "", gstRate: gst });
@@ -35,7 +35,7 @@ function termsFor(issue: string, due: string): string {
   if (!due) return "custom";
   return PAY_TERMS.find(([v]) => dueFor(issue, v) === due)?.[0] ?? "custom";
 }
-const toItems = (d: Doc): Item[] => d.items.map((i) => ({ description: i.description, hsn: i.hsn ?? "", qty: String(i.qty), unit: i.unit ?? "", rate: String(i.rate / 100), discountPct: i.discountPct ? String(i.discountPct) : "", gstRate: String(i.gstRate) }));
+const toItems = (d: Doc): Item[] => d.items.map((i) => ({ description: i.description, hsn: i.hsn ?? "", qty: String(i.qty), unit: cleanUnit(i.unit) ?? "", rate: String(i.rate / 100), discountPct: i.discountPct ? String(i.discountPct) : "", gstRate: String(i.gstRate) }));
 
 /** A person (Contact) or a business (Company): same billing details either way. */
 export type Customer = Billing & { kind: "person" | "business"; id: string; name: string; phone: string | null; email: string | null; company?: string | null };
@@ -334,11 +334,11 @@ export function InvoiceEditor({ id }: { id?: string }) {
                   setShipTo(c.shippingAddress ?? ""); setOtherShip(!!c.shippingAddress);
                 }} />}
                 {(contactId || companyId) && canEdit && (
-                  <p className="text-xs text-muted-foreground">Linked to {kind === "business" ? "the business" : "the person"} in Contacts. Changes here are saved there for next time.</p>
+                  <p className="text-xs text-muted-foreground">Saved in Contacts · changes here update it there too</p>
                 )}
                 <div className="grid sm:grid-cols-2 gap-3">
                   <L label={kind === "business" ? "Business name" : "Customer name"} required><input className={field} value={customerName} onChange={(e) => setCustomerName(e.target.value)} maxLength={200} placeholder={kind === "business" ? "Registered name, e.g. Sharma Traders Pvt Ltd" : "Full name"} /></L>
-                  <L label="GSTIN" hint={kind === "business" ? "Fills in the place of supply. Needed for the buyer to claim GST" : "Optional. Most individuals don't have one"}><GstinField inputClassName={field} value={customerGstin}
+                  <L label="GSTIN" hint={customerGstin.trim().length === 15 ? undefined : kind === "business" ? "Needed for the buyer to claim GST" : "Optional. Most individuals don't have one"}><GstinField inputClassName={field} value={customerGstin} filled={!!customerName.trim() && !!customerAddress.trim()}
                     onChange={(v) => { setCustomerGstin(v); const st = stateFromGstin(v); if (st) setPlace(st); }}
                     onFetched={(d) => { if (!customerName.trim()) setCustomerName(d.legalName || d.tradeName); setCustomerAddress(gstAddressText(d) || customerAddress); if (d.state) setPlace(d.state); }} /></L>
                   <L label="Phone"><input className={field} type="tel" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} placeholder="Mobile, with country code" /></L>

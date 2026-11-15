@@ -211,7 +211,7 @@ export function BillEditor({ id }: { id: string | null }) {
                   <label className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={saveVendor} onChange={(e) => setSaveVendor(e.target.checked)} /> Add “{vendorName.trim()}” to vendors</label>
                 )}
               </div>
-              {L("Their GSTIN (if on the bill)", <GstinField inputClassName={field} value={gstin} disabled={ro || !!vendorId} placeholder="Optional"
+              {L("Their GSTIN (if on the bill)", <GstinField inputClassName={field} value={gstin} disabled={ro || !!vendorId} filled={!!vendorName.trim()} placeholder="Optional"
                 onChange={(v) => { setGstin(v); const st = stateFromGstin(v); if (st) setPos(st); }}
                 onFetched={(d) => {
                   // A vendor already saved with this GSTIN is picked; otherwise its registered name fills in

@@ -46,7 +46,7 @@ export function InvoiceSettings() {
         <div className="grid sm:grid-cols-2 gap-3">
           <L label="Business name *"><input className={field} value={s("name")} onChange={(e) => set("name", e.target.value)} /></L>
           <L label="GSTIN" hint="Leave blank if you're not GST registered; documents then show no tax.">
-            <GstinField inputClassName={field} value={s("gstin")} placeholder="27AAPFU0939F1ZV"
+            <GstinField inputClassName={field} value={s("gstin")} placeholder="27AAPFU0939F1ZV" filled={!!s("name").trim() && !!s("address").trim()}
               onChange={(v) => { set("gstin", v); const st = stateFromGstin(v); if (st) { set("state", st); if (!s("pan")) set("pan", v.slice(2, 12)); } }}
               onFetched={(d) => setF((x) => ({ ...(x as Form), name: String(x?.name ?? "").trim() ? x!.name : d.tradeName || d.legalName, address: gstAddressText(d) || String(x?.address ?? ""), state: d.state || String(x?.state ?? ""), pan: d.pan }))} />
           </L>
