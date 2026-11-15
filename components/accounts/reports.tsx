@@ -14,27 +14,74 @@ type CF = { from: string; to: string; opening: number; closing: number; operatin
 type Aging = { asOf: string; rows: { id: string; number: string; billNo: string | null; vendorName: string; date: string; dueDate: string | null; due: number; late: number; bucket: string }[]; buckets: Record<string, number>; total: number };
 type Parties = { asOf: string; rows: { name: string; balance: number }[] };
 
+/** Reports, named and grouped as in Zoho Books. */
 const TABS = [
-  { id: "pl", label: "Profit & loss" }, { id: "bs", label: "Balance sheet" }, { id: "cf", label: "Cash flow" }, { id: "tb", label: "Trial balance" },
-  { id: "customers", label: "Customers owe" }, { id: "aging", label: "Bills to pay" },
+  { id: "pl", label: "Profit and Loss", group: "Business Overview", blurb: "Income, expenses and net profit for a period" },
+  { id: "bs", label: "Balance Sheet", group: "Business Overview", blurb: "Assets, liabilities and equity on a date" },
+  { id: "cf", label: "Cash Flow Statement", group: "Business Overview", blurb: "Money in and out of bank and cash" },
+  { id: "ar", label: "AR Aging Summary", group: "Receivables", blurb: "Unpaid invoices by how late they are" },
+  { id: "customers", label: "Customer Balances", group: "Receivables", blurb: "What each customer owes" },
+  { id: "aging", label: "AP Aging Summary", group: "Payables", blurb: "Unpaid bills by how late they are" },
+  { id: "vendors", label: "Vendor Balances", group: "Payables", blurb: "What you owe each vendor" },
+  { id: "purchases", label: "Purchases by Vendor & Expenses by Category", group: "Purchases and Expenses", blurb: "Where the money went" },
+  { id: "gl", label: "General Ledger", group: "Accountant", blurb: "Opening, debits, credits and closing for every account" },
+  { id: "tb", label: "Trial Balance", group: "Accountant", blurb: "Every account's debit or credit balance" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
-const pointInTime = (t: Tab) => t === "bs" || t === "tb" || t === "customers" || t === "aging";
+const pointInTime = (t: Tab) => t === "bs" || t === "tb" || t === "customers" || t === "aging" || t === "ar" || t === "vendors";
 
 export function ReportsPage() {
   const sp = useSearchParams();
-  const [tab, setTab] = useState<Tab>((TABS.find((t) => t.id === sp.get("tab"))?.id ?? "pl") as Tab);
+  const tab = TABS.find((t) => t.id === sp.get("tab"))?.id as Tab | undefined;
+  return tab ? <Report key={tab} tab={tab} /> : <ReportsCenter />;
+}
+
+function ReportsCenter() {
+  const groups = [...new Set(TABS.map((t) => t.group))];
+  return (
+    <Page wide>
+      <PageHead title="Reports" sub="Straight from the books. Each one downloads as CSV for your CA." />
+      <div className="grid md:grid-cols-2 gap-5">
+        {groups.map((g) => (
+          <section key={g} className={`${card} overflow-hidden`}>
+            <h2 className="px-4 pt-4 pb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{g}</h2>
+            <ul className="divide-y">{TABS.filter((t) => t.group === g).map((t) => (
+              <li key={t.id}><Link href={`/accounts/reports?tab=${t.id}`} className="block px-4 py-2.5 hover:bg-muted/40"><span className="block text-sm font-medium text-indigo-600">{t.label}</span><span className="block text-xs text-muted-foreground">{t.blurb}</span></Link></li>
+            ))}</ul>
+          </section>
+        ))}
+        <section className={`${card} overflow-hidden`}>
+          <h2 className="px-4 pt-4 pb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Taxes</h2>
+          <ul className="divide-y">
+            <li><Link href="/accounts/tax" className="block px-4 py-2.5 hover:bg-muted/40"><span className="block text-sm font-medium text-indigo-600">GSTR-3B Summary</span><span className="block text-xs text-muted-foreground">Tax on sales, input credit and set-off by month</span></Link></li>
+            <li><Link href="/invoicing/reports" className="block px-4 py-2.5 hover:bg-muted/40"><span className="block text-sm font-medium text-indigo-600">GSTR-1 data</span><span className="block text-xs text-muted-foreground">B2B, B2C and HSN-wise sales from Invoicing</span></Link></li>
+            <li><Link href="/accounts/tds" className="block px-4 py-2.5 hover:bg-muted/40"><span className="block text-sm font-medium text-indigo-600">TDS Summary</span><span className="block text-xs text-muted-foreground">Deducted by section and quarter, deposits, and TDS customers held back</span></Link></li>
+          </ul>
+        </section>
+        <section className={`${card} overflow-hidden`}>
+          <h2 className="px-4 pt-4 pb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Activity</h2>
+          <ul className="divide-y">
+            <li><Link href="/accounts/journals?kind=" className="block px-4 py-2.5 hover:bg-muted/40"><span className="block text-sm font-medium text-indigo-600">Journal Report</span><span className="block text-xs text-muted-foreground">Every entry in the books</span></Link></li>
+            <li><Link href="/accounts/chart" className="block px-4 py-2.5 hover:bg-muted/40"><span className="block text-sm font-medium text-indigo-600">Account Transactions</span><span className="block text-xs text-muted-foreground">Open any account for its ledger</span></Link></li>
+          </ul>
+        </section>
+      </div>
+    </Page>
+  );
+}
+
+function Report({ tab }: { tab: Tab }) {
   const [fy] = useState(() => fyOf(today()));
   const [from, setFrom] = useState(fy[0]);
   const [to, setTo] = useState(fy[1]);
   const [asOf, setAsOf] = useState(today());
   const [got, setGot] = useState<{ key: string; data: unknown } | null>(null);
   const [err, setErr] = useState("");
-  // Data is kept with the query it answers, so a tab never renders another tab's figures
+  const t = TABS.find((x) => x.id === tab)!;
+  // Data is kept with the query it answers, so a report never renders another one's figures
   const key = `${tab}|${from}|${to}|${asOf}`;
   useEffect(() => {
-    const type = tab === "customers" ? "customers" : tab;
-    api(`/api/accounts/reports?type=${type}&from=${from}&to=${to}&asOf=${asOf}`).then((r) => {
+    api(`/api/accounts/reports?type=${tab}&from=${from}&to=${to}&asOf=${asOf}`).then((r) => {
       if (r.ok) { setGot({ key, data: r.data }); setErr(""); } else setErr((r.data as { error?: string }).error ?? "Couldn't load");
     });
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -42,17 +89,69 @@ export function ReportsPage() {
 
   return (
     <Page wide>
-      <PageHead title="Reports" sub="Straight from the books. Download any of them as CSV for your CA." />
-      <div role="tablist" className="flex gap-1 overflow-x-auto rounded-xl border p-1 w-full sm:w-fit">
-        {TABS.map((t) => <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={`px-3 py-1.5 rounded-lg text-sm whitespace-nowrap ${tab === t.id ? "bg-foreground text-background font-medium" : "text-muted-foreground hover:text-foreground"}`}>{t.label}</button>)}
-      </div>
-      {pointInTime(tab) ? <PeriodPicker from={asOf} to={asOf} single onChange={(_, t) => setAsOf(t)} /> : <PeriodPicker from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} />}
+      <Link href="/accounts/reports" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">← Reports</Link>
+      <PageHead title={t.label} sub={t.blurb} />
+      {pointInTime(tab) ? <PeriodPicker from={asOf} to={asOf} single onChange={(_, x) => setAsOf(x)} /> : <PeriodPicker from={from} to={to} onChange={(f, x) => { setFrom(f); setTo(x); }} />}
       {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
       {!data ? <div className="skeleton h-96 rounded-2xl" /> : (
         tab === "pl" ? <ProfitLoss d={data as PL} /> : tab === "bs" ? <BalanceSheet d={data as BS} /> : tab === "tb" ? <TrialBal d={data as TB} />
-          : tab === "cf" ? <CashFlow d={data as CF} /> : tab === "aging" ? <AgingView d={data as Aging} /> : <PartiesView d={data as Parties} />
+          : tab === "cf" ? <CashFlow d={data as CF} /> : tab === "aging" ? <AgingView d={data as Aging} /> : tab === "ar" ? <ARView d={data as AR} />
+          : tab === "purchases" ? <PurchasesView d={data as Purch} /> : tab === "gl" ? <GLView d={data as GL} />
+          : <PartiesView d={data as Parties} who={tab === "vendors" ? "vendor" : "customer"} />
       )}
     </Page>
+  );
+}
+
+type AR = { asOf: string; rows: { id: string; number: string; customerName: string; dueDate: string | null; due: number; late: number }[]; buckets: Record<string, number>; total: number };
+function ARView({ d }: { d: AR }) {
+  const B: [string, string][] = [["current", "Current"], ["1-15", "1-15 days"], ["16-30", "16-30 days"], ["31-45", "31-45 days"], ["45+", "Above 45 days"]];
+  const by = new Map<string, Record<string, number>>();
+  for (const r of d.rows) { const k = r.late <= 0 ? "current" : r.late <= 15 ? "1-15" : r.late <= 30 ? "16-30" : r.late <= 45 ? "31-45" : "45+"; const m = by.get(r.customerName) ?? {}; m[k] = (m[k] ?? 0) + r.due; by.set(r.customerName, m); }
+  const csv = () => downloadCsv(`ar-aging-${d.asOf}.csv`, [["Customer Name", ...B.map((b) => b[1]), "Total"], ...[...by.entries()].map(([n, m]) => [n, ...B.map(([k]) => csvMoney(m[k] ?? 0)), csvMoney(Object.values(m).reduce((s, x) => s + x, 0))])]);
+  return (
+    <section className={`${card} overflow-x-auto`}>
+      <div className="flex px-4 pt-4"><p className="text-sm mr-auto">Total <span className="font-semibold tabular-nums">{inr(d.total)}</span></p><CsvButton onClick={csv} /></div>
+      {!d.rows.length ? <p className="px-4 py-4 text-sm text-muted-foreground">No unpaid invoices.</p> : (
+        <table className="w-full text-sm min-w-[720px]">
+          <thead className="text-xs text-muted-foreground uppercase"><tr className="text-left"><th className="px-4 py-2 font-medium">Customer name</th>{B.map(([k, l]) => <th key={k} className="px-3 py-2 font-medium text-right">{l}</th>)}<th className="px-4 py-2 font-medium text-right">Total</th></tr></thead>
+          <tbody className="divide-y">{[...by.entries()].map(([n, m]) => <tr key={n}><td className="px-4 py-2">{n}</td>{B.map(([k]) => <td key={k} className={`px-3 py-2 text-right tabular-nums ${k !== "current" && m[k] ? "text-red-600 dark:text-red-400" : ""}`}>{m[k] ? inr(m[k]) : "–"}</td>)}<td className="px-4 py-2 text-right tabular-nums font-medium">{inr(Object.values(m).reduce((s, x) => s + x, 0))}</td></tr>)}
+            <tr className="bg-muted/40 font-semibold"><td className="px-4 py-2">Total</td>{B.map(([k]) => <td key={k} className="px-3 py-2 text-right tabular-nums">{inr(d.buckets[k] ?? 0)}</td>)}<td className="px-4 py-2 text-right tabular-nums">{inr(d.total)}</td></tr></tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+type Purch = { from: string; to: string; byVendor: { name: string; count: number; taxable: number; total: number }[]; byCategory: Row[] };
+function PurchasesView({ d }: { d: Purch }) {
+  const csv = () => downloadCsv(`purchases-${d.from}-${d.to}.csv`, [["Purchases by Vendor"], ["Vendor Name", "Bills", "Amount (excl. tax)", "Amount (incl. tax)"], ...d.byVendor.map((v) => [v.name, v.count, csvMoney(v.taxable), csvMoney(v.total)]), [], ["Expenses by Category"], ["Account", "Amount"], ...d.byCategory.map((c) => [c.name, csvMoney(c.amount)])]);
+  return (
+    <div className="space-y-3">
+      <div className="flex"><span className="mr-auto" /><CsvButton onClick={csv} /></div>
+      <div className="grid lg:grid-cols-2 gap-5 items-start">
+        <section className={`${card} overflow-hidden`}><h2 className="px-4 pt-4 pb-2 font-semibold">Purchases by vendor</h2>
+          {!d.byVendor.length ? <p className="px-4 pb-4 text-sm text-muted-foreground">None in this period.</p> : <table className="w-full text-sm"><tbody className="divide-y">{d.byVendor.map((v) => <tr key={v.name}><td className="px-4 py-2">{v.name}<span className="block text-xs text-muted-foreground">{v.count} bill{v.count === 1 ? "" : "s"}</span></td><td className="px-4 py-2 text-right tabular-nums">{inr(v.total)}</td></tr>)}</tbody></table>}</section>
+        <section className={`${card} overflow-hidden`}><h2 className="px-4 pt-4 pb-2 font-semibold">Expenses by category</h2>
+          {!d.byCategory.length ? <p className="px-4 pb-4 text-sm text-muted-foreground">None in this period.</p> : <table className="w-full text-sm"><tbody className="divide-y">{d.byCategory.map((c) => <tr key={c.id}><td className="px-4 py-2"><Link href={`/accounts/ledger/${c.id}`} className="hover:underline">{c.name}</Link></td><td className="px-4 py-2 text-right tabular-nums">{inr(c.amount)}</td></tr>)}</tbody></table>}</section>
+      </div>
+    </div>
+  );
+}
+
+type GL = { from: string; to: string; rows: { id: string; code: string; name: string; type: string; opening: number; debit: number; credit: number; closing: number }[] };
+function GLView({ d }: { d: GL }) {
+  const dc = (v: number) => (v ? `${inr(Math.abs(v))} ${v > 0 ? "Dr" : "Cr"}` : "–");
+  const csv = () => downloadCsv(`general-ledger-${d.from}-${d.to}.csv`, [["Account Code", "Account", "Opening", "Debit", "Credit", "Closing"], ...d.rows.map((r) => [r.code, r.name, csvMoney(r.opening), csvMoney(r.debit), csvMoney(r.credit), csvMoney(r.closing)])]);
+  return (
+    <section className={`${card} overflow-x-auto`}>
+      <div className="flex px-4 pt-4"><span className="mr-auto text-sm text-muted-foreground">{fmtDate(d.from)} to {fmtDate(d.to)}</span><CsvButton onClick={csv} /></div>
+      <table className="w-full text-sm min-w-[680px]">
+        <thead className="text-xs text-muted-foreground uppercase"><tr className="text-left"><th className="px-4 py-2 font-medium">Account</th><th className="px-3 py-2 font-medium text-right">Opening</th><th className="px-3 py-2 font-medium text-right">Debit</th><th className="px-3 py-2 font-medium text-right">Credit</th><th className="px-4 py-2 font-medium text-right">Closing</th></tr></thead>
+        <tbody className="divide-y">{d.rows.map((r) => <tr key={r.id} className="hover:bg-muted/30"><td className="px-4 py-2"><span className="text-xs text-muted-foreground mr-2 tabular-nums">{r.code}</span><Link href={`/accounts/ledger/${r.id}`} className="hover:underline">{r.name}</Link></td>
+          <td className="px-3 py-2 text-right tabular-nums">{dc(r.opening)}</td><td className="px-3 py-2 text-right tabular-nums">{r.debit ? inr(r.debit) : "–"}</td><td className="px-3 py-2 text-right tabular-nums">{r.credit ? inr(r.credit) : "–"}</td><td className="px-4 py-2 text-right tabular-nums font-medium">{dc(r.closing)}</td></tr>)}</tbody>
+      </table>
+    </section>
   );
 }
 
@@ -188,18 +287,18 @@ function AgingView({ d }: { d: Aging }) {
   );
 }
 
-function PartiesView({ d }: { d: Parties }) {
+function PartiesView({ d, who }: { d: Parties; who: "customer" | "vendor" }) {
   const total = d.rows.reduce((s, r) => s + r.balance, 0);
-  const csv = () => downloadCsv(`customers-owe-${d.asOf}.csv`, [["Customer", "Balance"], ...d.rows.map((r) => [r.name, csvMoney(r.balance)])]);
+  const csv = () => downloadCsv(`${who}-balances-${d.asOf}.csv`, [[who === "customer" ? "Customer Name" : "Vendor Name", "Balance"], ...d.rows.map((r) => [r.name, csvMoney(r.balance)])]);
   return (
     <section className={`${card} overflow-hidden`}>
       <div className="flex px-4 pt-4"><p className="text-sm mr-auto">Total <span className="font-semibold tabular-nums">{inr(total)}</span> on {fmtDate(d.asOf)}</p><CsvButton onClick={csv} /></div>
-      {!d.rows.length ? <p className="px-4 py-4 text-sm text-muted-foreground">Nobody owes you anything.</p> : (
+      {!d.rows.length ? <p className="px-4 py-4 text-sm text-muted-foreground">{who === "customer" ? "Nobody owes you anything." : "You don't owe any vendor."}</p> : (
         <table className="w-full text-sm"><tbody className="divide-y">
           {d.rows.sort((a, b) => b.balance - a.balance).map((r) => <tr key={r.name}><td className="px-4 py-2">{r.name}</td><td className="px-4 py-2 text-right"><Amt v={r.balance} /></td></tr>)}
         </tbody></table>
       )}
-      <p className="px-4 py-3 text-xs text-muted-foreground border-t">Chase payments from <Link href="/invoicing/invoices?status=unpaid" className="text-indigo-600 hover:underline">Invoicing</Link>.</p>
+      {who === "customer" && <p className="px-4 py-3 text-xs text-muted-foreground border-t">Chase payments from <Link href="/invoicing/invoices?status=unpaid" className="text-indigo-600 hover:underline">Invoicing</Link>.</p>}
     </section>
   );
 }

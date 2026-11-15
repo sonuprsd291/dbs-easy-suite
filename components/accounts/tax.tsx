@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
-import { AccountSelect, CsvButton, Page, PageHead, Toast, api, btnPrimary, card, csvMoney, downloadCsv, field, fmtDate, fyOf, inr, isMoney, presets, rupeesIn, today, useAcMeta, type Msg } from "./shared";
+import { AccountSelect, btnGhost, CsvButton, Page, PageHead, Toast, api, btnPrimary, card, csvMoney, downloadCsv, field, fmtDate, fyOf, inr, isMoney, presets, rupeesIn, today, useAcMeta, type Msg } from "./shared";
 
 type Heads = { igst: number; cgst: number; sgst: number };
 type Gst = {
@@ -21,10 +21,10 @@ type Tds = {
 const H = ["igst", "cgst", "sgst"] as const;
 const monthName = (m: string) => new Date(m + "-01T00:00:00").toLocaleDateString("en-IN", { month: "long", year: "numeric" });
 
-export function TaxPage() {
+export function TaxPage({ only = "gst" }: { only?: "gst" | "tds" }) {
   const sp = useSearchParams();
   const { meta } = useAcMeta();
-  const [tab, setTab] = useState<"gst" | "tds">(sp.get("tab") === "tds" ? "tds" : "gst");
+  const [tab] = useState<"gst" | "tds">(sp.get("tab") === "tds" ? "tds" : only);
   const [month, setMonth] = useState(today().slice(0, 7));
   const [fy, setFy] = useState(() => fyOf(today()));
   const [d, setD] = useState<{ gst: Gst; tds: Tds } | null>(null);
@@ -36,10 +36,9 @@ export function TaxPage() {
 
   return (
     <Page wide>
-      <PageHead title="GST & TDS" sub="What you owe the government, worked out from your invoices, bills and payments." />
-      <div role="tablist" className="inline-flex rounded-xl border p-1">
-        {([["gst", "GST (GSTR-3B)"], ["tds", "TDS"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`px-3 py-1.5 rounded-lg text-sm ${tab === k ? "bg-foreground text-background font-medium" : "text-muted-foreground"}`}>{l}</button>)}
-      </div>
+      <PageHead title={tab === "gst" ? "GST filing" : "TDS"} sub={tab === "gst" ? "GSTR-3B summary worked out from your invoices, bills and expenses, with the set-off and payment entry." : "TDS held back from vendors (to deposit and report) and TDS customers held back from you."}>
+        {tab === "gst" && <Link href="/invoicing/reports" className={btnGhost}>GSTR-1 data</Link>}
+      </PageHead>
       {tab === "gst" ? (
         <>
           <select aria-label="Month" className="rounded-lg border bg-background px-2.5 py-2 text-sm" value={month} onChange={(e) => setMonth(e.target.value)}>{months.map((m) => <option key={m} value={m}>{monthName(m)}</option>)}</select>
@@ -132,11 +131,11 @@ function TdsView({ t, canWrite, onPaid, setMsg }: { t: Tds; canWrite: boolean; o
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3">
-        <div className={`${card} p-4`}><p className="text-xs text-muted-foreground">TDS to deposit</p><p className="text-xl font-bold tabular-nums">{inr(t.payable)}</p><p className="text-xs text-muted-foreground">Deducted from vendors, by the 7th of next month</p></div>
+        <div className={`${card} p-4`}><p className="text-xs text-muted-foreground">TDS to deposit</p><p className="text-xl font-bold tabular-nums">{inr(t.payable)}</p><p className="text-xs text-muted-foreground">Deducted from vendors; deposit by the 7th of next month (30 April for March)</p></div>
         <div className={`${card} p-4`}><p className="text-xs text-muted-foreground">TDS customers deducted</p><p className="text-xl font-bold tabular-nums">{inr(t.receivable)}</p><p className="text-xs text-muted-foreground">Claim it against your income tax (check 26AS)</p></div>
       </div>
       <section className={`${card} overflow-x-auto`}>
-        <div className="flex items-center px-4 pt-4"><h2 className="font-semibold mr-auto">Deducted from vendors (for 26Q)</h2><CsvButton onClick={csv} /></div>
+        <div className="flex items-center px-4 pt-4"><h2 className="font-semibold mr-auto">Deducted from vendors (quarterly return: Form 140, was 26Q)</h2><CsvButton onClick={csv} /></div>
         {!t.sections.length ? <p className="px-4 py-4 text-sm text-muted-foreground">No TDS deducted this year. Set a TDS section on a vendor or bill and it&apos;s held back when you pay.</p> : (
           <table className="w-full text-sm min-w-[520px]">
             <thead className="text-xs text-muted-foreground"><tr className="text-left"><th className="px-4 py-2 font-medium">Quarter</th><th className="px-3 py-2 font-medium">Section</th><th className="px-3 py-2 font-medium text-right">Payments</th><th className="px-3 py-2 font-medium text-right">Amount paid/credited</th><th className="px-4 py-2 font-medium text-right">TDS</th></tr></thead>

@@ -15,18 +15,24 @@ import { financialYear, stateFromGstin, taxMode, type TaxMode } from "@/lib/gst"
 
 export type AcType = "asset" | "liability" | "equity" | "income" | "expense";
 
+/** Account types and groups, named as in Zoho Books so a chart of accounts maps across one to one. */
 export const AC_TYPES: { id: AcType; label: string; subs: { id: string; label: string }[] }[] = [
   { id: "asset", label: "Assets", subs: [
-    { id: "bank", label: "Bank accounts" }, { id: "cash", label: "Cash" }, { id: "receivable", label: "Receivables" },
-    { id: "tax", label: "Tax credits" }, { id: "current", label: "Other current assets" }, { id: "fixed", label: "Fixed assets" },
+    { id: "bank", label: "Bank" }, { id: "cash", label: "Cash" }, { id: "receivable", label: "Accounts Receivable" },
+    { id: "tax", label: "Input Tax" }, { id: "current", label: "Other Current Asset" }, { id: "stock", label: "Stock" },
+    { id: "fixed", label: "Fixed Asset" }, { id: "other", label: "Other Asset" },
   ] },
   { id: "liability", label: "Liabilities", subs: [
-    { id: "payable", label: "Payables" }, { id: "tax", label: "Taxes payable" }, { id: "current", label: "Other current liabilities" }, { id: "loan", label: "Loans" },
+    { id: "payable", label: "Accounts Payable" }, { id: "credit_card", label: "Credit Card" }, { id: "tax", label: "Tax Payable" },
+    { id: "current", label: "Other Current Liability" }, { id: "loan", label: "Long Term Liability" }, { id: "other", label: "Other Liability" },
   ] },
-  { id: "equity", label: "Equity", subs: [{ id: "equity", label: "Capital & reserves" }] },
-  { id: "income", label: "Income", subs: [{ id: "sales", label: "Sales" }, { id: "other", label: "Other income" }] },
-  { id: "expense", label: "Expenses", subs: [{ id: "cogs", label: "Cost of sales" }, { id: "expense", label: "Operating expenses" }, { id: "other", label: "Other expenses" }] },
+  { id: "equity", label: "Equity", subs: [{ id: "equity", label: "Equity" }] },
+  { id: "income", label: "Income", subs: [{ id: "sales", label: "Income" }, { id: "other", label: "Other Income" }] },
+  { id: "expense", label: "Expenses", subs: [{ id: "cogs", label: "Cost Of Goods Sold" }, { id: "expense", label: "Expense" }, { id: "other", label: "Other Expense" }] },
 ];
+/** Accounts money moves through (Banking): bank, cash and credit cards. */
+export const MONEY_SUBS = ["bank", "cash", "credit_card"];
+export const isMoneyAccount = (a: { sub: string } | null | undefined) => !!a && MONEY_SUBS.includes(a.sub);
 /** Assets and expenses grow with debits; the rest with credits. */
 export const debitNature = (t: AcType) => t === "asset" || t === "expense";
 
@@ -66,16 +72,20 @@ export interface Bill {
 export interface BillPayment { id: string; billId: string; date: string; accountId: string; amount: number; tds: number; reference: string | null; createdAt: string }
 export type BillFull = Bill & { payments: (BillPayment & { accountName: string })[]; due: number; overdue: boolean };
 
-/** Common TDS sections for payments to vendors (rates are suggestions; change them per bill). */
+/**
+ * Common TDS on payments to vendors. From 1 Apr 2026 the Income-tax Act, 2025 puts all of these in section 393
+ * (rates unchanged); the 1961 section numbers are kept as the familiar names. Rates are suggestions per bill.
+ */
 export const TDS_SECTIONS: { id: string; label: string; rate: number }[] = [
-  { id: "194C", label: "194C · Contractors (company/firm)", rate: 2 },
-  { id: "194C-I", label: "194C · Contractors (individual/HUF)", rate: 1 },
-  { id: "194J", label: "194J · Professional fees", rate: 10 },
-  { id: "194J-T", label: "194J · Technical services", rate: 2 },
-  { id: "194H", label: "194H · Commission / brokerage", rate: 2 },
-  { id: "194I-B", label: "194I · Rent of building/land", rate: 10 },
-  { id: "194I-P", label: "194I · Rent of plant/machinery", rate: 2 },
-  { id: "194Q", label: "194Q · Purchase of goods", rate: 0.1 },
+  { id: "194C", label: "Contractors, company/firm (194C · s.393) 2%", rate: 2 },
+  { id: "194C-I", label: "Contractors, individual/HUF (194C · s.393) 1%", rate: 1 },
+  { id: "194J", label: "Professional fees (194J · s.393) 10%", rate: 10 },
+  { id: "194J-T", label: "Technical services, royalty (194J · s.393) 2%", rate: 2 },
+  { id: "194H", label: "Commission / brokerage (194H · s.393) 2%", rate: 2 },
+  { id: "194I-B", label: "Rent of land/building (194I · s.393) 10%", rate: 10 },
+  { id: "194I-P", label: "Rent of plant/machinery (194I · s.393) 2%", rate: 2 },
+  { id: "194A", label: "Interest other than securities (194A · s.393) 10%", rate: 10 },
+  { id: "194Q", label: "Purchase of goods (194Q · s.393) 0.1%", rate: 0.1 },
 ];
 
 // ── storage ──────────────────────────────────────────────────────────────────
@@ -141,53 +151,103 @@ export function acDb() {
 
 /** The starter chart of accounts for an Indian small business. `sys` accounts are used by the books themselves. */
 const STARTER: [code: string, name: string, type: AcType, sub: string, sys?: string][] = [
-  ["1000", "Cash in hand", "asset", "cash", "cash"],
-  ["1010", "Bank account", "asset", "bank", "bank"],
-  ["1100", "Accounts receivable (customers)", "asset", "receivable", "ar"],
-  ["1200", "GST input: CGST", "asset", "tax", "in_cgst"],
-  ["1201", "GST input: SGST", "asset", "tax", "in_sgst"],
-  ["1202", "GST input: IGST", "asset", "tax", "in_igst"],
-  ["1210", "TDS receivable (deducted by customers)", "asset", "tax", "tds_recv"],
-  ["1300", "Advances & deposits", "asset", "current"],
-  ["1500", "Furniture & fittings", "asset", "fixed"],
-  ["1510", "Computers & equipment", "asset", "fixed"],
-  ["2000", "Accounts payable (vendors)", "liability", "payable", "ap"],
-  ["2100", "GST output: CGST", "liability", "tax", "out_cgst"],
-  ["2101", "GST output: SGST", "liability", "tax", "out_sgst"],
-  ["2102", "GST output: IGST", "liability", "tax", "out_igst"],
-  ["2200", "TDS payable (deducted from vendors)", "liability", "tax", "tds_pay"],
-  ["2300", "Salaries payable", "liability", "current"],
-  ["2310", "Reimbursements payable (paid by staff)", "liability", "current", "reimb"],
-  ["2400", "Loans", "liability", "loan"],
-  ["3000", "Owner's capital", "equity", "equity", "capital"],
-  ["3100", "Owner's drawings", "equity", "equity", "drawings"],
-  ["3200", "Opening balance adjustments", "equity", "equity", "opening"],
+  // Default chart, named as in Zoho Books (India)
+  ["1000", "Petty Cash", "asset", "cash", "cash"],
+  ["1001", "Undeposited Funds", "asset", "cash"],
+  ["1010", "Bank Account", "asset", "bank", "bank"],
+  ["1100", "Accounts Receivable", "asset", "receivable", "ar"],
+  ["1200", "Input CGST", "asset", "tax", "in_cgst"],
+  ["1201", "Input SGST", "asset", "tax", "in_sgst"],
+  ["1202", "Input IGST", "asset", "tax", "in_igst"],
+  ["1210", "TDS Receivable", "asset", "current", "tds_recv"],
+  ["1220", "Advance Tax", "asset", "current"],
+  ["1300", "Employee Advance", "asset", "current"],
+  ["1310", "Prepaid Expenses", "asset", "current"],
+  ["1400", "Inventory Asset", "asset", "stock"],
+  ["1500", "Furniture and Equipment", "asset", "fixed"],
+  ["1510", "Computer Equipment", "asset", "fixed"],
+  ["2000", "Accounts Payable", "liability", "payable", "ap"],
+  ["2100", "Output CGST", "liability", "tax", "out_cgst"],
+  ["2101", "Output SGST", "liability", "tax", "out_sgst"],
+  ["2102", "Output IGST", "liability", "tax", "out_igst"],
+  ["2200", "TDS Payable", "liability", "tax", "tds_pay"],
+  ["2300", "Salaries Payable", "liability", "current"],
+  ["2310", "Employee Reimbursements", "liability", "current", "reimb"],
+  ["2320", "Unearned Revenue", "liability", "current"],
+  ["2400", "Long Term Loans", "liability", "loan"],
+  ["3000", "Owner's Equity", "equity", "equity", "capital"],
+  ["3100", "Drawings", "equity", "equity", "drawings"],
+  ["3200", "Opening Balance Offset", "equity", "equity", "opening"],
   ["4000", "Sales", "income", "sales", "sales"],
-  ["4100", "Other income", "income", "other"],
-  ["4200", "Interest received", "income", "other"],
-  ["4900", "Round off", "income", "other", "roundoff"],
-  ["5000", "Purchases (cost of goods)", "expense", "cogs"],
-  ["6000", "Rent", "expense", "expense"],
-  ["6010", "Salaries & wages", "expense", "expense"],
-  ["6020", "Electricity & utilities", "expense", "expense"],
-  ["6030", "Internet & phone", "expense", "expense"],
-  ["6040", "Software & subscriptions", "expense", "expense"],
-  ["6050", "Advertising & marketing", "expense", "expense"],
-  ["6060", "Travel & conveyance", "expense", "expense"],
-  ["6070", "Office supplies", "expense", "expense"],
-  ["6080", "Professional fees", "expense", "expense"],
-  ["6090", "Bank charges", "expense", "expense", "bank_charges"],
-  ["6100", "Repairs & maintenance", "expense", "expense"],
-  ["6110", "Food & refreshments", "expense", "expense"],
-  ["6120", "Printing & stationery", "expense", "expense"],
-  ["6130", "Insurance", "expense", "expense"],
-  ["6140", "Depreciation", "expense", "other"],
-  ["6150", "Miscellaneous expenses", "expense", "expense", "misc"],
+  ["4010", "General Income", "income", "sales"],
+  ["4100", "Interest Income", "income", "other"],
+  ["4110", "Late Fee Income", "income", "other"],
+  ["4120", "Discount", "income", "other"],
+  ["4130", "Shipping Charge", "income", "other"],
+  ["4900", "Round Off", "income", "other", "roundoff"],
+  ["5000", "Cost of Goods Sold", "expense", "cogs"],
+  ["6000", "Rent Expense", "expense", "expense"],
+  ["6010", "Salaries and Employee Wages", "expense", "expense"],
+  ["6020", "Electricity and Utilities", "expense", "expense"],
+  ["6030", "IT and Internet Expenses", "expense", "expense"],
+  ["6031", "Telephone Expense", "expense", "expense"],
+  ["6040", "Software and Subscriptions", "expense", "expense"],
+  ["6050", "Advertising And Marketing", "expense", "expense"],
+  ["6060", "Travel Expense", "expense", "expense"],
+  ["6061", "Automobile Expense", "expense", "expense"],
+  ["6062", "Lodging", "expense", "expense"],
+  ["6070", "Office Supplies", "expense", "expense"],
+  ["6080", "Consultant Expense", "expense", "expense"],
+  ["6090", "Bank Fees and Charges", "expense", "expense", "bank_charges"],
+  ["6100", "Repairs and Maintenance", "expense", "expense"],
+  ["6110", "Meals and Entertainment", "expense", "expense"],
+  ["6120", "Printing and Stationery", "expense", "expense"],
+  ["6121", "Postage", "expense", "expense"],
+  ["6130", "Insurance Expense", "expense", "expense"],
+  ["6135", "Bad Debt", "expense", "expense"],
+  ["6140", "Depreciation Expense", "expense", "other"],
+  ["6145", "Exchange Gain or Loss", "expense", "other"],
+  ["6150", "Other Expenses", "expense", "expense", "misc"],
+  ["6160", "Uncategorized", "expense", "expense", "uncategorized"],
 ];
+/** The first chart's names → Zoho Books names (accounts still carrying the old default name are renamed once). */
+const OLD_NAMES: Record<string, string> = {
+  "Cash in hand": "Petty Cash", "Bank account": "Bank Account", "Accounts receivable (customers)": "Accounts Receivable",
+  "GST input: CGST": "Input CGST", "GST input: SGST": "Input SGST", "GST input: IGST": "Input IGST", "TDS receivable (deducted by customers)": "TDS Receivable",
+  "Advances & deposits": "Employee Advance", "Furniture & fittings": "Furniture and Equipment", "Computers & equipment": "Computer Equipment",
+  "Accounts payable (vendors)": "Accounts Payable", "GST output: CGST": "Output CGST", "GST output: SGST": "Output SGST", "GST output: IGST": "Output IGST",
+  "TDS payable (deducted from vendors)": "TDS Payable", "Salaries payable": "Salaries Payable", "Reimbursements payable (paid by staff)": "Employee Reimbursements",
+  "Loans": "Long Term Loans", "Owner's capital": "Owner's Equity", "Owner's drawings": "Drawings", "Opening balance adjustments": "Opening Balance Offset",
+  "Other income": "General Income", "Interest received": "Interest Income", "Round off": "Round Off", "Purchases (cost of goods)": "Cost of Goods Sold",
+  "Rent": "Rent Expense", "Salaries & wages": "Salaries and Employee Wages", "Electricity & utilities": "Electricity and Utilities", "Internet & phone": "IT and Internet Expenses",
+  "Software & subscriptions": "Software and Subscriptions", "Advertising & marketing": "Advertising And Marketing", "Travel & conveyance": "Travel Expense",
+  "Office supplies": "Office Supplies", "Professional fees": "Consultant Expense", "Bank charges": "Bank Fees and Charges", "Repairs & maintenance": "Repairs and Maintenance",
+  "Food & refreshments": "Meals and Entertainment", "Printing & stationery": "Printing and Stationery", "Insurance": "Insurance Expense", "Depreciation": "Depreciation Expense",
+  "Miscellaneous expenses": "Other Expenses",
+};
 
 function seedAccounts(g: ReturnType<typeof getDb>) {
+  // Charts made before the Zoho Books naming: rename untouched defaults and add the accounts that were missing
+  if (settings.get("ac.chartVersion") !== "2" && g.prepare("SELECT 1 FROM AcAccount LIMIT 1").get()) {
+    g.transaction(() => {
+      const ren = g.prepare("UPDATE AcAccount SET name = ?, updatedAt = ? WHERE name = ?");
+      for (const [from, to] of Object.entries(OLD_NAMES)) ren.run(to, new Date().toISOString(), from);
+      g.prepare("UPDATE AcAccount SET sub = 'current' WHERE sysKey = 'tds_recv'").run();
+      const names = new Set((g.prepare("SELECT name FROM AcAccount").all() as { name: string }[]).map((r) => r.name.toLowerCase()));
+      const codes = new Set((g.prepare("SELECT code FROM AcAccount").all() as { code: string }[]).map((r) => r.code));
+      const ins = g.prepare("INSERT INTO AcAccount (id, code, name, type, sub, sysKey, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?,?)");
+      const now = new Date().toISOString();
+      for (const [code, name, type, sub, sys] of STARTER) {
+        if (sys || names.has(name.toLowerCase())) continue;
+        let c = code; while (codes.has(c)) c = String(Number(c) + 1);
+        codes.add(c); ins.run(createId(), c, name, type, sub, null, now, now);
+      }
+    })();
+    settings.set("ac.chartVersion", "2");
+  }
   const have = new Set((g.prepare("SELECT sysKey FROM AcAccount WHERE sysKey IS NOT NULL").all() as { sysKey: string }[]).map((r) => r.sysKey));
   const empty = !(g.prepare("SELECT 1 FROM AcAccount LIMIT 1").get());
+  if (empty) settings.set("ac.chartVersion", "2");
   const now = new Date().toISOString();
   const ins = g.prepare("INSERT INTO AcAccount (id, code, name, type, sub, sysKey, bankName, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?,?,?)");
   const bankName = settings.get("inv.bankName") || null;

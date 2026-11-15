@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { audit } from "@/lib/audit";
 import { bad, requireAccounts } from "@/lib/accounts-api";
-import { accounts } from "@/lib/accounts-db";
+import { accounts, isMoneyAccount } from "@/lib/accounts-db";
 import { importStatement } from "@/lib/accounts-bank";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -11,7 +11,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const auth = requireAccounts(req, "write");
   if ("error" in auth) return auth.error;
   const a = accounts.get((await params).id);
-  if (!a || !(a.sub === "bank" || a.sub === "cash")) return bad("Not found", 404);
+  if (!a || !(isMoneyAccount(a))) return bad("Not found", 404);
   let text = "";
   if ((req.headers.get("content-type") ?? "").includes("multipart")) {
     const f = (await req.formData().catch(() => null))?.get("file");

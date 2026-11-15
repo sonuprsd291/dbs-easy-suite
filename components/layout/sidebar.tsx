@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree } from "lucide-react";
+import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Lock } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -17,7 +17,7 @@ import { moduleOn } from "@/lib/modules";
 import { APPS, appOf, appsForUser, userHasApp, type AppId } from "@/lib/apps";
 import { useRouter } from "next/navigation";
 
-const NAV: { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string; app?: AppId; roles?: string[] }[] = [
+const NAV: { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string; app?: AppId; roles?: string[]; group?: string }[] = [
   { icon: CalendarCheck, label: "Today", href: "/crm/today", admin: false, module: "crm", app: "crm" },
   { icon: LayoutDashboard, label: "Dashboard", href: "/crm/dashboard", admin: false, module: "crm", app: "crm" },
   { icon: Kanban, label: "Pipeline", href: "/crm/pipeline", admin: false, module: "crm", app: "crm" },
@@ -37,15 +37,21 @@ const NAV: { icon: typeof Zap; label: string; href: string; admin: boolean; more
   { icon: FolderKanban, label: "Projects", href: "/projects/all", admin: false, module: "projects", app: "projects" },
   { icon: ListChecks, label: "My tasks", href: "/projects/tasks", admin: false, module: "projects", app: "projects" },
   { icon: SlidersHorizontal, label: "Project settings", href: "/projects/settings", admin: true, module: "projects", app: "projects" },
-  { icon: LayoutDashboard, label: "Dashboard", href: "/accounts", admin: false, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
-  { icon: ReceiptText, label: "Expenses", href: "/accounts/expenses", admin: false, module: "accounts", app: "accounts" },
+  // Accounts, arranged like Zoho Books: Home, Banking, Sales, Purchases, Accountant, Reports, Taxes
+  { icon: LayoutDashboard, label: "Home", href: "/accounts", admin: false, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
   { icon: Landmark, label: "Banking", href: "/accounts/banking", admin: false, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
-  { icon: BarChart3, label: "Reports", href: "/accounts/reports", admin: false, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
-  { icon: Percent, label: "GST & TDS", href: "/accounts/tax", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
-  { icon: Truck, label: "Vendors", href: "/accounts/vendors", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
-  { icon: BookOpen, label: "Journals", href: "/accounts/journals", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
-  { icon: ListTree, label: "Chart of accounts", href: "/accounts/chart", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
-  { icon: SlidersHorizontal, label: "Accounts settings", href: "/accounts/settings", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant"] },
+  { icon: Users, label: "Customers", href: "/accounts/customers", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Sales" },
+  { icon: HandCoins, label: "Payments received", href: "/accounts/payments-received", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Sales" },
+  { icon: Truck, label: "Vendors", href: "/accounts/vendors", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Purchases" },
+  { icon: ReceiptText, label: "Expenses", href: "/accounts/expenses", admin: false, module: "accounts", app: "accounts", group: "Purchases" },
+  { icon: FileText, label: "Bills", href: "/accounts/bills", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Purchases" },
+  { icon: Banknote, label: "Payments made", href: "/accounts/payments-made", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Purchases" },
+  { icon: BookOpen, label: "Manual journals", href: "/accounts/journals", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Accountant" },
+  { icon: ListTree, label: "Chart of accounts", href: "/accounts/chart", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Accountant" },
+  { icon: Lock, label: "Transaction locking", href: "/accounts/settings", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant"], group: "Accountant" },
+  { icon: BarChart3, label: "Reports", href: "/accounts/reports", admin: false, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "" },
+  { icon: Percent, label: "GST filing", href: "/accounts/tax", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Taxes" },
+  { icon: Percent, label: "TDS", href: "/accounts/tds", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Taxes" },
   { icon: Settings, label: "Core settings", href: "/settings", admin: true },
 ];
 
@@ -128,6 +134,9 @@ export function Sidebar() {
   const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
   const activeIdx = pendingIdx >= 0 ? pendingIdx : navItems.findIndex((n) => isOn(n.href));
+  // Section headings (Sales, Purchases…) sit between items when the sidebar is open; the highlight skips over them
+  const heading = (i: number) => !collapsed && navItems[i].group !== undefined && navItems[i].group !== "" && navItems[i].group !== navItems[i - 1]?.group ? navItems[i].group : null;
+  const tops = navItems.reduce<number[]>((acc, _, i) => { const prev = i ? acc[i - 1] + 40 : 0; acc.push(prev + (heading(i) ? 26 : 0)); return acc; }, []);
 
   // "on" means this device really has a push subscription, not just that the browser permission was granted
   const refreshPush = useCallback(async () => {
@@ -171,19 +180,22 @@ export function Sidebar() {
       </div>
 
       <AppSwitcher app={app} modules={modules} collapsed={collapsed} />
-      <nav className="flex-1 p-3">
+      <nav className="flex-1 p-3 overflow-y-auto">
         {/* Items are a fixed 36px + 4px gap, so one highlight can glide between them */}
         <div className="relative">
           {activeIdx >= 0 && (
             <span
               aria-hidden
               className="absolute left-0 right-0 top-0 h-9 rounded-lg bg-indigo-50 dark:bg-indigo-950 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
-              style={{ transform: `translateY(${activeIdx * 40}px)` }}
+              style={{ transform: `translateY(${tops[activeIdx] ?? activeIdx * 40}px)` }}
             />
           )}
           {navItems.map(({ icon: Icon, label, href }, idx) => {
             const on = activeIdx === idx;
+            const h = heading(idx);
             return (
+              <div key={label}>
+              {h && <p className="h-[26px] pt-2 px-3 text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground/70">{h}</p>}
               <Link
                 key={label}
                 href={href}
@@ -206,6 +218,7 @@ export function Sidebar() {
                   <span className="ml-auto min-w-5 h-5 px-1.5 rounded-full bg-green-500 text-white text-[11px] font-semibold flex items-center justify-center">{notifs.badges["message"] > 99 ? "99+" : notifs.badges["message"]}</span>
                 )}
               </Link>
+              </div>
             );
           })}
         </div>

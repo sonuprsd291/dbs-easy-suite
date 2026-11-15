@@ -155,11 +155,11 @@ export function BillEditor({ id }: { id: string | null }) {
     if (!bill || !(await confirm({ title: `Delete ${bill.number}?`, body: "It's removed for good, with its receipts.", action: "Delete", danger: true }))) return;
     const r = await api(`/api/accounts/bills/${bill.id}`, { method: "DELETE" });
     if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Couldn't delete" }); return; }
-    router.push("/accounts/expenses");
+    router.push(bill.kind === "bill" ? "/accounts/bills" : "/accounts/expenses");
   }
 
   if (!meta || !ready) return <Page><div className="skeleton h-96 rounded-2xl" /></Page>;
-  if (id && !bill) return <Page><Link href="/accounts/expenses" className="text-sm text-indigo-600">← Expenses & bills</Link><p className="text-sm text-muted-foreground">{msg?.text}</p></Page>;
+  if (id && !bill) return <Page><Link href="/accounts/expenses" className="text-sm text-indigo-600">← Expenses</Link><p className="text-sm text-muted-foreground">{msg?.text}</p></Page>;
 
   const L = (label: string, el: React.ReactNode, cls = "", hint?: React.ReactNode) => (
     <label className={`block space-y-1 min-w-0 ${cls}`}><span className="text-xs font-medium text-muted-foreground">{label}</span>{el}{hint && <span className="block text-[11px] text-muted-foreground">{hint}</span>}</label>
@@ -171,7 +171,7 @@ export function BillEditor({ id }: { id: string | null }) {
 
   return (
     <Page wide>
-      <Link href="/accounts/expenses" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Expenses & bills</Link>
+      <Link href={kind === "bill" ? "/accounts/bills" : "/accounts/expenses"} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> {kind === "bill" ? "Bills" : "Expenses"}</Link>
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold mr-auto">{title}</h1>
         {bill && <BillStatus b={bill} />}

@@ -107,7 +107,7 @@ export function AccountSelect({ accounts, value, onChange, filter, placeholder =
     </select>
   );
 }
-export const isMoney = (a: AccLite) => a.sub === "bank" || a.sub === "cash";
+export const isMoney = (a: AccLite) => a.sub === "bank" || a.sub === "cash" || a.sub === "credit_card";
 
 export function PageHead({ title, sub, children }: { title: string; sub?: React.ReactNode; children?: React.ReactNode }) {
   return (

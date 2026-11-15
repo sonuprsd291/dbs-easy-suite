@@ -19,7 +19,7 @@ export function JournalsList() {
   const [from, setFrom] = useState(fy[0]);
   const [to, setTo] = useState(fy[1]);
   const sp = useSearchParams();
-  const [kind, setKind] = useState(sp.get("kind") ?? "");
+  const [kind, setKind] = useState(sp.get("kind") ?? "manual");
   const [q, setQ] = useState("");
   const [qq, setQq] = useState("");
   const [d, setD] = useState<{ rows: Row[]; count: number } | null>(null);
@@ -34,12 +34,12 @@ export function JournalsList() {
   const sel = "rounded-lg border bg-background px-2.5 py-2 text-sm";
   return (
     <Page wide>
-      <PageHead title="Journals" sub="Every entry in the books, newest first. Invoices, payments, bills and expenses add theirs automatically.">
+      <PageHead title={kind === "manual" ? "Manual journals" : "Journal report"} sub={kind === "manual" ? "Entries made by hand: owner's money, depreciation, salaries due, corrections." : "Every entry in the books, newest first. Invoices, payments, bills and expenses add theirs automatically."}>
         {meta?.role === "accountant" && <Link href="/accounts/journals/new" className={btnPrimary}><Plus className="w-4 h-4" /> Journal entry</Link>}
       </PageHead>
       <div className="flex flex-wrap gap-2 items-center">
         <PeriodPicker from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); setOffset(0); }} />
-        <select aria-label="Kind" className={sel} value={kind} onChange={(e) => { setKind(e.target.value); setOffset(0); }}><option value="">All kinds</option>{Object.entries(KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+        <select aria-label="Kind" className={sel} value={kind} onChange={(e) => { setKind(e.target.value); setOffset(0); }}><option value="">All entries (journal report)</option>{Object.entries(KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         <label className="relative flex-1 min-w-[180px]"><span className="sr-only">Search</span><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input className={field + " !py-2 pl-9"} placeholder="Search narration, number, party" value={q} onChange={(e) => { setQ(e.target.value); setOffset(0); }} /></label>
       </div>
@@ -123,7 +123,7 @@ export function JournalPage({ id }: { id: string | null }) {
   const canWrite = meta.role === "accountant";
   return (
     <Page>
-      <Link href="/accounts/journals" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Journals</Link>
+      <Link href="/accounts/journals" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Manual journals</Link>
       <PageHead title={id ? j!.narration ?? KIND_LABEL[j!.kind] : "New journal entry"} sub={j ? `${KIND_LABEL[j.kind] ?? j.kind}${j.number ? ` · ${j.number}` : ""} · ${fmtDate(j.date)}` : "For anything without its own screen: owner's money, depreciation, salaries due, corrections. Debits must equal credits."}>
         {j && j.refType && j.refType !== "account" && j.refType !== "bankline" && <Link href={sourceHref({ refType: j.refType, refId: j.refId, id: j.id })} className={btnGhost}>Open {j.refType === "invoice" ? "invoice" : "bill"}</Link>}
         {j && canWrite && j.editable && !editing && <><button className={btnGhost} onClick={() => setEditing(true)}>Edit</button><button className={btnGhost + " text-red-600"} onClick={remove}><Trash2 className="w-4 h-4" /> Delete</button></>}

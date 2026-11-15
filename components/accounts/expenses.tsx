@@ -10,7 +10,7 @@ import { CsvButton, Page, PageHead, api, btnGhost, btnPrimary, card, csvMoney, d
 export type BillRow = {
   id: string; kind: "bill" | "expense"; number: string; vendorName: string; billNo: string | null; date: string; dueDate: string | null;
   items: { description: string; accountId: string; amount: number; gstRate: number }[]; taxable: number; cgst: number; sgst: number; igst: number; total: number;
-  paid: number; due: number; overdue: boolean; status: "open" | "partial" | "paid" | "void"; attachments: { id: string }[]; createdBy: string | null;
+  paid: number; due: number; overdue: boolean; status: "open" | "partial" | "paid" | "void"; attachments: { id: string }[]; createdBy: string | null; paidFromAccountId: string | null;
 };
 
 export function BillStatus({ b }: { b: Pick<BillRow, "status" | "overdue" | "kind"> }) {
@@ -21,12 +21,13 @@ export function BillStatus({ b }: { b: Pick<BillRow, "status" | "overdue" | "kin
   return <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ${cls}`}>{label}</span>;
 }
 
-export function ExpensesList() {
+/** Expenses or Bills list, with the columns Zoho Books shows for each. */
+export function ExpensesList({ kind }: { kind: "expense" | "bill" }) {
   const sp = useSearchParams();
   const router = useRouter();
   const { meta } = useAcMeta();
   const staff = meta?.role === "staff";
-  const [kind, setKind] = useState(sp.get("kind") ?? "");
+  const isBill = kind === "bill";
   const [status, setStatus] = useState(sp.get("status") ?? "");
   const [period, setPeriod] = useState(sp.get("period") ?? "all");
   const [q, setQ] = useState("");
@@ -35,8 +36,7 @@ export function ExpensesList() {
   const range = presets().find((p) => p.id === period);
 
   useEffect(() => {
-    const u = new URLSearchParams();
-    if (kind) u.set("kind", kind);
+    const u = new URLSearchParams({ kind });
     if (status) u.set("status", status);
     if (range) { u.set("from", range.from); u.set("to", range.to); }
     api<{ bills: BillRow[] }>(`/api/accounts/bills?${u}`).then((r) => (r.ok ? setRows(r.data.bills) : (setErr(r.data.error ?? "Couldn't load"), setRows([]))));
@@ -50,61 +50,78 @@ export function ExpensesList() {
   const live = shown.filter((b) => b.status !== "void");
   const total = live.reduce((s, b) => s + b.total, 0), due = live.reduce((s, b) => s + b.due, 0);
   const sel = "rounded-lg border bg-background px-2.5 py-2 text-sm";
-  const what = (b: BillRow) => b.items[0]?.description || acc.get(b.items[0]?.accountId) || "";
+  const account = (b: BillRow) => b.items.length > 1 ? "Split" : acc.get(b.items[0]?.accountId) ?? "";
+  const canAdd = meta?.role === "accountant" || (staff && !isBill);
+  const newHref = isBill ? "/accounts/expenses/new?kind=bill" : "/accounts/expenses/new";
 
   function csv() {
-    downloadCsv("expenses-and-bills.csv", [["Type", "Number", "Date", "Vendor", "Vendor bill no", "For", "Taxable", "CGST", "SGST", "IGST", "Total", "Paid", "Due", "Status"],
-      ...shown.map((b) => [b.kind, b.number, b.date, b.vendorName, b.billNo, b.items.map((i) => `${acc.get(i.accountId) ?? ""}${i.description ? `: ${i.description}` : ""}`).join("; "),
-        csvMoney(b.taxable), csvMoney(b.cgst), csvMoney(b.sgst), csvMoney(b.igst), csvMoney(b.total), csvMoney(b.paid), csvMoney(b.due), b.status])]);
+    downloadCsv(isBill ? "bills.csv" : "expenses.csv", isBill
+      ? [["Date", "Bill#", "Reference#", "Vendor Name", "Status", "Due Date", "Amount", "Balance Due", "Account", "CGST", "SGST", "IGST"],
+        ...shown.map((b) => [b.date, b.billNo, b.number, b.vendorName, b.status, b.dueDate, csvMoney(b.total), csvMoney(b.due), account(b), csvMoney(b.cgst), csvMoney(b.sgst), csvMoney(b.igst)])]
+      : [["Date", "Expense Account", "Reference#", "Vendor Name", "Paid Through", "Status", "Amount", "Taxable", "CGST", "SGST", "IGST", "Notes"],
+        ...shown.map((b) => [b.date, account(b), b.billNo || b.number, b.vendorName, acc.get(b.paidFromAccountId ?? "") ?? "", b.status, csvMoney(b.total), csvMoney(b.taxable), csvMoney(b.cgst), csvMoney(b.sgst), csvMoney(b.igst), b.items.map((i) => i.description).filter(Boolean).join("; ")])]);
   }
+  const th = "px-3 py-2.5 font-medium";
 
   return (
     <Page wide>
-      <PageHead title={staff ? "My expenses" : "Expenses & bills"} sub={staff ? "What you spent for the business, with receipts." : "Spending paid on the spot, and vendor bills to pay later."}>
-        {!staff && meta?.role === "accountant" && <Link href="/accounts/expenses/new?kind=bill" className={btnGhost}><Plus className="w-4 h-4" /> Bill</Link>}
-        {meta?.role !== "viewer" && <Link href="/accounts/expenses/new" className={btnPrimary}><Plus className="w-4 h-4" /> Expense</Link>}
+      <PageHead title={staff ? "My expenses" : isBill ? "Bills" : "Expenses"} sub={staff ? "What you spent for the business, with receipts." : isBill ? "Vendor bills to pay later, with GST and TDS." : "Spending already paid: rent, travel, software, salaries…"}>
+        {!staff && <CsvButton onClick={csv} />}
+        {canAdd && <Link href={newHref} className={btnPrimary}><Plus className="w-4 h-4" /> New {isBill ? "bill" : "expense"}</Link>}
       </PageHead>
 
       <div className="flex flex-wrap gap-2">
         <label className="relative flex-1 min-w-[200px]"><span className="sr-only">Search</span>
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <input className={field + " !py-2 pl-9"} placeholder="Search vendor, item, account or number" value={q} onChange={(e) => setQ(e.target.value)} /></label>
-        {!staff && <select aria-label="Type" className={sel} value={kind} onChange={(e) => setKind(e.target.value)}><option value="">Expenses and bills</option><option value="expense">Expenses</option><option value="bill">Bills</option></select>}
+          <input className={field + " !py-2 pl-9"} placeholder={isBill ? "Search vendor, bill# or item" : "Search vendor, account or reference"} value={q} onChange={(e) => setQ(e.target.value)} /></label>
         <select aria-label="Status" className={sel} value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">Any status</option><option value="unpaid">To pay</option><option value="overdue">Overdue</option><option value="paid">Paid</option><option value="void">Void</option>
+          <option value="">{isBill ? "All bills" : "All expenses"}</option>
+          {isBill && <><option value="unpaid">Unpaid</option><option value="overdue">Overdue</option><option value="partial">Partially paid</option></>}
+          <option value="paid">Paid</option><option value="void">Void</option>
         </select>
         <select aria-label="Period" className={sel} value={period} onChange={(e) => setPeriod(e.target.value)}>
           <option value="all">Any date</option>{presets().map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
         </select>
-        {!staff && <CsvButton onClick={csv} />}
       </div>
       {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
 
       {rows === null ? <div className="skeleton h-64 rounded-2xl" /> : shown.length === 0 ? (
         <div className={card}>
-          <EmptyState icon={ReceiptText} title={rows.length ? "Nothing matches" : "No expenses yet"} text={rows.length ? "Try other filters." : "Add rent, salaries, software, travel… Snap the receipt and it's kept with the entry."}>
-            {!rows.length && meta?.role !== "viewer" && <Link href="/accounts/expenses/new" className={btnPrimary}><Plus className="w-4 h-4" /> Add an expense</Link>}
+          <EmptyState icon={ReceiptText} title={rows.length ? "Nothing matches" : isBill ? "No bills yet" : "No expenses yet"} text={rows.length ? "Try other filters." : isBill ? "Record bills from suppliers, landlords and freelancers, and pay them later with TDS held back." : "Add rent, salaries, software, travel… Snap the receipt and it's kept with the entry."}>
+            {!rows.length && canAdd && <Link href={newHref} className={btnPrimary}><Plus className="w-4 h-4" /> New {isBill ? "bill" : "expense"}</Link>}
           </EmptyState>
         </div>
       ) : (
         <>
-          <p className="text-sm text-muted-foreground">{live.length} entr{live.length === 1 ? "y" : "ies"} · {inr(total)}{due ? <> · <span className="text-foreground font-medium">{inr(due)} to pay</span></> : null}</p>
-          <div className={`${card} overflow-hidden hidden md:block`}>
-            <table className="w-full text-sm">
-              <thead className="bg-muted/40 text-xs text-muted-foreground"><tr className="text-left">
-                <th className="px-4 py-2.5 font-medium">Date</th><th className="px-3 py-2.5 font-medium">Vendor / for</th><th className="px-3 py-2.5 font-medium">Account</th>
-                <th className="px-3 py-2.5 font-medium">Status</th><th className="px-3 py-2.5 font-medium text-right">Amount</th><th className="px-4 py-2.5 font-medium text-right">Due</th>
+          <p className="text-sm text-muted-foreground">{live.length} {isBill ? `bill${live.length === 1 ? "" : "s"}` : `expense${live.length === 1 ? "" : "s"}`} · {inr(total)}{due ? <> · <span className="text-foreground font-medium">{inr(due)} balance due</span></> : null}</p>
+          <div className={`${card} overflow-x-auto hidden md:block`}>
+            <table className="w-full text-sm min-w-[760px]">
+              <thead className="bg-muted/40 text-xs text-muted-foreground uppercase tracking-wide"><tr className="text-left">
+                <th className={`${th} pl-4`}>Date</th>
+                {isBill ? <><th className={th}>Bill#</th><th className={th}>Reference#</th><th className={th}>Vendor name</th><th className={th}>Status</th><th className={th}>Due date</th><th className={`${th} text-right`}>Amount</th><th className={`${th} text-right pr-4`}>Balance due</th></>
+                  : <><th className={th}>Expense account</th><th className={th}>Reference#</th><th className={th}>Vendor name</th><th className={th}>Paid through</th><th className={th}>Status</th><th className={`${th} text-right pr-4`}>Amount</th></>}
               </tr></thead>
               <tbody className="divide-y">
                 {shown.map((b) => (
                   <tr key={b.id} className="hover:bg-muted/30 cursor-pointer" onClick={() => router.push(`/accounts/expenses/${b.id}`)}>
-                    <td className="px-4 py-2.5 whitespace-nowrap">{fmtDate(b.date)}</td>
-                    <td className="px-3 py-2.5 max-w-[280px]"><Link href={`/accounts/expenses/${b.id}`} className="block font-medium truncate" onClick={(e) => e.stopPropagation()}>{b.vendorName}</Link>
-                      <span className="block text-xs text-muted-foreground truncate">{[b.kind === "bill" ? "Bill" : "Expense", b.billNo, what(b)].filter(Boolean).join(" · ")}</span></td>
-                    <td className="px-3 py-2.5 text-muted-foreground truncate max-w-[180px]">{acc.get(b.items[0]?.accountId)}{b.items.length > 1 ? ` +${b.items.length - 1}` : ""}</td>
-                    <td className="px-3 py-2.5"><span className="flex items-center gap-1.5"><BillStatus b={b} />{b.attachments.length > 0 && <Paperclip className="w-3.5 h-3.5 text-muted-foreground" aria-label="Has receipt" />}</span></td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">{inr(b.total)}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{b.due ? inr(b.due) : <span className="text-muted-foreground">–</span>}</td>
+                    <td className="px-3 pl-4 py-2.5 whitespace-nowrap">{fmtDate(b.date)}</td>
+                    {isBill ? <>
+                      <td className="px-3 py-2.5"><Link href={`/accounts/expenses/${b.id}`} onClick={(e) => e.stopPropagation()} className="text-indigo-600 hover:underline">{b.billNo || "–"}</Link></td>
+                      <td className="px-3 py-2.5 text-muted-foreground">{b.number}</td>
+                      <td className="px-3 py-2.5 font-medium truncate max-w-[220px]">{b.vendorName}</td>
+                      <td className="px-3 py-2.5"><BillStatus b={b} /></td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">{fmtDate(b.dueDate)}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{inr(b.total)}</td>
+                      <td className="px-3 pr-4 py-2.5 text-right tabular-nums">{b.due ? inr(b.due) : inr(0)}</td>
+                    </> : <>
+                      <td className="px-3 py-2.5"><Link href={`/accounts/expenses/${b.id}`} onClick={(e) => e.stopPropagation()} className="text-indigo-600 hover:underline">{account(b)}</Link>
+                        {b.items[0]?.description && <span className="block text-xs text-muted-foreground truncate max-w-[220px]">{b.items[0].description}</span>}</td>
+                      <td className="px-3 py-2.5 text-muted-foreground">{b.billNo || b.number}</td>
+                      <td className="px-3 py-2.5 truncate max-w-[200px]">{b.vendorName}</td>
+                      <td className="px-3 py-2.5 text-muted-foreground truncate max-w-[160px]">{acc.get(b.paidFromAccountId ?? "") ?? "–"}</td>
+                      <td className="px-3 py-2.5"><span className="flex items-center gap-1.5"><BillStatus b={b} />{b.attachments.length > 0 && <Paperclip className="w-3.5 h-3.5 text-muted-foreground" aria-label="Has receipt" />}</span></td>
+                      <td className="px-3 pr-4 py-2.5 text-right tabular-nums font-medium">{inr(b.total)}</td>
+                    </>}
                   </tr>
                 ))}
               </tbody>
@@ -113,9 +130,9 @@ export function ExpensesList() {
           <ul className="md:hidden space-y-2">
             {shown.map((b) => (
               <li key={b.id}><Link href={`/accounts/expenses/${b.id}`} className={`${card} p-3.5 flex gap-3`}>
-                <div className="min-w-0 mr-auto"><p className="font-medium truncate">{b.vendorName}</p>
-                  <p className="text-xs text-muted-foreground truncate">{fmtDate(b.date)} · {what(b) || acc.get(b.items[0]?.accountId)}</p>
-                  <div className="mt-1.5 flex items-center gap-1.5"><BillStatus b={b} />{b.attachments.length > 0 && <Paperclip className="w-3.5 h-3.5 text-muted-foreground" />}</div></div>
+                <div className="min-w-0 mr-auto"><p className="font-medium truncate">{isBill ? b.vendorName : account(b)}</p>
+                  <p className="text-xs text-muted-foreground truncate">{fmtDate(b.date)} · {isBill ? (b.billNo || b.number) : b.vendorName}</p>
+                  <div className="mt-1.5 flex items-center gap-1.5">{isBill || b.status === "void" ? <BillStatus b={b} /> : null}{b.attachments.length > 0 && <Paperclip className="w-3.5 h-3.5 text-muted-foreground" />}</div></div>
                 <div className="text-right"><p className="font-semibold tabular-nums">{inr(b.total)}</p>{b.due > 0 && <p className="text-xs text-muted-foreground">{inr(b.due)} due</p>}</div>
               </Link></li>
             ))}

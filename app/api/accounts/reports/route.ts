@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import { bad, dateParam, requireAccounts } from "@/lib/accounts-api";
 import { acToday, fyRange } from "@/lib/accounts-db";
-import { balanceSheet, cashFlow, partyBalances, payablesAging, profitAndLoss, trialBalance } from "@/lib/accounts-reports";
+import { balanceSheet, cashFlow, generalLedger, partyBalances, payablesAging, profitAndLoss, purchasesSummary, receivablesAging, trialBalance } from "@/lib/accounts-reports";
 
 /** ?type=pl|bs|tb|cf|aging|customers|vendors &from&to (or &asOf). Defaults to this financial year / today. */
 export async function GET(req: NextRequest) {
@@ -20,6 +20,9 @@ export async function GET(req: NextRequest) {
     case "aging": return NextResponse.json(payablesAging(asOf));
     case "customers": return NextResponse.json({ asOf, rows: partyBalances("customer", asOf) });
     case "vendors": return NextResponse.json({ asOf, rows: partyBalances("vendor", asOf) });
+    case "ar": return NextResponse.json(receivablesAging(asOf));
+    case "purchases": return NextResponse.json(purchasesSummary(from, to));
+    case "gl": return NextResponse.json(generalLedger(from, to));
     default: return bad("Unknown report");
   }
 }

@@ -236,32 +236,50 @@ export function tdsReport(from: string, to: string) {
 
 // ── dashboard ────────────────────────────────────────────────────────────────
 
+/** Home dashboard, laid out like Zoho Books: receivables, payables, cash flow, income and expense, top expenses, bank and credit cards. */
 export function dashboard() {
   const today = acToday();
   const [fyStart, fyEnd] = fyRange(today);
+  const g = acDb();
   const list = accounts.list();
   const t = totals(undefined, today);
   const bal = (a: Account) => natural(a, t.get(a.id));
-  const money = list.filter((a) => a.sub === "bank" || a.sub === "cash").map((a) => ({ id: a.id, name: a.name, sub: a.sub, balance: bal(a) }));
-  const ar = bal(accounts.sys("ar")), ap = bal(accounts.sys("ap"));
-  const pl = profitAndLoss(fyStart, today);
-  // Last 6 months of income and expenses
-  const months: { month: string; income: number; expense: number }[] = [];
-  const d = new Date(today + "T00:00:00Z");
-  for (let i = 5; i >= 0; i--) {
-    const m = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - i, 1));
+  const money = list.filter((a) => a.sub === "bank" || a.sub === "cash" || a.sub === "credit_card").map((a) => ({ id: a.id, name: a.name, sub: a.sub, balance: bal(a) }));
+  const ar = receivablesAging(today);
+  const apRaw = payablesAging(today);
+  const apBuckets = { current: 0, "1-15": 0, "16-30": 0, "31-45": 0, "45+": 0 } as Record<string, number>;
+  for (const r of apRaw.rows) apBuckets[r.late <= 0 ? "current" : r.late <= 15 ? "1-15" : r.late <= 30 ? "16-30" : r.late <= 45 ? "31-45" : "45+"] += r.due;
+  // Twelve months of the financial year
+  const months: { month: string; income: number; expense: number; incoming: number; outgoing: number; cash: number }[] = [];
+  const cashIds = list.filter((a) => a.sub === "bank" || a.sub === "cash").map((a) => a.id);
+  const ph = cashIds.map(() => "?").join(",") || "''";
+  const before = new Date(Date.parse(fyStart + "T00:00:00Z") - 864e5).toISOString().slice(0, 10);
+  const cashAt = (d: string) => (g.prepare(`SELECT COALESCE(SUM(l.debit - l.credit),0) b FROM AcLine l JOIN AcJournal j ON j.id = l.journalId WHERE l.accountId IN (${ph}) AND j.date <= ?`).get(...cashIds, d) as { b: number }).b;
+  const flows = g.prepare(`SELECT substr(j.date,1,7) m, j.id, SUM(l.debit - l.credit) net FROM AcLine l JOIN AcJournal j ON j.id = l.journalId
+    WHERE l.accountId IN (${ph}) AND j.date >= ? AND j.date <= ? AND j.kind != 'opening' GROUP BY j.id`).all(...cashIds, fyStart, fyEnd) as { m: string; id: string; net: number }[];
+  const opening = cashAt(before);
+  let run = opening;
+  for (let i = 0; i < 12; i++) {
+    const m = new Date(Date.UTC(Number(fyStart.slice(0, 4)), 3 + i, 1));
     const from = m.toISOString().slice(0, 10), to = new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
-    const p = profitAndLoss(from, to);
-    months.push({ month: from.slice(0, 7), income: p.totalIncome, expense: p.totalExpenses });
+    const key = from.slice(0, 7);
+    const p = from <= today ? profitAndLoss(from, to) : null;
+    const fl = flows.filter((f) => f.m === key);
+    const incoming = fl.filter((f) => f.net > 0).reduce((s, f) => s + f.net, 0), outgoing = -fl.filter((f) => f.net < 0).reduce((s, f) => s + f.net, 0);
+    run += incoming - outgoing;
+    months.push({ month: key, income: p?.totalIncome ?? 0, expense: p?.totalExpenses ?? 0, incoming, outgoing, cash: from <= today ? run : NaN });
   }
+  const pl = profitAndLoss(fyStart, today);
   const gst = gstSummary(today.slice(0, 7));
-  const g = acDb();
-  const billsDue = g.prepare(`SELECT id, number, vendorName, dueDate, total - paid AS due FROM AcBill WHERE kind = 'bill' AND status IN ('open','partial') ORDER BY dueDate IS NULL, dueDate LIMIT 6`).all() as { id: string; number: string; vendorName: string; dueDate: string | null; due: number }[];
-  const topExpenses = profitAndLoss(fyStart, today).expenses.sort((x, y) => y.amount - x.amount).slice(0, 6);
   return {
-    today, fy: [fyStart, fyEnd], money, cashTotal: money.reduce((s, m) => s + m.balance, 0), receivable: ar, payable: ap,
-    income: pl.totalIncome, expenses: pl.totalExpenses, profit: pl.netProfit, months,
-    gstDue: gst.setoff.cashTotal, gstMonth: gst.month, tdsPayable: -accBal(accounts.sys("tds_pay").id, today), billsDue, topExpenses,
+    today, fy: [fyStart, fyEnd], money,
+    receivables: { total: ar.total, buckets: ar.buckets, count: ar.rows.length },
+    payables: { total: apRaw.total, buckets: apBuckets, count: apRaw.rows.length },
+    cashflow: { opening, incoming: months.reduce((s, m) => s + m.incoming, 0), outgoing: months.reduce((s, m) => s + m.outgoing, 0), closing: run },
+    months: months.map((m) => ({ ...m, cash: Number.isNaN(m.cash) ? null : m.cash })),
+    income: pl.totalIncome, expenses: pl.totalExpenses, profit: pl.netProfit,
+    topExpenses: [...pl.cogs, ...pl.expenses, ...pl.otherExpenses].sort((x, y) => y.amount - x.amount).slice(0, 6),
+    gstDue: gst.setoff.cashTotal, gstMonth: gst.month, tdsPayable: -accBal(accounts.sys("tds_pay").id, today),
   };
 }
 
@@ -282,4 +300,76 @@ export function payablesAging(asOf: string) {
   const buckets = { current: 0, "1-30": 0, "31-60": 0, "60+": 0 } as Record<string, number>;
   for (const r of out) buckets[r.bucket] += r.due;
   return { asOf, rows: out, buckets, total: out.reduce((s, r) => s + r.due, 0) };
+}
+
+// ── Zoho-style lists: payments made / received, customers ────────────────────
+
+/** Every payment made against bills and expenses (Purchases → Payments made). */
+export function paymentsMade(from?: string, to?: string) {
+  const where: string[] = [], args: string[] = [];
+  if (from) { where.push("p.date >= ?"); args.push(from); }
+  if (to) { where.push("p.date <= ?"); args.push(to); }
+  return acDb().prepare(`SELECT p.id, p.date, p.amount, p.tds, p.reference, b.id AS billId, b.kind, b.number, b.billNo, b.vendorName, b.vendorId, a.name AS paidThrough
+    FROM AcBillPayment p JOIN AcBill b ON b.id = p.billId LEFT JOIN AcAccount a ON a.id = p.accountId ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+    ORDER BY p.date DESC, p.createdAt DESC LIMIT 1000`).all(...args) as { id: string; date: string; amount: number; tds: number; reference: string | null; billId: string; kind: string; number: string; billNo: string | null; vendorName: string; vendorId: string | null; paidThrough: string | null }[];
+}
+
+/** Every payment recorded on invoices (Sales → Payments received), with the account it went into. */
+export function paymentsReceived(from?: string, to?: string) {
+  const where: string[] = [], args: string[] = [];
+  if (from) { where.push("p.paidOn >= ?"); args.push(from); }
+  if (to) { where.push("p.paidOn <= ?"); args.push(to); }
+  try {
+    const rows = acDb().prepare(`SELECT p.id, p.paidOn AS date, p.amount, p.tds, p.method, p.reference, p.accountId, i.id AS invoiceId, i.number, i.customerName
+      FROM InvoicePayment p JOIN Invoice i ON i.id = p.invoiceId ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY p.paidOn DESC, p.createdAt DESC LIMIT 1000`).all(...args) as
+      { id: string; date: string; amount: number; tds: number; method: string | null; reference: string | null; accountId: string | null; invoiceId: string; number: string; customerName: string }[];
+    // Where each one went in the books (the receipt entry's money line)
+    const into = acDb().prepare(`SELECT a.name FROM AcJournal j JOIN AcLine l ON l.journalId = j.id JOIN AcAccount a ON a.id = l.accountId WHERE j.src = ? AND l.debit > 0 AND a.sub IN ('bank','cash','credit_card') LIMIT 1`);
+    return rows.map((r) => ({ ...r, depositTo: (into.get(`invpay:${r.id}`) as { name: string } | undefined)?.name ?? null }));
+  } catch { return []; }
+}
+
+/** Customers billed in Invoicing: what they owe, and how much they've been billed. */
+export function customerList() {
+  try {
+    const today = acToday();
+    return acDb().prepare(`SELECT customerName AS name, MAX(customerGstin) AS gstin, MAX(customerEmail) AS email, MAX(customerPhone) AS phone,
+        MAX(COALESCE(companyId, contactId)) AS contactRef, MAX(companyId) AS companyId, MAX(contactId) AS contactId,
+        COUNT(*) AS invoices, SUM(total) AS billed, SUM(paid) AS received, SUM(CASE WHEN status IN ('sent','partial') THEN total - paid ELSE 0 END) AS receivable,
+        SUM(CASE WHEN status IN ('sent','partial') AND dueDate < ? THEN total - paid ELSE 0 END) AS overdue, MAX(issueDate) AS lastInvoice
+      FROM Invoice WHERE type = 'invoice' AND status NOT IN ('draft','cancelled') GROUP BY customerName COLLATE NOCASE ORDER BY receivable DESC, name COLLATE NOCASE`).all(today) as
+      { name: string; gstin: string | null; email: string | null; phone: string | null; companyId: string | null; contactId: string | null; invoices: number; billed: number; received: number; receivable: number; overdue: number; lastInvoice: string }[];
+  } catch { return []; }
+}
+
+/** Receivables by age, from open invoices (AR Aging Summary). */
+export function receivablesAging(asOf: string) {
+  let rows: { id: string; number: string; customerName: string; issueDate: string; dueDate: string | null; due: number }[] = [];
+  try {
+    rows = acDb().prepare(`SELECT id, number, customerName, issueDate, dueDate, total - paid AS due FROM Invoice WHERE type = 'invoice' AND status IN ('sent','partial') AND issueDate <= ? ORDER BY dueDate`).all(asOf) as typeof rows;
+  } catch { /* Invoicing not used */ }
+  const days = (d: string | null) => (d ? Math.floor((Date.parse(asOf) - Date.parse(d)) / 864e5) : 0);
+  const out = rows.map((r) => { const late = days(r.dueDate); return { ...r, late, bucket: late <= 0 ? "current" : late <= 15 ? "1-15" : late <= 30 ? "16-30" : late <= 45 ? "31-45" : "45+" }; });
+  const buckets = { current: 0, "1-15": 0, "16-30": 0, "31-45": 0, "45+": 0 } as Record<string, number>;
+  for (const r of out) buckets[r.bucket] += r.due;
+  return { asOf, rows: out, buckets, total: out.reduce((s, r) => s + r.due, 0) };
+}
+
+/** Spending by account (Expenses by Category) and by vendor (Purchases by Vendor) for a period. */
+export function purchasesSummary(from: string, to: string) {
+  const g = acDb();
+  const byVendor = g.prepare(`SELECT vendorName AS name, vendorId, COUNT(*) AS count, SUM(taxable) AS taxable, SUM(total) AS total FROM AcBill WHERE status != 'void' AND date >= ? AND date <= ?
+    GROUP BY vendorName COLLATE NOCASE ORDER BY total DESC`).all(from, to) as { name: string; vendorId: string | null; count: number; taxable: number; total: number }[];
+  const pl = profitAndLoss(from, to);
+  return { from, to, byVendor, byCategory: [...pl.cogs, ...pl.expenses, ...pl.otherExpenses].sort((a, b) => b.amount - a.amount) };
+}
+
+/** Each account's opening, movement and closing for a period (General Ledger summary). */
+export function generalLedger(from: string, to: string) {
+  const before = new Date(Date.parse(from + "T00:00:00Z") - 864e5).toISOString().slice(0, 10);
+  const open = totals(undefined, before), move = totals(from, to);
+  return { from, to, rows: accounts.list(true).map((a) => {
+    const o = (open.get(a.id)?.debit ?? 0) - (open.get(a.id)?.credit ?? 0), d = move.get(a.id)?.debit ?? 0, c = move.get(a.id)?.credit ?? 0;
+    return { id: a.id, code: a.code, name: a.name, type: a.type, opening: o, debit: d, credit: c, closing: o + d - c };
+  }).filter((r) => r.opening || r.debit || r.credit) };
 }
