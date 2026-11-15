@@ -99,6 +99,36 @@ export async function lookupGstin(input: string, opts: { fresh?: boolean } = {})
   return { ok: true, data, cached: false };
 }
 
+/**
+ * Free: a GSTIN already saved somewhere in the suite (a business, person, vendor, past invoice or an
+ * earlier lookup), turned into the same shape as an API result.
+ */
+export function findInRecords(input: string): (GstDetails & { source: string }) | null {
+  const gstin = input.trim().toUpperCase();
+  if (!validGstin(gstin)) return null;
+  const g = cache();
+  const code = stateFromGstin(gstin), stateName = GST_STATES.find((x) => x.code === code)?.name ?? "";
+  const blank: GstDetails = { gstin, legalName: "", tradeName: "", status: "", type: "", constitution: "", registeredOn: "", pan: gstin.slice(2, 12), address: "", building: "", street: "", locality: "", city: "", district: "", state: code, stateName, pincode: "" };
+  const q = <T,>(sql: string): T | undefined => { try { return g.prepare(sql).get(gstin) as T | undefined; } catch { return undefined; } };
+  const hit = q<{ data: string }>("SELECT data FROM GstCache WHERE gstin = ?");
+  if (hit) return { ...JSON.parse(hit.data), source: "an earlier lookup" };
+  type B = { name: string; billingName: string | null; billingAddress: string | null; billingCity: string | null; billingPincode: string | null };
+  for (const [t, label] of [["Company", "your businesses"], ["Contact", "your contacts"]] as const) {
+    const r = q<B>(`SELECT name, billingName, billingAddress, billingCity, billingPincode FROM ${t} WHERE UPPER(gstin) = ? ORDER BY (billingAddress IS NULL), rowid DESC LIMIT 1`);
+    if (r) return { ...blank, legalName: r.billingName || r.name, tradeName: r.billingName && r.billingName !== r.name ? r.name : "", address: r.billingAddress ?? "", city: r.billingCity ?? "", pincode: r.billingPincode ?? "", source: label };
+  }
+  const v = q<{ name: string; address: string | null }>("SELECT name, address FROM AcVendor WHERE UPPER(gstin) = ? ORDER BY (address IS NULL), rowid DESC LIMIT 1");
+  if (v) return { ...blank, legalName: v.name, address: v.address ?? "", source: "your vendors" };
+  const i = q<{ customerName: string; customerAddress: string | null }>("SELECT customerName, customerAddress FROM Invoice WHERE UPPER(customerGstin) = ? ORDER BY (customerAddress IS NULL), createdAt DESC LIMIT 1");
+  if (i) return { ...blank, legalName: i.customerName, address: i.customerAddress ?? "", source: "your past invoices" };
+  return null;
+}
+
+/** Keep details read from the GST portal text, so the next form with this GSTIN fills itself. */
+export function saveToCache(d: GstDetails) {
+  cache().prepare("INSERT INTO GstCache (gstin, data, fetchedAt) VALUES (?,?,?) ON CONFLICT(gstin) DO UPDATE SET data = excluded.data, fetchedAt = excluded.fetchedAt").run(d.gstin, JSON.stringify(d), new Date().toISOString());
+}
+
 /** A provider's own error text, if it sent one (wrong key, credits used up, invalid GSTIN…). */
 function providerError(raw: unknown): string {
   if (!raw || typeof raw !== "object") return "";

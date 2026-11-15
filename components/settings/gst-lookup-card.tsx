@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Search } from "lucide-react";
 import { GST_PROVIDERS, type GstProvider } from "@/lib/gst-lookup-providers";
+import { resetGstConfigured } from "@/components/ui/gst-fetch";
 
 const inp = "w-full rounded-lg border bg-background px-3 py-2 text-sm";
 const MASK = "••••••••";
@@ -28,7 +29,7 @@ export function GstLookupCard() {
     if (f.apiKey.trim()) body["gst.apiKey"] = f.apiKey.trim();
     const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     setBusy(false);
-    if (r.ok) { if (f.apiKey.trim()) setHasKey(true); setF({ ...f, apiKey: "" }); setNote({ ok: true, text: "Saved" }); } else setNote({ ok: false, text: "Couldn't save" });
+    if (r.ok) { resetGstConfigured(); if (f.apiKey.trim()) setHasKey(true); setF({ ...f, apiKey: "" }); setNote({ ok: true, text: "Saved" }); } else setNote({ ok: false, text: "Couldn't save" });
   }
   async function run() {
     setBusy(true); setResult(null); setNote(null);
@@ -41,7 +42,7 @@ export function GstLookupCard() {
     <section className="rounded-xl border bg-card p-5 space-y-4">
       <div>
         <h2 className="font-semibold">GST lookup</h2>
-        <p className="text-sm text-muted-foreground">Type a GSTIN anywhere (vendors, bills, contacts, invoices) and press Fetch: the registered name, address, state and PAN are filled in. Uses a GST API provider you sign up with; each GSTIN is fetched once and kept for 30 days.</p>
+        <p className="text-sm text-muted-foreground">Without a key, GSTIN boxes work for free: they check the number, show its state, PAN and kind of taxpayer, fill details already in your records, and read details you copy from the GST portal. Add a GST API key to get a Fetch button that fills the registered name and address automatically; each GSTIN is fetched once and kept for 30 days.</p>
       </div>
       <div className="grid sm:grid-cols-2 gap-3">
         <label className="block space-y-1"><span className="text-xs text-muted-foreground">Provider</span>
