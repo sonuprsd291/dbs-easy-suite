@@ -14,6 +14,7 @@ import { InvoiceSettings } from "@/components/invoices/invoice-settings";
 import { ModulesCard } from "@/components/settings/modules-card";
 import { SoundCard } from "@/components/settings/sound-card";
 import { ConnectionsCard } from "@/components/settings/connections-card";
+import { GstLookupCard } from "./gst-lookup-card";
 import { RulesPage } from "@/components/automations/rules-page";
 import { GoalsCard } from "@/components/settings/goals-card";
 import { LeadAssignment } from "@/components/settings/lead-assignment";
@@ -36,7 +37,7 @@ interface FieldDef {
   hint?: string;
 }
 
-type TabId = "team" | "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "metaforms" | "connections" | "automations";
+type TabId = "team" | "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "metaforms" | "connections" | "automations" | "gst";
 
 export type Scope = "core" | "crm" | "invoice";
 type Group = { id: string; label: string; blurb: string; items: { id: TabId; label: string }[] };
@@ -52,6 +53,7 @@ const SCOPES: Record<Scope, { base: string; title: string; intro: string; groups
         { id: "whatsapp", label: "WhatsApp" },
         { id: "meta", label: "Meta" },
         { id: "google", label: "Google Ads" },
+        { id: "gst", label: "GST lookup" },
       ] },
       { id: "data", label: "Data", blurb: "Backups, import/export and logs", items: [{ id: "data", label: "Data & logs" }] },
     ],
@@ -364,6 +366,7 @@ export function SettingsView({ scope }: { scope: Scope }) {
         {tab === "metaforms" && <><MetaMappingCard /><MetaSyncCard /></>}
         {tab === "connections" && <ConnectionsCard need={APP_CONNECTIONS[scope]} />}
         {tab === "automations" && <RulesPage app="core" embedded />}
+        {tab === "gst" && <GstLookupCard />}
         {tab === "whatsapp" && <><WhatsAppProfileCard /><WhatsAppOfficeHoursCard /><WhatsAppHistoryCard /><WhatsAppTemplatesCard /></>}
         {tab === "data" && (<><BackupCard /><ImportExportCard /><TemplatesCard /><DemoCard /><AuditCard /></>)}
         {tab === "tracking" && (<><WebsiteTracking /><ConversionTools /></>)}

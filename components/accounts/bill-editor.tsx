@@ -1,5 +1,6 @@
 "use client";
 
+import { GstinField, gstAddressText, type GstDetails } from "@/components/ui/gst-fetch";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -51,6 +52,7 @@ export function BillEditor({ id }: { id: string | null }) {
   const [notes, setNotes] = useState("");
   const [saveVendor, setSaveVendor] = useState(true);
   const [files, setFiles] = useState<File[]>([]);
+  const [fetched, setFetched] = useState<GstDetails | null>(null);
 
   const role = meta?.role;
   const isNew = !id;
@@ -104,7 +106,8 @@ export function BillEditor({ id }: { id: string | null }) {
       const existing = meta.vendors.find((v) => v.name.toLowerCase() === vendorName.trim().toLowerCase());
       if (existing) vid = existing.id;
       else {
-        const v = await api<{ id: string }>("/api/accounts/vendors", { method: "POST", body: JSON.stringify({ name: vendorName.trim(), gstin: gstin || null, state: pos || null, tdsSection: tdsSection || null, tdsRate: Number(tdsRate) || 0 }) });
+        const v = await api<{ id: string }>("/api/accounts/vendors", { method: "POST", body: JSON.stringify({ name: vendorName.trim(), gstin: gstin || null, state: pos || null, tdsSection: tdsSection || null, tdsRate: Number(tdsRate) || 0,
+          ...(fetched && fetched.gstin === gstin ? { address: gstAddressText(fetched), pan: fetched.pan } : {}) }) });
         if (!v.ok) { setBusy(false); setMsg({ ok: false, text: v.data.error ?? "Couldn't add the vendor" }); return; }
         vid = v.data.id; refresh();
       }
@@ -198,8 +201,16 @@ export function BillEditor({ id }: { id: string | null }) {
                   <label className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={saveVendor} onChange={(e) => setSaveVendor(e.target.checked)} /> Add “{vendorName.trim()}” to vendors</label>
                 )}
               </div>
-              {L("Their GSTIN (if on the bill)", <input className={field + " uppercase"} value={gstin} disabled={ro || !!vendorId} maxLength={15} placeholder="Optional"
-                onChange={(e) => { const v = e.target.value.toUpperCase().replace(/\s/g, ""); setGstin(v); const st = stateFromGstin(v); if (st) setPos(st); }} />)}
+              {L("Their GSTIN (if on the bill)", <GstinField inputClassName={field} value={gstin} disabled={ro || !!vendorId} placeholder="Optional"
+                onChange={(v) => { setGstin(v); const st = stateFromGstin(v); if (st) setPos(st); }}
+                onFetched={(d) => {
+                  // A vendor already saved with this GSTIN is picked; otherwise its registered name fills in
+                  const known = meta.vendors.find((x) => x.gstin === d.gstin);
+                  if (known) { pickVendor(known, known.name); return; }
+                  if (!vendorName.trim()) setVendorName(d.tradeName || d.legalName);
+                  if (d.state) setPos(d.state);
+                  setFetched(d);
+                }} />)}
               {L(kind === "bill" ? "Their bill number" : "Receipt / bill number", <input className={field} value={billNo} disabled={ro} maxLength={60} placeholder="Optional" onChange={(e) => setBillNo(e.target.value)} />)}
               {L(kind === "bill" ? "Bill date" : "Date", <input type="date" className={field} value={date} disabled={ro} onChange={(e) => setDate(e.target.value)} />)}
               {kind === "bill" ? L("Due date", <input type="date" className={field} value={dueDate} disabled={ro} min={date} onChange={(e) => setDueDate(e.target.value)} />)

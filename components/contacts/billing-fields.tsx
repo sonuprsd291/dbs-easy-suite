@@ -1,5 +1,6 @@
 "use client";
 
+import { GstinField } from "@/components/ui/gst-fetch";
 import { useState } from "react";
 import { FileText } from "lucide-react";
 import { BILLING_KEYS, panFromGstin, type Billing } from "@/lib/billing";
@@ -33,12 +34,13 @@ export function BillingFields({ value, onChange, kind }: { value: BillingForm; o
       </summary>
       <div className="grid grid-cols-2 gap-3 pt-3">
         {L(kind === "business" ? "Registered (legal) name" : "Name on invoices", <input className={inp} value={value.billingName} maxLength={200} placeholder={kind === "business" ? "e.g. Sharma Traders Pvt Ltd" : "Leave empty to use their name"} onChange={(e) => set({ billingName: e.target.value })} />, true)}
-        {L("GSTIN", <input className={inp + " uppercase"} value={value.gstin} maxLength={15} placeholder={kind === "business" ? "15 characters" : "If registered"}
-          onChange={(e) => {
-            const g = e.target.value.toUpperCase().replace(/\s/g, "");
+        {L("GSTIN", <GstinField inputClassName={inp} value={value.gstin} placeholder={kind === "business" ? "15 characters" : "If registered"}
+          onChange={(g) => {
             const st = stateFromGstin(g), pan = panFromGstin(g);
             set({ gstin: g, ...(st && !value.billingState ? { billingState: st } : {}), ...(pan && !value.pan ? { pan } : {}) });
-          }} />)}
+          }}
+          onFetched={(d) => set({ billingName: d.legalName || value.billingName, pan: d.pan, billingAddress: d.address || value.billingAddress, billingCity: d.city || value.billingCity,
+            billingState: d.state || value.billingState, billingPincode: d.pincode || value.billingPincode, billingCountry: value.billingCountry || "India" })} />)}
         {L("PAN", <input className={inp + " uppercase"} value={value.pan} maxLength={10} placeholder="ABCDE1234F" onChange={(e) => set({ pan: e.target.value.toUpperCase().replace(/\s/g, "") })} />)}
         {L("Address", <textarea rows={2} className={inp + " resize-y"} value={value.billingAddress} maxLength={500} placeholder="Building, street, area" onChange={(e) => set({ billingAddress: e.target.value })} />, true)}
         {L("City", <input className={inp} value={value.billingCity} maxLength={80} onChange={(e) => set({ billingCity: e.target.value })} />)}

@@ -1,5 +1,6 @@
 "use client";
 
+import { GstinField, gstAddressText } from "@/components/ui/gst-fetch";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { billingAddressText, type Billing } from "@/lib/billing";
 import Link from "next/link";
@@ -268,8 +269,9 @@ export function InvoiceEditor({ id }: { id?: string }) {
                 )}
                 <div className="grid sm:grid-cols-2 gap-3">
                   <L label={kind === "business" ? "Business name" : "Customer name"} required><input className={field} value={customerName} onChange={(e) => setCustomerName(e.target.value)} maxLength={200} placeholder={kind === "business" ? "Registered name, e.g. Sharma Traders Pvt Ltd" : "Full name"} /></L>
-                  <L label="GSTIN" hint={kind === "business" ? "Fills in the place of supply. Needed for the buyer to claim GST" : "Optional. Most individuals don't have one"}><input className={field + " uppercase"} value={customerGstin} placeholder="15-character GSTIN"
-                    onChange={(e) => { const v = e.target.value.toUpperCase().replace(/\s/g, ""); setCustomerGstin(v); const st = stateFromGstin(v); if (st) setPlace(st); }} maxLength={15} /></L>
+                  <L label="GSTIN" hint={kind === "business" ? "Fills in the place of supply. Needed for the buyer to claim GST" : "Optional. Most individuals don't have one"}><GstinField inputClassName={field} value={customerGstin}
+                    onChange={(v) => { setCustomerGstin(v); const st = stateFromGstin(v); if (st) setPlace(st); }}
+                    onFetched={(d) => { if (!customerName.trim()) setCustomerName(d.legalName || d.tradeName); setCustomerAddress(gstAddressText(d) || customerAddress); if (d.state) setPlace(d.state); }} /></L>
                   <L label="Phone"><input className={field} type="tel" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} placeholder="Mobile, with country code" /></L>
                   <L label="Email"><input className={field} type="email" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} placeholder="Where to email invoices" /></L>
                   <L label="Billing address" wide><textarea className={field + " resize-y"} rows={3} value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} maxLength={500} /></L>

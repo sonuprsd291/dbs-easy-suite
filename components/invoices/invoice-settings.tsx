@@ -1,5 +1,6 @@
 "use client";
 
+import { GstinField, gstAddressText } from "@/components/ui/gst-fetch";
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { GST_STATES, stateFromGstin } from "@/lib/gst";
@@ -45,8 +46,9 @@ export function InvoiceSettings() {
         <div className="grid sm:grid-cols-2 gap-3">
           <L label="Business name *"><input className={field} value={s("name")} onChange={(e) => set("name", e.target.value)} /></L>
           <L label="GSTIN" hint="Leave blank if you're not GST registered; documents then show no tax.">
-            <input className={field} value={s("gstin")} maxLength={15} placeholder="27AAPFU0939F1ZV"
-              onChange={(e) => { const v = e.target.value.toUpperCase(); set("gstin", v); const st = stateFromGstin(v); if (st) set("state", st); }} />
+            <GstinField inputClassName={field} value={s("gstin")} placeholder="27AAPFU0939F1ZV"
+              onChange={(v) => { set("gstin", v); const st = stateFromGstin(v); if (st) set("state", st); }}
+              onFetched={(d) => setF((x) => ({ ...(x as Form), name: String(x?.name ?? "").trim() ? x!.name : d.tradeName || d.legalName, address: gstAddressText(d) || String(x?.address ?? ""), state: d.state || String(x?.state ?? ""), pan: d.pan }))} />
           </L>
           <L label="Address" wide><textarea className={field + " resize-y"} rows={2} value={s("address")} onChange={(e) => set("address", e.target.value)} /></L>
           <L label="State (for CGST/SGST vs IGST)"><select className={field} value={s("state")} onChange={(e) => set("state", e.target.value)}>
