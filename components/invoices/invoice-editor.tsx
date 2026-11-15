@@ -16,6 +16,7 @@ import {
 import { GST_STATES, OLD_GST_RATES, rateChoices, amountInWords, calcDoc, formatINR, parseRupees, stateFromGstin, stateName, taxMode, type TaxMode } from "@/lib/gst";
 import type { Seller } from "@/lib/invoice-db";
 import { StatusBadge, fmtDate, api, btnGhost, btnPrimary, field, useInvoiceRole, useConfirm, Toast, Portal, type Doc } from "./shared";
+import { UNITS } from "@/lib/units";
 
 type Item = { description: string; hsn: string; qty: string; unit: string; rate: string; discountPct: string; gstRate: string };
 const blankItem = (gst = "18"): Item => ({ description: "", hsn: "", qty: "1", unit: "", rate: "", discountPct: "", gstRate: gst });
@@ -74,6 +75,8 @@ export function InvoiceEditor({ id }: { id?: string }) {
   const [shipTo, setShipTo] = useState("");
   const [otherShip, setOtherShip] = useState(false);
   const [poNumber, setPoNumber] = useState("");
+  const [number, setNumber] = useState("");
+  const [nextNo, setNextNo] = useState<{ invoice: string; quote: string }>({ invoice: "", quote: "" });
   const [reverseCharge, setReverseCharge] = useState(false);
   const [einv, setEinv] = useState({ irn: "", ackNo: "", ackDate: "", einvoiceQr: "" });
   const [assets, setAssets] = useState<InvoiceAssets>({ logo: "", signature: "" });
@@ -93,16 +96,17 @@ export function InvoiceEditor({ id }: { id?: string }) {
     setCustomerPhone(d.customerPhone ?? ""); setCustomerEmail(d.customerEmail ?? ""); setContactId(d.contactId); setCompanyId(d.companyId); setKind(d.companyId ? "business" : "person"); setLeadId(d.leadId);
     setPlace(d.placeOfSupply ?? ""); setIssueDate(d.issueDate); setDueDate(d.dueDate ?? ""); setNotes(d.notes ?? ""); setTerms(d.terms ?? "");
     setItems(toItems(d));
-    setShipTo(d.shipTo ?? ""); setOtherShip(!!d.shipTo); setPoNumber(d.poNumber ?? ""); setReverseCharge(!!d.reverseCharge);
+    setShipTo(d.shipTo ?? ""); setOtherShip(!!d.shipTo); setPoNumber(d.poNumber ?? ""); setReverseCharge(!!d.reverseCharge); setNumber(d.number);
     setEinv({ irn: d.irn ?? "", ackNo: d.ackNo ?? "", ackDate: d.ackDate ?? "", einvoiceQr: d.einvoiceQr ?? "" });
   }, []);
 
   useEffect(() => {
     setReady(false); // don't snapshot "saved" until the form is filled again
     (async () => {
-      const s = await api<{ seller: Seller; defaults: { dueDays: number; quoteDays: number; terms: string; notes: string }; assets: InvoiceAssets }>("/api/invoices/settings");
+      const s = await api<{ seller: Seller; defaults: { dueDays: number; quoteDays: number; terms: string; notes: string; nextInvoicePreview?: string; nextQuotePreview?: string }; assets: InvoiceAssets }>("/api/invoices/settings");
       if (!s.ok) { setLoadErr(s.data.error ?? "Could not load"); setReady(true); return; }
       setSeller(s.data.seller); if (s.data.assets) setAssets(s.data.assets); setView("edit");
+      setNextNo({ invoice: s.data.defaults.nextInvoicePreview ?? "", quote: s.data.defaults.nextQuotePreview ?? "" });
       setSaved(""); setMsg(null); setSendOpen(false); setEditNotes(false);
       if (id) {
         const d = await api<Doc>(`/api/invoices/${id}`);
@@ -112,7 +116,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
         const t = sp.get("type") === "quote" ? "quote" : "invoice";
         setDoc(null); setType(t); setCustomerName(""); setCustomerGstin(""); setCustomerAddress(""); setCustomerPhone(""); setCustomerEmail("");
         setContactId(null); setCompanyId(null); setKind("person"); setLeadId(sp.get("leadId")); setIssueDate(today()); setItems([blankItem()]);
-        setShipTo(""); setOtherShip(false); setPoNumber(""); setReverseCharge(false); setEinv({ irn: "", ackNo: "", ackDate: "", einvoiceQr: "" });
+        setShipTo(""); setOtherShip(false); setPoNumber(""); setNumber(""); setReverseCharge(false); setEinv({ irn: "", ackNo: "", ackDate: "", einvoiceQr: "" });
         setPlace(s.data.seller.state); setTerms(s.data.defaults.terms); setNotes(s.data.defaults.notes);
         setDueDate(addDays(today(), t === "quote" ? s.data.defaults.quoteDays : s.data.defaults.dueDays));
         const from = sp.get("from");
@@ -163,16 +167,16 @@ export function InvoiceEditor({ id }: { id?: string }) {
 
   // The draft as it will print, for the Preview tab
   const previewDoc = useMemo(() => ({
-    ...(doc ?? {}), id: doc?.id ?? "new", type, number: doc?.number ?? "(number on save)", status: "draft", displayStatus: "draft",
+    ...(doc ?? {}), id: doc?.id ?? "new", type, number: number.trim() || doc?.number || nextNo[type] || "(number on save)", status: "draft", displayStatus: "draft",
     customerName: customerName || "Customer name", customerGstin: customerGstin || null, customerAddress: customerAddress || null, customerPhone: customerPhone || null, customerEmail: customerEmail || null,
     placeOfSupply: placeOfSupply || seller?.state || null, taxMode: mode, issueDate, dueDate: dueDate || null, notes: notes || null, terms: terms || null,
     seller: seller ?? ({} as Seller), subtotal: calc.subtotal, discount: calc.discount, taxable: calc.taxable, cgst: calc.cgst, sgst: calc.sgst, igst: calc.igst, roundOff: calc.roundOff, total: calc.total, paid: 0,
     items: items.map((i, n) => ({ id: String(n), invoiceId: "", position: n, description: i.description || "Item", hsn: i.hsn || null, qty: Number(i.qty) || 0, unit: i.unit || null, rate: parseRupees(i.rate) ?? 0, discountPct: Number(i.discountPct) || 0, gstRate: mode === "none" ? 0 : Number(i.gstRate) || 0 })),
     payments: [], shipTo: otherShip ? shipTo || null : null, poNumber: poNumber || null, reverseCharge, irn: einv.irn || null, ackNo: einv.ackNo || null, ackDate: einv.ackDate || null, einvoiceQr: einv.einvoiceQr || null,
-  }) as unknown as Doc, [doc, type, customerName, customerGstin, customerAddress, customerPhone, customerEmail, placeOfSupply, seller, mode, issueDate, dueDate, notes, terms, calc, items, otherShip, shipTo, poNumber, reverseCharge, einv]);
+  }) as unknown as Doc, [doc, type, customerName, customerGstin, customerAddress, customerPhone, customerEmail, placeOfSupply, seller, mode, issueDate, dueDate, notes, terms, calc, items, otherShip, shipTo, poNumber, reverseCharge, einv, number, nextNo]);
   // GST invoice rules, checked as you type (the server checks the same before issuing)
   const check = useMemo(() => seller ? checkInvoice({
-    type, number: doc?.number, issueDate, customerName, customerGstin, customerAddress, placeOfSupply, irn: einv.irn, total: totals.total, taxable: totals.taxable,
+    type, number: number.trim() || doc?.number || nextNo[type], issueDate, customerName, customerGstin, customerAddress, placeOfSupply, irn: einv.irn, total: totals.total, taxable: totals.taxable,
     items: (locked && doc ? doc.items : previewDoc.items).map((i) => ({ description: i.description, hsn: i.hsn, gstRate: i.gstRate, qty: i.qty, unit: i.unit })),
   }, { ...seller, ...(locked && doc ? { name: doc.seller.name, gstin: doc.seller.gstin, state: doc.seller.state, address: doc.seller.address, registered: doc.seller.registered } : {}) }) : { errors: [], warnings: [] },
   [seller, type, doc, issueDate, customerName, customerGstin, customerAddress, placeOfSupply, einv.irn, totals.total, totals.taxable, locked, previewDoc.items]);
@@ -182,8 +186,8 @@ export function InvoiceEditor({ id }: { id?: string }) {
   const body = useCallback(() => ({
     type, contactId, companyId, customerKind: kind, leadId, customerName, customerGstin, customerAddress, customerPhone, customerEmail, placeOfSupply, issueDate, dueDate: dueDate || null, notes, terms,
     items: items.map((i) => ({ description: i.description, hsn: i.hsn, qty: Number(i.qty), unit: i.unit, rate: parseRupees(i.rate) ?? 0, discountPct: Number(i.discountPct) || 0, gstRate: Number(i.gstRate) || 0 })),
-    shipTo: otherShip ? shipTo : "", poNumber, reverseCharge, ...einv,
-  }), [type, contactId, companyId, kind, leadId, customerName, customerGstin, customerAddress, customerPhone, customerEmail, placeOfSupply, issueDate, dueDate, notes, terms, items, otherShip, shipTo, poNumber, reverseCharge, einv]);
+    shipTo: otherShip ? shipTo : "", poNumber, reverseCharge, ...einv, number: number.trim(),
+  }), [number, type, contactId, companyId, kind, leadId, customerName, customerGstin, customerAddress, customerPhone, customerEmail, placeOfSupply, issueDate, dueDate, notes, terms, items, otherShip, shipTo, poNumber, reverseCharge, einv]);
 
   // Unsaved changes: compare with what was last loaded or saved
   const snapshot = JSON.stringify(body());
@@ -352,6 +356,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
                       const t = e.target.value as "invoice" | "quote"; setType(t);
                     }}>{role !== "sales" && <option value="invoice">Tax invoice</option>}<option value="quote">Quote</option></select>
                   </L>
+                  <L label={isQuote ? "Quote number" : "Invoice number"} hint={doc ? undefined : "Leave blank for the next number"}><input className={field} value={number} onChange={(e) => setNumber(e.target.value.replace(/\s/g, ""))} maxLength={isQuote ? 40 : 16} placeholder={nextNo[type] || "Automatic"} aria-label={isQuote ? "Quote number" : "Invoice number"} /></L>
                   <L label={isQuote ? "Quote date" : "Invoice date"}><input type="date" className={field} value={issueDate} onChange={(e) => setIssueDate(e.target.value)} /></L>
                   {!isQuote && <L label="Terms">
                     <select className={field} value={termsFor(issueDate, dueDate)} onChange={(e) => { const d = dueFor(issueDate, e.target.value); if (d) setDueDate(d); }}>
@@ -404,7 +409,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
                         </L></div>
                         <div className="col-span-6 sm:col-span-2 sm:mr-16"><L label="HSN / SAC"><input className={field} value={it.hsn} onChange={(e) => setItem(i, { hsn: e.target.value })} maxLength={20} placeholder="Optional" /></L></div>
                         <div className="col-span-2 sm:col-span-1"><L label="Qty"><input className={field} inputMode="decimal" value={it.qty} onChange={(e) => setItem(i, { qty: e.target.value })} /></L></div>
-                        <div className="col-span-2 sm:col-span-1"><L label="Unit"><input className={field} value={it.unit} placeholder="nos" onChange={(e) => setItem(i, { unit: e.target.value })} maxLength={20} /></L></div>
+                        <div className="col-span-2 sm:col-span-1"><L label="Unit"><input className={field} value={it.unit} placeholder="nos" list="invoice-units" onChange={(e) => setItem(i, { unit: e.target.value })} maxLength={20} /></L></div>
                         <div className="col-span-2 sm:col-span-1"><L label="Price (₹)"><input className={field + " text-right"} inputMode="decimal" value={it.rate} onChange={(e) => setItem(i, { rate: e.target.value })} placeholder="0" /></L></div>
                         <div className="col-span-2 sm:col-span-1"><L label="Disc %"><input className={field} inputMode="decimal" value={it.discountPct} onChange={(e) => setItem(i, { discountPct: e.target.value })} placeholder="0" /></L></div>
                         <div className="col-span-2 sm:col-span-1"><L label="GST">
@@ -420,6 +425,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
                   })}
                 </ul>
                 {canEdit && <button type="button" className={btnGhost} onClick={() => setItems((xs) => [...xs, blankItem(xs[xs.length - 1]?.gstRate ?? "18")])}><Plus className="w-4 h-4" /> Add item</button>}
+                <datalist id="invoice-units">{UNITS.map((u) => <option key={u} value={u} />)}</datalist>
               </Card>
             </fieldset>}
 

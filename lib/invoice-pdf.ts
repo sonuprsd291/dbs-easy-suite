@@ -12,6 +12,7 @@ import QRCode from "qrcode";
 import { amountInWords, calcLine, formatINR, stateName } from "@/lib/gst";
 import { getInvoiceAssets, type InvoiceFull } from "@/lib/invoice-db";
 import { upiLink } from "@/lib/upi";
+import { cleanUnit } from "@/lib/units";
 
 export { upiLink } from "@/lib/upi";
 
@@ -129,7 +130,7 @@ export async function renderInvoicePdf(inv: InvoiceFull, opts: { color?: string 
     t(it.description, cx.d + 2, y + 5, { size: 8.5, bold: true, color: INK, w: cw.d - 6 });
     if (c.discount) t(`Discount ${it.discountPct}% (−${money(c.discount)})`, cx.d + 2, y + 5 + h(it.description, cw.d - 6, 8.5, true), { size: 7, color: MUTED, w: cw.d - 6 });
     if (gstOn) t(it.hsn || "–", cx.hsn, y + 5, { size: 8, w: cw.hsn, align: "center" });
-    t(`${qtyText(it.qty)}${it.unit ? " " + it.unit : ""}`, cx.q, y + 5, { size: 8, w: cw.q - 4, align: "right" });
+    t(`${qtyText(it.qty)}${cleanUnit(it.unit) ? " " + it.unit : ""}`, cx.q, y + 5, { size: 8, w: cw.q - 4, align: "right" });
     t(money(it.rate), cx.r, y + 5, { size: 8, w: cw.r - 4, align: "right" });
     if (gstOn && intra) {
       t(money(c.cgst), cx.tax, y + 5, { size: 8, w: cw.tax / 2 - 4, align: "right" }); t(`${it.gstRate / 2}%`, cx.tax, y + 15, { size: 6.8, color: MUTED, w: cw.tax / 2 - 4, align: "right" });

@@ -4,7 +4,7 @@ import { visibleLead } from "@/lib/access";
 import { syncCustomer } from "@/lib/invoice-customers";
 import { savedItems } from "@/lib/invoice-items";
 import { audit } from "@/lib/audit";
-import { createInvoice, getInvoiceDefaults, listInvoices, summary, type DocType } from "@/lib/invoice-db";
+import { createInvoice, getInvoiceDefaults, listInvoices, numberTaken, summary, type DocType } from "@/lib/invoice-db";
 
 /** ?type=invoice|quote &status= &q= &leadId= &contactId= */
 export async function GET(req: NextRequest) {
@@ -32,6 +32,7 @@ export async function POST(req: NextRequest) {
   const input = parsed.input;
   if (input.type === "invoice" && invoiceRole(auth.user) === "sales") return NextResponse.json({ error: "Sales can make quotes; an accountant issues invoices" }, { status: 403 });
   if (input.leadId && !visibleLead(auth.user, input.leadId)) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+  if (input.number && numberTaken(input.type, input.number)) return NextResponse.json({ error: `${input.number} is already used. Pick another number or leave it blank for the next one.` }, { status: 409 });
   // Defaults from Settings when the form leaves them blank
   const defaults = getInvoiceDefaults();
   if (input.dueDate === undefined) {

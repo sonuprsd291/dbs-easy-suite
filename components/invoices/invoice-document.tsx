@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { amountInWords, calcLine, formatINR, stateName } from "@/lib/gst";
 import type { InvoiceFull } from "@/lib/invoice-db";
+import { cleanUnit } from "@/lib/units";
 
 type Doc = Omit<InvoiceFull, "contactId" | "companyId" | "leadId" | "createdBy"> & Partial<Pick<InvoiceFull, "contactId" | "companyId" | "leadId" | "createdBy">>;
 export type InvoiceAssets = { logo: string; signature: string };
@@ -131,7 +132,7 @@ export function InvoiceDocument({ doc, assets, upi, ribbon = true, accent = "#25
                   <td className="px-2 py-2.5"><span className="font-medium text-slate-900">{it.description}</span>
                     {t.discount > 0 && <span className="block text-[11.5px] text-slate-500">Discount {it.discountPct}% (−{formatINR(t.discount)})</span>}</td>
                   {gstOn && <td className="px-2 py-2.5 text-center text-slate-600">{it.hsn || "–"}</td>}
-                  <td className="px-2 py-2.5 text-right whitespace-nowrap tabular-nums">{qty(it.qty)}{it.unit ? <span className="text-slate-500"> {it.unit}</span> : null}</td>
+                  <td className="px-2 py-2.5 text-right whitespace-nowrap tabular-nums">{qty(it.qty)}{cleanUnit(it.unit) ? <span className="text-slate-500"> {it.unit}</span> : null}</td>
                   <td className="px-2 py-2.5 text-right tabular-nums">{formatINR(it.rate)}</td>
                   {gstOn && (intra
                     ? <><td className="px-2 py-2.5 text-right tabular-nums whitespace-nowrap">{formatINR(t.cgst)}<span className="block text-[11px] text-slate-500">{it.gstRate / 2}%</span></td>

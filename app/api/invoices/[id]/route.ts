@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { syncCustomer } from "@/lib/invoice-customers";
 import { requireInvoiceUser, canSeeInvoice, parseInvoiceBody } from "@/lib/invoice-api";
 import { audit } from "@/lib/audit";
-import { deleteBlock, getInvoice, removeInvoice, updateInvoice } from "@/lib/invoice-db";
+import { deleteBlock, getInvoice, numberTaken, removeInvoice, updateInvoice } from "@/lib/invoice-db";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -24,6 +24,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const parsed = parseInvoiceBody(body, cur.type);
   if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const input = { ...parsed.input, type: cur.type };
+  if (input.number && input.number !== cur.number && numberTaken(cur.type, input.number, id)) return NextResponse.json({ error: `${input.number} is already used by another ${cur.type}.` }, { status: 409 });
   if (cur.status === "draft") {
     try { Object.assign(input, syncCustomer({ ...input, customerKind: body.customerKind === "business" || body.customerKind === "person" ? body.customerKind : undefined }, auth.user.id)); } catch (e) { console.warn("[invoice-customer]", e); }
   }

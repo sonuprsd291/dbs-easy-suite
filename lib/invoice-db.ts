@@ -296,6 +296,8 @@ export interface InvoiceInput {
   items: ItemInput[];
   shipTo?: string | null; poNumber?: string | null; reverseCharge?: boolean;
   irn?: string | null; ackNo?: string | null; ackDate?: string | null; einvoiceQr?: string | null;
+  /** A number of their own; undefined = the next number in the series. */
+  number?: string;
 }
 
 const clean = (v: unknown, max = 500) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
@@ -322,7 +324,7 @@ export function createInvoice(input: InvoiceInput, userId: string | null, extra:
   const { mode, t } = totalsFor(input, seller);
   const id = createId(), now = new Date().toISOString();
   db.transaction(() => {
-    const number = extra.number ?? nextNumber(input.type, input.issueDate);
+    const number = extra.number ?? input.number ?? nextNumber(input.type, input.issueDate);
     db.prepare(`INSERT INTO Invoice (id, type, number, status, contactId, companyId, leadId, customerName, customerGstin, customerAddress, customerPhone, customerEmail,
         placeOfSupply, taxMode, issueDate, dueDate, notes, terms, seller, subtotal, discount, taxable, cgst, sgst, igst, roundOff, total, paid,
         publicToken, convertedFromId, createdBy, createdAt, updatedAt)
@@ -377,10 +379,16 @@ export function updateInvoice(id: string, input: InvoiceInput): InvoiceFull | nu
       clean(input.customerGstin, 20)?.toUpperCase() ?? null, clean(input.customerAddress, 500), clean(input.customerPhone, 40), clean(input.customerEmail, 200),
       clean(input.placeOfSupply, 2), mode, input.issueDate, clean(input.dueDate, 10), clean(input.notes, 2000), clean(input.terms, 2000), JSON.stringify(seller),
       t.subtotal, t.discount, t.taxable, t.cgst, t.sgst, t.igst, t.roundOff, t.total, now, id);
+    if (input.number && input.number !== cur.number) db.prepare("UPDATE Invoice SET number = ? WHERE id = ?").run(input.number, id);
     writeItems(id, input.items);
     writeExtras(id, input);
   })();
   return getInvoice(id);
+}
+
+/** Another invoice (or quote) already has this number. */
+export function numberTaken(type: DocType, number: string, exceptId?: string): boolean {
+  return !!d().prepare("SELECT 1 FROM Invoice WHERE type = ? AND number = ? AND id != ?").get(type, number, exceptId ?? "");
 }
 
 export function setStatus(id: string, status: InvoiceStatus): InvoiceFull | null {

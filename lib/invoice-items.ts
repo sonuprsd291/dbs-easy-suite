@@ -1,4 +1,5 @@
 /** Saved items (products and services) to pick from when writing a quote or invoice. Money in paise. */
+import { cleanUnit } from "@/lib/units";
 import { createId } from "@paralleldrive/cuid2";
 import { getDb } from "@/lib/db";
 
@@ -65,5 +66,5 @@ export function cleanSavedItem(b: Record<string, unknown>): { error: string } | 
   if (!Number.isFinite(rate) || rate < 0 || rate > 1e12) return { error: "Price must be 0 or more" };
   const gstRate = Number(b.gstRate ?? 18);
   if (!Number.isFinite(gstRate) || gstRate < 0 || gstRate > 100) return { error: "GST must be between 0 and 100" };
-  return { value: { name, description: str(b.description, 500) || null, hsn: str(b.hsn, 20) || null, unit: str(b.unit, 20) || null, rate, gstRate } };
+  return { value: { name, description: str(b.description, 500) || null, hsn: str(b.hsn, 20) || null, unit: cleanUnit(str(b.unit, 20)), rate, gstRate } };
 }

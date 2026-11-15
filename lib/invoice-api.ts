@@ -1,4 +1,5 @@
 /** DBS Easy Invoice: shared bits for the API routes (guards and input checks). */
+import { cleanUnit } from "@/lib/units";
 import { NextRequest, NextResponse } from "next/server";
 import db, { type PublicUser } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
@@ -64,6 +65,10 @@ export function parseInvoiceBody(body: Record<string, unknown>, fallbackType?: "
   if (gstin && !/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) return { error: "Customer GSTIN doesn't look right (15 characters)" };
 
   if (typeof body.irn === "string" && body.irn.trim() && !/^[0-9a-f]{64}$/i.test(body.irn.trim())) return { error: "IRN is the 64-character code from the e-invoice portal" };
+  // Their own number (Rule 46: letters, digits, "/" and "-", up to 16 for a tax invoice). Empty = the next number.
+  const number = str(body.number, 40);
+  if (number && !/^[A-Za-z0-9][A-Za-z0-9\/-]*$/.test(number)) return { error: "Invoice number can use letters, digits, / and - only" };
+  if (number && type === "invoice" && number.length > 16) return { error: "Invoice number can be at most 16 characters (GST rule)" };
   const raw = Array.isArray(body.items) ? body.items : [];
   if (raw.length === 0) return { error: "Add at least one item" };
   if (raw.length > 100) return { error: "Too many items (100 max)" };
@@ -77,11 +82,11 @@ export function parseInvoiceBody(body: Record<string, unknown>, fallbackType?: "
     if (!Number.isFinite(rate) || rate < 0 || rate > 1e12) return { error: `Item ${i + 1}: price must be 0 or more` };
     if (!Number.isFinite(disc) || disc < 0 || disc > 100) return { error: `Item ${i + 1}: discount must be 0 to 100` };
     if (!Number.isFinite(gst) || gst < 0 || gst > 100) return { error: `Item ${i + 1}: GST must be 0 to 100` };
-    items.push({ description, hsn: str(it.hsn, 20) || null, qty, unit: str(it.unit, 20) || null, rate: Math.round(rate), discountPct: disc, gstRate: gst });
+    items.push({ description, hsn: str(it.hsn, 20) || null, qty, unit: cleanUnit(str(it.unit, 20)), rate: Math.round(rate), discountPct: disc, gstRate: gst });
   }
   return {
     input: {
-      type, issueDate, dueDate,
+      type, issueDate, dueDate, number: number || undefined,
       contactId: str(body.contactId, 40) || null, companyId: str(body.companyId, 40) || null, leadId: str(body.leadId, 40) || null,
       customerName, customerGstin: gstin || null, customerAddress: str(body.customerAddress, 500) || null,
       customerPhone: str(body.customerPhone, 40) || null, customerEmail: str(body.customerEmail, 200) || null,

@@ -10,7 +10,7 @@ import { GST_STATES, stateFromGstin, validGstin } from "@/lib/gst";
 export async function GET(req: NextRequest) {
   const auth = requireInvoiceUser(req);
   if ("error" in auth) return auth.error;
-  return NextResponse.json({ seller: getSeller(), defaults: { ...getInvoiceDefaults(), nextInvoiceNumber: peekNextNumber("invoice").n, nextQuoteNumber: peekNextNumber("quote").n, nextInvoicePreview: peekNextNumber("invoice").number }, assets: getInvoiceAssets() });
+  return NextResponse.json({ seller: getSeller(), defaults: { ...getInvoiceDefaults(), nextInvoiceNumber: peekNextNumber("invoice").n, nextQuoteNumber: peekNextNumber("quote").n, nextInvoicePreview: peekNextNumber("invoice").number, nextQuotePreview: peekNextNumber("quote").number }, assets: getInvoiceAssets() });
 }
 
 export async function PUT(req: NextRequest) {
@@ -51,5 +51,5 @@ export async function PUT(req: NextRequest) {
     if (n !== peekNextNumber(type).n) setNextNumber(type, n);
   }
   audit(auth.user.id, "invoice.settings");
-  return NextResponse.json({ seller: getSeller(), defaults: { ...getInvoiceDefaults(), nextInvoiceNumber: peekNextNumber("invoice").n, nextQuoteNumber: peekNextNumber("quote").n, nextInvoicePreview: peekNextNumber("invoice").number }, assets: getInvoiceAssets() });
+  return NextResponse.json({ seller: getSeller(), defaults: { ...getInvoiceDefaults(), nextInvoiceNumber: peekNextNumber("invoice").n, nextQuoteNumber: peekNextNumber("quote").n, nextInvoicePreview: peekNextNumber("invoice").number, nextQuotePreview: peekNextNumber("quote").number }, assets: getInvoiceAssets() });
 }
