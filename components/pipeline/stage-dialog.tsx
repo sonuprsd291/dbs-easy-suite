@@ -1,5 +1,7 @@
 "use client";
 
+import { useCloseGuard } from "@/components/ui/close-guard";
+
 import { useState } from "react";
 import { Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -26,6 +28,7 @@ interface Props {
 }
 
 export function StageDialog({ stage, stages, onClose, onChanged }: Props) {
+  const g = useCloseGuard(onClose);
   const [name, setName] = useState(stage?.name ?? "");
   const [color, setColor] = useState(stage?.color ?? "#6366f1");
   const [type, setType] = useState<Stage["type"]>(stage?.type ?? "open");
@@ -67,11 +70,12 @@ export function StageDialog({ stage, stages, onClose, onChanged }: Props) {
   const leadCount = stage?.leads.length ?? 0;
 
   return (
-    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4 fade-in-fast" onClick={onClose}>
-      <div className="pop-in w-full max-w-md bg-card rounded-xl shadow-2xl border" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4 fade-in-fast" onClick={g.request}>
+      <div {...g.track} className="pop-in w-full max-w-md bg-card rounded-xl shadow-2xl border" onClick={(e) => e.stopPropagation()}>
+        {g.bar && <div className="p-3 pb-0">{g.bar}</div>}
         <div className="flex items-center justify-between px-5 py-4 border-b">
           <h2 className="font-semibold">{stage ? "Edit stage" : "Add stage"}</h2>
-          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onClose}><X className="w-4 h-4" /></Button>
+          <Button data-no-dirty variant="ghost" size="icon" className="h-7 w-7" onClick={g.request}><X className="w-4 h-4" /></Button>
         </div>
 
         <div className="p-5 space-y-4">

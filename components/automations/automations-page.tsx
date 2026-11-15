@@ -1,5 +1,7 @@
 "use client";
 
+import { useCloseGuard } from "@/components/ui/close-guard";
+
 import { WaTemplateFields } from "@/components/leads/wa-template-fields";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, CheckCircle2, MinusCircle, Pencil, Plus, Trash2, X, Zap } from "lucide-react";
@@ -219,6 +221,7 @@ export function AutomationsPage() {
 // ── editor ───────────────────────────────────────────────────────────────────
 
 function Editor({ draft, stages, team, onClose, onSaved }: { draft: Draft; stages: StageLite[]; team: { id: string; name: string }[]; onClose: () => void; onSaved: () => void }) {
+  const g = useCloseGuard(onClose);
   const [d, setD] = useState<Draft>(draft);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -248,13 +251,14 @@ function Editor({ draft, stages, team, onClose, onSaved }: { draft: Draft; stage
   const label = "block text-xs font-medium text-muted-foreground mb-1";
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4" onClick={onClose}>
-      <div role="dialog" aria-label={d.id ? "Edit automation" : "New automation"} onClick={(e) => e.stopPropagation()}
+    <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4" onClick={g.request}>
+      <div {...g.track} role="dialog" aria-label={d.id ? "Edit automation" : "New automation"} onClick={(e) => e.stopPropagation()}
         className="w-full sm:max-w-2xl max-h-[92dvh] flex flex-col rounded-t-2xl sm:rounded-2xl border bg-popover text-popover-foreground shadow-2xl">
         <div className="flex items-center gap-2 px-4 py-3 border-b shrink-0">
           <h2 className="font-semibold mr-auto">{d.id ? "Edit automation" : "New automation"}</h2>
-          <button onClick={onClose} aria-label="Close" className="p-1 rounded hover:bg-muted"><X className="w-4 h-4" /></button>
+          <button data-no-dirty onClick={g.request} aria-label="Close" className="p-1 rounded hover:bg-muted"><X className="w-4 h-4" /></button>
         </div>
+        {g.bar && <div className="px-4 pt-3">{g.bar}</div>}
 
         <div className="overflow-y-auto p-4 space-y-5">
           <div>

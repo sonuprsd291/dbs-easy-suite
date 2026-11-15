@@ -1,5 +1,7 @@
 "use client";
 
+import { useCloseGuard } from "@/components/ui/close-guard";
+
 import { useShortcutActions } from "@/components/shortcuts/shortcuts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -64,7 +66,7 @@ function CompanyInput({ value, onChange }: { value: string; onChange: (v: string
             if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(rows.length - 1, a + 1)); }
             if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(0, a - 1)); }
             if (e.key === "Enter") { e.preventDefault(); pick(rows[active].name); }
-            if (e.key === "Escape") setOpen(false);
+            if (e.key === "Escape" && open) { e.preventDefault(); setOpen(false); }
           }}
           className="w-full rounded-lg border bg-background px-3 py-2 text-sm" />
       </label>
@@ -309,13 +311,14 @@ function CompaniesPane({ isAdmin }: { isAdmin: boolean }) {
 }
 
 function CompanyPanel({ id, isAdmin, suggestions, onClose, onChanged, onCreated }: { id: string | null; isAdmin: boolean; suggestions: string[]; onClose: () => void; onChanged: () => void; onCreated: (id: string) => void }) {
+  const g = useCloseGuard(onClose);
   const [f, setF] = useState({ name: "", website: "", phone: "", email: "", notes: "" });
   const [bill, setBill] = useState<BillingForm>(emptyBilling());
   const [labels, setLabels] = useState<string[]>([]);
   const [people, setPeople] = useState<{ id: string; name: string; phone: string | null; email: string | null; labels: string | null }[]>([]);
   const [msg, setMsg] = useState("");
   useEffect(() => {
-    setMsg("");
+    setMsg(""); g.setDirty(false);
     if (!id) { setF({ name: "", website: "", phone: "", email: "", notes: "" }); setBill(emptyBilling()); setLabels([]); return; }
     fetch(`/api/companies/${id}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((x) => {
       if (!x) return;
@@ -330,7 +333,7 @@ function CompanyPanel({ id, isAdmin, suggestions, onClose, onChanged, onCreated 
     if (!f.name.trim()) { setMsg("Name is required"); return; }
     const r = await fetch(id ? `/api/companies/${id}` : "/api/companies", { method: id ? "PATCH" : "POST", headers: json, body: JSON.stringify({ ...f, ...bill, labels }) });
     const x = await r.json().catch(() => ({}));
-    if (!r.ok) { setMsg(x.error ?? "Couldn't save"); return; }
+    if (!r.ok) { setMsg(x.error ?? "Couldn't save"); return; } g.setDirty(false);
     if (!id) onCreated(x.company.id); else { setMsg("Saved"); onChanged(); }
   }
   async function remove() {
@@ -345,11 +348,12 @@ function CompanyPanel({ id, isAdmin, suggestions, onClose, onChanged, onCreated 
     </label>
   );
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/40" onClick={onClose}>
-      <aside onClick={(e) => e.stopPropagation()} className="w-full max-w-md h-full bg-card border-l overflow-y-auto p-4 md:p-6 space-y-4">
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/40" onClick={g.request}>
+      <aside {...g.track} onClick={(e) => e.stopPropagation()} className="w-full max-w-md h-full bg-card border-l overflow-y-auto p-4 md:p-6 space-y-4">
+        {g.bar}
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{id ? "Company" : "New company"}</h2>
-          <button onClick={onClose} className="p-2 rounded-full hover:bg-muted" aria-label="Close"><X className="w-4 h-4" /></button>
+          <button data-no-dirty onClick={g.request} className="p-2 rounded-full hover:bg-muted" aria-label="Close"><X className="w-4 h-4" /></button>
         </div>
         {inp("name", "Name", Building2)}
         {inp("website", "Website", Globe)}
@@ -390,6 +394,7 @@ function CompanyPanel({ id, isAdmin, suggestions, onClose, onChanged, onCreated 
 function ContactPanel({ id, isAdmin, suggestions, onClose, onChanged, onCreated }: {
   id: string | null; isAdmin: boolean; suggestions: string[]; onClose: () => void; onChanged: () => void; onCreated: (id: string) => void;
 }) {
+  const g = useCloseGuard(onClose);
   const [d, setD] = useState<Detail | null>(null);
   const [f, setF] = useState({ name: "", phone: "", email: "", company: "", notes: "" });
   const [bill, setBill] = useState<BillingForm>(emptyBilling());
@@ -398,7 +403,7 @@ function ContactPanel({ id, isAdmin, suggestions, onClose, onChanged, onCreated 
   const [msg, setMsg] = useState("");
 
   useEffect(() => {
-    setD(null); setMsg("");
+    setD(null); setMsg(""); g.setDirty(false);
     if (!id) { setF({ name: "", phone: "", email: "", company: "", notes: "" }); setBill(emptyBilling()); setLabels([]); return; }
     fetch(`/api/contacts/${id}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((x: Detail | null) => {
       if (!x) return;
@@ -419,7 +424,7 @@ function ContactPanel({ id, isAdmin, suggestions, onClose, onChanged, onCreated 
         ? await fetch(`/api/contacts/${id}`, { method: "PATCH", headers: json, body })
         : await fetch("/api/contacts", { method: "POST", headers: json, body });
       const x = await r.json().catch(() => ({}));
-      if (!r.ok) { setMsg(x.error ?? "Couldn't save"); return; }
+      if (!r.ok) { setMsg(x.error ?? "Couldn't save"); return; } g.setDirty(false);
       if (!id) {
         if (x.existing) setMsg("This phone/email already exists, opened that contact.");
         onCreated(x.contact.id);
@@ -441,11 +446,12 @@ function ContactPanel({ id, isAdmin, suggestions, onClose, onChanged, onCreated 
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/40" onClick={onClose}>
-      <aside onClick={(e) => e.stopPropagation()} className="w-full max-w-md h-full bg-card border-l overflow-y-auto p-4 md:p-6 space-y-4">
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/40" onClick={g.request}>
+      <aside {...g.track} onClick={(e) => e.stopPropagation()} className="w-full max-w-md h-full bg-card border-l overflow-y-auto p-4 md:p-6 space-y-4">
+        {g.bar}
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{id ? "Contact" : "New contact"}</h2>
-          <button onClick={onClose} className="p-2 rounded-full hover:bg-muted" aria-label="Close"><X className="w-4 h-4" /></button>
+          <button data-no-dirty onClick={g.request} className="p-2 rounded-full hover:bg-muted" aria-label="Close"><X className="w-4 h-4" /></button>
         </div>
 
         {field("name", "Name", Building2)}

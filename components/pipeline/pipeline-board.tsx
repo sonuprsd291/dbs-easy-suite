@@ -1,5 +1,7 @@
 "use client";
 
+import { useCloseGuard } from "@/components/ui/close-guard";
+
 import { celebrate } from "@/lib/celebrate";
 import { BoardSkeleton, TableSkeleton } from "@/components/ui/skeletons";
 import { useState, useEffect, useCallback, useMemo } from "react";
@@ -68,6 +70,8 @@ export function PipelineBoard() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [showAddLead, setShowAddLead] = useState(false);
+  const closeAddLead = useCallback(() => setShowAddLead(false), []);
+  const addGuard = useCloseGuard(closeAddLead, { open: showAddLead });
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -391,11 +395,12 @@ export function PipelineBoard() {
 
       {/* Add Lead Modal */}
       {showAddLead && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 fade-in-fast" onClick={() => setShowAddLead(false)}>
-          <div className="pop-in bg-card rounded-xl shadow-xl w-full max-w-md p-6 mx-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 fade-in-fast" onClick={addGuard.request}>
+          <div {...addGuard.track} className="pop-in bg-card rounded-xl shadow-xl w-full max-w-md p-6 mx-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            {addGuard.bar && <div className="mb-4">{addGuard.bar}</div>}
             <div className="flex items-center justify-between mb-5">
               <h2 className="text-base font-semibold">Add New Lead</h2>
-              <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setShowAddLead(false)}>
+              <Button data-no-dirty variant="ghost" size="icon" className="h-7 w-7" onClick={addGuard.request}>
                 <X className="w-4 h-4" />
               </Button>
             </div>
