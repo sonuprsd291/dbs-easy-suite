@@ -8,6 +8,7 @@ import { ArrowLeft, Building2, CalendarClock, Mail, MessageCircle, Pause, Play, 
 import { billingAddressText } from "@/lib/billing";
 import { GST_RATES, GST_STATES, calcDoc, formatINR, parseRupees, stateFromGstin, stateName, taxMode } from "@/lib/gst";
 import type { InvoiceFull, Seller } from "@/lib/invoice-db";
+import { InvoiceDocument, type InvoiceAssets } from "./invoice-document";
 import { FREQUENCIES, PERIOD_TAGS, advance, upcoming, fillPeriod, type Frequency } from "@/lib/recurring-dates";
 import { EmptyState } from "@/components/ui/stat-card";
 import { CustomerPicker, type Customer } from "./invoice-editor";
@@ -135,6 +136,9 @@ export function RecurringEditor({ id }: { id: string | null }) {
   const [issueAs, setIssueAs] = useState<"send" | "draft">("send");
   const [sendEmail, setSendEmail] = useState(true);
   const [sendWhatsApp, setSendWhatsApp] = useState(false);
+  const [view, setView] = useState<"edit" | "preview">("edit");
+  const [previewAt, setPreviewAt] = useState(0);
+  const [docDefaults, setDocDefaults] = useState<{ terms: string; nextNo: string; assets?: InvoiceAssets }>({ terms: "", nextNo: "" });
 
   function fillTemplate(t: Tpl) {
     setContactId(t.contactId); setCompanyId(t.companyId); setKind(t.companyId ? "business" : "person");
@@ -145,8 +149,9 @@ export function RecurringEditor({ id }: { id: string | null }) {
 
   useEffect(() => {
     (async () => {
-      const s = await api<{ seller: Seller; defaults: { dueDays: number } }>("/api/invoices/settings");
-      if (s.ok) setSeller(s.data.seller);
+      const s = await api<{ seller: Seller; defaults: { dueDays: number; terms?: string; nextInvoicePreview?: string }; assets?: InvoiceAssets }>("/api/invoices/settings");
+      if (s.ok) { setSeller(s.data.seller); setDocDefaults({ terms: s.data.defaults.terms ?? "", nextNo: s.data.defaults.nextInvoicePreview ?? "", assets: s.data.assets }); }
+      setView("edit"); setPreviewAt(0);
       if (id) {
         const r = await api<Rec>(`/api/invoices/recurring/${id}`);
         if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Not found" }); setReady(true); return; }
@@ -181,6 +186,24 @@ export function RecurringEditor({ id }: { id: string | null }) {
     if (!rec) { let guard = 0; while (next < t && guard++ < 1000) next = advance(next, frequency, Number(startDate.slice(8, 10))); }
     return upcoming({ nextDate: next, frequency, startDate, endDate: ends === "date" ? endDate || null : null, maxCount: ends === "count" ? Number(maxCount) || null : null, count: rec?.count ?? 0 }, 4);
   }, [startDate, frequency, ends, endDate, maxCount, rec]);
+  // The invoice exactly as it will be made on one of the next dates (period words filled in)
+  const previewDoc = useMemo(() => {
+    const on = preview[Math.min(previewAt, Math.max(0, preview.length - 1))] ?? startDate ?? localToday();
+    const anchor = Number(startDate.slice(8, 10)) || 1;
+    const mode = taxMode(seller?.state ?? "", cust.placeOfSupply ?? "", seller?.registered ?? true);
+    const lines = items.filter((i) => i.description.trim()).map((i) => ({ description: fillPeriod(i.description.trim(), on, frequency, anchor), hsn: i.hsn || null, qty: Number(i.qty) || 0, unit: null, rate: parseRupees(i.rate) ?? 0, discountPct: 0, gstRate: mode === "none" ? 0 : i.gstRate }));
+    const c = calcDoc(lines, mode);
+    const due = on ? new Date(Date.parse(on + "T00:00:00Z") + (Number(dueDays) || 0) * 864e5).toISOString().slice(0, 10) : null;
+    return {
+      id: "preview", type: "invoice", number: docDefaults.nextNo || "(numbered when made)", status: "draft", displayStatus: "draft",
+      customerName: cust.customerName || "Customer name", customerGstin: cust.customerGstin || null, customerAddress: cust.customerAddress || null, customerPhone: cust.customerPhone || null, customerEmail: cust.customerEmail || null,
+      placeOfSupply: cust.placeOfSupply || seller?.state || null, taxMode: mode, issueDate: on, dueDate: due, notes: notes ? fillPeriod(notes, on, frequency, anchor) : null, terms: docDefaults.terms || null,
+      seller: seller ?? ({} as Seller), subtotal: c.subtotal, discount: c.discount, taxable: c.taxable, cgst: c.cgst, sgst: c.sgst, igst: c.igst, roundOff: c.roundOff, total: c.total, paid: 0,
+      items: lines.map((l, n) => ({ ...l, id: String(n), invoiceId: "", position: n })),
+      payments: [], shipTo: null, poNumber: null, reverseCharge: false, irn: null, ackNo: null, ackDate: null, einvoiceQr: null,
+    } as unknown as InvoiceFull;
+  }, [preview, previewAt, startDate, seller, cust, items, frequency, dueDays, notes, docDefaults]);
+
   // The period buttons add their word where the cursor is, in the item last clicked
   const [focusItem, setFocusItem] = useState(0);
   const descRefs = useRef<(HTMLInputElement | null)[]>([]);
@@ -242,9 +265,26 @@ export function RecurringEditor({ id }: { id: string | null }) {
           <h1 className="text-2xl font-bold mr-auto">{id ? rec?.name : "New recurring invoice"}</h1>
           {rec && <span className={`text-xs font-medium rounded-full px-2.5 py-1 ${rec.active ? "bg-green-500/15 text-green-700 dark:text-green-300" : "bg-muted text-muted-foreground"}`}>{rec.active ? "Active" : "Paused"}</span>}
         </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <div role="tablist" aria-label="View" className="inline-flex rounded-lg border p-0.5">
+            {([["edit", "Edit"], ["preview", "Preview"]] as const).map(([k, l]) => (
+              <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)} className={`px-3 py-1 rounded-md text-sm ${view === k ? "bg-foreground text-background font-medium" : "text-muted-foreground"}`}>{l}</button>
+            ))}
+          </div>
+          {view === "preview" && preview.length > 0 && (
+            <label className="flex items-center gap-2 text-sm text-muted-foreground whitespace-nowrap">Invoice made on
+              <select className={`${field} w-auto py-1`} value={previewAt} onChange={(e) => setPreviewAt(Number(e.target.value))}>
+                {preview.map((d, i) => <option key={d} value={i}>{fmtDate(d)}</option>)}
+              </select></label>
+          )}
+        </div>
 
         <div className="grid lg:grid-cols-[minmax(0,1fr)_340px] gap-5 items-start">
-          <div className="space-y-5 min-w-0">
+          {view === "preview" && <div className="min-w-0 space-y-2">
+            <InvoiceDocument doc={previewDoc} assets={docDefaults.assets} />
+            <p className="text-xs text-muted-foreground">The invoice number is given when it's made; the one shown is the next in your series today.</p>
+          </div>}
+          <div className={`space-y-5 min-w-0 ${view === "preview" ? "hidden" : ""}`}>
             <section className={card}>
               {L("Name (for you)", <input className={field} value={name} maxLength={120} placeholder="e.g. Sharma Dental: monthly SEO retainer" onChange={(e) => setName(e.target.value)} />)}
             </section>
