@@ -86,6 +86,7 @@ const COMMANDS: Cmd[] = [
   { id: "core", label: "Company, team and connections", menu: "admin", href: "/settings" },
   { id: "billing", label: "Invoicing settings", menu: "admin", href: "/invoicing/settings" },
   { id: "lock", label: "Transaction locking", menu: "admin", href: "/accounts/settings" },
+  { id: "import", label: "Import books (Tally, Zoho, BUSY…)", menu: "admin", href: "/accounts/settings?tab=import" },
   { id: "switch", label: "Switch user", keys: "Ctrl+U", menu: "admin", run: () => { void logout(); } },
   { id: "lockprog", label: "Lock program", keys: "Ctrl+K", menu: "admin", run: () => { void logout(); } },
   // Help

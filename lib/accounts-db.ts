@@ -758,7 +758,7 @@ function addPaymentRow(b: Bill, p: { date: string; accountId: string; amount: nu
 
 type InvSync = {
   id: string; number: string; status: string; updatedAt: string; issueDate: string; customerName: string; contactId: string | null; companyId: string | null;
-  taxable: number; cgst: number; sgst: number; igst: number; total: number;
+  taxable: number; cgst: number; sgst: number; igst: number; total: number; opening: number;
 };
 type PaySync = { id: string; invoiceId: string; amount: number; paidOn: string; method: string | null; reference: string | null; tds: number; accountId: string | null };
 
@@ -777,14 +777,17 @@ export function syncSales(force = false) {
   const stamp = `${st.n}|${st.u}|${acSettings().depositAccountId}`;
   if (!force && stamp === lastStamp) return;
   lastStamp = stamp;
-  const rows = g.prepare(`SELECT id, number, status, updatedAt, issueDate, customerName, contactId, companyId, taxable, cgst, sgst, igst, total FROM Invoice WHERE type = 'invoice'`).all() as InvSync[];
+  const rows = g.prepare(`SELECT id, number, status, updatedAt, issueDate, customerName, contactId, companyId, taxable, cgst, sgst, igst, total, COALESCE(opening, 0) AS opening FROM Invoice WHERE type = 'invoice'`).all() as InvSync[];
   const seen = new Map((g.prepare("SELECT ref, sig FROM AcSync WHERE ref LIKE 'inv%'").all() as { ref: string; sig: string }[]).map((r) => [r.ref, r.sig]));
   const deposit = acSettings().depositAccountId || "";
   const outer = (r: InvSync) => `${r.updatedAt}|${r.status}|${deposit}`;
   const changed = rows.filter((r) => seen.get(`inv:${r.id}`) !== outer(r));
   const ids = new Set(rows.map((r) => r.id));
   const gone = [...seen.keys()].filter((k) => k.startsWith("inv:") && !ids.has(k.slice(4)));
-  if (!changed.length && !gone.length) return;
+  // Entries whose invoice or payment is gone, even if their sync record was cleared (e.g. a settings change)
+  const orphans = (g.prepare(`SELECT DISTINCT src FROM AcJournal WHERE (src LIKE 'inv:%' AND substr(src, 5) NOT IN (SELECT id FROM Invoice))
+    OR (src LIKE 'invpay:%' AND substr(src, 8) NOT IN (SELECT id FROM InvoicePayment))`).all() as { src: string }[]).map((r) => r.src);
+  if (!changed.length && !gone.length && !orphans.length) return;
   const pays = g.prepare("SELECT id, invoiceId, amount, paidOn, method, reference, tds, accountId FROM InvoicePayment WHERE invoiceId = ?");
   const cash = accounts.sys("cash").id, bank = deposit && accounts.get(deposit) ? deposit : accounts.sys("bank").id;
   const setSig = g.prepare("INSERT INTO AcSync (ref, sig) VALUES (?, ?) ON CONFLICT(ref) DO UPDATE SET sig = excluded.sig");
@@ -796,11 +799,19 @@ export function syncSales(force = false) {
   };
   g.transaction(() => {
     for (const ref of gone) { dropAll(ref.slice(4)); dropSig.run(ref); }
+    for (const src of orphans) { unpostSrc(src); if (src.startsWith("inv:")) dropSig.run(`invj:${src.slice(4)}`); }
     for (const r of changed) {
       if (r.status === "draft" || r.status === "cancelled" || r.total <= 0) { dropAll(r.id); setSig.run(`inv:${r.id}`, outer(r)); continue; }
       const party = { partyType: "customer" as const, partyId: r.companyId || r.contactId, partyName: r.customerName };
-      const jsig = [r.number, r.issueDate, r.customerName, party.partyId, r.taxable, r.cgst, r.sgst, r.igst, r.total].join("|");
-      if (seen.get(`invj:${r.id}`) !== jsig) {
+      const jsig = [r.number, r.issueDate, r.customerName, party.partyId, r.taxable, r.cgst, r.sgst, r.igst, r.total, r.opening].join("|");
+      if (seen.get(`invj:${r.id}`) !== jsig && r.opening) {
+        // Carried over unpaid from the old books: what they owe, against opening balances (not this year's sales)
+        replaceSrc(`inv:${r.id}`, { date: r.issueDate, kind: "opening", number: r.number, refType: "invoice", refId: r.id, narration: `Opening balance: ${r.customerName} · ${r.number}` }, [
+          { accountId: accounts.sys("ar").id, debit: r.total, ...party },
+          { accountId: accounts.sys("opening").id, credit: r.total },
+        ]);
+        setSig.run(`invj:${r.id}`, jsig);
+      } else if (seen.get(`invj:${r.id}`) !== jsig) {
         const tax = r.cgst + r.sgst + r.igst, diff = r.total - r.taxable - tax;
         replaceSrc(`inv:${r.id}`, { date: r.issueDate, kind: "invoice", number: r.number, refType: "invoice", refId: r.id, narration: `Invoice to ${r.customerName}` }, [
           { accountId: accounts.sys("ar").id, debit: r.total, ...party },

@@ -49,7 +49,7 @@ function splitByRate(inv: InvoiceFull): { rates: RateRow[]; nil: number } {
 
 export function gstReport(from: string, to: string): GstReport {
   const all = listInvoices({ type: "invoice", limit: 1000 })
-    .filter((r) => r.status !== "draft" && r.issueDate >= from && r.issueDate <= to)
+    .filter((r) => r.status !== "draft" && !(r as { opening?: number }).opening && r.issueDate >= from && r.issueDate <= to) // balances carried over from old books aren't new supplies
     .sort((a, b) => a.issueDate.localeCompare(b.issueDate) || a.number.localeCompare(b.number));
   const full = all.map((r) => getInvoice(r.id)!).filter(Boolean);
   const sellerState = full.find((i) => i.seller.state)?.seller.state ?? "";

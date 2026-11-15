@@ -148,7 +148,7 @@ export function gstSummary(month: string) {
   };
   const output = Object.fromEntries(HEADS.map((h) => [h, move(`out_${h}`, true)])) as Record<Head, number>;
   const input = Object.fromEntries(HEADS.map((h) => [h, move(`in_${h}`, false)])) as Record<Head, number>;
-  const taxableOut = (g.prepare(`SELECT COALESCE(SUM(taxable),0) t, COUNT(*) n FROM Invoice WHERE type = 'invoice' AND status NOT IN ('draft','cancelled') AND issueDate >= ? AND issueDate <= ?`).get(from, to) as { t: number; n: number });
+  const taxableOut = (g.prepare(`SELECT COALESCE(SUM(taxable),0) t, COUNT(*) n FROM Invoice WHERE type = 'invoice' AND status NOT IN ('draft','cancelled') AND COALESCE(opening, 0) = 0 AND issueDate >= ? AND issueDate <= ?`).get(from, to) as { t: number; n: number });
   const purchases = g.prepare(`SELECT COALESCE(SUM(taxable),0) t, COALESCE(SUM(CASE WHEN claimItc = 1 THEN cgst + sgst + igst ELSE 0 END),0) itc, COUNT(*) n,
     COALESCE(SUM(CASE WHEN claimItc = 0 THEN cgst + sgst + igst ELSE 0 END),0) blocked FROM AcBill WHERE status != 'void' AND date >= ? AND date <= ?`).get(from, to) as { t: number; itc: number; n: number; blocked: number };
 

@@ -128,7 +128,7 @@ function d() {
     if (!payCols.includes("tds")) db.exec("ALTER TABLE InvoicePayment ADD COLUMN tds INTEGER NOT NULL DEFAULT 0");
     if (!payCols.includes("accountId")) db.exec("ALTER TABLE InvoicePayment ADD COLUMN accountId TEXT");
     const invCols = (db.prepare("PRAGMA table_info(Invoice)").all() as { name: string }[]).map((c) => c.name);
-    for (const [c, t] of [["shipTo", "TEXT"], ["poNumber", "TEXT"], ["reverseCharge", "INTEGER NOT NULL DEFAULT 0"], ["irn", "TEXT"], ["ackNo", "TEXT"], ["ackDate", "TEXT"], ["einvoiceQr", "TEXT"]])
+    for (const [c, t] of [["shipTo", "TEXT"], ["poNumber", "TEXT"], ["reverseCharge", "INTEGER NOT NULL DEFAULT 0"], ["irn", "TEXT"], ["ackNo", "TEXT"], ["ackDate", "TEXT"], ["einvoiceQr", "TEXT"], ["opening", "INTEGER NOT NULL DEFAULT 0"]])
       if (!invCols.includes(c)) db.exec(`ALTER TABLE Invoice ADD COLUMN ${c} ${t}`);
     ready = true;
   }
@@ -312,13 +312,17 @@ function writeItems(invoiceId: string, items: ItemInput[]) {
   items.forEach((it, i) => ins.run(createId(), invoiceId, i, String(it.description).trim().slice(0, 500), clean(it.hsn, 20), it.qty, clean(it.unit, 20), Math.round(it.rate), it.discountPct ?? 0, it.gstRate));
 }
 
-export function createInvoice(input: InvoiceInput, userId: string | null, extra: { convertedFromId?: string; status?: InvoiceStatus } = {}): InvoiceFull {
+/**
+ * `number` keeps a number from other software (moving books over); `opening` marks an unpaid invoice
+ * carried over from before the books start, which the books post against opening balances, not sales.
+ */
+export function createInvoice(input: InvoiceInput, userId: string | null, extra: { convertedFromId?: string; status?: InvoiceStatus; number?: string; opening?: boolean } = {}): InvoiceFull {
   const db = d();
   const seller = getSeller();
   const { mode, t } = totalsFor(input, seller);
   const id = createId(), now = new Date().toISOString();
   db.transaction(() => {
-    const number = nextNumber(input.type, input.issueDate);
+    const number = extra.number ?? nextNumber(input.type, input.issueDate);
     db.prepare(`INSERT INTO Invoice (id, type, number, status, contactId, companyId, leadId, customerName, customerGstin, customerAddress, customerPhone, customerEmail,
         placeOfSupply, taxMode, issueDate, dueDate, notes, terms, seller, subtotal, discount, taxable, cgst, sgst, igst, roundOff, total, paid,
         publicToken, convertedFromId, createdBy, createdAt, updatedAt)
@@ -331,6 +335,7 @@ export function createInvoice(input: InvoiceInput, userId: string | null, extra:
       crypto.randomBytes(18).toString("base64url"), extra.convertedFromId ?? null, userId, now, now);
     writeItems(id, input.items);
     writeExtras(id, input);
+    if (extra.opening) db.prepare("UPDATE Invoice SET opening = 1 WHERE id = ?").run(id);
   })();
   return getInvoice(id)!;
 }
