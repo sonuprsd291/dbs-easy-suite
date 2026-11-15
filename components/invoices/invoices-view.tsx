@@ -1,5 +1,6 @@
 "use client";
 
+import { rememberRecordOrder, useShortcutActions } from "@/components/shortcuts/shortcuts";
 import Link from "next/link";
 import { useEffect, useState, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -34,6 +35,7 @@ export function InvoicesView() {
   const { confirm, dialog } = useConfirm();
   const { user } = useCurrentUser();
   const canChange = !!role && role !== "viewer";
+  useShortcutActions({ new: () => router.push(`/invoicing/invoices/new?type=${type}`) });
 
   const load = useCallback(async () => {
     const p = new URLSearchParams({ type });
@@ -42,6 +44,7 @@ export function InvoicesView() {
     const r = await api<{ invoices: ListItem[]; summary: Summary }>(`/api/invoices?${p}`);
     if (!r.ok) { setErr(r.data.error ?? "Could not load"); setRows([]); return; }
     setErr(""); setRows(r.data.invoices); setSum(r.data.summary);
+    rememberRecordOrder("/invoicing/invoices", r.data.invoices.map((x) => x.id));
     setSel((s) => new Set([...s].filter((id) => r.data.invoices.some((x) => x.id === id))));
   }, [type, status, q]);
   useEffect(() => { setSel(new Set()); }, [type, status]);

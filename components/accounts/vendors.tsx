@@ -1,8 +1,9 @@
 "use client";
 
+import { useShortcutActions } from "@/components/shortcuts/shortcuts";
 import { GstinField, gstAddressText } from "@/components/ui/gst-fetch";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Plus, Search, Truck, X } from "lucide-react";
 import { GST_STATES, stateFromGstin } from "@/lib/gst";
@@ -20,7 +21,10 @@ export function VendorsList() {
   const { meta, refresh } = useAcMeta();
   const [rows, setRows] = useState<Vendor[] | null>(null);
   const [q, setQ] = useState("");
-  const [adding, setAdding] = useState(false);
+  const sp = useSearchParams();
+  const [adding, setAdding] = useState(sp.get("new") === "1");
+  useEffect(() => { if (sp.get("new") === "1") setAdding(true); }, [sp]);
+  useShortcutActions({ new: () => setAdding(true) });
   const [showArchived, setShowArchived] = useState(false);
   const load = () => api<{ vendors: Vendor[] }>("/api/accounts/vendors").then((r) => setRows(r.ok ? r.data.vendors : []));
   useEffect(() => { load(); }, []);

@@ -1,5 +1,7 @@
 "use client";
 
+import { useShortcutActions } from "@/components/shortcuts/shortcuts";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowLeftRight, Check, EyeOff, Landmark, Link2, Plus, Undo2, Upload, Wallet, X } from "lucide-react";
@@ -11,7 +13,9 @@ type BankAcc = { id: string; name: string; sub: string; bankName: string | null;
 export function BankingPage() {
   const { meta } = useAcMeta();
   const [list, setList] = useState<BankAcc[] | null>(null);
-  const [moving, setMoving] = useState(false);
+  const sp = useSearchParams();
+  const [moving, setMoving] = useState(sp.get("transfer") === "1");
+  useShortcutActions({ new: () => setMoving(true) });
   const [msg, setMsg] = useState<Msg>(null);
   const load = () => api<{ accounts: BankAcc[] }>("/api/accounts/bank").then((r) => setList(r.ok ? r.data.accounts : []));
   useEffect(() => { load(); }, []);

@@ -1,5 +1,6 @@
 "use client";
 
+import { rememberRecordOrder, useShortcutActions } from "@/components/shortcuts/shortcuts";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -29,9 +30,10 @@ export function JournalsList() {
     const u = new URLSearchParams({ from, to, offset: String(offset) });
     if (kind) u.set("kind", kind);
     if (qq.trim()) u.set("q", qq.trim());
-    api<{ rows: Row[]; count: number }>(`/api/accounts/journals?${u}`).then((r) => setD(r.ok ? r.data : { rows: [], count: 0 }));
+    api<{ rows: Row[]; count: number }>(`/api/accounts/journals?${u}`).then((r) => { const v = r.ok ? r.data : { rows: [], count: 0 }; setD(v); rememberRecordOrder("/accounts/journals", v.rows.map((x) => x.id)); });
   }, [from, to, kind, qq, offset]);
   const sel = "rounded-lg border bg-background px-2.5 py-2 text-sm";
+  useShortcutActions({ new: () => router.push("/accounts/journals/new") });
   return (
     <Page wide>
       <PageHead title={kind === "manual" ? "Manual journals" : "Journal report"} sub={kind === "manual" ? "Entries made by hand: owner's money, depreciation, salaries due, corrections." : "Every entry in the books, newest first. Invoices, payments, bills and expenses add theirs automatically."}>
@@ -119,6 +121,14 @@ export function JournalPage({ id }: { id: string | null }) {
     if (r.ok) router.push("/accounts/journals"); else setMsg({ ok: false, text: r.data.error ?? "Couldn't delete" });
   }
 
+  useShortcutActions({
+    save: () => { if (editing && !busy && dr === cr && dr) void save(); },
+    new: () => router.push("/accounts/journals/new"),
+    list: () => router.push("/accounts/journals"),
+    edit: () => { if (j?.editable) setEditing(true); },
+    delete: () => { if (j?.editable) void remove(); },
+    print: () => window.print(),
+  });
   if (!meta || (id && !j)) return <Page><div className="skeleton h-64 rounded-2xl" /><Toast msg={msg} onClose={() => setMsg(null)} /></Page>;
   const canWrite = meta.role === "accountant";
   return (

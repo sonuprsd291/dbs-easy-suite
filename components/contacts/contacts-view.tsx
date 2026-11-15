@@ -1,5 +1,6 @@
 "use client";
 
+import { useShortcutActions } from "@/components/shortcuts/shortcuts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Plus, Search, X, MessageSquare, Phone, Mail, Building2, Trash2, Globe } from "lucide-react";
@@ -136,6 +137,8 @@ export function ContactsView() {
   const [loading, setLoading] = useState(true);
   const [openId, setOpenId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  useEffect(() => { if (new URLSearchParams(window.location.search).get("new") === "1") setAdding(true); }, []);
+  useShortcutActions({ new: () => setAdding(true) });
   const seq = useRef(0);
   const [tab, setTab] = useState<"people" | "companies">("people");
 

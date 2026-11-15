@@ -1,5 +1,6 @@
 "use client";
 
+import { BusyShortcuts } from "@/components/shortcuts/shortcuts";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
@@ -153,6 +154,7 @@ export function Sidebar() {
 
   return (
     <>
+    <BusyShortcuts />
     <MobileNav notifs={notifs} pathname={pathname} isAdmin={isAdmin} user={user} brandColor={brandColor} brandName={brandName} whatsappEnabled={whatsappEnabled}
       notifState={notifState} enableNotifications={enableNotifications} />
     <aside className={`sidebar-navy hidden md:flex ${collapsed ? "w-16" : "w-56"} shrink-0 border-r flex-col h-full transition-[width] duration-200`}>

@@ -1,5 +1,7 @@
 "use client";
 
+import { useShortcutActions } from "@/components/shortcuts/shortcuts";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Package, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { GST_RATES, formatINR, parseRupees } from "@/lib/gst";
@@ -16,6 +18,9 @@ export function ItemsPage() {
   const [rows, setRows] = useState<SavedItem[] | null>(null);
   const [q, setQ] = useState("");
   const [form, setForm] = useState<Form | null>(null);
+  const sp = useSearchParams();
+  useEffect(() => { if (sp.get("new") === "1") setForm({ ...blank }); }, [sp]);
+  useShortcutActions({ new: () => setForm({ ...blank }) });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const clearMsg = useCallback(() => setMsg(null), []);

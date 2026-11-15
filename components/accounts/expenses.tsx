@@ -1,5 +1,6 @@
 "use client";
 
+import { rememberRecordOrder, useShortcutActions } from "@/components/shortcuts/shortcuts";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -39,7 +40,7 @@ export function ExpensesList({ kind }: { kind: "expense" | "bill" }) {
     const u = new URLSearchParams({ kind });
     if (status) u.set("status", status);
     if (range) { u.set("from", range.from); u.set("to", range.to); }
-    api<{ bills: BillRow[] }>(`/api/accounts/bills?${u}`).then((r) => (r.ok ? setRows(r.data.bills) : (setErr(r.data.error ?? "Couldn't load"), setRows([]))));
+    api<{ bills: BillRow[] }>(`/api/accounts/bills?${u}`).then((r) => { if (r.ok) { setRows(r.data.bills); rememberRecordOrder("/accounts/expenses", r.data.bills.map((b) => b.id)); } else { setErr(r.data.error ?? "Couldn't load"); setRows([]); } });
   }, [kind, status, range?.from, range?.to]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const acc = useMemo(() => new Map((meta?.accounts ?? []).map((a) => [a.id, a.name])), [meta]);
@@ -53,6 +54,7 @@ export function ExpensesList({ kind }: { kind: "expense" | "bill" }) {
   const account = (b: BillRow) => b.items.length > 1 ? "Split" : acc.get(b.items[0]?.accountId) ?? "";
   const canAdd = meta?.role === "accountant" || (staff && !isBill);
   const newHref = isBill ? "/accounts/expenses/new?kind=bill" : "/accounts/expenses/new";
+  useShortcutActions({ new: () => router.push(newHref) });
 
   function csv() {
     downloadCsv(isBill ? "bills.csv" : "expenses.csv", isBill

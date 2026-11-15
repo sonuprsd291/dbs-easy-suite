@@ -1,5 +1,6 @@
 "use client";
 
+import { rememberRecordOrder, useShortcutActions } from "@/components/shortcuts/shortcuts";
 import { GstinField, gstAddressText } from "@/components/ui/gst-fetch";
 import { checkInvoice } from "@/lib/invoice-compliance";
 import { upiLink } from "@/lib/upi";
@@ -242,6 +243,19 @@ export function InvoiceEditor({ id }: { id?: string }) {
     if (!(await confirm({ title: `Cancel ${doc?.number}?`, body: "It stays on record as cancelled and can't be paid. To bill again, duplicate it.", action: "Cancel invoice", danger: true }))) return;
     await post("/status", { status: "cancelled" }, "Invoice cancelled");
   }
+  // BUSY keys: F2 save, F8 delete, Alt+X cancel, F12 duplicate, Alt+P print, Alt+M edit, F6 invoice ↔ quote, F11 quote → invoice
+  useShortcutActions({
+    save: () => { if (viewer) return; if (!locked || editNotes || dirty) void save(); },
+    new: () => router.push(`/invoicing/invoices/new?type=${type}`),
+    list: () => router.push("/invoicing/invoices"),
+    delete: () => { if (doc && (doc.status === "draft" || isAdmin)) void remove(); },
+    cancel: () => { if (doc && doc.type === "invoice" && !["draft", "cancelled"].includes(doc.status)) void cancelDoc(); },
+    duplicate: () => { if (doc) router.push(`/invoicing/invoices/new?type=${doc.type}&from=${doc.id}`); },
+    print: () => { if (doc) window.open(`/api/invoices/${doc.id}/pdf`, "_blank"); else setView("preview"); },
+    edit: () => { if (doc?.status === "sent" && doc.type === "invoice" && !doc.payments.length) void post("/status", { status: "draft" }, "Back to draft. You can edit it again."); else if (locked) setEditNotes(true); else setView("edit"); },
+    changeType: () => { if (!doc && role !== "sales") setType((t) => (t === "invoice" ? "quote" : "invoice")); },
+    pick: () => { if (doc?.type === "quote" && !doc.convertedToId && role === "accountant") void convert(); else router.push("/invoicing/invoices?type=quote&status=accepted"); },
+  });
   /** Save a dirty draft first, then open the Send dialog. */
   async function openSend() {
     if (dirty && !locked) { const d = await save(); if (!d) return; }

@@ -1,5 +1,6 @@
 "use client";
 
+import { rememberRecordOrder, useShortcutActions } from "@/components/shortcuts/shortcuts";
 import { GstinField, gstAddressText, type GstDetails } from "@/components/ui/gst-fetch";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -158,6 +159,15 @@ export function BillEditor({ id }: { id: string | null }) {
     router.push(bill.kind === "bill" ? "/accounts/bills" : "/accounts/expenses");
   }
 
+  useShortcutActions({
+    save: () => { if (editable && !busy) void save(); },
+    new: () => router.push(kind === "bill" ? "/accounts/expenses/new?kind=bill" : "/accounts/expenses/new"),
+    list: () => router.push(kind === "bill" ? "/accounts/bills" : "/accounts/expenses"),
+    delete: () => { if (bill && editable && (bill.kind === "expense" || !bill.payments.length)) void remove(); },
+    cancel: () => { if (bill && editable) void voidIt(); },
+    print: () => window.print(),
+    changeType: () => { if (isNew && role === "accountant") setKind((k) => (k === "bill" ? "expense" : "bill")); },
+  });
   if (!meta || !ready) return <Page><div className="skeleton h-96 rounded-2xl" /></Page>;
   if (id && !bill) return <Page><Link href="/accounts/expenses" className="text-sm text-indigo-600">← Expenses</Link><p className="text-sm text-muted-foreground">{msg?.text}</p></Page>;
 

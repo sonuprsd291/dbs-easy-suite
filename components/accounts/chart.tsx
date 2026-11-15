@@ -1,5 +1,6 @@
 "use client";
 
+import { useShortcutActions } from "@/components/shortcuts/shortcuts";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -20,7 +21,9 @@ export function ChartPage() {
   const { meta, refresh } = useAcMeta();
   const { confirm, dialog } = useConfirm();
   const [rows, setRows] = useState<Acc[] | null>(null);
-  const [edit, setEdit] = useState<Partial<Acc> | null>(sp.get("new") === "bank" ? { type: "asset", sub: "bank" } : null);
+  const [edit, setEdit] = useState<Partial<Acc> | null>(sp.get("new") === "bank" ? { type: "asset", sub: "bank" } : sp.get("new") === "account" ? { type: "expense", sub: "expense" } : null);
+  useEffect(() => { const n = sp.get("new"); if (n === "bank") setEdit({ type: "asset", sub: "bank" }); else if (n === "account") setEdit({ type: "expense", sub: "expense" }); }, [sp]);
+  useShortcutActions({ new: () => setEdit({ type: "expense", sub: "expense" }) });
   const [archived, setArchived] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
   const load = () => api<{ accounts: Acc[] }>("/api/accounts/chart").then((r) => setRows(r.ok ? r.data.accounts : []));
