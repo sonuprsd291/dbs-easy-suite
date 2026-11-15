@@ -31,6 +31,65 @@ const LABEL_STYLE: Record<string, string> = {
 const chip = (l: string) => LABEL_STYLE[l.toLowerCase()] ?? "bg-muted text-foreground";
 const json = { "Content-Type": "application/json" };
 
+/**
+ * Company box on a person: suggests matching companies as you type (from Companies). Picking one links
+ * the person to it; a new name creates the company when the person is saved.
+ */
+function CompanyInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [rows, setRows] = useState<{ id: string; name: string; gstin?: string | null; labels: string | null; contactCount: number }[]>([]);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  useEffect(() => {
+    const q = value.trim();
+    if (!open || q.length < 1) { setRows([]); return; }
+    const t = setTimeout(async () => {
+      const r = await fetch(`/api/companies?q=${encodeURIComponent(q)}`, { cache: "no-store" });
+      const list = r.ok ? await r.json() : [];
+      setRows(Array.isArray(list) ? list.slice(0, 6) : []); setActive(0);
+    }, 150);
+    return () => clearTimeout(t);
+  }, [value, open]);
+  const exact = rows.some((r) => r.name.toLowerCase() === value.trim().toLowerCase());
+  const pick = (name: string) => { onChange(name); setOpen(false); setRows([]); };
+  return (
+    <div className="relative">
+      <label className="block">
+        <span className="text-xs text-muted-foreground flex items-center gap-1 mb-1"><Building2 className="w-3 h-3" /> Company</span>
+        <input value={value} autoComplete="off" placeholder="Search companies or type a new one"
+          role="combobox" aria-expanded={open && rows.length > 0} aria-controls="company-options" aria-autocomplete="list"
+          onChange={(e) => { onChange(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
+          onKeyDown={(e) => {
+            if (!open || !rows.length) return;
+            if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(rows.length - 1, a + 1)); }
+            if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(0, a - 1)); }
+            if (e.key === "Enter") { e.preventDefault(); pick(rows[active].name); }
+            if (e.key === "Escape") setOpen(false);
+          }}
+          className="w-full rounded-lg border bg-background px-3 py-2 text-sm" />
+      </label>
+      {open && value.trim() && (rows.length > 0 || value.trim().length >= 2) && (
+        <ul id="company-options" role="listbox" className="absolute z-20 mt-1 w-full rounded-xl border bg-popover shadow-lg overflow-hidden max-h-64 overflow-y-auto">
+          {rows.map((c, i) => (
+            <li key={c.id} role="option" aria-selected={i === active}>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setActive(i)} onClick={() => pick(c.name)}
+                className={`w-full text-left px-3 py-2 text-sm flex items-center gap-2.5 hover:bg-muted ${i === active ? "bg-muted" : ""}`}>
+                <span className="grid place-items-center w-7 h-7 rounded-lg shrink-0 tone-violet"><Building2 className="w-3.5 h-3.5" /></span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium truncate">{c.name}</span>
+                  <span className="block text-xs text-muted-foreground truncate">{[c.gstin, ...parse(c.labels), `${c.contactCount} ${c.contactCount === 1 ? "contact" : "contacts"}`].filter(Boolean).join(" · ")}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+          {!exact && value.trim().length >= 2 && (
+            <li className="px-3 py-2 text-xs text-muted-foreground border-t">Not listed: “{value.trim()}” is added as a new company when you save.</li>
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** Add / remove labels: current chips, quick suggestions, and a box for a new one. */
 function LabelEditor({ labels, setLabels, suggestions }: { labels: string[]; setLabels: (l: string[]) => void; suggestions: string[] }) {
   const [newLabel, setNewLabel] = useState("");
@@ -389,7 +448,7 @@ function ContactPanel({ id, isAdmin, suggestions, onClose, onChanged, onCreated 
         {field("name", "Name", Building2)}
         {field("phone", "Phone", Phone, "tel")}
         {field("email", "Email", Mail, "email")}
-        {field("company", "Company", Building2)}
+        <CompanyInput value={f.company} onChange={(v) => setF({ ...f, company: v })} />
         <BillingFields kind="person" value={bill} onChange={setBill} />
 
         <LabelEditor labels={labels} setLabels={setLabels} suggestions={suggestions} />
