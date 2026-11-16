@@ -76,6 +76,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
   const [otherShip, setOtherShip] = useState(false);
   const [poNumber, setPoNumber] = useState("");
   const [number, setNumber] = useState("");
+  const [discOn, setDiscOn] = useState(false);
   const [nextNo, setNextNo] = useState<{ invoice: string; quote: string }>({ invoice: "", quote: "" });
   const [reverseCharge, setReverseCharge] = useState(false);
   const [einv, setEinv] = useState({ irn: "", ackNo: "", ackDate: "", einvoiceQr: "" });
@@ -165,6 +166,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
   })), mode), [items, mode]);
   const totals = locked && doc ? { ...calc, subtotal: doc.subtotal, discount: doc.discount, taxable: doc.taxable, cgst: doc.cgst, sgst: doc.sgst, igst: doc.igst, roundOff: doc.roundOff, total: doc.total } : calc;
 
+  const showDisc = discOn || items.some((i) => Number(i.discountPct) > 0);
   // The draft as it will print, for the Preview tab
   const previewDoc = useMemo(() => ({
     ...(doc ?? {}), id: doc?.id ?? "new", type, number: number.trim() || doc?.number || nextNo[type] || "(number on save)", status: "draft", displayStatus: "draft",
@@ -390,7 +392,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
                     const line = calc.lines[i];
                     return (
                       <li key={i} className="relative rounded-lg border bg-background/60 p-3 grid grid-cols-6 gap-2 items-end">
-                        <span className="absolute -top-2.5 left-3 bg-card px-1.5 text-[11px] font-medium text-muted-foreground">Item {i + 1}</span>
+                        {items.length > 1 && <span className="absolute -top-2.5 left-3 bg-card px-1.5 text-[11px] font-medium text-muted-foreground">Item {i + 1}</span>}
                         {canEdit && (
                           <div className="absolute top-1.5 right-1.5 flex">
                             {role === "accountant" && it.description.trim() && !catalog.some((c) => c.name.toLowerCase() === it.description.trim().toLowerCase()) && (
@@ -414,13 +416,13 @@ export function InvoiceEditor({ id }: { id?: string }) {
                         <div className="col-span-6 sm:col-span-2 sm:mr-16"><L label="HSN / SAC"><input className={field} value={it.hsn} onChange={(e) => setItem(i, { hsn: e.target.value })} maxLength={20} placeholder="Optional" /></L></div>
                         <div className="col-span-2 sm:col-span-1"><L label="Qty"><input className={field} inputMode="decimal" value={it.qty} onChange={(e) => setItem(i, { qty: e.target.value })} /></L></div>
                         <div className="col-span-2 sm:col-span-1"><L label="Unit"><input className={field} value={it.unit} placeholder="nos" list="invoice-units" onChange={(e) => setItem(i, { unit: e.target.value })} maxLength={20} /></L></div>
-                        <div className="col-span-2 sm:col-span-1"><L label="Price (₹)"><input className={field + " text-right"} inputMode="decimal" value={it.rate} onChange={(e) => setItem(i, { rate: e.target.value })} placeholder="0" /></L></div>
-                        <div className="col-span-2 sm:col-span-1"><L label="Disc %"><input className={field} inputMode="decimal" value={it.discountPct} onChange={(e) => setItem(i, { discountPct: e.target.value })} placeholder="0" /></L></div>
+                        <div className={`col-span-2 ${showDisc ? "sm:col-span-1" : "sm:col-span-2"}`}><L label="Price (₹)"><input className={field + " text-right"} inputMode="decimal" value={it.rate} onChange={(e) => setItem(i, { rate: e.target.value })} placeholder="0" /></L></div>
+                        {showDisc && <div className="col-span-2 sm:col-span-1"><L label="Disc %"><input className={field} inputMode="decimal" value={it.discountPct} onChange={(e) => setItem(i, { discountPct: e.target.value })} placeholder="0" /></L></div>}
                         <div className="col-span-2 sm:col-span-1"><L label="GST">
                           <select className={field} value={mode === "none" ? "0" : it.gstRate} onChange={(e) => setItem(i, { gstRate: e.target.value })} disabled={mode === "none"} title={mode === "none" ? "You're not GST registered (Invoicing settings)" : undefined}>
                             {rateChoices(Number(it.gstRate)).map((r) => <option key={r} value={r}>{r}%{OLD_GST_RATES.includes(r) ? " (old)" : ""}</option>)}
                           </select></L></div>
-                        <div className="col-span-2 sm:col-span-1 text-right pb-2">
+                        <div className={`${showDisc ? "col-span-2" : "col-span-4"} sm:col-span-1 text-right pb-2`}>
                           <span className="text-xs text-muted-foreground block">Amount</span>
                           <span className="font-semibold tabular-nums text-sm">{formatINR(line?.total ?? 0)}</span>
                         </div>
@@ -428,7 +430,10 @@ export function InvoiceEditor({ id }: { id?: string }) {
                     );
                   })}
                 </ul>
-                {canEdit && <button type="button" className={btnGhost} onClick={() => setItems((xs) => [...xs, blankItem(xs[xs.length - 1]?.gstRate ?? "18")])}><Plus className="w-4 h-4" /> Add item</button>}
+                {canEdit && <div className="flex flex-wrap items-center gap-3">
+                  <button type="button" className={btnGhost} onClick={() => setItems((xs) => [...xs, blankItem(xs[xs.length - 1]?.gstRate ?? "18")])}><Plus className="w-4 h-4" /> Add item</button>
+                  {!showDisc && <button type="button" className="text-sm text-indigo-600 hover:underline" onClick={() => setDiscOn(true)}>+ Give a discount</button>}
+                </div>}
                 <datalist id="invoice-units">{UNITS.map((u) => <option key={u} value={u} />)}</datalist>
               </Card>
             </fieldset>}
@@ -471,14 +476,14 @@ export function InvoiceEditor({ id }: { id?: string }) {
           {/* ── Right: totals and actions (sticky on desktop) ── */}
           <aside className="space-y-4 lg:sticky lg:top-4">
             <div className={`rounded-xl border bg-card p-4 space-y-1.5 text-sm ${locked && doc ? "hidden lg:block" : ""}`}>
-              <Row k="Subtotal" v={formatINR(totals.subtotal)} />
+              {totals.subtotal > 0 && <Row k="Subtotal" v={formatINR(totals.subtotal)} />}
               {totals.discount > 0 && <Row k="Discount" v={"−" + formatINR(totals.discount)} />}
-              {mode !== "none" && <Row k="Taxable value" v={formatINR(totals.taxable)} />}
-              {mode === "intra" && <><Row k="CGST" v={formatINR(totals.cgst)} /><Row k="SGST" v={formatINR(totals.sgst)} /></>}
-              {mode === "inter" && <Row k="IGST" v={formatINR(totals.igst)} />}
+              {mode !== "none" && totals.discount > 0 && <Row k="Taxable value" v={formatINR(totals.taxable)} />}
+              {mode === "intra" && totals.cgst + totals.sgst > 0 && <><Row k="CGST" v={formatINR(totals.cgst)} /><Row k="SGST" v={formatINR(totals.sgst)} /></>}
+              {mode === "inter" && totals.igst > 0 && <Row k="IGST" v={formatINR(totals.igst)} />}
               {totals.roundOff !== 0 && <Row k="Round off" v={(totals.roundOff < 0 ? "−" : "+") + formatINR(Math.abs(totals.roundOff))} />}
-              <div className="border-t pt-2 mt-1 flex justify-between items-baseline font-semibold"><span>Total</span><span className="text-xl tabular-nums">{formatINR(totals.total)}</span></div>
-              <p className="text-xs text-muted-foreground">{amountInWords(totals.total)}</p>
+              <div className={`flex justify-between items-baseline font-semibold ${totals.subtotal > 0 ? "border-t pt-2 mt-1" : ""}`}><span>Total</span><span className="text-xl tabular-nums">{formatINR(totals.total)}</span></div>
+              {totals.total > 0 && <p className="text-xs text-muted-foreground">{amountInWords(totals.total)}</p>}
               {doc && doc.type === "invoice" && doc.paid > 0 && (
                 <>
                   <Row k="Paid" v={"−" + formatINR(doc.paid)} />
@@ -487,7 +492,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
               )}
             </div>
 
-            {type === "invoice" && doc?.status !== "cancelled" && <Compliance check={check} issued={locked && !!doc} />}
+            {type === "invoice" && doc?.status !== "cancelled" && (doc || customerName.trim() || items.some((i) => i.description.trim())) && <Compliance check={check} issued={locked && !!doc} />}
             {!viewer && (
               <div className="rounded-xl border bg-card p-3 space-y-2 hidden lg:block">
                 <ActionList
@@ -526,16 +531,19 @@ export function InvoiceEditor({ id }: { id?: string }) {
 
 function Compliance({ check, issued }: { check: { errors: string[]; warnings: string[] }; issued: boolean }) {
   const ok = !check.errors.length && !check.warnings.length;
+  if (ok) return (
+    <p className="flex items-center gap-1.5 rounded-xl border border-green-500/40 bg-green-500/5 px-3 py-2 text-sm"><ShieldCheck className="w-4 h-4 text-green-600 shrink-0" /> Meets GST invoice rules</p>
+  );
   return (
-    <div className={`rounded-xl border p-3 space-y-1.5 text-sm ${check.errors.length ? "border-red-500/40 bg-red-500/5" : check.warnings.length ? "border-amber-500/40 bg-amber-500/5" : "border-green-500/40 bg-green-500/5"}`}>
-      <p className="font-medium flex items-center gap-1.5">
-        {ok ? <><ShieldCheck className="w-4 h-4 text-green-600" /> Meets GST invoice rules</> : check.errors.length ? <><ShieldAlert className="w-4 h-4 text-red-600" /> {issued ? "GST check" : "Fix before issuing"}</> : <><ShieldAlert className="w-4 h-4 text-amber-600" /> GST check</>}
-      </p>
-      {ok && <p className="text-xs text-muted-foreground">All Rule 46 details are on it: GSTIN, HSN/SAC, place of supply, tax split, reverse charge and signature.</p>}
-      <ul className="space-y-1 text-xs">
-        {check.errors.map((e) => <li key={e} className="text-red-700 dark:text-red-400">• {e}</li>)}
-        {check.warnings.map((w) => <li key={w} className="text-amber-800 dark:text-amber-300">• {w}</li>)}
-      </ul>
+    <div className="rounded-xl border bg-card p-3 space-y-2 text-sm">
+      {check.errors.length > 0 && <>
+        <p className="font-medium flex items-center gap-1.5"><ShieldAlert className={`w-4 h-4 ${issued ? "text-red-600" : "text-amber-600"}`} /> {issued ? "Missing on this invoice" : "Still needed before issuing"}</p>
+        <ul className="space-y-1 text-xs">{check.errors.map((e) => <li key={e} className="flex gap-1.5"><span className="text-amber-600" aria-hidden>○</span>{e}</li>)}</ul>
+      </>}
+      {check.warnings.length > 0 && <>
+        <p className={`text-xs font-medium text-muted-foreground ${check.errors.length ? "pt-1" : ""}`}>Good to add</p>
+        <ul className="space-y-1 text-xs text-muted-foreground">{check.warnings.map((w) => <li key={w} className="flex gap-1.5"><span aria-hidden>·</span>{w}</li>)}</ul>
+      </>}
     </div>
   );
 }

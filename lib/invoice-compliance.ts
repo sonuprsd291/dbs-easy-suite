@@ -33,10 +33,10 @@ export function checkInvoice(d: ComplianceDoc, s: ComplianceSeller): { errors: s
     const need = s.bigTurnover ? 6 : b2b ? 4 : 0;
     d.items.forEach((it, i) => {
       const h = (it.hsn ?? "").trim();
-      const label = `Item ${i + 1}${it.description ? ` (${it.description.slice(0, 30)})` : ""}`;
+      const label = it.description && it.description !== "Item" ? `"${it.description.slice(0, 30)}"` : `Item ${i + 1}`;
       if (h && !/^\d+$/.test(h)) errors.push(`${label}: HSN/SAC should be digits only.`);
       else if (need && h.length < need) errors.push(`${label}: needs a ${need}-digit HSN/SAC code${s.bigTurnover ? " (turnover above ₹5 crore)" : " on a B2B invoice"}.`);
-      else if (!h) warnings.push(`${label}: no HSN/SAC code. Optional on B2C invoices under ₹5 crore turnover, but recommended.`);
+      else if (!h) warnings.push(`${label}: add the HSN/SAC code (recommended)`);
       if (d.issueDate >= GST_2_DATE && OLD_GST_RATES.includes(it.gstRate)) warnings.push(`${label}: ${it.gstRate}% GST was removed on 22 Sep 2025 for almost all goods and services (now 5%, 18% or 40%). Check the rate.`);
     });
   }
