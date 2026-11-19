@@ -3,7 +3,7 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Plus, X } from "lucide-react";
-import { api, btnGhost, btnPrimary, field, fmtDate, PRIORITY, REPEAT_LABEL, Toast, todayISO, useConfirm, useMeta, type Priority, type Repeat, type Stage, type Task } from "./shared";
+import { api, btnGhost, btnPrimary, field, fmtDate, PRIORITY, RepeatPicker, repeatLabel, repeatPhrase, Toast, todayISO, useConfirm, useMeta, type Priority, type Repeat, type Stage, type Task } from "./shared";
 import { TaskGroup } from "./overview";
 import { Reminder, TaskDrawer } from "./project-page";
 
@@ -91,7 +91,7 @@ export function MyTasks() {
           <button className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "New task"}</button>
         </div>
 
-        {adding && meta && <NewTask meta={meta} onCancel={() => setAdding(false)} onDone={(t) => { setMsg({ ok: true, text: `Task added${t.repeat !== "none" ? `, ${REPEAT_LABEL[t.repeat].toLowerCase()}` : ""}` }); load(); }} setMsg={setMsg} />}
+        {adding && meta && <NewTask meta={meta} onCancel={() => setAdding(false)} onDone={(t) => { setMsg({ ok: true, text: `Task added${t.repeat !== "none" ? `, ${repeatPhrase(t.repeat)}` : ""}` }); load(); }} setMsg={setMsg} />}
 
         <div className="flex flex-wrap gap-2">
           <input aria-label="Search tasks" placeholder="Search tasks" className={sel + " flex-1 min-w-[160px]"} value={q} onChange={(e) => setQ(e.target.value)} />
@@ -152,7 +152,7 @@ function NewTask({ meta, onDone, onCancel, setMsg }: { meta: NonNullable<ReturnT
       <h2 className="font-semibold">New task</h2>
       <div className="grid gap-3 sm:grid-cols-2">
         {L("What needs doing", <input className={field} required autoFocus placeholder="e.g. Post on Instagram" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />, true)}
-        {L("Repeat", <select className={field} value={f.repeat} onChange={(e) => setF({ ...f, repeat: e.target.value as Repeat })}>{Object.entries(REPEAT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>)}
+        {L("Repeat", <RepeatPicker className={field} value={f.repeat} onChange={(r) => setF({ ...f, repeat: r })} />)}
         {L(f.repeat === "none" ? "Due" : "First due", <input className={field} type="date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} />)}
         {L("Assigned to", <select className={field} value={f.assigneeId} onChange={(e) => setF({ ...f, assigneeId: e.target.value })}><option value="">Nobody</option>{meta.team.map((m) => <option key={m.id} value={m.id}>{m.name}{m.id === meta.me.id ? " (me)" : ""}</option>)}</select>)}
         {L("Project (optional)", <select className={field} value={f.projectId} onChange={(e) => setF({ ...f, projectId: e.target.value })}><option value="">No project</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
@@ -160,7 +160,7 @@ function NewTask({ meta, onDone, onCancel, setMsg }: { meta: NonNullable<ReturnT
         <div className="sm:col-span-2 grid"><Reminder value={f.remindAt} onChange={(v) => setF({ ...f, remindAt: v })} /></div>
         {L("Notes (optional)", <textarea className={field} rows={2} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />, true)}
       </div>
-      {f.repeat !== "none" && <p className="text-xs text-muted-foreground">Each time it&apos;s marked done, the next one is added: {REPEAT_LABEL[f.repeat].toLowerCase()}.</p>}
+      {f.repeat !== "none" && <p className="text-xs text-muted-foreground">Each time it&apos;s marked done, the next one is added: {repeatPhrase(f.repeat)}.</p>}
       <div className="flex gap-2"><button disabled={busy} className={btnPrimary}>{busy ? "Adding…" : "Add task"}</button><button type="button" className={btnGhost} onClick={onCancel}>Cancel</button></div>
     </form>
   );

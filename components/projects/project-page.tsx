@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import {
   ActivityList, api, billingLine, btnGhost, btnPrimary, dueLabel, field, fmtDate, hours, Initials, isOverdue, Linkify, Portal, PRIORITY, Progress,
-  REPEAT_LABEL, remindLabel, StatusPill, Toast, todayISO, useConfirm, useMeta, type Activity, type Meta, type Priority, type Project, type Stage, type Task,
+  RepeatPicker, remindLabel, StatusPill, Toast, todayISO, useConfirm, useMeta, type Activity, type Meta, type Priority, type Project, type Stage, type Task,
 } from "./shared";
 import { ProjectForm } from "./projects-list";
 
@@ -557,12 +557,10 @@ export function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, on
               <label><span className={label}>Priority</span>
                 <select className={field} value={t.priority} onChange={(e) => set({ priority: e.target.value as Priority })}>{Object.entries(PRIORITY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>
               </label>
-              <label className="col-span-2"><span className={label}>Repeat</span>
-                <select className={field} value={t.repeat} onChange={(e) => set({ repeat: e.target.value as Task["repeat"] })}>
-                  {Object.entries(REPEAT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </select>
+              <div className="col-span-2"><span className={label}>Repeat</span>
+                <RepeatPicker className={field} value={t.repeat} onChange={(r) => set({ repeat: r })} />
                 {t.repeat !== "none" && <span className="block text-xs text-muted-foreground mt-1">When it&apos;s marked done, the next one is added with its new due date.</span>}
-              </label>
+              </div>
               <label className="col-span-2"><span className={label}>Project</span>
                 <select className={field} value={t.projectId ?? ""} onChange={(e) => set({ projectId: e.target.value || null, projectName: projects?.find((x) => x.id === e.target.value)?.name ?? null })}>
                   <option value="">No project (a task on its own)</option>

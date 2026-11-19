@@ -4,7 +4,8 @@ import db, { type PublicUser } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { parseEnabled, moduleOn } from "@/lib/modules";
 import { userHasApp } from "@/lib/apps";
-import { BILLING_TYPES, PRIORITIES, PROJECT_STATUSES, REPEATS, canSeeProject, canSeeTask, getProject, getTask, seesAllProjects, type Project, type ProjectInput, type TaskInput, type TaskRow } from "@/lib/projects-db";
+import { validRepeat } from "@/lib/task-repeat";
+import { BILLING_TYPES, PRIORITIES, PROJECT_STATUSES, canSeeProject, canSeeTask, getProject, getTask, seesAllProjects, type Project, type ProjectInput, type TaskInput, type TaskRow } from "@/lib/projects-db";
 
 export const projectsOn = () => moduleOn(parseEnabled(db.settings.get("modules.enabled")), "projects");
 
@@ -69,7 +70,7 @@ export function cleanTask(b: Record<string, unknown>, partial = false): { error:
   if (b.priority !== undefined) { if (!PRIORITIES.includes(b.priority as never)) return { error: "Unknown priority" }; v.priority = b.priority as TaskInput["priority"]; }
   if (b.assigneeId !== undefined) { if (b.assigneeId && !activeUser(b.assigneeId)) return { error: "That teammate isn't available" }; v.assigneeId = b.assigneeId ? String(b.assigneeId) : null; }
   if (b.dueDate !== undefined) { const x = date(b.dueDate); if (x === undefined) return { error: "Due date must be a date" }; v.dueDate = x; }
-  if (b.repeat !== undefined) { if (!REPEATS.includes(b.repeat as never)) return { error: "Repeat must be none, daily, weekdays, weekly or monthly" }; v.repeat = b.repeat as TaskInput["repeat"]; }
+  if (b.repeat !== undefined) { if (!validRepeat(b.repeat)) return { error: "Repeat must be none, daily, weekdays, weekly, monthly or chosen days of the week" }; v.repeat = b.repeat as TaskInput["repeat"]; }
   if (b.checklist !== undefined) {
     if (!Array.isArray(b.checklist)) return { error: "Checklist must be a list" };
     v.checklist = b.checklist.slice(0, 50).map((c) => ({ text: str((c as { text?: unknown })?.text, 300) ?? "", done: !!(c as { done?: unknown })?.done })).filter((c) => c.text);

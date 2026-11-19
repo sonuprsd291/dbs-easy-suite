@@ -14,8 +14,8 @@ import db, { getDb } from "@/lib/db";
 export type BillingType = "retainer" | "fixed" | "none";
 export type ProjectStatus = "planning" | "active" | "on_hold" | "completed" | "cancelled";
 export type Priority = "low" | "normal" | "high" | "urgent";
-export type Repeat = "none" | "daily" | "weekdays" | "weekly" | "monthly";
-export const REPEATS: Repeat[] = ["none", "daily", "weekdays", "weekly", "monthly"];
+import { stepRepeat, type Repeat } from "@/lib/task-repeat";
+export type { Repeat };
 
 export const PROJECT_STATUSES: ProjectStatus[] = ["planning", "active", "on_hold", "completed", "cancelled"];
 export const BILLING_TYPES: BillingType[] = ["fixed", "retainer", "none"];
@@ -331,12 +331,8 @@ export function updateTask(id: string, v: Partial<TaskInput>, userId: string | n
 export function nextDue(from: string, repeat: Repeat): string {
   const t = today();
   const dt = new Date(from + "T00:00:00Z");
-  const step = () => {
-    if (repeat === "daily") dt.setUTCDate(dt.getUTCDate() + 1);
-    else if (repeat === "weekdays") { do dt.setUTCDate(dt.getUTCDate() + 1); while (dt.getUTCDay() === 0 || dt.getUTCDay() === 6); }
-    else if (repeat === "weekly") dt.setUTCDate(dt.getUTCDate() + 7);
-    else { const day = new Date(from + "T00:00:00Z").getUTCDate(); dt.setUTCDate(1); dt.setUTCMonth(dt.getUTCMonth() + 1); dt.setUTCDate(Math.min(day, new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 0)).getUTCDate())); }
-  };
+  const monthDay = new Date(from + "T00:00:00Z").getUTCDate();
+  const step = () => stepRepeat(dt, repeat, monthDay);
   step();
   for (let i = 0; i < 400 && dt.toISOString().slice(0, 10) < t; i++) step();
   return dt.toISOString().slice(0, 10);

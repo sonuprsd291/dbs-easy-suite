@@ -1,5 +1,7 @@
 "use client";
 
+import { BASE_LABEL, DAY_SHORT, REPEAT_BASES, WEEK_ORDER, daysRepeat, repeatDays, type Repeat } from "@/lib/task-repeat";
+
 /** DBS Easy Projects: shared types, labels and small pieces for the screens. */
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -28,8 +30,32 @@ export type Task = {
   createdByName: string | null; createdAt: string; remindAt: string | null;
 };
 export type Activity = { id: string; projectId: string | null; taskId: string | null; userName: string | null; kind: string; text: string; taskTitle: string | null; projectName: string | null; createdAt: string };
-export type Repeat = "none" | "daily" | "weekdays" | "weekly" | "monthly";
-export const REPEAT_LABEL: Record<Repeat, string> = { none: "Doesn't repeat", daily: "Every day", weekdays: "Every weekday (Mon–Fri)", weekly: "Every week", monthly: "Every month" };
+export type { Repeat } from "@/lib/task-repeat";
+export { repeatLabel, repeatPhrase } from "@/lib/task-repeat";
+
+/** Repeat choice: the usual options, or "On certain days…" with a button per weekday. */
+export function RepeatPicker({ value, onChange, className, compact }: { value: Repeat; onChange: (r: Repeat) => void; className: string; compact?: boolean }) {
+  const days = repeatDays(value);
+  return (
+    <span className="block space-y-1.5">
+      <select aria-label="Repeat" className={className} value={days ? "custom" : value}
+        onChange={(e) => onChange(e.target.value === "custom" ? daysRepeat([new Date().getDay() || 1]) : (e.target.value as Repeat))}>
+        {REPEAT_BASES.map((k) => <option key={k} value={k}>{compact && k === "none" ? "Once" : BASE_LABEL[k]}</option>)}
+        <option value="custom">On certain days of the week…</option>
+      </select>
+      {days && (
+        <span role="group" aria-label="Repeat on" className="flex flex-wrap gap-1">
+          {WEEK_ORDER.map((d) => {
+            const on = days.includes(d);
+            return <button key={d} type="button" aria-pressed={on} title={on ? `Not on ${DAY_SHORT[d]}` : `Also on ${DAY_SHORT[d]}`}
+              onClick={() => { const next = on ? days.filter((x) => x !== d) : [...days, d]; if (next.length) onChange(daysRepeat(next)); }}
+              className={`w-10 rounded-md border py-1 text-xs font-medium ${on ? "bg-indigo-600 border-indigo-600 text-white" : "text-muted-foreground hover:bg-muted"}`}>{DAY_SHORT[d]}</button>;
+          })}
+        </span>
+      )}
+    </span>
+  );
+}
 /** Where a task opens: its project's board, or the Tasks page for a task on its own. */
 export const taskHref = (t: { id: string; projectId: string | null }) => (t.projectId ? `/projects/p/${t.projectId}?task=${t.id}` : `/projects/tasks?task=${t.id}`);
 export type Meta = { stages: Stage[]; team: Member[]; templates: { id: string; name: string; billingType: BillingType; taskCount: number }[]; me: { id: string; manager: boolean; admin: boolean }; invoicing: boolean };
