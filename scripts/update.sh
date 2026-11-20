@@ -1,6 +1,6 @@
 #!/bin/bash
 # Update this install safely.
-#   scripts/update.sh            -> newest release (highest vX.Y.Z tag)
+#   scripts/update.sh            -> newest release (highest vX.Y.Z tag), or main if there are no releases
 #   scripts/update.sh v1.2.3     -> a specific release (also how you roll back)
 #   scripts/update.sh main       -> latest development code (not for client installs)
 # Steps: check for local edits -> fetch -> back up the database -> switch version -> rebuild -> health check.
@@ -25,7 +25,7 @@ main() {
     echo "Could not reach GitHub. For a private repo run: bash scripts/setup-deploy-key.sh"; return 1
   fi
   [ -n "$want" ] || want="$(git tag -l 'v[0-9]*' --sort=-v:refname | head -1)"
-  [ -n "$want" ] || { echo "No release found (no vX.Y.Z tag on GitHub yet)."; return 1; }
+  [ -n "$want" ] || want=main   # no releases yet: follow main
   if [ "$want" != main ] && ! git rev-parse -q --verify "refs/tags/$want" >/dev/null; then echo "There is no release called $want."; return 1; fi
 
   prev="$(git describe --tags --always)"

@@ -4,8 +4,9 @@
 # - When an admin presses "Update now" the app drops updates/request; this script then runs scripts/update.sh
 #   (back up, switch version, rebuild, health check). The app container never gets access to Docker.
 # Channel (set CRM_UPDATE_CHANNEL in .env):
-#   release (default) follows the newest vX.Y.Z release tag. Use this for client installs.
-#   main              follows the latest commits on main (your own instance).
+#   release follows the newest vX.Y.Z release tag. Use this for client installs.
+#   main    follows the latest commits on main (your own instance).
+# Unset: release if the repo has release tags, otherwise main.
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 1
@@ -15,7 +16,11 @@ exec 9>"$U/.lock"; flock -n 9 || exit 0
 
 esc() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr -d '\r' | tr '\n' ' '; }
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
-channel() { local c; c="$(grep -E '^CRM_UPDATE_CHANNEL=' .env 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"[:space:]')"; echo "${c:-release}"; }
+channel() {
+  local c; c="$(grep -E '^CRM_UPDATE_CHANNEL=' .env 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"[:space:]')"
+  if [ -z "$c" ]; then if [ -n "$(git tag -l 'v[0-9]*' | head -1)" ]; then c=release; else c=main; fi; fi
+  echo "$c"
+}
 
 write_status() { # state, message
   local cur sub behind=0 list="" target="" msg="${2:-}"
