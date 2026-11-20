@@ -8,7 +8,7 @@ import { useCurrentUser } from "@/components/auth/use-current-user";
 import { webmToOgg } from "@/lib/ogg-opus";
 import { WaTemplateFields, tplReady, type WaTpl } from "@/components/leads/wa-template-fields";
 import {
-  AlertCircle, Check, CheckCheck, ChevronDown, Clock, Contact, Copy, Download, FileText, Loader2, Lock, Mic, MapPin, Paperclip, Reply, Search, Send, Square, StickyNote, Trash2, X, Zap,
+  AlertCircle, Check, CheckCheck, ChevronDown, Clock, Contact, Copy, Download, FileText, Loader2, Lock, Mic, LocateFixed, MapPin, Paperclip, Reply, Search, Send, Square, StickyNote, Trash2, X, Zap,
 } from "lucide-react";
 import {
   clockTime, dayKey, dayLabel, formatSize, messageText, replyWindow, type InboxLead, type InboxMessage,
@@ -881,7 +881,19 @@ function LocationPicker({ onSend, onClose }: { onSend: (l: { latitude: number; l
   const [where, setWhere] = useState("");
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
+  const [locating, setLocating] = useState(false);
+  const [geoErr, setGeoErr] = useState("");
   const c = parseCoords(where);
+  function findMe() {
+    setGeoErr("");
+    if (!navigator.geolocation) { setGeoErr("This browser can't share its location."); return; }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (p) => { setLocating(false); setWhere(`${p.coords.latitude.toFixed(6)}, ${p.coords.longitude.toFixed(6)}`); setName((n) => n || "My current location"); },
+      (e) => { setLocating(false); setGeoErr(e.code === 1 ? "Location access is blocked. Allow it for this site in your browser, then try again." : "Couldn't get your location. Try again, or paste a Maps link."); },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+    );
+  }
   const inp = "w-full h-9 rounded-lg border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500";
   return (
     <div className="fixed inset-0 z-[80] bg-black/40 flex items-end md:items-center justify-center p-0 md:p-4" onClick={onClose} onKeyDown={(e) => e.key === "Escape" && onClose()}>
@@ -892,15 +904,26 @@ function LocationPicker({ onSend, onClose }: { onSend: (l: { latitude: number; l
           <h2 className="font-semibold flex-1">Send a location</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="p-1 rounded-full hover:bg-muted"><X className="w-4 h-4" /></button>
         </div>
+        <button type="button" onClick={findMe} disabled={locating}
+          className="w-full flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left hover:bg-muted disabled:opacity-60">
+          <span className="w-9 h-9 rounded-full bg-green-500/15 text-green-600 flex items-center justify-center shrink-0">{locating ? <Loader2 className="w-4 h-4 animate-spin" /> : <LocateFixed className="w-4 h-4" />}</span>
+          <span className="min-w-0">
+            <span className="block text-sm font-medium">{locating ? "Finding you…" : "Use my current location"}</span>
+            <span className="block text-xs text-muted-foreground">From this device&apos;s GPS or network</span>
+          </span>
+        </button>
+        {geoErr && <p role="alert" className="text-xs text-red-600">{geoErr}</p>}
+        <div className="flex items-center gap-3 text-[11px] uppercase tracking-wide text-muted-foreground"><span className="h-px flex-1 bg-border" />or<span className="h-px flex-1 bg-border" /></div>
         <label className="block space-y-1 text-sm">
           <span className="font-medium">Google Maps link or coordinates</span>
-          <input autoFocus className={inp} value={where} onChange={(e) => setWhere(e.target.value)} placeholder="https://maps.google.com/… or 28.6139, 77.2090" />
+          <input className={inp} value={where} onChange={(e) => setWhere(e.target.value)} placeholder="https://maps.google.com/… or 28.6139, 77.2090" />
           <span className={`block text-xs ${where && !c ? "text-amber-600" : "text-muted-foreground"}`}>
             {where && !c ? "Couldn't find coordinates in that. In Google Maps, open the place, then copy the link from the address bar (short share links don't include them), or right-click the pin to copy its coordinates." : c ? `Pin at ${c.latitude.toFixed(5)}, ${c.longitude.toFixed(5)}` : "They'll get a map pin they can tap for directions."}
           </span>
         </label>
         <input className={inp} value={name} onChange={(e) => setName(e.target.value)} placeholder="Place name (optional), e.g. Our office" aria-label="Place name" maxLength={200} />
         <input className={inp} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Address (optional)" aria-label="Address" maxLength={300} />
+        <p className="text-[11px] text-muted-foreground">WhatsApp doesn&apos;t let business apps share a <i>live</i> (moving) location, so this sends a fixed pin. For live location, share it from WhatsApp on your phone.</p>
         {c && <a href={`https://maps.google.com/?q=${c.latitude},${c.longitude}`} target="_blank" rel="noreferrer" className="text-xs text-sky-600 underline">Check it on Google Maps</a>}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className="rounded-lg border px-3 py-1.5 text-sm hover:bg-muted">Cancel</button>
