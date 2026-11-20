@@ -3,9 +3,19 @@
 import { useEffect, useState } from "react";
 import type { WaTemplate } from "@/lib/wa-templates";
 
-let cache: Promise<WaTemplate[] | null> | null = null;
-function loadWa() {
-  if (!cache) cache = fetch("/api/whatsapp/templates", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+type Loaded = { list: WaTemplate[] | null; error: string };
+let cache: Promise<Loaded> | null = null;
+function loadWa(fresh = false) {
+  if (fresh || !cache) {
+    cache = fetch("/api/whatsapp/templates", { cache: "no-store" })
+      .then(async (r) => {
+        const j = await r.json().catch(() => null);
+        return r.ok && Array.isArray(j) ? { list: j as WaTemplate[], error: "" } : { list: null, error: (j && typeof j.error === "string" && j.error) || `The server answered ${r.status}` };
+      })
+      .catch(() => ({ list: null, error: "Couldn't reach the server" }));
+    // A failure isn't kept, so the next picker (or Try again) asks Meta again
+    void cache.then((x) => { if (!x.list) cache = null; });
+  }
   return cache;
 }
 
@@ -14,7 +24,10 @@ export type WaTpl = { name: string; language: string; params: string[] };
 /** Pick an approved WhatsApp template and fill its values. Falls back to typing the name if the list can't be loaded. */
 export function WaTemplateFields({ value, onChange, field, hint }: { value: WaTpl; onChange: (v: WaTpl) => void; field: string; hint?: string }) {
   const [list, setList] = useState<WaTemplate[] | null | undefined>(undefined);
-  useEffect(() => { let on = true; loadWa().then((l) => on && setList(l)); return () => { on = false; }; }, []);
+  const [why, setWhy] = useState("");
+  const [retrying, setRetrying] = useState(false);
+  const fetchList = (fresh = false) => loadWa(fresh).then((l) => { setList(l.list); setWhy(l.error); setRetrying(false); });
+  useEffect(() => { let on = true; loadWa().then((l) => { if (on) { setList(l.list); setWhy(l.error); } }); return () => { on = false; }; }, []);
   const approved = (list ?? []).filter((t) => t.status === "APPROVED");
   const cur = approved.find((t) => t.name === value.name && t.language === value.language);
   const setParams = (n: number, params = value.params) => Array.from({ length: n }, (_, i) => params[i] ?? "");
@@ -56,7 +69,25 @@ export function WaTemplateFields({ value, onChange, field, hint }: { value: WaTp
         <button type="button" onClick={() => onChange({ ...value, params: [...value.params, ""] })} className="text-xs text-indigo-500 hover:underline">+ Add value</button>
       )}
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-      {list === null && <p className="text-xs text-muted-foreground">Couldn’t load your templates, so type the exact approved name. Add your WhatsApp Business Account ID in Core settings → WhatsApp to pick from a list.</p>}
+      {list === null && (
+        <div className="text-xs rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 p-2 space-y-1">
+          <p><b>Couldn&apos;t load your templates from WhatsApp:</b> {why || "unknown error"}</p>
+          <p className="text-amber-800/80 dark:text-amber-200/80">{fixFor(why)} Until then, type the exact approved template name above.</p>
+          <button type="button" disabled={retrying} onClick={() => { setRetrying(true); fetchList(true); }} className="font-medium underline underline-offset-2 disabled:opacity-60">{retrying ? "Trying…" : "Try again"}</button>
+        </div>
+      )}
+      {list && approved.length === 0 && <p className="text-xs text-muted-foreground">No approved templates yet. Create one in Core settings → WhatsApp → Message templates; Meta usually approves within minutes to a few hours.</p>}
     </div>
   );
+}
+
+/** Plain-language next step for the usual reasons Meta refuses the template list. */
+function fixFor(err: string): string {
+  const e = err.toLowerCase();
+  if (e.includes("fetch failed") || e.includes("timeout") || e.includes("reach")) return "The server couldn't reach Meta just now. Try again in a minute.";
+  if (e.includes("business account id")) return "Add the WhatsApp Business Account ID (not the phone number ID) in Core settings → WhatsApp.";
+  if (e.includes("permission") || e.includes("(#200)") || e.includes("(#10)")) return "The access token needs the whatsapp_business_management permission, and the system user must be assigned to this WhatsApp account in Meta Business Settings.";
+  if (e.includes("expired") || e.includes("session") || e.includes("oauth") || e.includes("token")) return "The access token is invalid or expired. Paste a permanent system-user token in Core settings → WhatsApp.";
+  if (e.includes("does not exist") || e.includes("unsupported get") || e.includes("(#100)")) return "The WhatsApp Business Account ID looks wrong. Copy it again from Meta Business Settings → Accounts → WhatsApp accounts.";
+  return "Check the WhatsApp Business Account ID and access token in Core settings → WhatsApp.";
 }
