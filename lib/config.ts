@@ -13,9 +13,13 @@ export function getSetting(dbKey: string, envKey: string, fallback = ""): string
   }
 }
 
+// The old CRM's product name, brought over by the CRM import or an old .env: it isn't this suite's name
+const OLD_NAME = /^dbs\s*easy\s*crm$/i;
+
 export function getBrand() {
+  const name = getSetting("brand.name", "NEXT_PUBLIC_BRAND_NAME", "DBS Easy Business Suite");
   return {
-    name: getSetting("brand.name", "NEXT_PUBLIC_BRAND_NAME", "DBS Easy Business Suite"),
+    name: OLD_NAME.test(name.trim()) ? "DBS Easy Business Suite" : name,
     color: getSetting("brand.color", "NEXT_PUBLIC_BRAND_COLOR", "#2563eb"),
     logoUrl: getSetting("brand.logoUrl", "NEXT_PUBLIC_BRAND_LOGO_URL", ""),
     supportEmail: getSetting("brand.supportEmail", "NEXT_PUBLIC_SUPPORT_EMAIL", ""),

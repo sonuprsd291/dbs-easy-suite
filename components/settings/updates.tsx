@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowUpCircle } from "lucide-react";
+import { ArrowUpCircle, Check, CheckCircle2, Loader2 } from "lucide-react";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 
 type Info = { current: string; latest: string | null; updateAvailable: boolean };
@@ -33,18 +33,50 @@ export function UpdateNotice({ className = "" }: { className?: string }) {
   );
 }
 
-type Status = { installed: boolean; state: "idle" | "updating" | "done" | "failed"; message: string; current: string; currentSubject: string; behind: number; changes: string[] };
+type Status = { installed: boolean; state: "idle" | "queued" | "updating" | "done" | "failed"; message: string; current: string; currentSubject: string; behind: number; changes: string[] };
 
 /** Update status from the host updater (works for installs built from git). */
 export function useUpdateStatus(enabled = true) {
   const [st, setSt] = useState<Status | null>(null);
-  const load = async () => {
+  const load = useCallback(async () => {
     const r = await fetch("/api/system/update", { cache: "no-store" }).catch(() => null);
-    if (r?.ok) setSt(await r.json());
-    return !!r?.ok;
-  };
-  useEffect(() => { if (enabled) void load(); }, [enabled]);
+    const j = r?.ok ? ((await r.json().catch(() => null)) as Status | null) : null;
+    if (j) setSt(j);
+    return j;
+  }, []);
+  useEffect(() => { if (enabled) void load(); }, [enabled, load]);
   return { st, reload: load };
+}
+
+/** Survives the page reload/restart: which version we started from and when. */
+type Run = { from: string; at: number; offline?: boolean };
+const RUN_KEY = "crm-update-run";
+const readRun = (): Run | null => { try { const r = JSON.parse(localStorage.getItem(RUN_KEY) || "null"); return r && Date.now() - r.at < 30 * 60_000 ? r : null; } catch { return null; } };
+const saveRun = (r: Run | null) => { try { if (r) localStorage.setItem(RUN_KEY, JSON.stringify(r)); else localStorage.removeItem(RUN_KEY); } catch { /* optional */ } };
+
+const STEPS = ["Starting", "Backing up and building", "Restarting", "Done"];
+
+function Progress({ step, since, slow }: { step: number; since: number; slow: boolean }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  const secs = Math.max(0, Math.round((now - since) / 1000));
+  const hint = ["The server picks this up within a minute.", "This takes 2–5 minutes. You can keep working; the CRM stays up.", "The CRM is offline for a few seconds.", ""][step];
+  return (
+    <div role="status" aria-live="polite" className="rounded-lg bg-indigo-50 dark:bg-indigo-950/60 p-4 space-y-3 text-sm">
+      <div className="flex items-center gap-2 font-medium text-indigo-800 dark:text-indigo-200">
+        <Loader2 className="w-4 h-4 animate-spin" /> Updating… <span className="ml-auto tabular-nums text-xs font-normal text-muted-foreground">{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")}</span>
+      </div>
+      <ol className="grid grid-cols-4 gap-2">
+        {STEPS.map((label, i) => (
+          <li key={label} className="space-y-1.5">
+            <div className={`h-1.5 rounded-full ${i < step ? "bg-indigo-600" : i === step ? "bg-indigo-600/60 animate-pulse" : "bg-indigo-200 dark:bg-indigo-900"}`} />
+            <span className={`flex items-center gap-1 text-xs ${i <= step ? "text-foreground" : "text-muted-foreground"}`}>{i < step && <Check className="w-3 h-3 text-indigo-600 shrink-0" />}{label}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="text-xs text-muted-foreground">{slow ? "Taking longer than usual. It's still safe to wait; if nothing changes, check updates/update.log on the server." : hint} A backup was taken first.</p>
+    </div>
+  );
 }
 
 export function UpdateCard() {
@@ -53,18 +85,27 @@ export function UpdateCard() {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState("");
-  const [waiting, setWaiting] = useState(false);
+  const [run, setRun] = useState<Run | null>(null);
+  const [finished, setFinished] = useState<string | null>(null);
 
-  // While updating, poll. The app restarts for a minute, so failed requests are expected.
+  useEffect(() => { setRun(readRun()); }, []);
+
+  // While a run is going, poll. The app restarts part-way, so failed requests are expected.
   useEffect(() => {
-    if (!waiting && st?.state !== "updating") return;
+    if (!run && st?.state !== "updating" && st?.state !== "queued") return;
     const t = setInterval(async () => {
-      const ok = await reload();
-      if (ok) setWaiting(false);
+      const j = await reload();
+      const r = readRun();
+      if (!j) { if (r && !r.offline) { const n = { ...r, offline: true }; saveRun(n); setRun(n); } return; }
+      if (!r) return;
+      if (j.state === "failed") { saveRun(null); setRun(null); return; }
+      // Finished once the server runs a different version (or reports done) and has nothing left to apply
+      if ((r.from && j.current && j.current !== r.from) || j.state === "done") {
+        if (j.state !== "updating" && j.state !== "queued") { saveRun(null); setRun(null); setFinished(j.current); setTimeout(() => window.location.reload(), 2500); }
+      }
     }, 3000);
     return () => clearInterval(t);
-  }, [waiting, st?.state, reload]);
-  useEffect(() => { if (st?.state === "done" && waiting === false && sessionStorage.getItem("crm-updating")) { sessionStorage.removeItem("crm-updating"); window.location.reload(); } }, [st?.state, waiting]);
+  }, [run, st?.state, reload]);
 
   async function go() {
     setBusy(true); setError("");
@@ -72,28 +113,31 @@ export function UpdateCard() {
     const d = await r?.json().catch(() => ({}));
     setBusy(false); setConfirm(false);
     if (!r?.ok) { setError(d?.error || "Could not start the update"); return; }
-    try { sessionStorage.setItem("crm-updating", "1"); } catch { /* optional */ }
-    setWaiting(true);
+    const n = { from: st?.current ?? "", at: Date.now() };
+    saveRun(n); setRun(n);
     void reload();
   }
 
-  const updating = st?.state === "updating" || waiting;
+  const active = !finished && (!!run || st?.state === "updating" || st?.state === "queued");
+  const step = run?.offline || (run?.from && st?.current && st.current !== run.from) ? 2 : st?.state === "updating" ? 1 : 0;
+  const slow = !!run && Date.now() - run.at > 12 * 60_000;
   return (
     <div className="rounded-xl border bg-card p-6 space-y-3">
       <div>
         <h2 className="text-base font-semibold">Version</h2>
         <p className="text-sm text-muted-foreground mt-0.5">
           {st?.installed && st.current
-            ? <>You&apos;re running <span className="font-medium text-foreground">{st.current}</span>{st.currentSubject ? ` · ${st.currentSubject}` : ""}{!st.behind && st.state !== "updating" && " — up to date."}</>
+            ? <>You&apos;re running <span className="font-medium text-foreground">{st.current}</span>{st.currentSubject ? ` · ${st.currentSubject}` : ""}{!st.behind && !active && " — up to date."}</>
             : <>You&apos;re running <span className="font-medium text-foreground">v{info?.current ?? "…"}</span>{info?.latest && !info.updateAvailable && " — the latest version."}</>}
         </p>
       </div>
 
-      {st?.installed && updating && (
-        <p role="status" className="rounded-lg bg-indigo-50 dark:bg-indigo-950/60 p-4 text-sm">Updating… the CRM restarts for a minute or two. This page refreshes when it&apos;s done. A backup was taken first.</p>
+      {active && <Progress step={step} since={run?.at ?? Date.now()} slow={slow} />}
+      {finished && (
+        <p role="status" className="rounded-lg bg-green-500/10 text-green-700 dark:text-green-400 p-4 text-sm flex items-center gap-2"><CheckCircle2 className="w-4 h-4 shrink-0" /> Updated to <b>{finished}</b>. Refreshing…</p>
       )}
-      {st?.installed && !updating && st.state === "failed" && <p role="alert" className="rounded-lg bg-red-500/10 text-red-600 p-4 text-sm">{st.message}</p>}
-      {st?.installed && !updating && st.behind > 0 && (
+      {st?.installed && !active && !finished && st.state === "failed" && <p role="alert" className="rounded-lg bg-red-500/10 text-red-600 p-4 text-sm">{st.message}</p>}
+      {st?.installed && !active && !finished && st.behind > 0 && (
         <div className="rounded-lg bg-indigo-50 dark:bg-indigo-950/60 p-4 space-y-2 text-sm">
           <p className="font-medium text-indigo-800 dark:text-indigo-200">{st.behind} new change{st.behind === 1 ? "" : "s"} available</p>
           <ul className="list-disc pl-5 text-muted-foreground space-y-0.5">{st.changes.map((c, i) => <li key={i}>{c}</li>)}</ul>

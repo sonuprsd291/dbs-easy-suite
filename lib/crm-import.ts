@@ -23,7 +23,7 @@ const TABLES = [
 /** Device- and domain-specific: not worth moving (people re-enable push on the new address). */
 const SKIP = new Set(["Notification", "PushSubscription", "Settings"]);
 /** Settings that belong to this suite's own apps, never taken from the CRM. */
-const KEEP_OURS = /^(ac\.|inv\.|gst\.|projects\.|game\.|modules\.enabled$)/;
+const KEEP_OURS = /^(ac\.|inv\.|gst\.|projects\.|game\.|modules\.enabled$|brand\.name$)/;
 
 export const IMPORT_DIR = path.join(path.dirname(DB_PATH), "imports");
 const NAME = /^crm-import-[a-z0-9]{8,32}\.db$/;

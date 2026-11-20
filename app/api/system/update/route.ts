@@ -17,7 +17,7 @@ export async function POST(req: NextRequest) {
   if ("error" in auth) return auth.error;
   const st = readUpdateStatus();
   if (!st.installed) return NextResponse.json({ error: "The server updater isn't installed yet" }, { status: 409 });
-  if (st.state === "updating") return NextResponse.json({ error: "An update is already running" }, { status: 409 });
+  if (st.state === "updating" || st.state === "queued") return NextResponse.json({ error: "An update is already running" }, { status: 409 });
   try {
     await createBackup();
     requestUpdate();
