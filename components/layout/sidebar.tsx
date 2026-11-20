@@ -14,6 +14,7 @@ import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { useSidebarCollapsed } from "./use-sidebar-collapsed";
 import { enablePush, getPushState } from "@/lib/push-client";
 import { celebrate } from "@/lib/celebrate";
+import { TabTitle } from "@/components/layout/tab-title";
 import { moduleOn } from "@/lib/modules";
 import { APPS, appOf, appsForUser, userHasApp, type AppId } from "@/lib/apps";
 import { useRouter } from "next/navigation";
@@ -152,9 +153,14 @@ export function Sidebar() {
     celebrate(r.ok ? "Notifications are on for this device" : r.error, false);
   }
 
+  // Browser tab: the menu item this page belongs to (longest matching link), and its app
+  const tabPage = pathname.startsWith("/crm/leads") ? "Lead"
+    : NAV.filter((n) => pathname === n.href || pathname.startsWith(n.href + "/")).sort((a, b) => b.href.length - a.href.length)[0]?.label ?? "";
+  const tabApp = APPS.find((a) => a.id === app && a.prefixes.some((p) => pathname === p || pathname.startsWith(p + "/")))?.short;
   return (
     <>
     <BusyShortcuts />
+    <TabTitle page={tabPage} app={tabApp} brand={brandName} unread={notifs.unread} icon={logoUrl} />
     <MobileNav notifs={notifs} pathname={pathname} isAdmin={isAdmin} user={user} brandColor={brandColor} brandName={brandName} whatsappEnabled={whatsappEnabled}
       notifState={notifState} enableNotifications={enableNotifications} />
     <aside className={`sidebar-navy hidden md:flex ${collapsed ? "w-16" : "w-56"} shrink-0 border-r flex-col h-full transition-[width] duration-200`}>

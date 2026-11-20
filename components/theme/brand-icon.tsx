@@ -11,8 +11,8 @@ import { usePublicConfig } from "@/components/auth/use-public-config";
  */
 export function BrandIcon() {
   const { logoUrl, brandName } = usePublicConfig();
-  // The image is built once for everyone, so the tab title follows the name set in Settings
-  useEffect(() => { if (brandName) document.title = brandName; }, [brandName]);
+  // The tab title follows the name set in Settings (inside the apps, TabTitle adds the page)
+  useEffect(() => { if (brandName && !document.documentElement.dataset.tabTitle) document.title = brandName; }, [brandName]);
   useEffect(() => {
     if (!logoUrl) return;
     const mine: HTMLLinkElement[] = [];
