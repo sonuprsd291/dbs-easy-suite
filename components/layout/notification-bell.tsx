@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bell, BellRing, CheckCheck, Clock, MessageCircle, UserCheck, UserPlus, Volume2, VolumeX, X } from "lucide-react";
 import Link from "next/link";
-import { celebrate } from "@/lib/celebrate";
+import { notify, type NotifyKind } from "@/lib/toast";
 import { installSoundUnlock, playAlert, setCustomSound, setSoundOn, soundOn } from "@/lib/sound";
 import { LIVE_EVENT } from "@/components/layout/use-live-refresh";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -19,53 +19,107 @@ function ago(iso: string) {
   return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 }
 
-/** Polls the signed-in person's notifications. */
+type NotifState = { items: Item[]; unread: number; badges: Record<string, number> };
+
+/**
+ * One notification poller per browser tab, shared by every part of the screen that shows them
+ * (sidebar bell, pipeline badges…). Each used to poll on its own, so a new lead popped up and
+ * chimed once per copy. Popups are also claimed across tabs, so several open tabs show one.
+ */
+const store = {
+  state: { items: [], unread: 0, badges: {} } as NotifState,
+  subs: new Set<(s: NotifState) => void>(),
+  seen: null as Set<string> | null,
+  timer: null as ReturnType<typeof setTimeout> | null,
+  loading: false,
+};
+let navigate: ((url: string) => void) | null = null;
+
+/** Which card style a notification gets. */
+const kindOf = (n: Item): NotifyKind =>
+  /won a deal/i.test(n.title) ? "won" : /lead/i.test(n.title) || n.kind === "lead" ? "lead" : n.kind === "message" || /whatsapp|message/i.test(n.title) ? "message" : /task|follow|remind|due/i.test(`${n.kind} ${n.title}`) ? "task" : "info";
+
+const SHOWN_KEY = "notif.shown";
+/** True the first time any tab asks about this notification; false after that (so only one tab pops it up). */
+function claim(key: string): boolean {
+  try {
+    const raw = localStorage.getItem(SHOWN_KEY);
+    const list: string[] = raw ? JSON.parse(raw) : [];
+    if (list.includes(key)) return false;
+    localStorage.setItem(SHOWN_KEY, JSON.stringify([...list, key].slice(-200)));
+    return true;
+  } catch { return true; }
+}
+
+async function loadNotifications() {
+  if (store.loading) return;
+  store.loading = true;
+  try {
+    const r = await fetch("/api/notifications", { cache: "no-store" });
+    if (!r.ok) return;
+    const d = await r.json();
+    const items = d.items as Item[];
+    // Tell the person about anything that arrived while the app is open (not on first load)
+    if (store.seen) {
+      const fresh = items.filter((n) => !n.readAt && !store.seen!.has(`${n.id}@${n.createdAt}`));
+      if (fresh.length) window.dispatchEvent(new Event(LIVE_EVENT));
+      const mine = fresh.filter((n) => claim(`${n.id}@${n.createdAt}`));
+      // Sound for every important alert, even in a background tab (not for "deal won" cheers)
+      const loud = mine.filter((n) => !/won a deal/i.test(n.title));
+      if (loud.some((n) => /^New (WhatsApp )?lead/i.test(n.title))) playAlert("lead");
+      else if (loud.some((n) => n.kind === "message")) playAlert("message");
+      else if (loud.length) playAlert("task");
+      if (mine.length && document.visibilityState === "visible") {
+        const n = mine[0];
+        notify({ title: n.title, body: n.body || undefined, kind: kindOf(n), more: mine.length - 1 || undefined,
+          action: n.url ? { label: "Open", run: () => navigate?.(n.url!) } : undefined });
+      }
+    } else {
+      // First load in this tab: everything already there counts as shown
+      for (const n of items) claim(`${n.id}@${n.createdAt}`);
+    }
+    store.seen = new Set(items.map((n) => `${n.id}@${n.createdAt}`));
+    store.state = { items, unread: d.unread, badges: d.badges ?? {} };
+    for (const f of store.subs) f(store.state);
+  } catch { /* offline: keep what we have */ }
+  finally { store.loading = false; }
+}
+
+/** Quick while the app is in front, slow in a background tab. */
+function schedule() {
+  if (store.timer) clearTimeout(store.timer);
+  if (!store.subs.size) { store.timer = null; return; }
+  store.timer = setTimeout(async () => { await loadNotifications(); schedule(); }, document.visibilityState === "visible" ? 4000 : 20000);
+}
+function onVisible() { if (document.visibilityState === "visible") { void loadNotifications(); schedule(); } }
+
+/** The signed-in person's notifications (shared poller). */
 export function useNotifications() {
   const router = useRouter();
-  const [items, setItems] = useState<Item[]>([]);
-  const [unread, setUnread] = useState(0);
-  const [badges, setBadges] = useState<Record<string, number>>({});
-  const seen = useRef<Set<string> | null>(null);
+  const [state, setState] = useState<NotifState>(store.state);
   const { soundUrl } = usePublicConfig();
   useEffect(() => setCustomSound(soundUrl), [soundUrl]);
-  const load = useCallback(async () => {
-    try {
-      const r = await fetch("/api/notifications", { cache: "no-store" });
-      if (!r.ok) return;
-      const d = await r.json();
-      // tell the person about anything that arrived while the CRM is open (not on first load)
-      if (seen.current) {
-        const fresh = (d.items as Item[]).filter((n) => !n.readAt && !seen.current!.has(`${n.id}@${n.createdAt}`));
-        // sound for every important alert, even if this tab is in the background (not for "deal won" cheers)
-        if (fresh.length) window.dispatchEvent(new Event(LIVE_EVENT));
-        const loud = fresh.filter((n) => !/won a deal/i.test(n.title));
-        if (loud.some((n) => /^New (WhatsApp )?lead/i.test(n.title))) playAlert("lead");
-        else if (loud.some((n) => n.kind === "message")) playAlert("message");
-        else if (loud.length) playAlert("task");
-        if (fresh.length && document.visibilityState === "visible") {
-          const n = fresh[0];
-          celebrate(fresh.length > 1 ? `${n.title} and ${fresh.length - 1} more` : `${n.title}${n.body ? `: ${n.body}` : ""}`.slice(0, 90), false,
-            n.url ? { label: "Open", run: () => router.push(n.url!) } : undefined);
-        }
-      }
-      seen.current = new Set((d.items as Item[]).map((n) => `${n.id}@${n.createdAt}`));
-      setItems(d.items); setUnread(d.unread); setBadges(d.badges ?? {});
-    } catch { /* offline: keep what we have */ }
-  }, []);
+  useEffect(() => { navigate = (url) => router.push(url); }, [router]);
   useEffect(() => {
     installSoundUnlock();
-    load();
-    const t = setInterval(load, 8000);
-    const onVis = () => { if (document.visibilityState === "visible") load(); };
-    document.addEventListener("visibilitychange", onVis);
-    return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVis); };
-  }, [load]);
+    store.subs.add(setState);
+    setState(store.state);
+    if (store.subs.size === 1) {
+      document.addEventListener("visibilitychange", onVisible);
+      void loadNotifications(); schedule();
+    }
+    return () => {
+      store.subs.delete(setState);
+      if (!store.subs.size) { document.removeEventListener("visibilitychange", onVisible); if (store.timer) clearTimeout(store.timer); store.timer = null; }
+    };
+  }, []);
   const markRead = useCallback(async (id?: string) => {
-    setItems((xs) => xs.map((x) => (!id || x.id === id ? { ...x, readAt: x.readAt ?? new Date().toISOString() } : x)));
-    setUnread((u) => (id ? Math.max(0, u - 1) : 0));
+    const items = store.state.items.map((x) => (!id || x.id === id ? { ...x, readAt: x.readAt ?? new Date().toISOString() } : x));
+    store.state = { ...store.state, items, unread: id ? Math.max(0, store.state.unread - 1) : 0 };
+    for (const f of store.subs) f(store.state);
     await fetch("/api/notifications", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(id ? { id } : {}) }).catch(() => {});
   }, []);
-  return { items, unread, badges, markRead, reload: load };
+  return { items: state.items, unread: state.unread, badges: state.badges, markRead, reload: loadNotifications };
 }
 
 export function BellButton({ unread, onClick, className = "" }: { unread: number; onClick: () => void; className?: string }) {

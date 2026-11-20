@@ -1,22 +1,7 @@
 /** Small moments of delight: confetti + a toast. Pure DOM so any component can call it. Respects reduced-motion. */
-const COLORS = ["#2563eb", "#22c55e", "#f59e0b", "#ec4899", "#38bdf8", "#a78bfa"];
+import { toast } from "@/lib/toast";
 
-function toast(text: string, action?: { label: string; run: () => void }) {
-  const el = document.createElement("div");
-  el.textContent = text;
-  if (action) {
-    const b = document.createElement("button");
-    b.textContent = action.label;
-    b.style.cssText = "margin-left:12px;color:#a5b4fc;font:700 14px system-ui,sans-serif;background:none;border:0;cursor:pointer;text-decoration:underline";
-    b.onclick = () => { action.run(); el.remove(); };
-    el.appendChild(b);
-  }
-  el.setAttribute("role", "status");
-  el.style.cssText = "position:fixed;left:50%;bottom:84px;transform:translate(-50%,12px);opacity:0;z-index:9999;padding:10px 16px;border-radius:999px;background:#18181b;color:#fff;font:600 14px system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.35);transition:all .25s ease;max-width:90vw;text-align:center";
-  document.body.appendChild(el);
-  requestAnimationFrame(() => { el.style.opacity = "1"; el.style.transform = "translate(-50%,0)"; });
-  setTimeout(() => { el.style.opacity = "0"; setTimeout(() => el.remove(), 300); }, action ? 6000 : 2600);
-}
+const COLORS = ["#2563eb", "#22c55e", "#f59e0b", "#ec4899", "#38bdf8", "#a78bfa"];
 
 function confetti() {
   const c = document.createElement("canvas");
