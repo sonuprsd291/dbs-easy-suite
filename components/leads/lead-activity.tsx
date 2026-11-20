@@ -35,7 +35,7 @@ export function LeadActivity({ leadId, refreshKey }: { leadId: string; refreshKe
       }
       if (convs[0]) {
         const c = await fetch(`/api/whatsapp/conversations/${convs[0].id}?limit=30`, { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
-        for (const m of (c?.messages ?? []) as { id: string; direction: string; body: string | null; type: string; createdAt: string; mediaName?: string | null }[]) {
+        for (const m of ((c?.messages ?? []) as { id: string; direction: string; body: string | null; type: string; createdAt: string; mediaName?: string | null }[]).filter((x) => x.direction !== "note")) {
           ex.push({ id: "m" + m.id, at: m.createdAt, type: m.direction === "inbound" ? "wa-in" : "wa-out", text: m.body || m.mediaName || `[${m.type}]` });
         }
       }

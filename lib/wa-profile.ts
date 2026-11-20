@@ -1,6 +1,6 @@
 import { getWAConfig, META_GRAPH_VERSION } from "./config";
 
-const GRAPH = `https://graph.facebook.com/${META_GRAPH_VERSION}`;
+const GRAPH = `${process.env.META_GRAPH_BASE || "https://graph.facebook.com"}/${META_GRAPH_VERSION}`;
 
 export interface WaProfile {
   number: {

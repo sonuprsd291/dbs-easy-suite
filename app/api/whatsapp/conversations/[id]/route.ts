@@ -28,6 +28,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (!visibleLead(auth.user, String(body.leadId))) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
     db.conversation.linkLead(id, body.leadId);
   }
+  if (body.status === "open" || body.status === "closed") db.conversation.setStatus(id, body.status);
+  if (typeof body.optedOut === "boolean") db.conversation.setOptedOut(id, body.optedOut);
   if (typeof body.unread === "boolean") { db.conversation.setUnread(id, body.unread); if (!body.unread) db.notification.markGroupRead(auth.user.id, `chat:${id}`); }
   const conv = db.conversation.findById(id);
   return NextResponse.json(conv);

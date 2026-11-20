@@ -2,13 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 import db from "@/lib/db";
-import { canSeeConversation } from "@/lib/access";
+import { canSeeConversation, visibleLead } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 import { getWAConfig, META_GRAPH_VERSION } from "@/lib/config";
 import { buildTemplateSend } from "@/lib/wa-templates";
+import { waNumber } from "@/lib/broadcast";
 import { MAX_WA_FILE_BYTES, uploadMedia, waKindForFile, waMediaPath } from "@/lib/whatsapp";
 
-const WA_API_URL = `https://graph.facebook.com/${META_GRAPH_VERSION}`;
+const WA_API_URL = `${process.env.META_GRAPH_BASE || "https://graph.facebook.com"}/${META_GRAPH_VERSION}`;
 
 /**
  * Send a WhatsApp message.
@@ -24,6 +25,7 @@ export async function POST(req: NextRequest) {
   let file: File | null = null;
   let replyToWaId: string | null = null;
   let template: { name: string; language: string; params: string[] } | null = null;
+  let card: ReturnType<typeof db.lead.findById> = null;
   if ((req.headers.get("content-type") ?? "").includes("multipart/form-data")) {
     const form = await req.formData().catch(() => null);
     conversationId = form?.get("conversationId")?.toString();
@@ -36,6 +38,10 @@ export async function POST(req: NextRequest) {
     conversationId = body.conversationId;
     text = typeof body.text === "string" ? body.text : "";
     replyToWaId = typeof body.replyToWaId === "string" && body.replyToWaId ? body.replyToWaId : null;
+    if (typeof body.contactLeadId === "string" && body.contactLeadId) {
+      card = visibleLead(auth.user, body.contactLeadId);
+      if (!card?.phone) return NextResponse.json({ error: "That contact has no phone number" }, { status: 400 });
+    }
     const t = body.template;
     if (t && typeof t.name === "string" && /^[a-z0-9_]{1,120}$/.test(t.name)) {
       template = {
@@ -45,7 +51,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  if (!file && !template && !text.trim()) return NextResponse.json({ error: "Message is empty" }, { status: 400 });
+  if (!file && !template && !card && !text.trim()) return NextResponse.json({ error: "Message is empty" }, { status: 400 });
   if (file && file.size > MAX_WA_FILE_BYTES) {
     return NextResponse.json({ error: `Files can be up to ${MAX_WA_FILE_BYTES / 1024 / 1024} MB` }, { status: 413 });
   }
@@ -56,7 +62,7 @@ export async function POST(req: NextRequest) {
   let waMessageId: string | null = null;
   let status = "sent";
   let error: string | null = null;
-  let kind: "text" | "image" | "video" | "audio" | "document" = "text";
+  let kind: "text" | "image" | "video" | "audio" | "document" | "contacts" = "text";
   let tplMedia: { buf: Buffer; mime: string; name: string } | null = null;
   const buf = file ? Buffer.from(await file.arrayBuffer()) : null;
   const mime = file ? file.type || "application/octet-stream" : null;
@@ -83,6 +89,19 @@ export async function POST(req: NextRequest) {
         if (built.media) {
           kind = built.media.kind; tplMedia = built.media;
         }
+      } else if (card) {
+        // A contact card the customer can tap to save or message
+        const digits = waNumber(card.phone) ?? (card.phone ?? "").replace(/\D/g, "");
+        const [first, ...rest] = card.name.trim().split(/\s+/);
+        payload.type = "contacts";
+        payload.contacts = [{
+          name: { formatted_name: card.name, first_name: first || card.name, ...(rest.length ? { last_name: rest.join(" ") } : {}) },
+          phones: [{ phone: `+${digits}`, type: "CELL", wa_id: digits }],
+          ...(card.email ? { emails: [{ email: card.email, type: "WORK" }] } : {}),
+          ...(card.company ? { org: { company: card.company } } : {}),
+        }];
+        kind = "contacts";
+        text = [card.name, card.phone, card.company, card.email].filter(Boolean).join("\n");
       } else if (buf && mime && fileName) {
         const id = await uploadMedia(buf, mime, fileName);
         payload.type = kind;
@@ -118,7 +137,7 @@ export async function POST(req: NextRequest) {
 
   const msg = db.message.create({
     conversationId, waMessageId, direction: "outbound",
-    type: kind, body: text.trim() || null, status, replyToWaId: template ? null : replyToWaId,
+    type: kind, body: text.trim() || null, status, replyToWaId: template ? null : replyToWaId, sentBy: auth.user.id,
     ...(buf ? { mediaMime: mime, mediaName: fileName, mediaSize: buf.length, mediaState: "ready" as const }
       : tplMedia ? { mediaMime: tplMedia.mime, mediaName: tplMedia.name, mediaSize: tplMedia.buf.length, mediaState: "ready" as const } : {}),
   });

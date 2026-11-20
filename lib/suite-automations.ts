@@ -284,8 +284,8 @@ async function runAction(a: Obj, r: Rule, inv: InvoiceFull | null, leadId: strin
       if (!inv?.customerPhone) return { ok: "skip", msg: "WhatsApp skipped (no customer phone)" };
       const params = Array.isArray(a.params) ? (a.params as unknown[]).map((x) => render(String(x), inv, lead)) : [];
       const res = a.templateName
-        ? await sendWhatsAppText(inv.customerPhone, `[Template ${a.templateName}] ${params.join(" | ")}`, { name: String(a.templateName), language: String(a.language || "en"), params }, inv.leadId ?? undefined)
-        : await sendWhatsAppText(inv.customerPhone, render(String(a.text), inv, lead), undefined, inv.leadId ?? undefined);
+        ? await sendWhatsAppText(inv.customerPhone, `[Template ${a.templateName}] ${params.join(" | ")}`, { name: String(a.templateName), language: String(a.language || "en"), params }, inv.leadId ?? undefined, "auto")
+        : await sendWhatsAppText(inv.customerPhone, render(String(a.text), inv, lead), undefined, inv.leadId ?? undefined, "auto");
       return res.ok ? { ok: true, msg: "WhatsApp sent" } : { ok: false, msg: `WhatsApp failed: ${res.error}` };
     }
     if (t === "email_customer") {

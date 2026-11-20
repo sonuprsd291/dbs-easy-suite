@@ -3,7 +3,8 @@ import crypto from "crypto";
 import db from "@/lib/db";
 import { getWAConfig } from "@/lib/config";
 import { downloadMedia, ensureLeadForConversation } from "@/lib/whatsapp";
-import { maybeAutoReply } from "@/lib/ooo";
+import { runAutoReplies } from "@/lib/wa-auto";
+import { onReply, onStatus } from "@/lib/broadcast";
 import { handleEchoes, handleHistory, handleStateSync, parseContent, type WAContact, type WAMessage, type WAStatus } from "@/lib/wa-sync";
 import { fireConversions } from "@/lib/conversions";
 import { leadAudience, notify } from "@/lib/notifications";
@@ -67,7 +68,7 @@ export async function POST(req: NextRequest) {
 
         // delivered / read / failed updates for messages we sent
         for (const s of statuses) {
-          if (s.id && s.status) db.message.updateStatusByWaId(s.id, s.status);
+          if (s.id && s.status) { db.message.updateStatusByWaId(s.id, s.status); try { onStatus(s.id, s.status); } catch { /* not a broadcast */ } }
         }
       }
     }
@@ -80,11 +81,19 @@ export async function POST(req: NextRequest) {
 
 async function handleInbound(msg: WAMessage, contact?: WAContact) {
   if (db.message.existsByWaId(msg.id)) return; // Meta retries
-  if (msg.type === "reaction") return; // an emoji on an earlier message, not a new message
+  // An emoji on an earlier message: show it on that message (an empty emoji removes it)
+  if (msg.type === "reaction") {
+    const r = (msg as unknown as { reaction?: { message_id?: string; emoji?: string } }).reaction;
+    const target = r?.message_id ? db.message.findByWaId(r.message_id) : null;
+    if (target) db.message.setReaction(target.id, r?.emoji || null, true);
+    return;
+  }
 
   const waId = msg.from;
   const name = contact?.profile?.name ?? null;
   const conv = db.conversation.upsertByWaId({ waId, phone: waId, name });
+  const firstMessage = !db.query<{ x: number }>("SELECT 1 AS x FROM Message WHERE conversationId = ? AND direction = 'inbound' LIMIT 1", conv.id)[0];
+  try { onReply(waId); } catch { /* broadcasts not set up */ }
 
   const { type, text, mediaId, mediaMime, mediaName } = parseContent(msg);
 
@@ -107,8 +116,8 @@ async function handleInbound(msg: WAMessage, contact?: WAContact) {
     emailTeam("message", { subject: `WhatsApp message from ${who}`, lines: [`${who} (+${waId}) wrote:`, preview], path: "/crm/inbox", throttleKey: conv.id });
   }
 
-  // Outside working hours: one polite auto-reply per chat
-  maybeAutoReply(conv, result?.lead.name ?? name, result?.lead.id ?? null).catch(() => {});
+  // STOP/START, keyword replies, welcome, then the out-of-hours reply: at most one
+  runAutoReplies(conv, { text, name: result?.lead.name ?? name, leadId: result?.lead.id ?? null, firstMessage }).catch(() => {});
 
   // Save the file in the background; Meta's download link only lives a few minutes
   if (mediaId) downloadMedia(saved.id).catch(() => {});

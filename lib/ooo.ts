@@ -15,20 +15,22 @@ export function oooConfig() {
 }
 
 /** Called for every new customer message. Sends at most one reply per chat per cooldown, only outside working hours. */
-export async function maybeAutoReply(conv: { id: string; phone: string; leadId?: string | null }, name: string | null, leadId: string | null, now = Date.now()) {
+export async function maybeAutoReply(conv: { id: string; phone: string; leadId?: string | null }, name: string | null, leadId: string | null, now = Date.now()): Promise<boolean> {
   try {
     const c = oooConfig();
-    if (!c.enabled || isOpen(now, c.tz, c.hours)) return;
+    if (!c.enabled || isOpen(now, c.tz, c.hours)) return false;
     const lastKey = `oooLast.${conv.id}`;
     const last = Number(db.settings.get(lastKey) || 0);
-    if (now - last < c.cooldownMs) return;
+    if (now - last < c.cooldownMs) return false;
     db.settings.set(lastKey, String(now));
     const text = c.message
       .replace(/\{\{\s*name\s*\}\}/g, (name ?? "").split(" ")[0] || "there")
       .replace(/\{\{\s*opens\s*\}\}/g, nextOpening(now, c.tz, c.hours))
       .replace(/\s{2,}/g, " ").trim();
-    await sendWhatsAppText(conv.phone, text, undefined, leadId ?? conv.leadId ?? undefined);
+    await sendWhatsAppText(conv.phone, text, undefined, leadId ?? conv.leadId ?? undefined, "auto");
+    return true;
   } catch (e) {
     console.warn("[ooo]", e instanceof Error ? e.message : e);
+    return false;
   }
 }

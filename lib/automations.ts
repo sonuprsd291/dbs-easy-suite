@@ -254,8 +254,8 @@ async function runAction(a: Obj, auto: Automation, lead: FullLead | null, task: 
       if (!lead?.phone) return { ok: "skip", msg: "WhatsApp skipped (lead has no phone)" };
       const params = Array.isArray(a.params) ? (a.params as unknown[]).map((x) => render(String(x), lead, task)) : [];
       const r = a.templateName
-        ? await sendWhatsAppText(lead.phone, `[Template ${a.templateName}] ${params.join(" | ")}`, { name: String(a.templateName), language: String(a.language || "en"), params }, lead.id)
-        : await sendWhatsAppText(lead.phone, render(String(a.text), lead, task), undefined, lead.id);
+        ? await sendWhatsAppText(lead.phone, `[Template ${a.templateName}] ${params.join(" | ")}`, { name: String(a.templateName), language: String(a.language || "en"), params }, lead.id, "auto")
+        : await sendWhatsAppText(lead.phone, render(String(a.text), lead, task), undefined, lead.id, "auto");
       if (!r.ok) return { ok: false, msg: `WhatsApp failed: ${r.error}` };
       db.leadNote.add(lead.id, null, `WhatsApp message sent (${tag})`, "system");
       return { ok: true, msg: "WhatsApp sent" };

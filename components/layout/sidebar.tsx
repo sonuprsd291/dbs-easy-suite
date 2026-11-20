@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote } from "lucide-react";
+import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -25,6 +25,7 @@ const NAV: { icon: typeof Zap; label: string; href: string; admin: boolean; more
   { icon: Kanban, label: "Pipeline", href: "/crm/pipeline", admin: false, module: "crm", app: "crm" },
   { icon: ListChecks, label: "Tasks", href: "/crm/tasks", admin: false, module: "crm", app: "crm" },
   { icon: MessageSquare, label: "WhatsApp", href: "/crm/inbox", admin: false, module: "crm", app: "crm" },
+  { icon: Megaphone, label: "Broadcasts", href: "/crm/broadcasts", admin: true, more: true, module: "crm", app: "crm" },
   { icon: BookUser, label: "Contacts", href: "/contacts", admin: false, more: true },
   { icon: LayoutDashboard, label: "Billing", href: "/invoicing", admin: false, module: "invoice", app: "invoice" },
   { icon: FileText, label: "Invoices", href: "/invoicing/invoices", admin: false, module: "invoice", app: "invoice" },
@@ -132,7 +133,7 @@ export function Sidebar() {
 
   const app = useCurrentApp(pathname);
   useAppGuard(pathname, modules, loaded ? user : null);
-  const navItems = navFor(app).filter((n) => moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.admin || isAdmin) && (n.href !== "/crm/inbox" || whatsappEnabled));
+  const navItems = navFor(app).filter((n) => moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
   const activeIdx = pendingIdx >= 0 ? pendingIdx : navItems.findIndex((n) => isOn(n.href));
@@ -336,7 +337,7 @@ function MobileNav({
   const { user: me } = useCurrentUser();
   const myApps = appsForUser(modules, me);
   const appNav = navFor(app).filter((n) => (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me));
-  const tabs = appNav.filter((n) => moduleOn(modules, n.module) && !n.admin && !n.more && (n.href !== "/crm/inbox" || whatsappEnabled));
+  const tabs = appNav.filter((n) => moduleOn(modules, n.module) && !n.admin && !n.more && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   const isActive = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const moreActive = appNav.filter((n) => moduleOn(modules, n.module) && (n.admin || n.more)).some((n) => pathname.startsWith(n.href)) || pathname === "/account" || pathname.startsWith("/account/");
 

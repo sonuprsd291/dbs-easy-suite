@@ -1,11 +1,16 @@
-export interface InboxLead { id: string; name: string; company: string | null; phone?: string | null }
+export interface InboxLead { id: string; name: string; company: string | null; phone?: string | null; assignedTo?: string | null }
 
 export interface InboxMessage {
   id: string;
   waMessageId?: string | null;
   replyToWaId?: string | null;
-  direction: "inbound" | "outbound";
+  /** note = a private team note */
+  direction: "inbound" | "outbound" | "note";
   type: string;
+  /** user id, "auto" or "broadcast" */
+  sentBy?: string | null;
+  reaction?: string | null;
+  theirReaction?: string | null;
   body: string | null;
   status: string;
   createdAt: string;

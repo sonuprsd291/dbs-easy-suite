@@ -4,7 +4,7 @@ import db, { UPLOAD_DIR } from "./db";
 import { getWAConfig, META_GRAPH_VERSION } from "./config";
 import { uploadMedia } from "./whatsapp";
 
-const GRAPH = `https://graph.facebook.com/${META_GRAPH_VERSION}`;
+const GRAPH = `${process.env.META_GRAPH_BASE || "https://graph.facebook.com"}/${META_GRAPH_VERSION}`;
 
 export type WaButton = { type: "QUICK_REPLY" | "URL" | "PHONE_NUMBER"; text: string; url?: string; phone?: string };
 export type WaHeaderFormat = "NONE" | "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT";

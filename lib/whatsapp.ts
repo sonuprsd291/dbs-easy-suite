@@ -6,7 +6,7 @@ import db, { UPLOAD_DIR, type Conversation, type FullLead } from "./db";
 import { getWAConfig, META_GRAPH_VERSION } from "./config";
 import { buildTemplateSend } from "./wa-templates";
 
-const GRAPH = `https://graph.facebook.com/${META_GRAPH_VERSION}`;
+const GRAPH = `${process.env.META_GRAPH_BASE || "https://graph.facebook.com"}/${META_GRAPH_VERSION}`;
 export const MAX_WA_FILE_BYTES = 16 * 1024 * 1024;
 
 /** Where a WhatsApp message's file lives on disk. */
@@ -111,7 +111,7 @@ export function ensureLeadForConversation(
  * Meta only delivers free-form text within 24 hours of the person's last message to you;
  * outside that window use an approved template (pass `template`). Otherwise the API error is returned so it shows up in the automation log.
  */
-export async function sendWhatsAppText(phone: string, text: string, template?: { name: string; language: string; params: string[] }, leadId?: string): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function sendWhatsAppText(phone: string, text: string, template?: { name: string; language: string; params: string[] }, leadId?: string, sentBy?: string): Promise<{ ok: true; waMessageId: string | null } | { ok: false; error: string }> {
   const { phoneNumberId, accessToken } = getWAConfig();
   if (!phoneNumberId || !accessToken) return { ok: false, error: "WhatsApp isn't connected yet. An admin can add it in Core settings → WhatsApp." };
   const waId = phone.replace(/\D/g, "");
@@ -150,9 +150,26 @@ export async function sendWhatsAppText(phone: string, text: string, template?: {
     error = e instanceof Error && e.message ? e.message : "Could not reach WhatsApp";
   }
   const msg = db.message.create({
-    conversationId: conv.id, waMessageId, direction: "outbound", type: media?.kind ?? "text", body: shown, status: error ? "failed" : "sent",
+    conversationId: conv.id, waMessageId, direction: "outbound", type: media?.kind ?? "text", body: shown, status: error ? "failed" : "sent", sentBy: sentBy ?? null,
     ...(media ? { mediaMime: media.mime, mediaName: media.name, mediaSize: media.buf.length, mediaState: "ready" as const } : {}),
   });
   if (media) { fs.mkdirSync(path.dirname(waMediaPath(msg.id)), { recursive: true }); fs.writeFileSync(waMediaPath(msg.id), media.buf); }
-  return error ? { ok: false, error } : { ok: true };
+  return error ? { ok: false, error } : { ok: true, waMessageId };
+}
+
+/** POST a raw message payload to the Cloud API. Returns the new message id. */
+export async function waPost(payload: Record<string, unknown>): Promise<{ ok: true; id: string | null } | { ok: false; error: string }> {
+  const { phoneNumberId, accessToken } = getWAConfig();
+  if (!phoneNumberId || !accessToken) return { ok: false, error: "WhatsApp isn't connected yet. An admin can add it in Core settings → WhatsApp." };
+  try {
+    const res = await fetch(`${GRAPH}/${phoneNumberId}/messages`, {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", ...payload }), signal: AbortSignal.timeout(30000),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, error: data?.error?.message ?? `WhatsApp error ${res.status}` };
+    return { ok: true, id: data?.messages?.[0]?.id ?? null };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error && e.message ? e.message : "Could not reach WhatsApp" };
+  }
 }

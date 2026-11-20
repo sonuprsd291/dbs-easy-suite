@@ -321,6 +321,26 @@ function migrate(d: Database.Database) {
   for (const [c, t] of [["mediaId", "TEXT"], ["mediaMime", "TEXT"], ["mediaName", "TEXT"], ["mediaSize", "INTEGER"], ["mediaState", "TEXT"]] as const) {
     if (!msgCols.includes(c)) d.exec(`ALTER TABLE Message ADD COLUMN ${c} ${t}`);
   }
+  // WhatsApp team inbox: open/closed chats, opt-outs, who sent each message, reactions, private notes (direction = 'note')
+  const convCols = cols("Conversation");
+  for (const [c, t] of [["status", "TEXT NOT NULL DEFAULT 'open'"], ["closedAt", "TEXT"], ["optedOut", "INTEGER NOT NULL DEFAULT 0"]] as const) {
+    if (!convCols.includes(c)) d.exec(`ALTER TABLE Conversation ADD COLUMN ${c} ${t}`);
+  }
+  const msgCols2 = cols("Message");
+  for (const c of ["sentBy", "reaction", "theirReaction"]) if (!msgCols2.includes(c)) d.exec(`ALTER TABLE Message ADD COLUMN ${c} TEXT`);
+  d.exec(`CREATE TABLE IF NOT EXISTS Broadcast (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, template TEXT NOT NULL, audience TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'sending', total INTEGER NOT NULL DEFAULT 0,
+      createdBy TEXT, createdAt TEXT NOT NULL, finishedAt TEXT
+    );
+    CREATE TABLE IF NOT EXISTS BroadcastRecipient (
+      id TEXT PRIMARY KEY, broadcastId TEXT NOT NULL REFERENCES Broadcast(id) ON DELETE CASCADE,
+      leadId TEXT, name TEXT, phone TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued',
+      waMessageId TEXT, error TEXT, sentAt TEXT, repliedAt TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_bcr_b ON BroadcastRecipient(broadcastId, status);
+    CREATE INDEX IF NOT EXISTS idx_bcr_wa ON BroadcastRecipient(waMessageId);
+    CREATE INDEX IF NOT EXISTS idx_bcr_phone ON BroadcastRecipient(phone, sentAt);`);
   // Stage.type = what the stage means for ad conversions: open | qualified | won | lost
   if (!cols("Stage").includes("type")) {
     d.exec("ALTER TABLE Stage ADD COLUMN type TEXT NOT NULL DEFAULT 'open'");
@@ -425,6 +445,11 @@ export interface Conversation {
   lastMsg: string | null;
   lastMsgAt: string | null;
   unread: number;
+  /** open | closed: a new message from the customer reopens it */
+  status?: "open" | "closed";
+  closedAt?: string | null;
+  /** they replied STOP: broadcasts skip them */
+  optedOut?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -433,10 +458,16 @@ export interface Message {
   id: string;
   conversationId: string;
   waMessageId: string | null;
-  direction: "inbound" | "outbound";
+  /** note = a private team note, never sent to the customer */
+  direction: "inbound" | "outbound" | "note";
   type: string;
   body: string | null;
   mediaUrl: string | null;
+  /** user id, "auto" (auto-reply) or "broadcast" */
+  sentBy?: string | null;
+  /** our emoji reaction, and the customer's */
+  reaction?: string | null;
+  theirReaction?: string | null;
   /** WhatsApp media id, the file's mime type / name / size, and whether it has been saved: pending | ready | failed */
   mediaId: string | null;
   mediaMime: string | null;
@@ -1002,6 +1033,15 @@ export const conversation = {
       .run(unread ? 1 : 0, new Date().toISOString(), id);
   },
 
+  setStatus(id: string, status: "open" | "closed") {
+    const now = new Date().toISOString();
+    getDb().prepare("UPDATE Conversation SET status = ?, closedAt = ?, updatedAt = ? WHERE id = ?").run(status, status === "closed" ? now : null, now, id);
+  },
+
+  setOptedOut(id: string, out: boolean) {
+    getDb().prepare("UPDATE Conversation SET optedOut = ?, updatedAt = ? WHERE id = ?").run(out ? 1 : 0, new Date().toISOString(), id);
+  },
+
   linkLead(conversationId: string, leadId: string) {
     const db = getDb();
     db.prepare("UPDATE Conversation SET leadId = ?, updatedAt = ? WHERE id = ?").run(
@@ -1034,6 +1074,7 @@ export const message = {
     mediaState?: "pending" | "ready" | "failed" | null;
     replyToWaId?: string | null;
     status?: string;
+    sentBy?: string | null;
     /** original time of a synced (history / phone-sent) message */
     createdAt?: string;
     /** synced messages don't raise the unread count */
@@ -1043,8 +1084,8 @@ export const message = {
     const id = createId();
     const now = data.createdAt ?? new Date().toISOString();
     db.prepare(
-      `INSERT INTO Message (id, conversationId, waMessageId, direction, type, body, mediaUrl, mediaId, mediaMime, mediaName, mediaSize, mediaState, replyToWaId, status, createdAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO Message (id, conversationId, waMessageId, direction, type, body, mediaUrl, mediaId, mediaMime, mediaName, mediaSize, mediaState, replyToWaId, status, sentBy, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       data.conversationId,
@@ -1060,15 +1101,35 @@ export const message = {
       data.mediaState ?? null,
       data.replyToWaId ?? null,
       data.status ?? (data.direction === "outbound" ? "sent" : "delivered"),
+      data.sentBy ?? null,
       now
     );
+    // A new customer message reopens a closed chat
+    if (data.direction === "inbound" && !data.quiet) db.prepare("UPDATE Conversation SET status = 'open', closedAt = NULL WHERE id = ? AND status = 'closed'").run(data.conversationId);
     // Update conversation snippet + unread count
     const incUnread = data.direction === "inbound" && !data.quiet ? 1 : 0;
     // an older synced message must not replace a newer chat snippet
     db.prepare(
       `UPDATE Conversation SET lastMsg = ?, lastMsgAt = ?, unread = unread + ?, updatedAt = ? WHERE id = ? AND (lastMsgAt IS NULL OR lastMsgAt <= ?)`
-    ).run(data.body || MEDIA_LABELS[data.type ?? "text"] || "Message", now, incUnread, now, data.conversationId, now);
+    ).run(data.type === "contacts" && data.body ? `👤 ${data.body.split("\n")[0]}` : data.body || MEDIA_LABELS[data.type ?? "text"] || "Message", now, incUnread, now, data.conversationId, now);
     return db.prepare("SELECT * FROM Message WHERE id = ?").get(id) as Message;
+  },
+
+  /** A private note in the chat: only the team sees it, and it doesn't change the chat preview. */
+  addNote(conversationId: string, userId: string, body: string): Message {
+    const d = getDb();
+    const id = createId();
+    d.prepare("INSERT INTO Message (id, conversationId, direction, type, body, status, sentBy, createdAt) VALUES (?, ?, 'note', 'text', ?, 'sent', ?, ?)")
+      .run(id, conversationId, body, userId, new Date().toISOString());
+    return d.prepare("SELECT * FROM Message WHERE id = ?").get(id) as Message;
+  },
+
+  setReaction(id: string, emoji: string | null, theirs = false) {
+    getDb().prepare(`UPDATE Message SET ${theirs ? "theirReaction" : "reaction"} = ? WHERE id = ?`).run(emoji, id);
+  },
+
+  findByWaId(waMessageId: string): Message | null {
+    return (getDb().prepare("SELECT * FROM Message WHERE waMessageId = ?").get(waMessageId) as Message | undefined) ?? null;
   },
 
   /** Remove a message from the CRM (WhatsApp can't recall it from the customer's phone) and refresh the chat snippet. */
@@ -1077,7 +1138,7 @@ export const message = {
     const m = d.prepare("SELECT conversationId FROM Message WHERE id = ?").get(id) as { conversationId: string } | undefined;
     if (!m) return;
     d.prepare("DELETE FROM Message WHERE id = ?").run(id);
-    const last = d.prepare("SELECT body, type, createdAt FROM Message WHERE conversationId = ? ORDER BY createdAt DESC, rowid DESC LIMIT 1").get(m.conversationId) as { body: string | null; type: string; createdAt: string } | undefined;
+    const last = d.prepare("SELECT body, type, createdAt FROM Message WHERE conversationId = ? AND direction != 'note' ORDER BY createdAt DESC, rowid DESC LIMIT 1").get(m.conversationId) as { body: string | null; type: string; createdAt: string } | undefined;
     d.prepare("UPDATE Conversation SET lastMsg = ?, lastMsgAt = ?, updatedAt = ? WHERE id = ?")
       .run(last ? last.body || MEDIA_LABELS[last.type] || "Message" : null, last?.createdAt ?? null, new Date().toISOString(), m.conversationId);
   },

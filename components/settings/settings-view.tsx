@@ -22,6 +22,7 @@ import { LeadAssignment } from "@/components/settings/lead-assignment";
 import { FieldRules } from "@/components/settings/field-rules";
 import { CustomFieldsManager } from "@/components/settings/custom-fields";
 import { WhatsAppTemplatesCard } from "@/components/settings/wa-templates";
+import { WhatsAppAutoRepliesCard } from "@/components/settings/wa-auto-replies";
 import { WhatsAppProfileCard } from "@/components/settings/wa-profile";
 import { WhatsAppOfficeHoursCard } from "@/components/settings/wa-office-hours";
 import { WhatsAppHistoryCard } from "@/components/settings/wa-history";
@@ -369,7 +370,7 @@ export function SettingsView({ scope }: { scope: Scope }) {
         {tab === "automations" && <RulesPage app="core" embedded />}
         {tab === "gst" && <GstLookupCard />}
         {tab === "crmimport" && <CrmImportCard />}
-        {tab === "whatsapp" && <><WhatsAppProfileCard /><WhatsAppOfficeHoursCard /><WhatsAppHistoryCard /><WhatsAppTemplatesCard /></>}
+        {tab === "whatsapp" && <><WhatsAppProfileCard /><WhatsAppAutoRepliesCard /><WhatsAppOfficeHoursCard /><WhatsAppHistoryCard /><WhatsAppTemplatesCard /></>}
         {tab === "data" && (<><BackupCard /><ImportExportCard /><TemplatesCard /><DemoCard /><AuditCard /></>)}
         {tab === "tracking" && (<><WebsiteTracking /><ConversionTools /></>)}
       </div>

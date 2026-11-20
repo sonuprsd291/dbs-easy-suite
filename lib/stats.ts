@@ -137,7 +137,7 @@ export function buildStats(o: Opts) {
   // Team members only count chats that belong to leads assigned to them
   const mine = o.member ? " AND conversationId IN (SELECT c.id FROM Conversation c JOIN Lead l ON l.id = c.leadId WHERE l.assignedTo = ?)" : "";
   const mineC = o.member ? " AND id IN (SELECT c.id FROM Conversation c JOIN Lead l ON l.id = c.leadId WHERE l.assignedTo = ?)" : "";
-  const msgs = db.query<{ direction: string; createdAt: string }>(`SELECT direction, createdAt FROM Message WHERE createdAt >= ?${mine}`, new Date(start).toISOString(), ...(o.member ? [o.meId] : []));
+  const msgs = db.query<{ direction: string; createdAt: string }>(`SELECT direction, createdAt FROM Message WHERE direction != 'note' AND createdAt >= ?${mine}`, new Date(start).toISOString(), ...(o.member ? [o.meId] : []));
   const wa = buckets.map((b) => ({ ...b, inbound: 0, outbound: 0 }));
   for (const m of msgs) { const i = idx.get(bucketKey(m.createdAt)); if (i !== undefined) wa[i][m.direction === "inbound" ? "inbound" : "outbound"]++; }
   const convo = db.query<{ total: number; fresh: number; unread: number }>(

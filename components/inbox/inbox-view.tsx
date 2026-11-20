@@ -2,7 +2,10 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
-import { Search, Phone, MessageSquare, ArrowLeft, ExternalLink, EyeOff, MailOpen, PanelRight } from "lucide-react";
+import { Search, Phone, MessageSquare, ArrowLeft, ExternalLink, EyeOff, MailOpen, PanelRight, CheckCircle2, RotateCcw, Megaphone, UserRound } from "lucide-react";
+import { useTeam } from "@/components/auth/use-team";
+import { useCurrentUser } from "@/components/auth/use-current-user";
+import { toast } from "@/lib/toast";
 import { ConversationListSkeleton } from "@/components/ui/skeletons";
 import { Sidebar } from "@/components/layout/sidebar";
 import { LinkLeadMenu } from "./link-lead-menu";
@@ -18,10 +21,14 @@ interface Conversation {
   lastMsg: string | null;
   lastMsgAt: string | null;
   unread: number;
+  status?: "open" | "closed";
+  optedOut?: number;
   lead: InboxLead | null;
 }
 
-const displayName = (c: { name: string | null; phone: string }) => c.name ?? formatPhone(c.phone);
+type Filter = "open" | "mine" | "unassigned" | "unread" | "closed";
+
+const displayName = (c: { name: string | null; phone: string; lead?: InboxLead | null }) => c.name ?? c.lead?.name ?? formatPhone(c.phone);
 
 function Avatar({ seed, label, size = 40 }: { seed: string; label: string; size?: number }) {
   return (
@@ -37,7 +44,10 @@ export function InboxView() {
   const [listLoading, setListLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<"all" | "unread">("all");
+  const [filter, setFilter] = useState<Filter>("open");
+  const team = useTeam();
+  const { user: me, isAdmin } = useCurrentUser();
+  const ownerName = (id?: string | null) => (id ? team.find((t) => t.id === id)?.name ?? null : null);
   const [panelOpen, setPanelOpen] = useState(false);
   useEffect(() => {
     try {
@@ -91,14 +101,36 @@ export function InboxView() {
     setConversations((prev) => prev.map((c) => (c.id === conv.id ? { ...c, unread: 0 } : c)));
   }
 
+  const matches = useCallback((c: Conversation, f: Filter) => {
+    const closed = c.status === "closed";
+    if (f === "closed") return closed;
+    if (closed) return false;
+    if (f === "mine") return !!me && c.lead?.assignedTo === me.id;
+    if (f === "unassigned") return !c.lead?.assignedTo;
+    if (f === "unread") return c.unread > 0;
+    return true;
+  }, [me]);
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return conversations.filter((c) =>
-      (filter === "all" || c.unread > 0) &&
+      matches(c, filter) &&
       (!q || [c.name, c.phone, c.lastMsg, c.lead?.name].some((v) => (v ?? "").toLowerCase().includes(q)))
     );
-  }, [conversations, search, filter]);
-  const unreadCount = conversations.filter((c) => c.unread > 0).length;
+  }, [conversations, search, filter, matches]);
+  const count = (f: Filter) => conversations.filter((c) => matches(c, f)).length;
+
+  async function patchConv(id: string, body: Record<string, unknown>) {
+    const r = await fetch(`/api/whatsapp/conversations/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+    await fetchConversations();
+    return !!r?.ok;
+  }
+  async function assign(conv: { id: string; lead: InboxLead | null }, userId: string) {
+    if (!conv.lead) return;
+    const r = await fetch(`/api/leads/${conv.lead.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ assignedTo: userId || null }) }).catch(() => null);
+    if (r?.ok) toast(userId ? (userId === me?.id ? "Assigned to you" : `Assigned to ${ownerName(userId) ?? "teammate"}`) : "Unassigned");
+    else toast("Couldn't change the owner");
+    await fetchConversations();
+  }
 
   return (
     <>
@@ -107,7 +139,14 @@ export function InboxView() {
       {/* Conversation list */}
       <div className={`${selectedId ? "hidden md:flex" : "flex"} w-full md:w-80 lg:w-96 shrink-0 border-r flex-col h-full bg-card`}>
         <div className="px-4 pt-4 pb-3 space-y-3 border-b">
-          <h1 className="font-semibold text-lg">WhatsApp</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="font-semibold text-lg mr-auto">WhatsApp</h1>
+            {(isAdmin || me?.appRoles?.crm === "manager") && (
+              <Link href="/crm/broadcasts" className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs font-medium hover:bg-muted">
+                <Megaphone className="w-3.5 h-3.5" /> Broadcasts
+              </Link>
+            )}
+          </div>
           <div className="relative">
             <Search className="absolute left-3 top-2.5 w-4 h-4 text-muted-foreground pointer-events-none" />
             <input
@@ -117,13 +156,16 @@ export function InboxView() {
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
-          <div className="flex gap-1.5">
-            {([["all", "All"], ["unread", `Unread${unreadCount ? ` ${unreadCount}` : ""}`]] as const).map(([k, label]) => (
-              <button key={k} onClick={() => setFilter(k)}
-                className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${filter === k ? "bg-foreground text-background border-foreground" : "text-muted-foreground hover:bg-muted"}`}>
-                {label}
-              </button>
-            ))}
+          <div className="flex gap-1.5 overflow-x-auto -mx-4 px-4 pb-0.5 [scrollbar-width:none]" role="tablist" aria-label="Show chats">
+            {([["open", "Open"], ["mine", "Mine"], ["unassigned", "Unassigned"], ["unread", "Unread"], ["closed", "Closed"]] as const).map(([k, label]) => {
+              const n = k === "closed" ? 0 : count(k);
+              return (
+                <button key={k} role="tab" aria-selected={filter === k} onClick={() => setFilter(k)}
+                  className={`shrink-0 px-3 py-1 rounded-full text-xs font-medium border transition-colors ${filter === k ? "bg-foreground text-background border-foreground" : "text-muted-foreground hover:bg-muted"}`}>
+                  {label}{n ? <span className="ml-1 opacity-70 tabular-nums">{n}</span> : null}
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -133,9 +175,9 @@ export function InboxView() {
           ) : filtered.length === 0 ? (
             <div className="flex flex-col items-center justify-center text-center px-6 py-16">
               <MessageSquare className="w-8 h-8 text-muted-foreground mb-3 opacity-50" />
-              <p className="text-sm font-medium">{conversations.length === 0 ? "No conversations yet" : "Nothing matches"}</p>
+              <p className="text-sm font-medium">{conversations.length === 0 ? "No conversations yet" : search ? "Nothing matches" : ({ open: "No open chats", mine: "No chats assigned to you", unassigned: "Every chat has an owner", unread: "You're all caught up", closed: "No closed chats" } as const)[filter]}</p>
               <p className="text-xs text-muted-foreground mt-1">
-                {conversations.length === 0 ? "When a customer messages your WhatsApp number, the chat appears here." : "Try a different search or filter."}
+                {conversations.length === 0 ? "When a customer messages your WhatsApp number, the chat appears here." : search ? "Try a different search or filter." : filter === "closed" ? "Close a chat once it's handled; it reopens when the customer writes again." : ""}
               </p>
             </div>
           ) : (
@@ -158,7 +200,12 @@ export function InboxView() {
                         <span className="shrink-0 min-w-5 h-5 rounded-full bg-green-500 text-white text-[11px] font-semibold flex items-center justify-center px-1.5">{conv.unread}</span>
                       )}
                     </div>
-                    {conv.lead && <span className="text-[11px] text-indigo-600 dark:text-indigo-400 truncate block mt-0.5">● {conv.lead.name}</span>}
+                    <span className="flex items-center gap-2 mt-0.5 min-w-0">
+                      {conv.lead && <span className="text-[11px] text-indigo-600 dark:text-indigo-400 truncate">● {conv.lead.name}</span>}
+                      <span className={`text-[11px] shrink-0 ml-auto inline-flex items-center gap-1 ${conv.lead?.assignedTo ? "text-muted-foreground" : "text-amber-600 dark:text-amber-400"}`}>
+                        <UserRound className="w-3 h-3" />{conv.lead?.assignedTo ? (conv.lead.assignedTo === me?.id ? "You" : ownerName(conv.lead.assignedTo)?.split(" ")[0] ?? "Owner") : "Unassigned"}
+                      </span>
+                    </span>
                   </div>
                 </button>
                 <button onClick={() => setUnread(conv.id, conv.unread === 0)}
@@ -188,7 +235,7 @@ export function InboxView() {
             conversationId={selectedId}
             onActivity={fetchConversations}
             aside={(conv, reload) => panelOpen ? (
-              <ContactPanel conv={conv} onClose={() => togglePanel(false)}
+              <ContactPanel key={`${conv.id}:${conv.lead?.assignedTo ?? ""}`} conv={conv} onClose={() => togglePanel(false)}
                 onChanged={async () => { await Promise.all([reload(), fetchConversations()]); }} />
             ) : null}
             header={(conv, reload) => {
@@ -210,8 +257,8 @@ export function InboxView() {
                   </div>
                   <div className="flex items-center gap-1.5">
                     {conv.lead ? (
-                      <Link href={`/crm/leads/${conv.lead.id}`}
-                        className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs font-medium hover:bg-muted max-w-48">
+                      <Link href={`/crm/leads/${conv.lead.id}`} title="Open lead"
+                        className={`${panelOpen ? "hidden" : "inline-flex"} items-center gap-1.5 h-8 px-3 rounded-lg border text-xs font-medium hover:bg-muted max-w-40`}>
                         <span className="truncate">{conv.lead.name}</span>
                         <ExternalLink className="w-3 h-3 shrink-0 text-muted-foreground" />
                       </Link>
@@ -222,6 +269,27 @@ export function InboxView() {
                         });
                         await Promise.all([reload(), fetchConversations()]);
                       }} />
+                    )}
+                    {conv.lead && (
+                      <label className="hidden sm:inline-flex items-center gap-1 h-8 pl-2 pr-1 rounded-lg border text-xs hover:bg-muted" title="Who handles this chat">
+                        <UserRound className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                        <select aria-label="Assign chat" className="bg-transparent text-xs font-medium max-w-24 focus:outline-none cursor-pointer"
+                          value={conv.lead.assignedTo ?? ""} onChange={async (e) => { await assign(conv, e.target.value); await reload(); }}>
+                          <option value="">Unassigned</option>
+                          {team.map((t) => <option key={t.id} value={t.id}>{t.id === me?.id ? `${t.name} (you)` : t.name}</option>)}
+                        </select>
+                      </label>
+                    )}
+                    {conv.status === "closed" ? (
+                      <button onClick={async () => { if (await patchConv(conv.id, { status: "open" })) toast("Chat reopened"); await reload(); }}
+                        className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-medium hover:bg-muted" title="Reopen this chat" aria-label="Reopen chat">
+                        <RotateCcw className="w-3.5 h-3.5" /> <span className="hidden 2xl:inline">Reopen</span>
+                      </button>
+                    ) : (
+                      <button onClick={async () => { if (await patchConv(conv.id, { status: "closed" })) toast("Chat closed. It reopens if they write again."); await reload(); }}
+                        className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-medium hover:bg-muted text-green-700 dark:text-green-400" title="Close: mark as handled" aria-label="Close chat">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> <span className="hidden 2xl:inline">Close</span>
+                      </button>
                     )}
                     <button onClick={async () => { await setUnread(conv.id, true); closeChat(); }} title="Mark as unread" aria-label="Mark as unread"
                       className="h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground">
