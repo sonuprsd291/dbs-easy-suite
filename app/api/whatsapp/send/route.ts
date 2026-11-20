@@ -26,6 +26,7 @@ export async function POST(req: NextRequest) {
   let replyToWaId: string | null = null;
   let template: { name: string; language: string; params: string[] } | null = null;
   let card: ReturnType<typeof db.lead.findById> = null;
+  let place: { latitude: number; longitude: number; name: string; address: string } | null = null;
   if ((req.headers.get("content-type") ?? "").includes("multipart/form-data")) {
     const form = await req.formData().catch(() => null);
     conversationId = form?.get("conversationId")?.toString();
@@ -38,6 +39,12 @@ export async function POST(req: NextRequest) {
     conversationId = body.conversationId;
     text = typeof body.text === "string" ? body.text : "";
     replyToWaId = typeof body.replyToWaId === "string" && body.replyToWaId ? body.replyToWaId : null;
+    const loc = body.location;
+    if (loc && typeof loc === "object") {
+      const lat = Number(loc.latitude), lng = Number(loc.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return NextResponse.json({ error: "That location isn't valid" }, { status: 400 });
+      place = { latitude: lat, longitude: lng, name: String(loc.name ?? "").trim().slice(0, 200), address: String(loc.address ?? "").trim().slice(0, 300) };
+    }
     if (typeof body.contactLeadId === "string" && body.contactLeadId) {
       card = visibleLead(auth.user, body.contactLeadId);
       if (!card?.phone) return NextResponse.json({ error: "That contact has no phone number" }, { status: 400 });
@@ -51,9 +58,10 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  if (!file && !template && !card && !text.trim()) return NextResponse.json({ error: "Message is empty" }, { status: 400 });
+  if (template?.params.some((p) => !p.trim())) return NextResponse.json({ error: "Fill in every value in the template. A blank value would show as an empty gap on their phone." }, { status: 400 });
+  if (!file && !template && !card && !place && !text.trim()) return NextResponse.json({ error: "Message is empty" }, { status: 400 });
   if (file && file.size > MAX_WA_FILE_BYTES) {
-    return NextResponse.json({ error: `Files can be up to ${MAX_WA_FILE_BYTES / 1024 / 1024} MB` }, { status: 413 });
+    return NextResponse.json({ error: `WhatsApp files can be up to ${MAX_WA_FILE_BYTES / 1024 / 1024} MB` }, { status: 413 });
   }
   const conv = conversationId ? db.conversation.findById(conversationId) : null;
   if (!conv || !conversationId || !canSeeConversation(auth.user, conv)) return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
@@ -62,12 +70,14 @@ export async function POST(req: NextRequest) {
   let waMessageId: string | null = null;
   let status = "sent";
   let error: string | null = null;
-  let kind: "text" | "image" | "video" | "audio" | "document" | "contacts" = "text";
+  let kind: "text" | "image" | "video" | "audio" | "document" | "contacts" | "sticker" | "location" = "text";
   let tplMedia: { buf: Buffer; mime: string; name: string } | null = null;
   const buf = file ? Buffer.from(await file.arrayBuffer()) : null;
   const mime = file ? file.type || "application/octet-stream" : null;
   const fileName = file ? path.basename(file.name).slice(0, 200) || "file" : null;
   if (buf && mime) kind = waKindForFile(mime, buf.length);
+  // WhatsApp doesn't allow a caption on voice notes and stickers
+  if (kind === "audio" || kind === "sticker") text = "";
 
   if (!phoneNumberId || !accessToken) {
     status = "failed";
@@ -102,6 +112,11 @@ export async function POST(req: NextRequest) {
         }];
         kind = "contacts";
         text = [card.name, card.phone, card.company, card.email].filter(Boolean).join("\n");
+      } else if (place) {
+        payload.type = "location";
+        payload.location = { latitude: place.latitude, longitude: place.longitude, ...(place.name ? { name: place.name } : {}), ...(place.address ? { address: place.address } : {}) };
+        kind = "location";
+        text = [place.name, place.address, `https://maps.google.com/?q=${place.latitude},${place.longitude}`].filter(Boolean).join("\n");
       } else if (buf && mime && fileName) {
         const id = await uploadMedia(buf, mime, fileName);
         payload.type = kind;

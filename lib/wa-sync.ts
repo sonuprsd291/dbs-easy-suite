@@ -25,12 +25,17 @@ export interface WAMessage {
   sticker?: WAMedia;
   document?: WAMedia;
   location?: { latitude: number; longitude: number; name?: string; address?: string };
-  contacts?: { name?: { formatted_name?: string }; phones?: { phone?: string }[] }[];
+  contacts?: { name?: { formatted_name?: string }; phones?: { phone?: string }[]; emails?: { email?: string }[]; org?: { company?: string } }[];
   button?: { text?: string };
   interactive?: {
+    type?: string;
     button_reply?: { id: string; title: string };
-    list_reply?: { id: string; title: string };
+    list_reply?: { id: string; title: string; description?: string };
+    nfm_reply?: { name?: string; body?: string; response_json?: string };
   };
+  order?: { catalog_id?: string; text?: string; product_items?: { product_retailer_id?: string; quantity?: number | string; item_price?: number | string; currency?: string }[] };
+  system?: { body?: string; type?: string };
+  errors?: { title?: string; message?: string }[];
   referral?: Referral;
 }
 
@@ -71,17 +76,40 @@ export function parseContent(msg: WAMessage): { type: string; text: string | nul
       text = [l?.name, l?.address, maps].filter(Boolean).join("\n") || null;
       break;
     }
-    case "contacts":
-      text = (msg.contacts ?? []).map((c) => [c.name?.formatted_name, c.phones?.[0]?.phone].filter(Boolean).join(" · ")).join("\n") || null;
+    case "contacts": {
+      const list = msg.contacts ?? [];
+      // One contact: name, then its details on their own lines (same layout as cards we send). Several: "Name · phone" per line.
+      text = list.length === 1
+        ? [list[0].name?.formatted_name, ...(list[0].phones ?? []).map((p) => p.phone), list[0].org?.company, list[0].emails?.[0]?.email].filter(Boolean).join("\n") || null
+        : list.map((c) => [c.name?.formatted_name, c.phones?.[0]?.phone].filter(Boolean).join(" · ")).join("\n") || null;
       break;
+    }
     case "button":
       text = msg.button?.text ?? null; type = "text";
       break;
-    case "interactive":
-      text = msg.interactive?.button_reply?.title ?? msg.interactive?.list_reply?.title ?? null; type = "text";
+    case "interactive": {
+      const i = msg.interactive;
+      if (i?.nfm_reply) {
+        // A WhatsApp Flow (form) they filled in: show the answers
+        let answers = "";
+        try { answers = Object.entries(JSON.parse(i.nfm_reply.response_json ?? "{}") as Record<string, unknown>).filter(([k]) => k !== "flow_token").map(([k, v]) => `${k.replace(/_/g, " ")}: ${Array.isArray(v) ? v.join(", ") : String(v)}`).join("\n"); } catch { /* not JSON */ }
+        text = ["📝 Form submitted", answers || i.nfm_reply.body].filter(Boolean).join("\n");
+      } else text = i?.button_reply?.title ?? (i?.list_reply ? [i.list_reply.title, i.list_reply.description].filter(Boolean).join(" · ") : null);
+      type = "text";
+      break;
+    }
+    case "order": {
+      const items = msg.order?.product_items ?? [];
+      const total = items.reduce((s, x) => s + Number(x.item_price || 0) * Number(x.quantity || 1), 0);
+      text = ["🛒 Order", ...items.map((x) => `${x.quantity ?? 1} × ${x.product_retailer_id ?? "item"}${x.item_price ? ` @ ${x.item_price} ${x.currency ?? ""}`.trimEnd() : ""}`), total ? `Total: ${total} ${items[0]?.currency ?? ""}`.trimEnd() : "", msg.order?.text ?? ""].filter(Boolean).join("\n");
+      type = "text";
+      break;
+    }
+    case "system":
+      text = `ℹ️ ${msg.system?.body ?? "The customer's WhatsApp details changed"}`; type = "text";
       break;
     default:
-      text = "This message type isn't supported yet. Open WhatsApp to view it."; type = "text";
+      text = `This kind of message (${msg.errors?.[0]?.title ?? msg.type}) can't be shown here yet. Open WhatsApp on your phone to see it.`; type = "text";
   }
   return { type, text, mediaId, mediaMime, mediaName };
 }

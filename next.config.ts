@@ -11,7 +11,7 @@ const nextConfig: NextConfig = {
   experimental: {
     agentFeedback: true,
     // Lead files allow 15 MB; without this Next cuts every request body off at 10 MB and larger uploads fail
-    proxyClientMaxBodySize: "20mb",
+    proxyClientMaxBodySize: "105mb",
   },
   // Old addresses (before apps got their own folders) keep working: bookmarks, push notifications, shared links
   async redirects() {

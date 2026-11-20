@@ -21,6 +21,9 @@ function loadWa(fresh = false) {
 
 export type WaTpl = { name: string; language: string; params: string[] };
 
+/** A template can go out once it has a name and every {{n}} has a value (blank values read as "Hi ," on the customer's phone). */
+export const tplReady = (t: WaTpl) => !!t.name && t.params.every((p) => p.trim() !== "");
+
 /** Pick an approved WhatsApp template and fill its values. Falls back to typing the name if the list can't be loaded. */
 export function WaTemplateFields({ value, onChange, field, hint }: { value: WaTpl; onChange: (v: WaTpl) => void; field: string; hint?: string }) {
   const [list, setList] = useState<WaTemplate[] | null | undefined>(undefined);
@@ -68,6 +71,7 @@ export function WaTemplateFields({ value, onChange, field, hint }: { value: WaTp
       {!cur && approved.length === 0 && (
         <button type="button" onClick={() => onChange({ ...value, params: [...value.params, ""] })} className="text-xs text-indigo-500 hover:underline">+ Add value</button>
       )}
+      {value.params.some((p) => !p.trim()) && <p className="text-xs text-amber-700 dark:text-amber-400">Fill in every value. {"{{first_name}}"}, {"{{name}}"} or {"{{company}}"} fill in from the customer.</p>}
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
       {list === null && (
         <div className="text-xs rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 p-2 space-y-1">

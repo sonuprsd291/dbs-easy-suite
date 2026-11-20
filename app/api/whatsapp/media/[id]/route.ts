@@ -8,7 +8,7 @@ import { downloadMedia, waMediaPath } from "@/lib/whatsapp";
 type Ctx = { params: Promise<{ id: string }> };
 
 // Shown in the browser; everything else downloads (so uploaded HTML/SVG can't run scripts here)
-const INLINE = /^(image\/(png|jpeg|gif|webp)|application\/pdf|video\/(mp4|3gpp|webm)|audio\/(aac|mp4|mpeg|ogg|amr|webm))$/;
+const INLINE = /^(image\/(png|jpeg|gif|webp)|application\/pdf|video\/(mp4|3gpp|webm)|audio\/(aac|mp4|mpeg|ogg|amr|webm|wav|x-m4a)|video\/quicktime)$/;
 
 export async function GET(req: NextRequest, { params }: Ctx) {
   const auth = requireUser(req);

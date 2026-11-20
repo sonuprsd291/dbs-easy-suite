@@ -6,9 +6,9 @@ import { TemplatePicker, fillTemplate, loadTemplates, type Template } from "@/co
 import { useTeam } from "@/components/auth/use-team";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { webmToOgg } from "@/lib/ogg-opus";
-import { WaTemplateFields, type WaTpl } from "@/components/leads/wa-template-fields";
+import { WaTemplateFields, tplReady, type WaTpl } from "@/components/leads/wa-template-fields";
 import {
-  AlertCircle, Check, CheckCheck, ChevronDown, Clock, Contact, Copy, Download, FileText, Loader2, Lock, Mic, Paperclip, Reply, Search, Send, Square, StickyNote, Trash2, X, Zap,
+  AlertCircle, Check, CheckCheck, ChevronDown, Clock, Contact, Copy, Download, FileText, Loader2, Lock, Mic, MapPin, Paperclip, Reply, Search, Send, Square, StickyNote, Trash2, X, Zap,
 } from "lucide-react";
 import {
   clockTime, dayKey, dayLabel, formatSize, messageText, replyWindow, type InboxLead, type InboxMessage,
@@ -32,7 +32,7 @@ export interface ChatConversation {
 
 const REACTIONS = ["👍", "❤️", "😂", "😮", "🙏", "🎉"];
 
-const MAX_MB = 16;
+const MAX_MB = 100;
 
 function Ticks({ status }: { status: string }) {
   if (status === "failed") return <AlertCircle className="w-3.5 h-3.5 text-red-500" aria-label="Not delivered" />;
@@ -57,8 +57,10 @@ export function ChatPanel({
 }) {
   const [conv, setConv] = useState<ChatConversation | null>(null);
   const [text, setText] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
+  // Attachments waiting to go (WhatsApp sends one file per message, so several go one after another)
+  const [files, setFiles] = useState<File[]>([]);
+  const file = files[0] ?? null;
+  const setFile = useCallback((f: File | null) => setFiles(f ? [f] : []), []);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
@@ -137,6 +139,7 @@ export function ChatPanel({
   // Contact cards and the attach menu
   const [attachMenu, setAttachMenu] = useState(false);
   const [cardPicker, setCardPicker] = useState(false);
+  const [locPicker, setLocPicker] = useState(false);
   async function sendCard(leadId: string) {
     if (!conv) return;
     setCardPicker(false); setSending(true); setError(""); stickRef.current = true;
@@ -193,12 +196,6 @@ export function ChatPanel({
 
   useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), 60000); return () => clearInterval(t); }, []);
 
-  useEffect(() => {
-    if (!file || !(file.type.startsWith("image/") || file.type.startsWith("audio/"))) { setPreview(null); return; }
-    const url = URL.createObjectURL(file);
-    setPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -223,6 +220,14 @@ export function ChatPanel({
   function onScroll() {
     const el = scrollRef.current;
     if (el) stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  }
+
+  function pickFiles(list: FileList | File[] | null | undefined) {
+    const arr = Array.from(list ?? []);
+    if (!arr.length) return;
+    const big = arr.find((f) => f.size > MAX_MB * 1024 * 1024);
+    if (big) { setError(`${big.name} is larger than ${MAX_MB} MB, the most WhatsApp allows`); return; }
+    setError(""); setFiles((cur) => [...cur, ...arr].slice(0, 10));
   }
 
   function pickFile(f: File | null | undefined) {
@@ -252,39 +257,52 @@ export function ChatPanel({
   }
 
   async function send() {
-    if (!conv || sending || (!text.trim() && !file)) return;
+    if (!conv || sending || (!text.trim() && !files.length)) return;
     const body = text.trim();
-    const f = file;
+    const queue = files;
     const reply = replyTo;
-    setSending(true); setError(""); setText(""); setFile(null); setReplyTo(null);
+    setSending(true); setError(""); setText(""); setFiles([]); setReplyTo(null);
     if (taRef.current) taRef.current.style.height = "auto";
     stickRef.current = true;
+    const failed: File[] = [];
+    let err = "";
     try {
-      let res: Response;
-      if (f) {
-        const fd = new FormData();
-        fd.append("conversationId", conv.id);
-        fd.append("file", f);
-        if (body) fd.append("caption", body);
-        if (reply?.waMessageId) fd.append("replyToWaId", reply.waMessageId);
-        res = await fetch("/api/whatsapp/send", { method: "POST", body: fd });
+      if (queue.length) {
+        // One message per file; the caption and the reply go with the first
+        for (let i = 0; i < queue.length; i++) {
+          const fd = new FormData();
+          fd.append("conversationId", conv.id);
+          fd.append("file", queue[i]);
+          if (i === 0 && body) fd.append("caption", body);
+          if (i === 0 && reply?.waMessageId) fd.append("replyToWaId", reply.waMessageId);
+          const res = await fetch("/api/whatsapp/send", { method: "POST", body: fd }).catch(() => null);
+          if (!res?.ok) { failed.push(queue[i]); err = (await res?.json().catch(() => ({})))?.error || (res ? "Not delivered" : "Could not reach the server"); }
+          if (queue.length > 1) await load();
+        }
       } else {
-        res = await fetch("/api/whatsapp/send", {
+        const res = await fetch("/api/whatsapp/send", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ conversationId: conv.id, text: body, replyToWaId: reply?.waMessageId ?? undefined }),
-        });
+        }).catch(() => null);
+        if (!res?.ok) err = (await res?.json().catch(() => ({})))?.error || (res ? "Message not delivered" : "Could not reach the server");
       }
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        setError(data.error || "Message not delivered");
-        setText(body); setFile(f); setReplyTo(reply); // keep the draft so nothing is lost
+      if (err) {
+        // keep what didn't go so nothing is lost
+        setError(queue.length > 1 ? `${failed.length} of ${queue.length} files didn't go: ${err}` : err);
+        if (!queue.length || failed.length === queue.length) { setText(body); setReplyTo(reply); }
+        setFiles(failed);
       }
       await load();
       onActivity?.();
-    } catch {
-      setError("Could not reach the server");
-      setText(body); setFile(f); setReplyTo(reply);
     } finally { setSending(false); }
+  }
+
+  async function sendLocation(loc: { latitude: number; longitude: number; name: string; address: string }) {
+    if (!conv) return;
+    setLocPicker(false); setSending(true); setError(""); stickRef.current = true;
+    const res = await fetch("/api/whatsapp/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ conversationId: conv.id, location: loc }) }).catch(() => null);
+    if (!res?.ok) setError((await res?.json().catch(() => ({})))?.error || "Location not delivered");
+    await load(); onActivity?.(); setSending(false);
   }
 
   const thread = useMemo(() => {
@@ -313,7 +331,7 @@ export function ChatPanel({
       className="flex-1 flex flex-col min-h-0 min-w-0 relative"
       onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(true); } }}
       onDragLeave={(e) => { if (e.currentTarget === e.target) setDragging(false); }}
-      onDrop={(e) => { e.preventDefault(); setDragging(false); pickFile(e.dataTransfer.files?.[0]); }}
+      onDrop={(e) => { e.preventDefault(); setDragging(false); pickFiles(e.dataTransfer.files); }}
     >
       {header?.(conv, load)}
 
@@ -381,7 +399,7 @@ export function ChatPanel({
             <p className="text-xs font-medium">Send an approved template <span className="text-muted-foreground font-normal">· works even after the 24-hour window</span></p>
             <WaTemplateFields field="w-full rounded-md border bg-background px-2 py-1.5 text-sm" value={tpl} onChange={setTpl} />
             <div className="flex gap-2">
-              <button onClick={sendTemplate} disabled={!tpl.name || sending} className="rounded-lg bg-green-600 text-white px-3 py-1.5 text-sm font-medium disabled:opacity-50">{sending ? "Sending…" : "Send template"}</button>
+              <button onClick={sendTemplate} disabled={!tplReady(tpl) || sending} className="rounded-lg bg-green-600 text-white px-3 py-1.5 text-sm font-medium disabled:opacity-50">{sending ? "Sending…" : "Send template"}</button>
               <button onClick={() => setTplOpen(false)} className="rounded-lg border px-3 py-1.5 text-sm hover:bg-muted">Cancel</button>
             </div>
           </div>
@@ -396,28 +414,11 @@ export function ChatPanel({
           )
         ) : (
           <>
-            {mode === "reply" && file && (
-              <div className="flex items-center gap-3 mb-2 rounded-xl border bg-muted/40 p-2 pr-3">
-                {preview && file.type.startsWith("audio/") ? (
-                  <><Mic className="w-5 h-5 text-green-600 shrink-0 ml-1" /><audio src={preview} controls className="h-9 flex-1 min-w-0" /></>
-                ) : (
-                  <>
-                    {preview ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={preview} alt="" className="w-12 h-12 rounded-lg object-cover" />
-                    ) : (
-                      <div className="w-12 h-12 rounded-lg bg-muted flex items-center justify-center"><FileText className="w-5 h-5 text-muted-foreground" /></div>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium truncate">{file.name}</p>
-                      <p className="text-xs text-muted-foreground">{formatSize(file.size)}</p>
-                    </div>
-                  </>
-                )}
-                <button onClick={() => setFile(null)} aria-label="Remove attachment" className="p-1 rounded-full hover:bg-muted text-muted-foreground">
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
+            {mode === "reply" && files.length > 0 && (
+              <ul className="mb-2 space-y-1.5" aria-label="Attachments">
+                {files.map((f, i) => <AttachmentChip key={`${f.name}-${f.size}-${i}`} file={f} onRemove={() => setFiles((cur) => cur.filter((_, j) => j !== i))} />)}
+                {files.length > 1 && <li className="text-[11px] text-muted-foreground pl-1">{files.length} files go as {files.length} messages{text.trim() ? "; the caption goes with the first" : ""}.</li>}
+              </ul>
             )}
             {mode === "reply" && (
               <div className="mb-1.5 pl-1 flex items-center gap-2 flex-wrap">
@@ -460,7 +461,7 @@ export function ChatPanel({
               )}
               {mode === "reply" && (
                 <div className="relative shrink-0">
-                  <input ref={fileRef} type="file" hidden onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ""; }} />
+                  <input ref={fileRef} type="file" multiple hidden onChange={(e) => { pickFiles(e.target.files); e.target.value = ""; }} />
                   <button onClick={() => setAttachMenu((o) => !o)} aria-label="Attach" aria-expanded={attachMenu} title="Attach a file or a contact card"
                     className="h-10 w-10 rounded-full flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground">
                     <Paperclip className="w-5 h-5" />
@@ -469,8 +470,9 @@ export function ChatPanel({
                     <>
                       <div className="fixed inset-0 z-20" onClick={() => setAttachMenu(false)} />
                       <div role="menu" className="absolute bottom-full mb-2 left-0 z-30 w-56 rounded-xl border bg-popover text-popover-foreground shadow-lg p-1 text-sm">
-                        <button role="menuitem" onClick={() => { setAttachMenu(false); fileRef.current?.click(); }} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-accent"><FileText className="w-4 h-4 text-indigo-500" /> Photo, video or file</button>
+                        <button role="menuitem" onClick={() => { setAttachMenu(false); fileRef.current?.click(); }} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-accent"><FileText className="w-4 h-4 text-indigo-500" /> Photos, videos or files</button>
                         <button role="menuitem" onClick={() => { setAttachMenu(false); setCardPicker(true); }} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-accent"><Contact className="w-4 h-4 text-sky-500" /> Contact card</button>
+                        <button role="menuitem" onClick={() => { setAttachMenu(false); setLocPicker(true); }} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-accent"><MapPin className="w-4 h-4 text-red-500" /> Location</button>
                       </div>
                     </>
                   )}
@@ -487,7 +489,7 @@ export function ChatPanel({
               <textarea
                 ref={taRef}
                 className={`flex-1 resize-none rounded-2xl border px-4 py-2.5 text-sm max-h-36 focus:outline-none focus:ring-2 ${mode === "note" ? "bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 focus:ring-amber-500" : "bg-background focus:ring-green-500"}`}
-                placeholder={mode === "note" ? "Note for your team. The customer won't see it. @name to notify someone" : file ? "Add a caption" : "Type a message, or / for quick replies"}
+                placeholder={mode === "note" ? "Note for your team. @name to notify someone" : file ? "Add a caption" : "Message · / for quick replies"}
                 aria-label={mode === "note" ? "Private note" : "Message"}
                 value={text}
                 rows={1}
@@ -498,8 +500,8 @@ export function ChatPanel({
                 }}
                 onPaste={(e) => {
                   if (mode === "note") return;
-                  const img = Array.from(e.clipboardData.files).find((f) => f.type.startsWith("image/"));
-                  if (img) { e.preventDefault(); pickFile(img); }
+                  const pasted = Array.from(e.clipboardData.files);
+                  if (pasted.length) { e.preventDefault(); pickFiles(pasted); }
                 }}
                 onKeyDown={(e) => {
                   if (qrQuery !== null && qrItems.length) {
@@ -535,6 +537,7 @@ export function ChatPanel({
       </div>
 
       {cardPicker && <ContactCardPicker onPick={sendCard} onClose={() => setCardPicker(false)} />}
+      {locPicker && <LocationPicker onSend={sendLocation} onClose={() => setLocPicker(false)} />}
 
       {lightbox && (
         <div className="fixed inset-0 z-[90] bg-black/85 flex items-center justify-center p-4" onClick={() => setLightbox(null)}
@@ -555,6 +558,8 @@ export function ChatPanel({
 
 function MediaView({ msg, onOpenImage, onLoad }: { msg: InboxMessage; onOpenImage: (url: string) => void; onLoad: () => void }) {
   const [retrying, setRetrying] = useState(false);
+  // A format the browser can't play (e.g. 3GP video, animated sticker) falls back to a download card
+  const [broken, setBroken] = useState(false);
   const url = `/api/whatsapp/media/${msg.id}`;
   const mime = (msg.mediaMime ?? "").toLowerCase();
   if (msg.mediaState === "pending") {
@@ -575,23 +580,21 @@ function MediaView({ msg, onOpenImage, onLoad }: { msg: InboxMessage; onOpenImag
       </div>
     );
   }
-  if (msg.type === "image" || msg.type === "sticker") {
+  if (!broken && (msg.type === "image" || msg.type === "sticker")) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
-      <img src={url} alt={msg.type === "sticker" ? "Sticker" : "Photo"} onLoad={onLoad} onClick={() => onOpenImage(url)}
+      <img src={url} alt={msg.type === "sticker" ? "Sticker" : "Photo"} onLoad={onLoad} onError={() => setBroken(true)} onClick={() => msg.type !== "sticker" && onOpenImage(url)}
         className={`rounded-md cursor-zoom-in object-cover ${msg.type === "sticker" ? "w-32 h-32 object-contain" : "max-h-72 max-w-full min-w-40"}`} />
     );
   }
-  if (msg.type === "video") {
-    return <video src={url} controls preload="metadata" onLoadedMetadata={onLoad} className="rounded-md max-h-72 max-w-full bg-black" />;
+  if (!broken && msg.type === "video") {
+    return <video src={url} controls playsInline preload="metadata" onLoadedMetadata={onLoad} onError={() => setBroken(true)} className="rounded-md max-h-80 max-w-full bg-black" />;
   }
-  if (msg.type === "audio") {
-    return <audio src={url} controls preload="metadata" className="w-64 max-w-full" />;
-  }
-  const name = msg.mediaName ?? (mime.includes("pdf") ? "Document.pdf" : "Document");
+  if (!broken && msg.type === "audio") return <VoicePlayer src={url} out={msg.direction === "outbound"} onError={() => setBroken(true)} />;
+  const name = msg.mediaName ?? ({ video: "Video", audio: "Audio", image: "Photo", sticker: "Sticker" } as Record<string, string>)[msg.type] ?? (mime.includes("pdf") ? "Document.pdf" : "Document");
   return (
     <a href={url} target="_blank" rel="noreferrer" download={mime.includes("pdf") ? undefined : name}
-      className="flex items-center gap-3 rounded-md bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/15 px-3 py-2.5 min-w-56 max-w-full">
+      className="flex items-center gap-3 rounded-md bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/15 px-3 py-2.5 w-64 max-w-full">
       <div className="w-9 h-9 rounded-md bg-white/70 dark:bg-white/10 flex items-center justify-center shrink-0"><FileText className="w-5 h-5 text-red-500" /></div>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium truncate">{name}</p>
@@ -680,19 +683,21 @@ function Bubble({ msg, first, onOpenImage, onMediaLoad, quoted, who, onReply, on
       <div
         ref={bubbleRef}
         style={{ transform: dx ? `translateX(${dx}px)` : undefined, transition: dx ? "none" : "transform 180ms ease-out" }}
-        className={`relative max-w-[85%] md:max-w-[70%] ${hasMedia ? "p-1" : "px-3 pt-1.5 pb-1"} text-sm shadow-sm rounded-lg ${
+        className={`relative max-w-[85%] md:max-w-[70%] ${hasMedia ? "p-1" : "px-3 pt-1.5 pb-1"} text-sm rounded-lg ${msg.type === "sticker" && !msg.body ? "!bg-transparent shadow-none" : "shadow-sm"} ${
           out
             ? `bg-[#d9fdd3] dark:bg-[#005c4b] text-neutral-900 dark:text-neutral-50 ${first ? "rounded-tr-none" : ""}`
             : `bg-white dark:bg-[#202c33] text-neutral-900 dark:text-neutral-50 ${first ? "rounded-tl-none" : ""}`
         }`}
       >
-        {first && (
+        {first && !(msg.type === "sticker" && !msg.body) && (
           <span aria-hidden className={`absolute top-0 w-2 h-2.5 ${out ? "-right-2 text-[#d9fdd3] dark:text-[#005c4b]" : "-left-2 text-white dark:text-[#202c33]"}`}>
             <svg viewBox="0 0 8 10" className="w-full h-full fill-current">{out ? <path d="M0 0h8L0 10z" /> : <path d="M8 0H0l8 10z" />}</svg>
           </span>
         )}
         <button onClick={() => { setMenu((o) => !o); setConfirm(false); }} aria-label="Message options" aria-expanded={menu}
-          className={`absolute top-0.5 right-0.5 z-10 h-6 w-6 rounded-full flex items-center justify-center bg-inherit text-muted-foreground hover:text-foreground transition-opacity ${menu ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus:opacity-100"}`}>
+          className={`absolute top-0.5 right-0.5 z-10 h-6 w-8 rounded-tr-lg flex items-center justify-end pr-1 text-muted-foreground hover:text-foreground transition-opacity ${out
+            ? "bg-gradient-to-l from-[#d9fdd3] via-[#d9fdd3] dark:from-[#005c4b] dark:via-[#005c4b]"
+            : "bg-gradient-to-l from-white via-white dark:from-[#202c33] dark:via-[#202c33]"} ${menu ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus:opacity-100"}`}>
           <ChevronDown className="w-4 h-4" />
         </button>
         {menu && (
@@ -738,8 +743,16 @@ function Bubble({ msg, first, onOpenImage, onMediaLoad, quoted, who, onReply, on
           </div>
         )}
         {hasMedia && <MediaView msg={msg} onOpenImage={onOpenImage} onLoad={onMediaLoad} />}
-        {msg.type === "contacts" && msg.body ? (
-          <div className="flex items-center gap-3 min-w-52 py-1 pr-6">
+        {msg.type === "location" && msg.body ? <div className="pt-0.5 pb-1"><LocationCard body={msg.body} /></div>
+        : msg.type === "contacts" && msg.body && msg.body.includes(" · ") ? (
+          <ul className="w-56 max-w-full py-1 pr-6 space-y-1.5">
+            {msg.body.split("\n").map((l, i) => { const [n, ph] = l.split(" · "); return (
+              <li key={i} className="flex items-center gap-2.5"><span className="w-8 h-8 rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-300 flex items-center justify-center shrink-0"><Contact className="w-4 h-4" /></span>
+                <span className="min-w-0"><span className="block font-medium truncate">{n}</span>{ph && <span className="block text-xs text-neutral-600 dark:text-neutral-300">{ph}</span>}</span></li>
+            ); })}
+          </ul>
+        ) : msg.type === "contacts" && msg.body ? (
+          <div className="flex items-center gap-3 w-56 max-w-full py-1 pr-6">
             <span className="w-10 h-10 rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-300 flex items-center justify-center shrink-0"><Contact className="w-5 h-5" /></span>
             <span className="min-w-0">
               <span className="block font-medium truncate">{msg.body.split("\n")[0]}</span>
@@ -763,6 +776,159 @@ function Bubble({ msg, first, onOpenImage, onMediaLoad, quoted, who, onReply, on
         )}
       </div>
     </div>
+  );
+}
+
+/** A WhatsApp-style voice note: play button, seekable bar with a waveform look, and the time. */
+function VoicePlayer({ src, out, onError }: { src: string; out: boolean; onError?: () => void }) {
+  const ref = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [t, setT] = useState(0);
+  const [dur, setDur] = useState(0);
+  const [rate, setRate] = useState(1);
+  const bars = useMemo(() => Array.from({ length: 32 }, (_, i) => 30 + Math.round(Math.abs(Math.sin(i * 1.7 + src.length) * 55 + Math.sin(i * 0.6) * 15))), [src]);
+  const pctDone = dur ? Math.min(1, t / dur) : 0;
+  const toggle = () => { const a = ref.current; if (!a) return; if (a.paused) { document.querySelectorAll("audio").forEach((x) => x !== a && x.pause()); void a.play(); } else a.pause(); };
+  const seek = (e: React.MouseEvent<HTMLDivElement>) => {
+    const a = ref.current; if (!a || !dur) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    a.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * dur;
+  };
+  const accent = out ? "bg-[#1fa855]" : "bg-sky-500";
+  return (
+    <div className="flex items-center gap-2.5 w-64 max-w-full px-2 pt-1.5 pb-0.5">
+      <audio ref={ref} src={src} preload="metadata" hidden
+        onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d)) setDur(d); }}
+        onDurationChange={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d)) setDur(d); }}
+        onTimeUpdate={(e) => setT(e.currentTarget.currentTime)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
+        onEnded={(e) => { setPlaying(false); setT(0); e.currentTarget.currentTime = 0; }} onError={onError} />
+      <button type="button" onClick={toggle} aria-label={playing ? "Pause voice note" : "Play voice note"}
+        className={`h-9 w-9 shrink-0 rounded-full ${accent} text-white flex items-center justify-center shadow-sm hover:brightness-110`}>
+        {playing ? <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
+          : <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current ml-0.5"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" /></svg>}
+      </button>
+      <div className="flex-1 min-w-0">
+        <div role="slider" aria-label="Position" aria-valuemin={0} aria-valuemax={Math.round(dur)} aria-valuenow={Math.round(t)} tabIndex={0}
+          onClick={seek} onKeyDown={(e) => { const a = ref.current; if (!a) return; if (e.key === "ArrowRight") a.currentTime = Math.min(dur, a.currentTime + 2); if (e.key === "ArrowLeft") a.currentTime = Math.max(0, a.currentTime - 2); }}
+          className="h-7 flex items-center gap-[2px] cursor-pointer">
+          {bars.map((h, i) => (
+            <span key={i} className={`flex-1 rounded-full transition-colors ${i / bars.length < pctDone ? accent : "bg-neutral-400/50 dark:bg-neutral-400/40"}`} style={{ height: `${h}%` }} />
+          ))}
+        </div>
+        <div className="flex items-center justify-between text-[10px] text-neutral-500 dark:text-neutral-300/70 tabular-nums -mt-0.5">
+          <span>{fmtSecs(playing || t ? t : dur)}</span>
+          <button type="button" onClick={() => { const n = rate === 1 ? 1.5 : rate === 1.5 ? 2 : 1; setRate(n); if (ref.current) ref.current.playbackRate = n; }}
+            className="rounded-full bg-black/10 dark:bg-white/15 px-1.5 font-semibold hover:bg-black/15" aria-label="Playback speed">{rate}×</button>
+        </div>
+      </div>
+      <span className={`h-9 w-9 shrink-0 rounded-full flex items-center justify-center ${out ? "bg-[#1fa855]/15 text-[#1fa855]" : "bg-sky-500/15 text-sky-600"}`}><Mic className="w-4 h-4" /></span>
+    </div>
+  );
+}
+
+/** How WhatsApp will show a file (mirrors lib/whatsapp.ts waKindForFile). */
+function sendsAs(f: File): string {
+  const m = f.type.toLowerCase(), MB = 1024 * 1024;
+  if (m === "image/webp" && f.size <= 500 * 1024) return "Sticker";
+  if ((m === "image/jpeg" || m === "image/png") && f.size <= 5 * MB) return "Photo";
+  if ((m === "video/mp4" || m === "video/3gpp") && f.size <= 16 * MB) return "Video";
+  if (/^audio\/(aac|mp4|mpeg|amr|ogg|x-m4a|m4a)/.test(m) && f.size <= 16 * MB) return /voice-note/.test(f.name) ? "Voice note" : "Audio";
+  if (m.startsWith("image/") || m.startsWith("video/") || m.startsWith("audio/")) return "File (WhatsApp can't play this format inline)";
+  return "Document";
+}
+
+function AttachmentChip({ file, onRemove }: { file: File; onRemove: () => void }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const visual = file.type.startsWith("image/") || file.type.startsWith("video/") || file.type.startsWith("audio/");
+  useEffect(() => { if (!visual) return; const u = URL.createObjectURL(file); setUrl(u); return () => URL.revokeObjectURL(u); }, [file, visual]);
+  const kind = sendsAs(file);
+  return (
+    <li className="flex items-center gap-3 rounded-xl border bg-muted/40 p-2 pr-2.5">
+      {file.type.startsWith("audio/") && url ? (
+        <div className="flex-1 min-w-0"><VoicePlayer src={url} out /></div>
+      ) : (
+        <>
+          {url && file.type.startsWith("image/") ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={url} alt="" className="w-12 h-12 rounded-lg object-cover shrink-0" />
+          ) : url && file.type.startsWith("video/") ? (
+            <video src={url} muted className="w-12 h-12 rounded-lg object-cover bg-black shrink-0" />
+          ) : (
+            <div className="w-12 h-12 rounded-lg bg-muted flex items-center justify-center shrink-0"><FileText className="w-5 h-5 text-muted-foreground" /></div>
+          )}
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium truncate">{file.name}</p>
+            <p className="text-xs text-muted-foreground truncate">{formatSize(file.size)} · sends as {kind.toLowerCase()}</p>
+          </div>
+        </>
+      )}
+      <button onClick={onRemove} aria-label={`Remove ${file.name}`} className="p-1 rounded-full hover:bg-muted text-muted-foreground shrink-0"><X className="w-4 h-4" /></button>
+    </li>
+  );
+}
+
+/** "12.97, 77.59" or a Google Maps link → coordinates. */
+export function parseCoords(input: string): { latitude: number; longitude: number } | null {
+  const t = decodeURIComponent(input.trim());
+  const m = t.match(/@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/) ?? t.match(/[?&](?:q|query|ll|destination)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/)
+    ?? t.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/) ?? t.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+  if (!m) return null;
+  const latitude = Number(m[1]), longitude = Number(m[2]);
+  return Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 ? { latitude, longitude } : null;
+}
+
+function LocationPicker({ onSend, onClose }: { onSend: (l: { latitude: number; longitude: number; name: string; address: string }) => void; onClose: () => void }) {
+  const [where, setWhere] = useState("");
+  const [name, setName] = useState("");
+  const [address, setAddress] = useState("");
+  const c = parseCoords(where);
+  const inp = "w-full h-9 rounded-lg border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500";
+  return (
+    <div className="fixed inset-0 z-[80] bg-black/40 flex items-end md:items-center justify-center p-0 md:p-4" onClick={onClose} onKeyDown={(e) => e.key === "Escape" && onClose()}>
+      <form role="dialog" aria-label="Send a location" className="w-full md:max-w-md rounded-t-2xl md:rounded-2xl bg-card shadow-xl p-4 space-y-3" onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => { e.preventDefault(); if (c) onSend({ ...c, name: name.trim(), address: address.trim() }); }}>
+        <div className="flex items-center gap-2">
+          <MapPin className="w-5 h-5 text-red-500" />
+          <h2 className="font-semibold flex-1">Send a location</h2>
+          <button type="button" onClick={onClose} aria-label="Close" className="p-1 rounded-full hover:bg-muted"><X className="w-4 h-4" /></button>
+        </div>
+        <label className="block space-y-1 text-sm">
+          <span className="font-medium">Google Maps link or coordinates</span>
+          <input autoFocus className={inp} value={where} onChange={(e) => setWhere(e.target.value)} placeholder="https://maps.google.com/… or 28.6139, 77.2090" />
+          <span className={`block text-xs ${where && !c ? "text-amber-600" : "text-muted-foreground"}`}>
+            {where && !c ? "Couldn't find coordinates in that. In Google Maps, open the place, then copy the link from the address bar (short share links don't include them), or right-click the pin to copy its coordinates." : c ? `Pin at ${c.latitude.toFixed(5)}, ${c.longitude.toFixed(5)}` : "They'll get a map pin they can tap for directions."}
+          </span>
+        </label>
+        <input className={inp} value={name} onChange={(e) => setName(e.target.value)} placeholder="Place name (optional), e.g. Our office" aria-label="Place name" maxLength={200} />
+        <input className={inp} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Address (optional)" aria-label="Address" maxLength={300} />
+        {c && <a href={`https://maps.google.com/?q=${c.latitude},${c.longitude}`} target="_blank" rel="noreferrer" className="text-xs text-sky-600 underline">Check it on Google Maps</a>}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="rounded-lg border px-3 py-1.5 text-sm hover:bg-muted">Cancel</button>
+          <button type="submit" disabled={!c} className="rounded-lg bg-green-600 text-white px-3 py-1.5 text-sm font-medium disabled:opacity-50">Send location</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** A location message: map-pin card with the place, opening Google Maps. */
+function LocationCard({ body }: { body: string }) {
+  const lines = body.split("\n");
+  const link = lines.find((l) => /^https?:\/\//.test(l)) ?? "";
+  const info = lines.filter((l) => l !== link);
+  const c = parseCoords(link);
+  return (
+    <a href={link} target="_blank" rel="noreferrer" className="block w-64 max-w-full rounded-md overflow-hidden bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/15">
+      <div className="h-24 relative bg-[linear-gradient(135deg,#dbeafe,#dcfce7)] dark:bg-[linear-gradient(135deg,#1e3a5f,#14532d)] [background-image:linear-gradient(rgba(255,255,255,.5)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.5)_1px,transparent_1px),linear-gradient(135deg,#dbeafe,#dcfce7)] [background-size:18px_18px,18px_18px,100%_100%] flex items-center justify-center">
+        <MapPin className="w-8 h-8 text-red-500 fill-red-500/20 drop-shadow" />
+        {c && <span className="absolute bottom-1 right-1.5 text-[10px] text-neutral-600 dark:text-neutral-300 tabular-nums">{c.latitude.toFixed(4)}, {c.longitude.toFixed(4)}</span>}
+      </div>
+      <div className="px-2.5 py-2">
+        <p className="text-sm font-medium truncate">{info[0] || "Shared location"}</p>
+        {info.slice(1).map((l, i) => <p key={i} className="text-xs text-neutral-600 dark:text-neutral-300 line-clamp-2">{l}</p>)}
+        <p className="text-xs text-sky-600 dark:text-sky-400 mt-0.5">Open in Google Maps</p>
+      </div>
+    </a>
   );
 }
 

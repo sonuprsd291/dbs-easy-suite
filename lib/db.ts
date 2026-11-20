@@ -1111,7 +1111,7 @@ export const message = {
     // an older synced message must not replace a newer chat snippet
     db.prepare(
       `UPDATE Conversation SET lastMsg = ?, lastMsgAt = ?, unread = unread + ?, updatedAt = ? WHERE id = ? AND (lastMsgAt IS NULL OR lastMsgAt <= ?)`
-    ).run(data.type === "contacts" && data.body ? `👤 ${data.body.split("\n")[0]}` : data.body || MEDIA_LABELS[data.type ?? "text"] || "Message", now, incUnread, now, data.conversationId, now);
+    ).run(data.type === "contacts" && data.body ? `👤 ${data.body.split("\n")[0].split(" · ")[0]}` : data.type === "location" ? `📍 ${data.body && !/^https?:/.test(data.body) ? data.body.split("\n")[0] : "Location"}` : data.body || MEDIA_LABELS[data.type ?? "text"] || "Message", now, incUnread, now, data.conversationId, now);
     return db.prepare("SELECT * FROM Message WHERE id = ?").get(id) as Message;
   },
 

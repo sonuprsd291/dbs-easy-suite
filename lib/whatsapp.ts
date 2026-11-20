@@ -7,7 +7,6 @@ import { getWAConfig, META_GRAPH_VERSION } from "./config";
 import { buildTemplateSend } from "./wa-templates";
 
 const GRAPH = `${process.env.META_GRAPH_BASE || "https://graph.facebook.com"}/${META_GRAPH_VERSION}`;
-export const MAX_WA_FILE_BYTES = 16 * 1024 * 1024;
 
 /** Where a WhatsApp message's file lives on disk. */
 export function waMediaPath(messageId: string): string {
@@ -40,12 +39,20 @@ export async function downloadMedia(messageId: string): Promise<boolean> {
   }
 }
 
-/** Which WhatsApp message type a file can be sent as. Anything unusual goes as a document. */
-export function waKindForFile(mime: string, size: number): "image" | "video" | "audio" | "document" {
+/** WhatsApp's own limits: documents up to 100 MB, video and audio 16 MB, photos 5 MB, stickers 500 KB. */
+export const MAX_WA_FILE_BYTES = 100 * 1024 * 1024;
+const MB = 1024 * 1024;
+
+/**
+ * Which WhatsApp message type a file can be sent as. Anything WhatsApp can't show inline
+ * (a HEIC photo, a .mov video, a file over the inline limit) still goes, as a document.
+ */
+export function waKindForFile(mime: string, size: number): "image" | "video" | "audio" | "document" | "sticker" {
   const m = mime.toLowerCase().split(";")[0].trim();
-  if ((m === "image/jpeg" || m === "image/png") && size <= 5 * 1024 * 1024) return "image";
-  if (m === "video/mp4" || m === "video/3gpp") return "video";
-  if (["audio/aac", "audio/mp4", "audio/mpeg", "audio/amr", "audio/ogg"].includes(m)) return "audio";
+  if (m === "image/webp" && size <= 500 * 1024) return "sticker";
+  if ((m === "image/jpeg" || m === "image/png") && size <= 5 * MB) return "image";
+  if ((m === "video/mp4" || m === "video/3gpp") && size <= 16 * MB) return "video";
+  if (["audio/aac", "audio/mp4", "audio/mpeg", "audio/amr", "audio/ogg", "audio/x-m4a", "audio/m4a"].includes(m) && size <= 16 * MB) return "audio";
   return "document";
 }
 
@@ -58,7 +65,7 @@ export async function uploadMedia(buf: Buffer, mime: string, filename: string): 
   fd.append("type", mime);
   fd.append("file", new Blob([new Uint8Array(buf)], { type: mime }), filename);
   const res = await fetch(`${GRAPH}/${phoneNumberId}/media`, {
-    method: "POST", headers: { Authorization: `Bearer ${accessToken}` }, body: fd, signal: AbortSignal.timeout(60000),
+    method: "POST", headers: { Authorization: `Bearer ${accessToken}` }, body: fd, signal: AbortSignal.timeout(180000),
   });
   const data = (await res.json().catch(() => ({}))) as { id?: string; error?: { message?: string } };
   if (!res.ok || !data.id) throw new Error(data.error?.message ?? `WhatsApp upload failed (${res.status})`);

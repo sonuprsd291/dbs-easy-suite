@@ -6,7 +6,7 @@ import { ArrowLeft, CheckCheck, Loader2, Megaphone, Plus, Reply, Send, Square, U
 import { Sidebar } from "@/components/layout/sidebar";
 import { useTeam } from "@/components/auth/use-team";
 import { useCloseGuard } from "@/components/ui/close-guard";
-import { WaTemplateFields, type WaTpl } from "@/components/leads/wa-template-fields";
+import { WaTemplateFields, tplReady, type WaTpl } from "@/components/leads/wa-template-fields";
 import { formatPhone } from "./chat-utils";
 import { toast } from "@/lib/toast";
 
@@ -235,7 +235,7 @@ function NewBroadcast({ onClose, onSent }: { onClose: () => void; onSent: () => 
         </div>
         <div className="border-t p-4 flex gap-2 justify-end">
           <button data-no-dirty onClick={g.request} className="rounded-lg border px-3 py-2 text-sm hover:bg-muted">Cancel</button>
-          <button data-no-dirty onClick={send} disabled={!sure || busy || !n || !tpl.name} className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white px-4 py-2 text-sm font-medium disabled:opacity-50">
+          <button data-no-dirty onClick={send} disabled={!sure || busy || !n || !tplReady(tpl)} className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white px-4 py-2 text-sm font-medium disabled:opacity-50">
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} Send broadcast
           </button>
         </div>
