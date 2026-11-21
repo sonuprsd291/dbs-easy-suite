@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { BadgeCheck, Copy, KeyRound, Loader2, ShieldAlert, ShieldCheck, Users } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BadgeCheck, Copy, KeyRound, Loader2, Pencil, ShieldAlert, ShieldCheck, Trash2, Users } from "lucide-react";
 import { refreshPublicConfig } from "@/components/auth/use-public-config";
 import { MODULES } from "@/lib/modules";
 
@@ -85,10 +85,23 @@ function ClientCard({ st, reload }: { st: State; reload: () => Promise<void> }) 
   );
 }
 
+function nextYear() {
+  const date = new Date();
+  date.setFullYear(date.getFullYear() + 1);
+  return date.toISOString().slice(0, 10);
+}
+
 function IssuerCard({ st, reload }: { st: State; reload: () => Promise<void> }) {
+  const [editing, setEditing] = useState<Licence | null>(null);
+  const [confirmation, setConfirmation] = useState("");
+  const formHeading = useRef<HTMLHeadingElement>(null);
+  const issuedHeading = useRef<HTMLHeadingElement>(null);
+  const [deleting, setDeleting] = useState<Licence | null>(null);
+  const [deleteConfirmation, setDeleteConfirmation] = useState("");
+  const [deleteError, setDeleteError] = useState("");
   const [client, setClient] = useState("");
   const [apps, setApps] = useState<string[]>(["crm"]);
-  const [expires, setExpires] = useState(() => { const d = new Date(); d.setFullYear(d.getFullYear() + 1); return d.toISOString().slice(0, 10); });
+  const [expires, setExpires] = useState(nextYear);
   const [noEnd, setNoEnd] = useState(false);
   const [domain, setDomain] = useState("");
   const [users, setUsers] = useState("");
@@ -97,14 +110,73 @@ function IssuerCard({ st, reload }: { st: State; reload: () => Promise<void> }) 
   const [made, setMade] = useState<{ key: string; licence: Licence } | null>(null);
   const [copied, setCopied] = useState("");
 
+  function selectForDeletion(licence: Licence | null) {
+    setDeleting(licence);
+    setDeleteConfirmation("");
+    setDeleteError("");
+    issuedHeading.current?.focus();
+  }
+
+  async function deleteRecord() {
+    if (!deleting || deleteConfirmation !== "DELETE") return;
+    setBusy(true);
+    setDeleteError("");
+    try {
+      const r = await fetch("/api/system/licence/issue", { method: "DELETE", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: deleting.id, confirmation: deleteConfirmation }) });
+      if (!r.ok) {
+        const j = await r.json();
+        setDeleteError(j.error ?? "Couldn't delete the licence record");
+        if (r.status === 409) await reload();
+        return;
+      }
+      if (editing?.id === deleting.id) loadForm(null);
+      if (made?.licence.id === deleting.id) setMade(null);
+      await reload();
+      selectForDeletion(null);
+    } catch {
+      setDeleteError("Couldn't confirm the deletion. Refresh the page before trying again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function loadForm(licence: Licence | null) {
+    setEditing(licence);
+    setConfirmation("");
+    setClient(licence?.client ?? "");
+    setApps(licence?.apps ?? ["crm"]);
+    setExpires(licence?.expires ?? nextYear());
+    setNoEnd(licence !== null && !licence.expires);
+    setDomain(licence?.domain ?? "");
+    setUsers(licence?.users?.toString() ?? "");
+    setErr("");
+    setMade(null);
+    setCopied("");
+    formHeading.current?.focus();
+  }
+
   async function issue() {
-    setBusy(true); setErr(""); setMade(null);
-    const r = await fetch("/api/system/licence/issue", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ client, apps, expires: noEnd ? undefined : expires, domain, users: users ? Number(users) : undefined }) }).catch(() => null);
-    const j = r ? await r.json().catch(() => ({})) : {};
-    setBusy(false);
-    if (!r?.ok) { setErr(j.error ?? "Couldn't make the licence"); return; }
-    setMade(j); await reload();
+    setBusy(true);
+    setErr("");
+    setMade(null);
+    try {
+      const r = await fetch("/api/system/licence/issue", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ client, apps, expires: noEnd ? undefined : expires, domain, users: users ? Number(users) : undefined, editId: editing?.id, confirmation: editing ? confirmation : undefined }) });
+      const j = await r.json();
+      if (!r.ok) {
+        setErr(j.error ?? "Couldn't save the licence");
+        if (r.status === 409) await reload();
+        return;
+      }
+      if (editing) loadForm(null);
+      setMade(j);
+      await reload();
+    } catch {
+      setErr("Couldn't confirm the save. Refresh the page before trying again.");
+    } finally {
+      setBusy(false);
+    }
   }
   const copy = (k: string, id: string) => navigator.clipboard?.writeText(k).then(() => { setCopied(id); setTimeout(() => setCopied(""), 1500); }).catch(() => {});
 
@@ -119,7 +191,7 @@ function IssuerCard({ st, reload }: { st: State; reload: () => Promise<void> }) 
       </div>
 
       <section className="rounded-lg border p-4 space-y-3">
-        <h3 className="text-sm font-semibold">Issue a licence</h3>
+        <h3 ref={formHeading} tabIndex={-1} className="text-sm font-semibold">{editing ? `Edit licence for ${editing.client}` : "Issue a licence"}</h3>
         <div className="grid sm:grid-cols-2 gap-3">
           <label className="space-y-1 text-sm"><span className="font-medium">Client</span><input className={field} value={client} onChange={(e) => setClient(e.target.value)} placeholder="e.g. Acme Traders" maxLength={120} /></label>
           <label className="space-y-1 text-sm"><span className="font-medium">Their web address <span className="font-normal text-muted-foreground">(optional)</span></span><input className={field} value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="crm.example.com" /></label>
@@ -140,20 +212,48 @@ function IssuerCard({ st, reload }: { st: State; reload: () => Promise<void> }) 
           <label className="space-y-1"><span className="font-medium block">Team members <span className="font-normal text-muted-foreground">(blank = no limit)</span></span>
             <input type="number" min={1} className={field + " w-40"} value={users} onChange={(e) => setUsers(e.target.value)} /></label>
         </div>
+        {editing && (
+          <label className="block space-y-1 text-sm">
+            <span className="block">Type <strong>REPLACE</strong> to confirm generating a new key for this licence.</span>
+            <input value={confirmation} onChange={(e) => setConfirmation(e.target.value)} autoComplete="off" spellCheck={false} className={field + " max-w-48"} />
+          </label>
+        )}
         {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
-        <button onClick={issue} disabled={busy || !client.trim() || !apps.length} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 text-white px-3 py-2 text-sm font-medium hover:bg-indigo-700 disabled:opacity-50">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />} Make licence key</button>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={issue} disabled={busy || !client.trim() || !apps.length || (!noEnd && !expires) || (!!editing && confirmation !== "REPLACE")} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 text-white px-3 py-2 text-sm font-medium hover:bg-indigo-700 disabled:opacity-50">
+            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
+            {editing ? "Save and generate key" : "Make licence key"}
+          </button>
+          {editing && <button type="button" onClick={() => loadForm(null)} disabled={busy} className="rounded-lg border px-3 py-2 text-sm hover:bg-muted disabled:opacity-50">Cancel</button>}
+        </div>
         {made && (
           <div className="rounded-lg bg-green-500/10 p-3 space-y-2">
-            <p className="text-sm font-medium text-green-800 dark:text-green-300">Licence for {made.licence.client}: send them this key</p>
+            <p className="text-sm font-medium text-green-800 dark:text-green-300">Send this key to {made.licence.client}</p>
             <code className="block text-[11px] break-all rounded bg-background border p-2">{made.key}</code>
             <button onClick={() => copy(made.key, "new")} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"><Copy className="w-3 h-3" />{copied === "new" ? "Copied" : "Copy key"}</button>
           </div>
         )}
       </section>
 
-      {!!st.issued?.length && (
+      {(!!st.issued?.length || deleting) && (
         <section className="space-y-2">
-          <h3 className="text-sm font-semibold">Issued</h3>
+          <h3 ref={issuedHeading} tabIndex={-1} className="text-sm font-semibold">Issued</h3>
+          {deleting && (
+            <div className="rounded-lg border border-red-500/40 p-4 space-y-3">
+              <h4 className="text-sm font-semibold">Delete licence record for {deleting.client}</h4>
+              <p className="text-sm text-muted-foreground">{deleting.apps.map(appName).join(", ")} · {deleting.expires ? fmt(deleting.expires) : "No end date"}{deleting.domain ? ` · ${deleting.domain}` : ""}</p>
+              <p className="text-sm">This permanently removes the record from this list. Clients who already have the key can still use it while it is valid.</p>
+              <label className="block space-y-1 text-sm">
+                <span className="block">Type <strong>DELETE</strong> to confirm.</span>
+                <input value={deleteConfirmation} onChange={(e) => setDeleteConfirmation(e.target.value)} autoComplete="off" spellCheck={false} className={field + " max-w-48"} />
+              </label>
+              {deleteError && <p role="alert" className="text-sm text-red-600">{deleteError}</p>}
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={deleteRecord} disabled={busy || deleteConfirmation !== "DELETE"} className="rounded-lg bg-red-700 px-3 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-50">Delete record</button>
+                <button type="button" onClick={() => selectForDeletion(null)} disabled={busy} className="rounded-lg border px-3 py-2 text-sm hover:bg-muted disabled:opacity-50">Cancel</button>
+              </div>
+            </div>
+          )}
           <div className="overflow-x-auto rounded-lg border">
             <table className="w-full text-sm">
               <thead className="bg-muted/50 text-xs text-muted-foreground"><tr>
@@ -161,7 +261,7 @@ function IssuerCard({ st, reload }: { st: State; reload: () => Promise<void> }) 
                 <th className="text-left font-medium px-3 py-2">Until</th><th className="text-left font-medium px-3 py-2"><Users className="w-3.5 h-3.5 inline" /></th><th className="px-3 py-2" />
               </tr></thead>
               <tbody>
-                {st.issued.map((l) => {
+                {st.issued?.map((l) => {
                   const past = l.expires && Date.parse(`${l.expires}T23:59:59`) < Date.now();
                   return (
                     <tr key={l.id} className="border-t">
@@ -169,14 +269,20 @@ function IssuerCard({ st, reload }: { st: State; reload: () => Promise<void> }) 
                       <td className="px-3 py-2 text-xs">{l.apps.map(appName).join(", ")}</td>
                       <td className={`px-3 py-2 text-xs whitespace-nowrap ${past ? "text-red-600" : ""}`}>{l.expires ? fmt(l.expires) : "No end"}</td>
                       <td className="px-3 py-2 text-xs tabular-nums">{l.users ?? "∞"}</td>
-                      <td className="px-3 py-2 text-right">{l.key && <button onClick={() => copy(l.key!, l.id)} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"><Copy className="w-3 h-3" />{copied === l.id ? "Copied" : "Key"}</button>}</td>
+                      <td className="px-3 py-2 text-right">
+                        <div className="inline-flex gap-1">
+                          <button type="button" onClick={() => loadForm(l)} disabled={busy} aria-label={`Edit licence for ${l.client}, ${l.apps.map(appName).join(", ")}`} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"><Pencil className="w-3 h-3" />Edit</button>
+                          {l.key && <button onClick={() => copy(l.key!, l.id)} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"><Copy className="w-3 h-3" />{copied === l.id ? "Copied" : "Key"}</button>}
+                          <button type="button" onClick={() => selectForDeletion(l)} disabled={busy} aria-label={`Delete licence for ${l.client}, ${l.apps.map(appName).join(", ")}`} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-red-700 hover:bg-red-500/10 dark:text-red-400 disabled:opacity-50"><Trash2 className="w-3 h-3" />Delete</button>
+                        </div>
+                      </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
-          <p className="text-xs text-muted-foreground">To renew or change a plan, issue a new key and send it; the newest key a client saves is the one that counts.</p>
+          <p className="text-xs text-muted-foreground">Send the new key to the client after editing. Their plan changes when they save the new key.</p>
         </section>
       )}
     </div>
