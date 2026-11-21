@@ -7,7 +7,7 @@ import { MODULES } from "@/lib/modules";
 
 type Licence = { id: string; client: string; apps: string[]; expires?: string; domain?: string; users?: number; issued: string; key?: string };
 type State = {
-  status: "issuer" | "valid" | "grace" | "expired" | "none" | "invalid";
+  status: "issuer" | "valid" | "grace" | "expired" | "none" | "invalid" | "revoked" | "unverified";
   message: string; licence: Licence | null; allowed: string[]; daysLeft: number | null;
   seats: { limit: number | null; used: number }; issuer: boolean; issued?: Licence[];
 };
@@ -24,7 +24,13 @@ export function LicenceCard() {
     const r = await fetch("/api/system/licence", { cache: "no-store" }).catch(() => null);
     if (r?.ok) setSt(await r.json());
   }, []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    void load();
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, 60_000);
+    return () => window.clearInterval(interval);
+  }, [load]);
   if (!st) return <div id="licence" className="rounded-xl border bg-card p-6"><div className="skeleton h-16 rounded" /></div>;
   return st.issuer ? <IssuerCard st={st} reload={load} /> : <ClientCard st={st} reload={load} />;
 }
@@ -36,7 +42,7 @@ function ClientCard({ st, reload }: { st: State; reload: () => Promise<void> }) 
   const [open, setOpen] = useState(st.status === "none" || st.status === "invalid");
   const good = st.status === "valid";
   const warn = st.status === "grace" || (good && st.daysLeft !== null && st.daysLeft <= 14);
-  const bad = st.status === "expired" || st.status === "invalid";
+  const bad = st.status === "expired" || st.status === "invalid" || st.status === "revoked" || st.status === "unverified";
 
   async function save() {
     setBusy(true); setErr("");
@@ -242,7 +248,7 @@ function IssuerCard({ st, reload }: { st: State; reload: () => Promise<void> }) 
             <div className="rounded-lg border border-red-500/40 p-4 space-y-3">
               <h4 className="text-sm font-semibold">Delete licence record for {deleting.client}</h4>
               <p className="text-sm text-muted-foreground">{deleting.apps.map(appName).join(", ")} · {deleting.expires ? fmt(deleting.expires) : "No end date"}{deleting.domain ? ` · ${deleting.domain}` : ""}</p>
-              <p className="text-sm">This permanently removes the record from this list. Clients who already have the key can still use it while it is valid.</p>
+              <p className="text-sm">This revokes the key and removes it from the list. The client’s licensed apps lock on its next successful check. Core settings stay available and app data is kept.</p>
               <label className="block space-y-1 text-sm">
                 <span className="block">Type <strong>DELETE</strong> to confirm.</span>
                 <input value={deleteConfirmation} onChange={(e) => setDeleteConfirmation(e.target.value)} autoComplete="off" spellCheck={false} className={field + " max-w-48"} />

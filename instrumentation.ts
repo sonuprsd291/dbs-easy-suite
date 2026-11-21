@@ -3,7 +3,14 @@ export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   // Moving a CRM install onto the suite: import its data once, before anything else runs
   try { (await import("@/lib/crm-import")).importOnStartup(); } catch (e) { console.error("[move-from-crm]", e); }
-  const { enabledModules } = await import("@/lib/licence");
+  const { backfillLicenceRevocations, enabledModules, isIssuer, LICENCE_STATUS_INTERVAL_MS, refreshLicenceStatus } = await import("@/lib/licence");
+  if (isIssuer()) {
+    backfillLicenceRevocations();
+  } else {
+    const checkLicence = () => refreshLicenceStatus().catch((e) => console.warn("[licence] status check failed:", e));
+    void checkLicence();
+    setInterval(checkLicence, LICENCE_STATUS_INTERVAL_MS).unref();
+  }
   const { remindDueTasks } = await import("@/lib/notifications");
   const tick = () => Promise.resolve().then(() => {
     if (enabledModules().includes("crm")) return remindDueTasks();

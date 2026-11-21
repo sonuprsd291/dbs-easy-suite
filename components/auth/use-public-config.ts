@@ -19,6 +19,8 @@ let cache: Promise<PublicConfig> | null = null;
 let resolved: PublicConfig | undefined;
 
 const EVENT = "public-config-changed";
+let subscribers = 0;
+let refreshTimer: number | undefined;
 
 function fetchConfig(): Promise<PublicConfig> {
   if (!cache) {
@@ -38,6 +40,10 @@ export function refreshPublicConfig() {
   window.dispatchEvent(new Event(EVENT));
 }
 
+function refreshWhenVisible() {
+  if (document.visibilityState === "visible") refreshPublicConfig();
+}
+
 export function usePublicConfig() {
   const [cfg, setCfg] = useState<PublicConfig>(resolved ?? FALLBACK);
   const [loaded, setLoaded] = useState(resolved !== undefined);
@@ -46,9 +52,19 @@ export function usePublicConfig() {
     const update = () => fetchConfig().then((c) => { if (alive) { setCfg(c); setLoaded(true); } });
     update();
     window.addEventListener(EVENT, update);
+    if (++subscribers === 1) {
+      refreshTimer = window.setInterval(() => {
+        if (document.visibilityState === "visible") refreshPublicConfig();
+      }, 60_000);
+      document.addEventListener("visibilitychange", refreshWhenVisible);
+    }
     return () => {
       alive = false;
       window.removeEventListener(EVENT, update);
+      if (--subscribers === 0) {
+        window.clearInterval(refreshTimer);
+        document.removeEventListener("visibilitychange", refreshWhenVisible);
+      }
     };
   }, []);
   return { ...cfg, loaded };

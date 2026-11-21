@@ -10,7 +10,7 @@
  * - Every other app requires a licence. After expiry and a 7-day grace period, app data is retained.
  */
 import crypto from "crypto";
-import db from "./db";
+import db, { getDb } from "./db";
 import { MODULES, parseEnabled, type ModuleId } from "./modules";
 
 /** The issuer's public key (Ed25519, SPKI DER, base64). Licences signed by anyone else are refused. */
@@ -20,6 +20,10 @@ const PUBLIC_KEY = "MCowBQYDK2VwAyEA/lxa/N/4UHckf19/BIxznjz5lxVNN2KOa4xEL4xyh+c=
 const CONFIGURED = PUBLIC_KEY.startsWith("MC");
 
 export const LICENCE_KEY = "licence.key";
+export const LICENCE_STATUS_INTERVAL_MS = 60_000;
+const LICENCE_STATUS_MAX_AGE_MS = 24 * 60 * 60_000;
+const LICENCE_STATUS_URL = "https://erp.marketingwithdbs.com/api/system/licence/status";
+const CLOCK_SKEW_MS = 2 * 60_000;
 const GRACE_DAYS = 7;
 const SELLABLE = MODULES.filter((m) => !m.core && m.available).map((m) => m.id);
 
@@ -38,7 +42,7 @@ export type LicencePayload = {
 };
 
 export type LicenceState = {
-  status: "issuer" | "valid" | "grace" | "expired" | "none" | "invalid";
+  status: "issuer" | "valid" | "grace" | "expired" | "none" | "invalid" | "revoked" | "unverified";
   message: string;
   licence: LicencePayload | null;
   /** Apps this install may switch on */
@@ -73,23 +77,128 @@ export function issueLicence(p: Omit<LicencePayload, "v" | "id" | "issued">): st
     ...(p.users ? { users: Math.max(1, Math.floor(p.users)) } : {}),
     issued: new Date().toISOString().slice(0, 10),
   };
+  return signPayload(payload, k);
+}
+
+function signPayload(payload: object, key: crypto.KeyObject): string {
   const body = Buffer.from(JSON.stringify(payload));
-  return `${b64u(body)}.${b64u(crypto.sign(null, body, k))}`;
+  return `${b64u(body)}.${b64u(crypto.sign(null, body, key))}`;
+}
+
+function verifyPayload(token: string): unknown {
+  const parts = token.split(".");
+  if (parts.length !== 2 || !parts.every((part) => /^[A-Za-z0-9_-]+$/.test(part))) return null;
+  const body = unb64u(parts[0]);
+  if (!crypto.verify(null, body, pubKey(), unb64u(parts[1]))) return null;
+  return JSON.parse(body.toString("utf8"));
 }
 
 /** Check a licence string. Returns the payload, or why it was refused. */
 export function readLicence(key: string): { ok: true; licence: LicencePayload } | { ok: false; error: string } {
-  const [a, b] = key.trim().replace(/\s+/g, "").split(".");
-  if (!a || !b) return { ok: false, error: "That isn't a licence key. Paste the whole key you were sent." };
   try {
-    const body = unb64u(a);
-    if (!crypto.verify(null, body, pubKey(), unb64u(b))) return { ok: false, error: "This licence key isn't genuine or was changed." };
-    const p = JSON.parse(body.toString("utf8")) as LicencePayload;
-    if (p.v !== 1 || !Array.isArray(p.apps)) return { ok: false, error: "This licence is for a newer version. Update the app first." };
+    const p = verifyPayload(key.trim().replace(/\s+/g, "")) as LicencePayload | null;
+    if (!p) return { ok: false, error: "This licence key isn't genuine or was changed. Paste the whole key you were sent." };
+    if (p.v !== 1 || !isLicenceId(p.id) || !Array.isArray(p.apps)) {
+      return { ok: false, error: "This licence is for a newer version. Update the app first." };
+    }
     return { ok: true, licence: p };
   } catch {
     return { ok: false, error: "That isn't a licence key. Paste the whole key you were sent." };
   }
+}
+
+export const isLicenceId = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{12}$/.test(value);
+export const revokedLicenceSetting = (id: string) => `licence.revoked.${id}`;
+const statusSetting = (id: string) => `licence.status.${id}`;
+
+type SignedLicenceStatus = {
+  type: "dbs-licence-status-v1";
+  id: string;
+  checkedAt: number;
+  revoked: boolean;
+};
+
+let backfilled = false;
+
+/** Preserve revocations from the earlier Delete action before the audit log is pruned. */
+export function backfillLicenceRevocations() {
+  if (backfilled || !isIssuer()) return;
+  const rows = getDb().prepare("SELECT detail FROM AuditLog WHERE action = ?").all("licence.delete") as { detail: string | null }[];
+  const settings: Record<string, string> = {};
+  for (const { detail } of rows) {
+    const id = detail?.match(/ \(([a-f0-9]{12})\)$/)?.[1];
+    if (id) settings[revokedLicenceSetting(id)] = "1";
+  }
+  if (Object.keys(settings).length) db.settings.setMany(settings);
+  backfilled = true;
+}
+
+export function signLicenceStatus(id: string): string | null {
+  const key = privKey();
+  if (!key) return null;
+  backfillLicenceRevocations();
+  const status: SignedLicenceStatus = {
+    type: "dbs-licence-status-v1", id, checkedAt: Date.now(),
+    revoked: db.settings.get(revokedLicenceSetting(id)) === "1",
+  };
+  return signPayload(status, key);
+}
+
+function parseLicenceStatus(raw: string): SignedLicenceStatus | null {
+  try {
+    const status = verifyPayload(raw) as SignedLicenceStatus | null;
+    if (status?.type === "dbs-licence-status-v1" && isLicenceId(status.id)
+      && typeof status.revoked === "boolean" && Number.isSafeInteger(status.checkedAt)) return status;
+  } catch { /* A failed signature or malformed response cannot enable apps. */ }
+  return null;
+}
+
+let statusCache: { raw: string; status: SignedLicenceStatus | null } | undefined;
+function savedStatus(id: string): SignedLicenceStatus | null {
+  const raw = db.settings.get(statusSetting(id));
+  if (!raw) return null;
+  if (statusCache?.raw !== raw) statusCache = { raw, status: parseLicenceStatus(raw) };
+  const status = statusCache?.status;
+  return status?.id === id ? status : null;
+}
+
+const pendingChecks = new Map<string, Promise<boolean>>();
+
+async function fetchLicenceStatus(id: string): Promise<boolean> {
+  try {
+    const url = new URL(LICENCE_STATUS_URL);
+    url.searchParams.set("id", id);
+    const response = await fetch(url, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5_000) });
+    if (!response.ok) return false;
+    const raw = await response.text();
+    const status = parseLicenceStatus(raw);
+    const now = Date.now();
+    if (!status || status.id !== id || status.checkedAt < now - CLOCK_SKEW_MS || status.checkedAt > now + CLOCK_SKEW_MS) return false;
+
+    return getDb().transaction(() => {
+      const previous = savedStatus(id);
+      if (previous?.revoked) return true;
+      if (previous && status.checkedAt < previous.checkedAt && !status.revoked) return false;
+      db.settings.set(statusSetting(id), raw);
+      return true;
+    }).immediate();
+  } catch {
+    return false;
+  }
+}
+
+/** Refresh the installed key in the background or check a candidate before activating it. */
+export function refreshLicenceStatus(licenceKey = db.settings.get(LICENCE_KEY)): Promise<boolean> {
+  if (!CONFIGURED || !licenceKey || isIssuer()) return Promise.resolve(false);
+  const result = readLicence(licenceKey);
+  if (!result.ok) return Promise.resolve(false);
+  const { id } = result.licence;
+  if (savedStatus(id)?.revoked) return Promise.resolve(true);
+  const pending = pendingChecks.get(id);
+  if (pending) return pending;
+  const check = fetchLicenceStatus(id).finally(() => { pendingChecks.delete(id); });
+  pendingChecks.set(id, check);
+  return check;
 }
 
 function installHost(): string {
@@ -98,10 +207,9 @@ function installHost(): string {
 
 const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
-export function licenceState(now = Date.now()): LicenceState {
+export function licenceState(now = Date.now(), key = db.settings.get(LICENCE_KEY)): LicenceState {
   if (!CONFIGURED) return { status: "issuer", message: "Licensing isn't switched on yet: every app is available.", licence: null, allowed: SELLABLE, daysLeft: null };
   if (isIssuer()) return { status: "issuer", message: "This is the licence issuer's own install: every app is included.", licence: null, allowed: SELLABLE, daysLeft: null };
-  const key = db.settings.get(LICENCE_KEY);
   if (!key) return { status: "none", message: "Add a licence key to unlock your apps.", licence: null, allowed: [], daysLeft: null };
   const r = readLicence(key);
   if (!r.ok) return { status: "invalid", message: r.error, licence: null, allowed: [], daysLeft: null };
@@ -109,6 +217,13 @@ export function licenceState(now = Date.now()): LicenceState {
   const host = installHost();
   if (l.domain && host && l.domain !== host && !host.endsWith(`.${l.domain}`)) {
     return { status: "invalid", message: `This licence is for ${l.domain}, not ${host}.`, licence: l, allowed: [], daysLeft: null };
+  }
+  const status = savedStatus(l.id);
+  if (status?.revoked) {
+    return { status: "revoked", message: "This licence was revoked. Ask Marketing with DBS for a replacement key.", licence: l, allowed: [], daysLeft: null };
+  }
+  if (!status || status.checkedAt > now + CLOCK_SKEW_MS || now - status.checkedAt >= LICENCE_STATUS_MAX_AGE_MS) {
+    return { status: "unverified", message: "Unable to verify this licence with Marketing with DBS. Apps unlock when the licence can be verified.", licence: l, allowed: [], daysLeft: null };
   }
   const apps = [...new Set(l.apps.filter((a) => SELLABLE.includes(a)))];
   if (!l.expires) return { status: "valid", message: "Licensed, no expiry.", licence: l, allowed: apps, daysLeft: null };

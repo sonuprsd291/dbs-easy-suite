@@ -8,6 +8,7 @@ const PUBLIC_API = [
   "/api/auth/logout",
   "/api/auth/setup",
   "/api/public-config",
+  "/api/system/licence/status", // signed revocation status, queried by client installs
   "/api/form", // website lead form (browser)
   "/api/leads/inbound", // server-to-server intake (checks its own API key)
   "/api/whatsapp/webhook", // Meta webhook
