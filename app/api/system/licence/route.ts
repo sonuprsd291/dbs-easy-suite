@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
   const prev = db.settings.get(LICENCE_KEY);
   db.settings.set(LICENCE_KEY, key);
   const st = licenceState();
-  if (st.status === "invalid") { // e.g. issued for another web address: keep the old one
+  if (st.status === "invalid" || st.status === "expired") {
     if (prev) db.settings.set(LICENCE_KEY, prev); else db.settings.set(LICENCE_KEY, "");
     return NextResponse.json({ error: st.message }, { status: 400 });
   }

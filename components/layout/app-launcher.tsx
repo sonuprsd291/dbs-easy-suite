@@ -9,13 +9,15 @@ import { useCurrentUser } from "@/components/auth/use-current-user";
 const ICON: Record<AppId, LucideIcon> = { crm: Kanban, invoice: FileText, projects: FolderKanban, accounts: BookOpenCheck };
 
 export function AppLauncher() {
-  const { modules, brandName, brandColor } = usePublicConfig();
+  const { modules, licensed, loaded, brandName, brandColor } = usePublicConfig();
   const { user, loading } = useCurrentUser();
-  const apps = loading ? [] : appsForUser(modules, user);
+  const ready = loaded && !loading;
+  const apps = ready ? appsForUser(modules, user) : [];
+  const needsLicence = ready && licensed?.length === 0;
   return (
     <div className="page flex-1 overflow-y-auto">
       <div className="max-w-4xl mx-auto w-full p-4 md:p-8 space-y-6">
-        <div><h1 className="text-2xl font-bold">{brandName}</h1><p className="text-sm text-muted-foreground">Pick an app. Each one has its own dashboard.</p></div>
+        <div><h1 className="text-2xl font-bold">{brandName}</h1>{apps.length > 0 && <p className="text-sm text-muted-foreground">Choose an app to open.</p>}</div>
         <div className="grid sm:grid-cols-2 gap-4">
           {apps.map((a) => {
             const Icon = ICON[a.id];
@@ -27,8 +29,14 @@ export function AppLauncher() {
             );
           })}
         </div>
-        {!loading && apps.length === 0 && <p className="text-sm text-muted-foreground">You don&apos;t have access to any app yet. Ask an admin to give you access on the Team page.</p>}
-        {user?.role === "admin" && APPS.length > apps.length && <p className="text-xs text-muted-foreground">More apps can be switched on in Settings → Modules.</p>}
+        {needsLicence ? (
+          <p className="text-sm text-muted-foreground">
+            Add a licence key to unlock your apps. {user?.role === "admin" ? <Link href="/settings#licence" className="underline">Open licence settings</Link> : "Ask your workspace admin to activate the licence."}
+          </p>
+        ) : ready && apps.length === 0 && user?.role !== "admin" && (
+          <p className="text-sm text-muted-foreground">Ask your workspace admin to give you access to an app.</p>
+        )}
+        {ready && !needsLicence && user?.role === "admin" && APPS.length > apps.length && <p className="text-xs text-muted-foreground">Manage apps in Core settings → Workspace → Products.</p>}
       </div>
     </div>
   );

@@ -1,9 +1,11 @@
+import { enabledModules } from "@/lib/licence";
 import { NextRequest } from "next/server";
 import crypto from "crypto";
 import { getLeadAdsConfig, importLeadgen } from "@/lib/meta-leads";
 
 // GET – Meta's webhook verification handshake
 export async function GET(req: NextRequest) {
+  if (!enabledModules().includes("crm")) return new Response("Not found", { status: 404 });
   const q = req.nextUrl.searchParams;
   const { verifyToken } = getLeadAdsConfig();
   if (q.get("hub.mode") === "subscribe" && verifyToken && q.get("hub.verify_token") === verifyToken) {
@@ -14,6 +16,7 @@ export async function GET(req: NextRequest) {
 
 // POST – "leadgen" notifications. Signed by Meta with the app secret.
 export async function POST(req: NextRequest) {
+  if (!enabledModules().includes("crm")) return new Response("Not found", { status: 404 });
   const raw = await req.text();
   const { appSecret } = getLeadAdsConfig();
   if (!appSecret) {

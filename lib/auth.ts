@@ -7,6 +7,7 @@
  *   auth.user // PublicUser
  */
 import { apiApp, userHasApp } from "@/lib/apps";
+import { enabledModules } from "@/lib/licence";
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import db, { type PublicUser, type User, toPublicUser } from "@/lib/db";
@@ -95,6 +96,7 @@ export function requireUser(req: NextRequest): Guard {
   // Per-person app access: a user without an app can't use its API, whatever page they came from
   const app = apiApp(req.nextUrl.pathname);
   if (app && !userHasApp(user, app)) return { error: NextResponse.json({ error: "You don't have access to this app. Ask an admin." }, { status: 403 }) };
+  if (app === "crm" && !enabledModules().includes("crm")) return { error: NextResponse.json({ error: "CRM is unavailable on this workspace" }, { status: 404 }) };
   return { user, raw: u };
 }
 

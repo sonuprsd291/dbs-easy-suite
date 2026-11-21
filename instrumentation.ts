@@ -3,37 +3,48 @@ export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   // Moving a CRM install onto the suite: import its data once, before anything else runs
   try { (await import("@/lib/crm-import")).importOnStartup(); } catch (e) { console.error("[move-from-crm]", e); }
+  const { enabledModules } = await import("@/lib/licence");
   const { remindDueTasks } = await import("@/lib/notifications");
-  const tick = () => remindDueTasks().catch((e) => console.warn("[tasks] reminder check failed:", e));
+  const tick = () => Promise.resolve().then(() => {
+    if (enabledModules().includes("crm")) return remindDueTasks();
+  }).catch((e) => console.warn("[tasks] reminder check failed:", e));
   setTimeout(tick, 15_000);
   setInterval(tick, 60_000).unref();
 
   // Invoicing: recurring invoices (made and sent from 9 am team time)
-  const recurringRun = () => import("@/lib/invoice-recurring").then((m) => m.runRecurringInvoices()).catch((e) => console.warn("[recurring] run failed:", e));
+  const recurringRun = () => Promise.resolve().then(() => {
+    if (enabledModules().includes("invoice")) return import("@/lib/invoice-recurring").then((m) => m.runRecurringInvoices());
+  }).catch((e) => console.warn("[recurring] run failed:", e));
   setTimeout(recurringRun, 40_000);
   setInterval(recurringRun, 60_000).unref();
 
   // Accounts: keep the books in step with Invoicing (only when Accounts is switched on)
   const books = () => Promise.resolve().then(async () => {
     const { syncSales } = await import("@/lib/accounts-db");
-    if ((await import("@/lib/licence")).enabledModules().includes("accounts")) syncSales(true);
+    if (enabledModules().includes("accounts")) syncSales(true);
   }).catch((e) => console.warn("[accounts] sync failed:", e));
   setTimeout(books, 45_000);
   setInterval(books, 60_000).unref();
 
   // Projects: task reminders and due tomorrow / today / overdue notices
-  const projects = () => import("@/lib/projects-events").then((m) => m.runProjectReminders()).catch((e) => console.warn("[projects] reminders failed:", e));
+  const projects = () => Promise.resolve().then(() => {
+    if (enabledModules().includes("projects")) return import("@/lib/projects-events").then((m) => m.runProjectReminders());
+  }).catch((e) => console.warn("[projects] reminders failed:", e));
   setTimeout(projects, 30_000);
   setInterval(projects, 60_000).unref();
 
   // Morning and evening summaries (once per person per day, in the team timezone)
-  const digest = () => import("@/lib/game").then((m) => m.sendDigests()).catch((e) => console.warn("[digest] failed:", e));
+  const digest = () => Promise.resolve().then(() => {
+    if (enabledModules().includes("crm")) return import("@/lib/game").then((m) => m.sendDigests());
+  }).catch((e) => console.warn("[digest] failed:", e));
   setTimeout(digest, 45_000);
   setInterval(digest, 60_000).unref();
 
   // Automations: look for new events (new leads, stage moves, idle leads, overdue tasks) every 30 seconds
   const { runAutomations } = await import("@/lib/automations");
-  const auto = () => runAutomations().catch((e) => console.warn("[automations] run failed:", e));
+  const auto = () => Promise.resolve().then(() => {
+    if (enabledModules().includes("crm")) return runAutomations();
+  }).catch((e) => console.warn("[automations] run failed:", e));
   setTimeout(auto, 20_000);
   setInterval(auto, 30_000).unref();
 
@@ -51,6 +62,7 @@ export async function register() {
 
   // Meta Instant Forms safety net: every 6 hours, import any leads the webhook missed
   const sync = async () => {
+    if (!enabledModules().includes("crm")) return;
     const { getSetting } = await import("@/lib/config");
     if (!getSetting("meta.pageId", "META_PAGE_ID")) return;
     const { syncMissedLeads } = await import("@/lib/meta-leads");

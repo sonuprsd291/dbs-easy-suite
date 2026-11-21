@@ -6,8 +6,8 @@
  * public key below, so a client can't change their apps, dates or seats without breaking the signature.
  *
  * - The issuer's own install (it has the private key) may use every app and issues licences in Core settings.
- * - Without a valid licence an install gets the CRM only.
- * - After the expiry date (plus a 7-day grace) the extra apps lock; the CRM and all data stay.
+ * - Core stays accessible so admins can activate and renew a licence.
+ * - Every other app requires a licence. After expiry and a 7-day grace period, app data is retained.
  */
 import crypto from "crypto";
 import db from "./db";
@@ -22,8 +22,6 @@ const CONFIGURED = PUBLIC_KEY.startsWith("MC");
 export const LICENCE_KEY = "licence.key";
 const GRACE_DAYS = 7;
 const SELLABLE = MODULES.filter((m) => !m.core && m.available).map((m) => m.id);
-/** What an install without a licence gets. */
-const FREE: ModuleId[] = ["crm"];
 
 export type LicencePayload = {
   v: 1;
@@ -104,21 +102,21 @@ export function licenceState(now = Date.now()): LicenceState {
   if (!CONFIGURED) return { status: "issuer", message: "Licensing isn't switched on yet: every app is available.", licence: null, allowed: SELLABLE, daysLeft: null };
   if (isIssuer()) return { status: "issuer", message: "This is the licence issuer's own install: every app is included.", licence: null, allowed: SELLABLE, daysLeft: null };
   const key = db.settings.get(LICENCE_KEY);
-  if (!key) return { status: "none", message: "No licence yet: the CRM is included. Add a licence key to use other apps.", licence: null, allowed: FREE, daysLeft: null };
+  if (!key) return { status: "none", message: "Add a licence key to unlock your apps.", licence: null, allowed: [], daysLeft: null };
   const r = readLicence(key);
-  if (!r.ok) return { status: "invalid", message: r.error, licence: null, allowed: FREE, daysLeft: null };
+  if (!r.ok) return { status: "invalid", message: r.error, licence: null, allowed: [], daysLeft: null };
   const l = r.licence;
   const host = installHost();
   if (l.domain && host && l.domain !== host && !host.endsWith(`.${l.domain}`)) {
-    return { status: "invalid", message: `This licence is for ${l.domain}, not ${host}.`, licence: l, allowed: FREE, daysLeft: null };
+    return { status: "invalid", message: `This licence is for ${l.domain}, not ${host}.`, licence: l, allowed: [], daysLeft: null };
   }
-  const apps = [...new Set<ModuleId>([...FREE, ...l.apps.filter((a) => SELLABLE.includes(a))])];
+  const apps = [...new Set(l.apps.filter((a) => SELLABLE.includes(a)))];
   if (!l.expires) return { status: "valid", message: "Licensed, no expiry.", licence: l, allowed: apps, daysLeft: null };
   const end = Date.parse(`${l.expires}T23:59:59+05:30`);
   const daysLeft = Math.ceil((end - now) / 864e5);
   if (daysLeft >= 0) return { status: "valid", message: `Licensed until ${day(l.expires)}.`, licence: l, allowed: apps, daysLeft };
   if (daysLeft >= -GRACE_DAYS) return { status: "grace", message: `The licence ended on ${day(l.expires)}. Apps lock in ${GRACE_DAYS + daysLeft} day${GRACE_DAYS + daysLeft === 1 ? "" : "s"}; renew to keep them.`, licence: l, allowed: apps, daysLeft };
-  return { status: "expired", message: `The licence ended on ${day(l.expires)}. The CRM and all your data are still here; renew to use the other apps again.`, licence: l, allowed: FREE, daysLeft };
+  return { status: "expired", message: `The licence ended on ${day(l.expires)}. Renew to unlock your apps. Your data is still here.`, licence: l, allowed: [], daysLeft };
 }
 
 /** The apps switched on AND licensed. Use this on the server instead of parseEnabled(settings). */

@@ -1,3 +1,4 @@
+import { enabledModules } from "@/lib/licence";
 /**
  * Public lead endpoint for browsers: the hosted /form page and the
  * crm-track.js auto-capture on customer websites. Rate-limited per IP.
@@ -18,6 +19,7 @@ export async function OPTIONS() {
 }
 
 export async function POST(req: NextRequest) {
+  if (!enabledModules().includes("crm")) return NextResponse.json({ error: "CRM is unavailable on this workspace" }, { status: 404, headers: CORS });
   if (publicRateLimited(clientIp(req))) {
     return NextResponse.json({ error: "Too many submissions. Please try again later." }, { status: 429, headers: CORS });
   }

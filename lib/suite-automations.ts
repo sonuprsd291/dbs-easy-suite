@@ -9,6 +9,7 @@
 import { createId } from "@paralleldrive/cuid2";
 import db, { getDb } from "@/lib/db";
 import { getBrand } from "@/lib/config";
+import { enabledModules } from "@/lib/licence";
 import { formatINR } from "@/lib/gst";
 import { createInvoice, getInvoice, type InvoiceFull } from "@/lib/invoice-db";
 import { renderInvoicePdf } from "@/lib/invoice-pdf";
@@ -370,8 +371,13 @@ export async function runSuiteAutomations() {
   if (running) return;
   running = true;
   try {
+    const modules = enabledModules();
     for (const r of rules.list()) {
       if (!r.enabled) continue;
+      const source = r.trigger === "lead_stage_changed" ? "crm" : "invoice";
+      if (!modules.includes(source)) continue;
+      if (r.actions.some((a) => a.type === "move_lead" && !modules.includes("crm")
+        || a.type === "create_document" && !modules.includes("invoice"))) continue;
       for (const ev of findEvents(r)) await execute(r, ev);
     }
   } finally {

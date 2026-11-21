@@ -59,7 +59,7 @@ function ClientCard({ st, reload }: { st: State; reload: () => Promise<void> }) 
 
       <dl className="grid sm:grid-cols-3 gap-3 text-sm">
         <div className="rounded-lg bg-muted/50 px-3 py-2"><dt className="text-xs text-muted-foreground">Apps in your plan</dt>
-          <dd className="font-medium">{st.allowed.map(appName).join(", ")}</dd></div>
+          <dd className="font-medium">{st.allowed.length ? st.allowed.map(appName).join(", ") : "None"}</dd></div>
         <div className="rounded-lg bg-muted/50 px-3 py-2"><dt className="text-xs text-muted-foreground">Valid until</dt>
           <dd className="font-medium">{st.licence?.expires ? fmt(st.licence.expires) : st.licence ? "No end date" : "–"}</dd></div>
         <div className="rounded-lg bg-muted/50 px-3 py-2"><dt className="text-xs text-muted-foreground">Team members</dt>

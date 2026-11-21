@@ -1,3 +1,4 @@
+import { enabledModules } from "@/lib/licence";
 /**
  * Server-to-server lead intake: Gravity Forms (webhook or PHP snippet),
  * Zapier/Make/n8n, or a custom website backend.
@@ -21,6 +22,7 @@ function keyRejected(req: NextRequest, key: string | null): NextResponse | null 
 }
 
 export async function POST(req: NextRequest) {
+  if (!enabledModules().includes("crm")) return NextResponse.json({ error: "CRM is unavailable on this workspace" }, { status: 404 });
   const raw = await readBody(req);
   const key = req.headers.get("x-crm-key") || req.nextUrl.searchParams.get("key") || (typeof raw.key === "string" ? raw.key : null);
   const denied = keyRejected(req, key);
@@ -37,6 +39,7 @@ export async function POST(req: NextRequest) {
 
 /** Connection check used by the WordPress plugin: 200 with the brand name if the key is valid. */
 export async function GET(req: NextRequest) {
+  if (!enabledModules().includes("crm")) return NextResponse.json({ error: "CRM is unavailable on this workspace" }, { status: 404 });
   const key = req.headers.get("x-crm-key") || req.nextUrl.searchParams.get("key");
   const denied = keyRejected(req, key);
   if (denied) return denied;
