@@ -14,7 +14,7 @@ import db from "./db";
 import { MODULES, parseEnabled, type ModuleId } from "./modules";
 
 /** The issuer's public key (Ed25519, SPKI DER, base64). Licences signed by anyone else are refused. */
-const PUBLIC_KEY = "REPLACE_WITH_ISSUER_PUBLIC_KEY";
+const PUBLIC_KEY = "MCowBQYDK2VwAyEA/lxa/N/4UHckf19/BIxznjz5lxVNN2KOa4xEL4xyh+c=";
 
 /** Until the issuer's key is built in, licensing is off and every app stays available (no install loses anything). */
 const CONFIGURED = PUBLIC_KEY.startsWith("MC");
