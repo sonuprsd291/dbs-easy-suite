@@ -1,6 +1,8 @@
 // Runs once when the server starts: background checks for due tasks and automations.
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  // Moving a CRM install onto the suite: import its data once, before anything else runs
+  try { (await import("@/lib/crm-import")).importOnStartup(); } catch (e) { console.error("[move-from-crm]", e); }
   const { remindDueTasks } = await import("@/lib/notifications");
   const tick = () => remindDueTasks().catch((e) => console.warn("[tasks] reminder check failed:", e));
   setTimeout(tick, 15_000);

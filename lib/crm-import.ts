@@ -23,7 +23,9 @@ const TABLES = [
 /** Device- and domain-specific: not worth moving (people re-enable push on the new address). */
 const SKIP = new Set(["Notification", "PushSubscription", "Settings"]);
 /** Settings that belong to this suite's own apps, never taken from the CRM. */
-const KEEP_OURS = /^(ac\.|inv\.|gst\.|projects\.|game\.|modules\.enabled$|brand\.name$)/;
+const KEEP_OURS = /^(ac\.|inv\.|gst\.|projects\.|game\.|modules\.enabled$)/;
+/** Kept only when this suite already has its own value (a fresh suite takes the client's brand name). */
+const KEEP_IF_SET = new Set(["brand.name"]);
 
 export const IMPORT_DIR = path.join(path.dirname(DB_PATH), "imports");
 const NAME = /^crm-import-[a-z0-9]{8,32}\.db$/;
@@ -96,7 +98,7 @@ export function inspect(name: string): Inspection {
       .map((u) => ({ ...u, exists: !!dst.prepare("SELECT 1 FROM User WHERE LOWER(email) = LOWER(?)").get(u.email) }));
     const ours = new Map((dst.prepare("SELECT key, value FROM Settings").all() as { key: string; value: string }[]).map((r) => [r.key, r.value]));
     const settings = hasTable(src, "Settings") ? (src.prepare("SELECT key, value FROM Settings ORDER BY key").all() as { key: string; value: string }[])
-      .filter((r) => !KEEP_OURS.test(r.key) && r.value !== "" && r.value !== null)
+      .filter((r) => !KEEP_OURS.test(r.key) && !(KEEP_IF_SET.has(r.key) && ours.get(r.key)) && r.value !== "" && r.value !== null)
       .map((r) => ({ key: r.key, label: settingLabel(r.key), willChange: ours.get(r.key) !== r.value })) : [];
     const att = hasTable(src, "LeadAttachment") ? (src.prepare("SELECT id FROM LeadAttachment").all() as { id: string }[]) : [];
     return { file: name, size: fs.statSync(file).size, tables, users, settings, attachments: { total: att.length, missing: att.filter((a) => !fs.existsSync(path.join(UPLOAD_DIR, a.id))).length } };
@@ -169,6 +171,7 @@ export function runImport(name: string): ImportResult {
             continue;
           }
           if (KEEP_OURS.test(r.key)) continue;
+          if (KEEP_IF_SET.has(r.key) && (dst.prepare("SELECT value FROM Settings WHERE key = ?").get(r.key) as { value: string } | undefined)?.value) continue;
           set.run(r.key, String(remap(r.value))); out.settings++;
         }
       }
@@ -206,5 +209,35 @@ function matchExisting(dst: Database.Database, t: string, row: Record<string, un
     case "CustomField": return row.key ? one("SELECT id FROM CustomField WHERE key = ?", row.key) : null;
     case "Message": return row.waMessageId ? one("SELECT id FROM Message WHERE waMessageId = ?", row.waMessageId) : null;
     default: return null;
+  }
+}
+
+/**
+ * Moving a whole CRM install onto the suite (scripts/move-from-crm.sh): the script copies the CRM's
+ * database to imports/crm-import-onstartup.db and, optionally, imports/onstartup-apps.json (["crm"]).
+ * On the next start the suite imports it once, switches on just those apps, and leaves a result file.
+ */
+export function importOnStartup(): void {
+  const name = "crm-import-onstartup.db";
+  const file = path.join(IMPORT_DIR, name);
+  if (!fs.existsSync(file)) return;
+  const resultFile = path.join(IMPORT_DIR, "onstartup-result.json");
+  try {
+    const r = runImport(name);
+    const appsFile = path.join(IMPORT_DIR, "onstartup-apps.json");
+    if (fs.existsSync(appsFile)) {
+      const apps = JSON.parse(fs.readFileSync(appsFile, "utf8"));
+      if (Array.isArray(apps) && apps.length) getDb().prepare("INSERT INTO Settings (key, value) VALUES ('modules.enabled', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(apps.map(String)));
+      fs.rmSync(appsFile, { force: true });
+    }
+    fs.writeFileSync(resultFile, JSON.stringify({ ok: true, at: new Date().toISOString(), ...r }, null, 2));
+    console.log(`[move-from-crm] imported: ${r.tables.map((t) => `${t.label} ${t.added}`).join(", ")}`);
+  } catch (e) {
+    fs.writeFileSync(resultFile, JSON.stringify({ ok: false, at: new Date().toISOString(), error: e instanceof Error ? e.message : String(e) }, null, 2));
+    console.error("[move-from-crm] import failed:", e);
+  } finally {
+    // Never import twice; keep the copy for reference
+    try { fs.renameSync(file, path.join(IMPORT_DIR, `crm-moved-${Date.now()}.db.done`)); } catch { /* ignore */ }
+    for (const x of ["-wal", "-shm"]) fs.rmSync(file + x, { force: true });
   }
 }
