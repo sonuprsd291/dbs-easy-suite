@@ -1,13 +1,14 @@
 /** DBS Easy Projects: guards and input checks shared by the API routes. */
+import { enabledModules } from "@/lib/licence";
 import { NextRequest, NextResponse } from "next/server";
 import db, { type PublicUser } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { parseEnabled, moduleOn } from "@/lib/modules";
+import { moduleOn } from "@/lib/modules";
 import { userHasApp } from "@/lib/apps";
 import { validRepeat } from "@/lib/task-repeat";
 import { BILLING_TYPES, PRIORITIES, PROJECT_STATUSES, canSeeProject, canSeeTask, getProject, getTask, seesAllProjects, type Project, type ProjectInput, type TaskInput, type TaskRow } from "@/lib/projects-db";
 
-export const projectsOn = () => moduleOn(parseEnabled(db.settings.get("modules.enabled")), "projects");
+export const projectsOn = () => moduleOn(enabledModules(), "projects");
 
 export function requireProjectsUser(req: NextRequest): { user: PublicUser } | { error: NextResponse } {
   const auth = requireUser(req);
@@ -34,7 +35,7 @@ export const canEditTask = (user: PublicUser, t: TaskRow, p: Project | null) =>
 export const canManageProject = (user: PublicUser, p: Project) => seesAllProjects(user) || p.ownerId === user.id || p.createdBy === user.id;
 /** May make invoices in Invoicing: admins, and Invoicing accountants. */
 export const canInvoice = (user: PublicUser) =>
-  parseEnabled(db.settings.get("modules.enabled")).includes("invoice") && (user.role === "admin" || (userHasApp(user, "invoice") && user.appRoles?.invoice === "accountant"));
+  enabledModules().includes("invoice") && (user.role === "admin" || (userHasApp(user, "invoice") && user.appRoles?.invoice === "accountant"));
 export const notFound = () => NextResponse.json({ error: "Not found" }, { status: 404 });
 export const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 

@@ -1,8 +1,8 @@
+import { enabledModules, seatLimit } from "@/lib/licence";
 import { NextRequest, NextResponse } from "next/server";
 import db, { toPublicUser } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { cleanAppList } from "@/lib/apps";
-import { parseEnabled } from "@/lib/modules";
 import { cleanAppRoles, cleanProfile } from "@/lib/team";
 import { hashPassword, requireAdmin, validateEmail, validatePassword } from "@/lib/auth";
 
@@ -26,11 +26,15 @@ export async function POST(req: NextRequest) {
   if (role !== "admin" && role !== "user") {
     return NextResponse.json({ error: "Role must be admin or user" }, { status: 400 });
   }
+  const seats = seatLimit();
+  if (seats.limit !== null && seats.used >= seats.limit) {
+    return NextResponse.json({ error: `Your plan includes ${seats.limit} team member${seats.limit === 1 ? "" : "s"}, and all are in use. Deactivate someone, or ask Marketing with DBS to add more.` }, { status: 403 });
+  }
   if (db.user.findByEmail(email)) {
     return NextResponse.json({ error: "A user with this email already exists" }, { status: 409 });
   }
   // New members start with the CRM only (or whatever is switched on), unless the admin picked apps
-  const enabled = parseEnabled(db.settings.get("modules.enabled"));
+  const enabled = enabledModules();
   let apps = cleanAppList(rawApps);
   if (role === "user" && (!apps || apps.length === 0)) {
     if (Array.isArray(rawApps)) return NextResponse.json({ error: "Pick at least one app for this person" }, { status: 400 });

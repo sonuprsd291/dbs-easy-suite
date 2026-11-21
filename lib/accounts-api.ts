@@ -1,9 +1,9 @@
 /** DBS Easy Accounts: guards and shared bits for the API routes. */
+import { enabledModules } from "@/lib/licence";
 import { NextRequest, NextResponse } from "next/server";
 import db, { type PublicUser } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { userHasApp } from "@/lib/apps";
-import { parseEnabled } from "@/lib/modules";
 import { syncSales } from "@/lib/accounts-db";
 
 export type AccountsRole = "accountant" | "staff" | "viewer";
@@ -21,7 +21,7 @@ export function accountsRole(user: Pick<PublicUser, "role" | "appRoles">): Accou
 export function requireAccounts(req: NextRequest, need: "staff" | "read" | "write"): { user: PublicUser; role: AccountsRole } | { error: NextResponse } {
   const auth = requireUser(req);
   if ("error" in auth) return auth;
-  if (!parseEnabled(db.settings.get("modules.enabled")).includes("accounts")) return { error: NextResponse.json({ error: "Accounts is switched off" }, { status: 404 }) };
+  if (!enabledModules().includes("accounts")) return { error: NextResponse.json({ error: "Accounts is switched off" }, { status: 404 }) };
   if (!userHasApp(auth.user, "accounts")) return { error: NextResponse.json({ error: "You don't have access to Accounts" }, { status: 403 }) };
   const role = accountsRole(auth.user);
   if (need === "read" && role === "staff") return { error: NextResponse.json({ error: "Ask an accountant: you can add your own expenses only" }, { status: 403 }) };

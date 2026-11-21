@@ -1,14 +1,15 @@
 /** DBS Easy Invoice: shared bits for the API routes (guards and input checks). */
+import { enabledModules } from "@/lib/licence";
 import { cleanUnit } from "@/lib/units";
 import { NextRequest, NextResponse } from "next/server";
 import db, { type PublicUser } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { visibleLead } from "@/lib/access";
-import { parseEnabled, moduleOn } from "@/lib/modules";
+import { moduleOn } from "@/lib/modules";
 import { GST_STATES } from "@/lib/gst";
 import type { InvoiceFull, InvoiceInput } from "@/lib/invoice-db";
 
-export const invoiceModuleOn = () => moduleOn(parseEnabled(db.settings.get("modules.enabled")), "invoice");
+export const invoiceModuleOn = () => moduleOn(enabledModules(), "invoice");
 
 /** What this person may do in Invoicing. Admins count as Accountant. */
 export function invoiceRole(user: Pick<PublicUser, "role" | "appRoles">): "accountant" | "sales" | "viewer" {

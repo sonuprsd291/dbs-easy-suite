@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { MODULE_IDS } from "@/lib/modules";
 
-export type PublicConfig = { brandName: string; brandColor: string; logoUrl: string; soundUrl: string; vapidPublicKey: string; whatsappEnabled: boolean; modules: string[]; cardView: string };
+export type PublicConfig = { brandName: string; brandColor: string; logoUrl: string; soundUrl: string; vapidPublicKey: string; whatsappEnabled: boolean; modules: string[]; licensed?: string[]; cardView: string };
 
 const FALLBACK: PublicConfig = {
   brandName: process.env.NEXT_PUBLIC_BRAND_NAME || "DBS Easy Business Suite",

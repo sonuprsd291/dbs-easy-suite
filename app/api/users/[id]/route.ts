@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { seatLimit } from "@/lib/licence";
 import db, { toPublicUser } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { cleanAppList } from "@/lib/apps";
@@ -52,6 +53,10 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     patch.role = body.role;
   }
   if (body.active !== undefined) patch.active = !!body.active;
+  if (patch.active === true && !target.active) {
+    const seats = seatLimit();
+    if (seats.limit !== null && seats.used >= seats.limit) return NextResponse.json({ error: `Your plan includes ${seats.limit} team members, and all are in use. Deactivate someone first, or ask Marketing with DBS to add more.` }, { status: 403 });
+  }
   if (body.password !== undefined) {
     const e = validatePassword(body.password);
     if (e) return NextResponse.json({ error: e }, { status: 400 });

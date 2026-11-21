@@ -1,6 +1,6 @@
+import { enabledModules, licenceState } from "@/lib/licence";
 import { NextResponse, connection } from "next/server";
 import db from "@/lib/db";
-import { parseEnabled } from "@/lib/modules";
 import { ensurePushKeys, getBrand, getPushConfig, getWAConfig } from "@/lib/config";
 
 /** Public, non-secret config needed before login (branding) and for push. */
@@ -15,7 +15,9 @@ export async function GET() {
     soundUrl: db.settings.get("sound.url") || "",
     vapidPublicKey: getPushConfig().publicKey,
     cardView: db.settings.get("board.cardView") || "",
-    modules: parseEnabled(db.settings.get("modules.enabled")),
+    modules: enabledModules(),
+    /** Apps the licence allows (the rest show as "not in your plan") */
+    licensed: licenceState().allowed,
     whatsappEnabled: !!(getWAConfig().phoneNumberId && getWAConfig().accessToken),
   });
 }

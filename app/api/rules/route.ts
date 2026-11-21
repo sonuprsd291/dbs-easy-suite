@@ -1,15 +1,15 @@
+import { enabledModules } from "@/lib/licence";
 import { NextRequest, NextResponse, connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import db from "@/lib/db";
 import { getWAConfig } from "@/lib/config";
 import { isMailConfigured } from "@/lib/mailer";
-import { parseEnabled } from "@/lib/modules";
 import { RULE_ACTIONS, RULE_TRIGGERS, cleanRule, rules, type RuleApp } from "@/lib/suite-automations";
 
 const appParam = (v: string | null): RuleApp | null => (v === "invoice" || v === "core" ? v : null);
 /** Invoicing rules need the Invoicing app switched on. Core rules are always available. */
-const appOn = (app: RuleApp) => app === "core" || parseEnabled(db.settings.get("modules.enabled")).includes("invoice");
+const appOn = (app: RuleApp) => app === "core" || enabledModules().includes("invoice");
 
 /** ?app=invoice|core — the rules, plus what triggers/actions and stages the editor can offer. */
 export async function GET(req: NextRequest) {

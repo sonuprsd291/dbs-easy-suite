@@ -15,8 +15,8 @@ export async function register() {
 
   // Accounts: keep the books in step with Invoicing (only when Accounts is switched on)
   const books = () => Promise.resolve().then(async () => {
-    const [{ default: db }, { parseEnabled }, { syncSales }] = await Promise.all([import("@/lib/db"), import("@/lib/modules"), import("@/lib/accounts-db")]);
-    if (parseEnabled(db.settings.get("modules.enabled")).includes("accounts")) syncSales(true);
+    const { syncSales } = await import("@/lib/accounts-db");
+    if ((await import("@/lib/licence")).enabledModules().includes("accounts")) syncSales(true);
   }).catch((e) => console.warn("[accounts] sync failed:", e));
   setTimeout(books, 45_000);
   setInterval(books, 60_000).unref();

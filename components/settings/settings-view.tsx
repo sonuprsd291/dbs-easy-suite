@@ -12,6 +12,7 @@ import { UpdateCard } from "@/components/settings/updates";
 import { SetupChecklist, SetupGuide } from "@/components/settings/setup-guide";
 import { InvoiceSettings } from "@/components/invoices/invoice-settings";
 import { ModulesCard } from "@/components/settings/modules-card";
+import { LicenceCard } from "@/components/settings/licence-card";
 import { SoundCard } from "@/components/settings/sound-card";
 import { ConnectionsCard } from "@/components/settings/connections-card";
 import { GstLookupCard } from "./gst-lookup-card";
@@ -395,6 +396,7 @@ function AccountPane() {
   return (
     <>
       <UpdateCard />
+      <LicenceCard />
       <ModulesCard />
       <SoundCard />
       <div className="grid gap-3 sm:grid-cols-2">

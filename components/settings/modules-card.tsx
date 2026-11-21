@@ -1,16 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { Check } from "lucide-react";
+import { Check, Lock } from "lucide-react";
 import { refreshPublicConfig, usePublicConfig } from "@/components/auth/use-public-config";
 import { MODULES } from "@/lib/modules";
 
 /** The DBS Easy Suite products on this install: Core is always on, products can be switched on or off. */
 export function ModulesCard() {
-  const { modules } = usePublicConfig();
+  const { modules, licensed } = usePublicConfig();
+  const inPlan = (id: string) => !licensed || licensed.includes(id);
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
-  const products = MODULES.filter((m) => !m.core && m.available);
+  const products = MODULES.filter((m) => !m.core && m.available && inPlan(m.id));
 
   async function toggle(id: string) {
     const on = modules.includes(id);
@@ -39,6 +40,7 @@ export function ModulesCard() {
               </div>
               {m.core ? <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Check className="w-3.5 h-3.5" /> Always on</span>
                 : !m.available ? <span className="text-xs rounded-full bg-muted px-2 py-0.5 text-muted-foreground">Coming soon</span>
+                : !inPlan(m.id) ? <a href="#licence" className="inline-flex items-center gap-1 text-xs rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200 px-2 py-0.5 hover:underline"><Lock className="w-3 h-3" /> Not in your plan</a>
                 : (
                   <button type="button" role="switch" aria-checked={on} aria-label={m.name} disabled={locked || busy === m.id} onClick={() => toggle(m.id)}
                     className={`relative h-6 w-11 rounded-full transition-colors ${on ? "bg-indigo-600" : "bg-muted-foreground/30"} ${locked ? "opacity-50" : ""}`}>
