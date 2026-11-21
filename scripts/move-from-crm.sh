@@ -43,7 +43,13 @@ echo "CRM folder: $OLD   container: $(docker inspect -f '{{.Name}}' "$OLD_C" | t
 if [ -n "$(dc_new ps -aq crm 2>/dev/null | head -1)" ]; then
   NEW_VOL="$(mount_of "$(dc_new ps -aq crm | head -1)")"
   if docker run --rm -v "$NEW_VOL":/d:ro alpine test -s /d/crm.db 2>/dev/null; then
-    die "this suite already has a database. To merge a CRM into a suite that's in use, use Core settings → Data → Move from DBS CRM instead."
+    # Left by an earlier run of this script that went back to the CRM: start over with fresh data
+    if docker run --rm -v "$NEW_VOL":/d:ro alpine sh -c 'ls /d/imports/crm-moved-*.done' >/dev/null 2>&1 && [ ! -f "$NEW/.moved" ]; then
+      echo "Clearing the suite's copy from the earlier attempt (the CRM has had new activity since)."
+      dc_new down -v >/dev/null 2>&1 || true
+    else
+      die "this suite already has a database. To merge a CRM into a suite that's in use, use Core settings → Data → Move from DBS CRM instead."
+    fi
   fi
 fi
 
@@ -87,18 +93,23 @@ docker run --rm -v "$OLD_VOL":/from:ro -v "$NEW_VOL":/to alpine sh -c "
 say "5/6  Starting the suite (it imports the CRM on first start)"
 dc_new up -d
 PORT="$({ grep -E '^CRM_PORT=' "$NEW/.env" || true; } | tail -1 | cut -d= -f2 | tr -d '"[:space:]')"; PORT="${PORT:-3000}"
-ok=0
-for _ in $(seq 1 60); do
-  if curl -fsS -o /dev/null "http://127.0.0.1:$PORT/login"; then ok=1; break; fi; sleep 2
+ok=0; code=""
+for _ in $(seq 1 100); do # up to about 5 minutes: a big CRM takes a while to import
+  code="$(curl -sS -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/public-config" 2>/dev/null || true)"
+  if [ "$code" = 200 ]; then ok=1; break; fi; sleep 3
 done
 RESULT="$(docker run --rm -v "$NEW_VOL":/d:ro alpine cat /d/imports/onstartup-result.json 2>/dev/null || true)"
 if [ "$ok" != 1 ] || ! printf '%s' "$RESULT" | grep -q '"ok": true'; then
   echo "$RESULT"
+  echo "Last answer from the suite on port $PORT: ${code:-none}"
+  dc_new logs --tail 40 || true
   echo "Going back to the CRM…"
   dc_new stop; dc_old start
   die "the suite didn't start cleanly. The CRM is running again, nothing was lost. Send the lines above (and: docker compose logs --tail 80) to support."
 fi
 printf '%s\n' "$RESULT" | { grep -E '"(label|added|matched)"' || true; } | paste - - - | sed -E 's/[",]//g; s/ +/ /g; s/^ */   /' || true
+
+touch "$NEW/.moved"
 
 say "6/6  Updates"
 bash "$NEW/scripts/install-updater.sh" >/dev/null 2>&1 && echo "The Update now button in Core settings is ready." \

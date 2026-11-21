@@ -54,3 +54,4 @@ prisma/dev.db-wal
 # server updater (see scripts/crm-updater.sh)
 /updates/
 /updates-cron.log
+.moved
