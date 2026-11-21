@@ -33,7 +33,7 @@ export function UpdateNotice({ className = "" }: { className?: string }) {
   );
 }
 
-type Status = { installed: boolean; state: "idle" | "queued" | "updating" | "done" | "failed"; message: string; current: string; currentSubject: string; behind: number; changes: string[] };
+type Status = { installed: boolean; state: "idle" | "queued" | "updating" | "done" | "failed"; message: string; current: string; currentSubject: string; behind: number; changes: string[]; checkedAt?: string | null };
 
 /** Update status from the host updater (works for installs built from git). */
 export function useUpdateStatus(enabled = true) {
@@ -45,6 +45,14 @@ export function useUpdateStatus(enabled = true) {
     return j;
   }, []);
   useEffect(() => { if (enabled) void load(); }, [enabled, load]);
+  // The server checks GitHub every minute; pick that up without a page reload
+  useEffect(() => {
+    if (!enabled) return;
+    const tick = () => { if (document.visibilityState === "visible") void load(); };
+    const t = setInterval(tick, 30_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", tick); };
+  }, [enabled, load]);
   return { st, reload: load };
 }
 
@@ -78,6 +86,8 @@ function Progress({ step, since, slow }: { step: number; since: number; slow: bo
     </div>
   );
 }
+
+const ago = (iso: string) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? "just now" : m === 1 ? "a minute ago" : `${m} minutes ago`; };
 
 export function UpdateCard() {
   const info = useVersionInfo();
@@ -127,7 +137,7 @@ export function UpdateCard() {
         <h2 className="text-base font-semibold">Version</h2>
         <p className="text-sm text-muted-foreground mt-0.5">
           {st?.installed && st.current
-            ? <>You&apos;re running <span className="font-medium text-foreground">{st.current}</span>{st.currentSubject ? ` · ${st.currentSubject}` : ""}{!st.behind && !active && " — up to date."}</>
+            ? <>You&apos;re running <span className="font-medium text-foreground">{st.current}</span>{st.currentSubject ? ` · ${st.currentSubject}` : ""}{!st.behind && !active && <> — up to date{st.checkedAt ? <span className="text-xs"> (checked {ago(st.checkedAt)})</span> : null}. <button type="button" onClick={() => void reload()} className="text-xs underline underline-offset-2 hover:text-foreground">Check again</button></>}</>
             : <>You&apos;re running <span className="font-medium text-foreground">v{info?.current ?? "…"}</span>{info?.latest && !info.updateAvailable && " — the latest version."}</>}
         </p>
       </div>
