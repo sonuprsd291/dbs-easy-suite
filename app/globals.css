@@ -156,22 +156,23 @@ h1, h2, h3, h4, h5, h6 {
   }
 }
 
-/* App shell: full viewport on desktop, leaves room for the bottom tab bar on phones */
+/* Scroll the app's content panes while keeping the shell in the viewport. */
 .app-shell {
   display: flex;
   height: 100vh;
   height: 100dvh;
 }
-@media (max-width: 767px) {
-  /* Pinned between the top of the screen and the tab bar, so the page itself can never scroll
-     and a tall address bar or keyboard can't push the message box behind the tab bar */
+@media screen {
   .app-shell {
     position: fixed;
-    top: 0; left: 0; right: 0;
-    bottom: var(--mobile-nav-h);
+    inset: 0;
     height: auto;
     overflow: hidden;
+    overflow: clip;
   }
+}
+@media screen and (max-width: 767px) {
+  .app-shell { bottom: var(--mobile-nav-h); }
   /* 16px inputs stop iOS from zooming the page on focus */
   input, textarea, select { font-size: 16px !important; }
 }
