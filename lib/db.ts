@@ -638,9 +638,9 @@ export const contact = {
     const d = getDb();
     const admin = seesAll(user);
     const rows = d.prepare(
-      `SELECT c.*, (SELECT COUNT(*) FROM Lead l WHERE l.contactId = c.id) AS leadCount FROM Contact c
+      `SELECT c.*, (SELECT COUNT(*) FROM Lead l WHERE l.contactId = c.id AND (? = 1 OR l.assignedTo = ?)) AS leadCount FROM Contact c
        WHERE (? = 1 OR c.createdBy = ? OR c.id IN (SELECT contactId FROM Lead WHERE assignedTo = ? AND contactId IS NOT NULL))
-       ORDER BY c.updatedAt DESC`).all(admin ? 1 : 0, user.id, user.id) as ContactRow[];
+       ORDER BY c.updatedAt DESC`).all(admin ? 1 : 0, user.id, admin ? 1 : 0, user.id, user.id) as ContactRow[];
     const counts: Record<string, number> = {};
     for (const r of rows) for (const l of labelsOf(r.labels)) counts[l] = (counts[l] ?? 0) + 1;
     const q = (opts.q ?? "").trim().toLowerCase();
@@ -1202,14 +1202,14 @@ export interface PushSubscription {
 }
 
 export const pushSubscription = {
-  upsert(data: { endpoint: string; p256dh: string; auth: string; userId?: string | null }): PushSubscription {
-    const db = getDb();
-    db.prepare(`
+  upsert(data: { endpoint: string; p256dh: string; auth: string; userId: string }): boolean {
+    return getDb().prepare(`
       INSERT INTO PushSubscription (id, endpoint, p256dh, auth, userId, createdAt)
       VALUES (?, ?, ?, ?, ?, datetime('now'))
       ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, userId = excluded.userId
-    `).run(createId(), data.endpoint, data.p256dh, data.auth, data.userId ?? null);
-    return db.prepare("SELECT * FROM PushSubscription WHERE endpoint = ?").get(data.endpoint) as PushSubscription;
+      WHERE PushSubscription.userId = excluded.userId
+        OR (rtrim(PushSubscription.auth, '=') = excluded.auth AND rtrim(PushSubscription.p256dh, '=') = excluded.p256dh)
+    `).run(createId(), data.endpoint, data.p256dh, data.auth, data.userId).changes > 0;
   },
 
   findAll(): PushSubscription[] {
@@ -1217,15 +1217,17 @@ export const pushSubscription = {
     return db.prepare("SELECT * FROM PushSubscription").all() as PushSubscription[];
   },
 
-  /** Devices of these people, plus older devices saved before subscriptions were tied to a user. */
+  /** Legacy unowned subscriptions must be linked at sign-in before receiving private alerts. */
   findForUsers(userIds: string[]): PushSubscription[] {
     const set = new Set(userIds);
-    return (getDb().prepare("SELECT * FROM PushSubscription").all() as PushSubscription[]).filter((s) => !s.userId || set.has(s.userId));
+    return (getDb().prepare("SELECT * FROM PushSubscription WHERE userId IS NOT NULL").all() as PushSubscription[])
+      .filter((s) => !!s.userId && set.has(s.userId));
   },
 
-  delete(endpoint: string) {
+  delete(endpoint: string, userId?: string) {
     const db = getDb();
-    db.prepare("DELETE FROM PushSubscription WHERE endpoint = ?").run(endpoint);
+    if (userId) db.prepare("DELETE FROM PushSubscription WHERE endpoint = ? AND userId = ?").run(endpoint, userId);
+    else db.prepare("DELETE FROM PushSubscription WHERE endpoint = ?").run(endpoint);
   },
 };
 

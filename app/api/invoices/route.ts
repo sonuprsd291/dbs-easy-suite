@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireInvoiceUser, canSeeInvoice, invoiceRole, parseInvoiceBody } from "@/lib/invoice-api";
 import { visibleLead } from "@/lib/access";
+import { userHasApp } from "@/lib/apps";
+import { canManageProject, projectsOn, visibleProject } from "@/lib/projects-api";
+import { logActivity, updateProject } from "@/lib/projects-db";
 import { syncCustomer } from "@/lib/invoice-customers";
 import { savedItems } from "@/lib/invoice-items";
 import { audit } from "@/lib/audit";
@@ -32,6 +35,11 @@ export async function POST(req: NextRequest) {
   const input = parsed.input;
   if (input.type === "invoice" && invoiceRole(auth.user) === "sales") return NextResponse.json({ error: "Sales can make quotes; an accountant issues invoices" }, { status: 403 });
   if (input.leadId && !visibleLead(auth.user, input.leadId)) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+  const projectId = input.type === "invoice" && typeof body.projectId === "string" ? body.projectId : "";
+  if (projectId) {
+    const project = projectsOn() && userHasApp(auth.user, "projects") ? visibleProject(auth.user, projectId) : null;
+    if (!project || !canManageProject(auth.user, project)) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+  }
   if (input.number && numberTaken(input.type, input.number)) return NextResponse.json({ error: `${input.number} is already used. Pick another number or leave it blank for the next one.` }, { status: 409 });
   // Defaults from Settings when the form leaves them blank
   const defaults = getInvoiceDefaults();
@@ -42,19 +50,21 @@ export async function POST(req: NextRequest) {
   if (input.terms === undefined) input.terms = defaults.terms || null;
   if (input.notes === undefined) input.notes = defaults.notes || null;
   // Save the customer (and their GSTIN / billing address) to Contacts for next time
-  try { Object.assign(input, syncCustomer({ ...input, customerKind: body.customerKind === "business" || body.customerKind === "person" ? body.customerKind : undefined }, auth.user.id)); } catch (e) { console.warn("[invoice-customer]", e); }
+  try {
+    Object.assign(input, syncCustomer({ ...input, customerKind: body.customerKind === "business" || body.customerKind === "person" ? body.customerKind : undefined }, auth.user));
+  } catch (e) {
+    input.contactId = null;
+    input.companyId = null;
+    console.warn("[invoice-customer]", e);
+  }
   const created = createInvoice(input, auth.user.id);
   try { savedItems.used(input.items.map((i) => i.description)); } catch { /* item list not used yet */ }
   audit(auth.user.id, `${input.type}.create`, `${created.number} · ${created.customerName}`);
   // Made from a finished project (Projects → Create invoice): link it back to the project
-  if (input.type === "invoice" && typeof body.projectId === "string" && body.projectId) {
+  if (projectId) {
     try {
-      const { getProject, updateProject, logActivity } = await import("@/lib/projects-db");
-      const proj = getProject(body.projectId);
-      if (proj) {
-        updateProject(proj.id, { invoiceId: created.id, lastInvoicedOn: created.issueDate });
-        logActivity({ projectId: proj.id, userId: auth.user.id, kind: "project", text: `created invoice ${created.number}` });
-      }
+      updateProject(projectId, { invoiceId: created.id, lastInvoicedOn: created.issueDate });
+      logActivity({ projectId, userId: auth.user.id, kind: "project", text: `created invoice ${created.number}` });
     } catch (e) { console.warn("[invoice-project]", e); }
   }
   return NextResponse.json(created, { status: 201 });

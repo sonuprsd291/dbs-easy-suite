@@ -10,6 +10,7 @@ const ALLOWED_PREFIXES = ["brand.", "wa.", "meta.", "google.", "vapid.", "smtp."
 const SENSITIVE_KEYS = new Set([
   "wa.accessToken",
   "wa.appSecret",
+  "wa.verifyToken",
   "meta.accessToken",
   "meta.appSecret",
   "meta.leadsToken",
@@ -33,7 +34,7 @@ export async function GET(req: NextRequest) {
       if (!ALLOWED_PREFIXES.some((p) => k.startsWith(p))) continue;
       masked[k] = SENSITIVE_KEYS.has(k) && v ? MASK : v;
     }
-    return NextResponse.json(masked);
+    return NextResponse.json(masked, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
     console.error("[settings GET]", err);
     return NextResponse.json({ error: "Server error" }, { status: 500 });

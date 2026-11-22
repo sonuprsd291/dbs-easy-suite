@@ -9,21 +9,30 @@
 import { NextRequest, NextResponse } from "next/server";
 import db, { CUSTOM_FIELD_TYPES, type CustomFieldType } from "@/lib/db";
 import { keyMatches } from "@/lib/inbound";
+import { clientIp, isRateLimited, recordFailure } from "@/lib/auth";
+import { enabledModules } from "@/lib/licence";
 import { cleanOptions, isReservedKey, toFieldKey } from "@/lib/tracking";
 
 const list = () => db.customField.findAll().map(({ key, label, type, options }) => ({ key, label, type, options }));
 
-function authed(req: NextRequest) {
-  return keyMatches(req.headers.get("x-crm-key") || req.nextUrl.searchParams.get("key"));
+function gate(req: NextRequest) {
+  if (!enabledModules().includes("crm")) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const key = `inbound|${clientIp(req)}`;
+  if (isRateLimited(key, 10)) return NextResponse.json({ error: "Try again later" }, { status: 429 });
+  if (keyMatches(req.headers.get("x-crm-key") || req.nextUrl.searchParams.get("key"))) return null;
+  recordFailure(key);
+  return NextResponse.json({ error: "Invalid or missing API key" }, { status: 401 });
 }
 
 export async function GET(req: NextRequest) {
-  if (!authed(req)) return NextResponse.json({ error: "Invalid or missing API key" }, { status: 401 });
+  const denied = gate(req);
+  if (denied) return denied;
   return NextResponse.json({ customFields: list() });
 }
 
 export async function POST(req: NextRequest) {
-  if (!authed(req)) return NextResponse.json({ error: "Invalid or missing API key" }, { status: 401 });
+  const denied = gate(req);
+  if (denied) return denied;
   const body = await req.json().catch(() => ({}));
   const fields: unknown[] = Array.isArray(body.fields) ? body.fields.slice(0, 100) : [];
   if (!fields.length) return NextResponse.json({ error: "Send { fields: [{ label, type, options }] }" }, { status: 400 });

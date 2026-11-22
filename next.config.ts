@@ -34,6 +34,8 @@ const nextConfig: NextConfig = {
     ];
     return [
       { source: "/:path*", headers: common },
+      { source: "/i/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
+      { source: "/api/pub-invoice/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
       // Clickjacking protection everywhere except the lead form, which customers embed in their sites
       { source: "/((?!form(?:/|$)).*)", headers: [{ key: "X-Frame-Options", value: "DENY" }] },
     ];

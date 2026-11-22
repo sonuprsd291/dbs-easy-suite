@@ -1,18 +1,12 @@
-import { seesAllLeads } from "@/lib/access";
+import { canSeeCompany, canSeeContact, seesAllLeads } from "@/lib/access";
 import { cleanTags } from "@/lib/tags";
 import { cleanBilling } from "@/lib/billing";
 import { NextRequest, NextResponse } from "next/server";
 import { connection } from "next/server";
 import db from "@/lib/db";
-import { canSeeLead } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 
 type Ctx = { params: Promise<{ id: string }> };
-type Who = { id: string; role: string };
-
-const canSeeContact = (u: Who, c: { id: string; createdBy: string | null }) =>
-  seesAllLeads(u) || c.createdBy === u.id || db.contact.linkedLeads(c.id).some((l) => canSeeLead(u, l));
-
 export async function GET(req: NextRequest, { params }: Ctx) {
   await connection();
   const auth = requireUser(req);
@@ -29,7 +23,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   if ("error" in auth) return auth.error;
   const id = (await params).id;
   const co = db.company.findById(id);
-  if (!co || (!seesAllLeads(auth.user) && !db.company.contacts(id).some((c) => canSeeContact(auth.user, c)))) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!co || !canSeeCompany(auth.user, id)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const b = await req.json().catch(() => ({}));
   const str = (v: unknown, n: number) => (typeof v === "string" ? (v.trim().slice(0, n) || null) : undefined);
   const name = str(b.name, 200);

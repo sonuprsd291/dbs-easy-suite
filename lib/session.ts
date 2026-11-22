@@ -32,20 +32,35 @@ export function getSessionSecret(): string {
 
   const dbPath = process.env.DB_PATH || path.join(process.cwd(), "prisma", "dev.db");
   const file = path.join(path.dirname(dbPath), ".session-secret");
-  try {
-    const existing = fs.readFileSync(file, "utf8").trim();
-    if (existing.length >= 32) return (_secret = existing);
-  } catch {
-    // not created yet
-  }
+  const existing = readSecretFile(file);
+  if (existing) return (_secret = existing);
+
   const fresh = crypto.randomBytes(48).toString("base64url");
   fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temporary = `${file}.${crypto.randomUUID()}.tmp`;
+  fs.writeFileSync(temporary, fresh, { mode: 0o600, flag: "wx" });
   try {
-    fs.writeFileSync(file, fresh, { mode: 0o600, flag: "wx" });
+    // Publish a complete key without replacing one created by another process.
+    fs.linkSync(temporary, file);
     return (_secret = fresh);
-  } catch {
-    // Another process created it first — use theirs
-    return (_secret = fs.readFileSync(file, "utf8").trim());
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    const concurrent = readSecretFile(file);
+    if (!concurrent) throw new Error("Session signing key is unavailable");
+    return (_secret = concurrent);
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
+}
+
+function readSecretFile(file: string): string | null {
+  try {
+    const secret = fs.readFileSync(file, "utf8").trim();
+    if (secret.length < 32) throw new Error("Session signing key file is invalid");
+    return secret;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
   }
 }
 
@@ -60,7 +75,7 @@ export function signSession(p: Omit<SessionPayload, "exp">): string {
 }
 
 export function verifySession(token: string | undefined | null): SessionPayload | null {
-  if (!token) return null;
+  if (!token || token.length > 1024 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(token)) return null;
   const dot = token.lastIndexOf(".");
   if (dot <= 0) return null;
   const body = token.slice(0, dot);
@@ -69,8 +84,8 @@ export function verifySession(token: string | undefined | null): SessionPayload 
   if (sig.length !== expected.length || !crypto.timingSafeEqual(sig, expected)) return null;
   try {
     const p = JSON.parse(Buffer.from(body, "base64url").toString()) as SessionPayload;
-    if (!p.uid || (p.role !== "admin" && p.role !== "user")) return null;
-    if (typeof p.exp !== "number" || p.exp < Math.floor(Date.now() / 1000)) return null;
+    if (typeof p.uid !== "string" || !p.uid || (p.role !== "admin" && p.role !== "user") || !Number.isSafeInteger(p.ver)) return null;
+    if (!Number.isSafeInteger(p.exp) || p.exp <= Math.floor(Date.now() / 1000)) return null;
     return p;
   } catch {
     return null;

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cleanBilling } from "@/lib/billing";
+import { canSeeContact, canSeeLead } from "@/lib/access";
 import { connection } from "next/server";
 import db, { DEFAULT_CONTACT_LABELS } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
@@ -31,6 +32,9 @@ export async function POST(req: NextRequest) {
     name, phone: str(b.phone, 40), email: str(b.email, 200), company: str(b.company, 200), notes: str(b.notes, 5000),
     labels: cleanTags(b.labels), createdBy: auth.user.id,
   });
+  if (r.existing && !canSeeContact(auth.user, r.contact)) return NextResponse.json({ error: "Contact already exists" }, { status: 409 });
   if (!r.existing) db.contact.setBilling(r.contact.id, bill.value);
-  return NextResponse.json({ ...r, contact: db.contact.findById(r.contact.id) }, { status: r.existing ? 200 : 201 });
+  const contact = db.contact.findById(r.contact.id);
+  const leadCount = db.contact.linkedLeads(r.contact.id).filter((lead) => canSeeLead(auth.user, lead)).length;
+  return NextResponse.json({ ...r, contact: { ...contact, leadCount } }, { status: r.existing ? 200 : 201 });
 }

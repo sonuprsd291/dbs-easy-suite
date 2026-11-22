@@ -10,9 +10,10 @@ export type BackupInfo = { name: string; size: number; createdAt: string };
 
 export function listBackups(): BackupInfo[] {
   try {
-    return fs.readdirSync(/*turbopackIgnore: true*/ BACKUP_DIR).filter((f) => NAME.test(f)).map((f) => {
-      const st = fs.statSync(/*turbopackIgnore: true*/ path.join(BACKUP_DIR, f));
-      return { name: f, size: st.size, createdAt: st.mtime.toISOString() };
+    return fs.readdirSync(/*turbopackIgnore: true*/ BACKUP_DIR).flatMap((name) => {
+      if (!NAME.test(name)) return [];
+      const stat = fs.lstatSync(/*turbopackIgnore: true*/ path.join(BACKUP_DIR, name), { throwIfNoEntry: false });
+      return stat?.isFile() ? [{ name, size: stat.size, createdAt: stat.mtime.toISOString() }] : [];
     }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   } catch { return []; }
 }
@@ -39,5 +40,7 @@ export async function backupIfDue() {
 }
 
 export function backupPath(name: string): string | null {
-  return NAME.test(name) && fs.existsSync(path.join(BACKUP_DIR, name)) ? path.join(BACKUP_DIR, name) : null;
+  if (!NAME.test(name)) return null;
+  const file = path.join(BACKUP_DIR, name);
+  return fs.lstatSync(file, { throwIfNoEntry: false })?.isFile() ? file : null;
 }

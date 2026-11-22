@@ -14,14 +14,23 @@ export type InboundResult =
   | { ok: false; status: number; error: string };
 
 // ── Rate limit for public (browser) submissions ─────────────────────────────
-const hits = new Map<string, number[]>();
+const hits = new Map<string, { count: number; until: number }>();
+let cleanupAfter = 0;
 export function publicRateLimited(ip: string, max = 20, windowMs = 10 * 60 * 1000): boolean {
   const now = Date.now();
-  const recent = (hits.get(ip) ?? []).filter((t) => now - t < windowMs);
-  recent.push(now);
-  hits.set(ip, recent);
-  if (hits.size > 5000) hits.clear();
-  return recent.length > max;
+  if (now >= cleanupAfter) {
+    for (const [key, entry] of hits) if (entry.until <= now) hits.delete(key);
+    cleanupAfter = now + 60_000;
+  }
+  const entry = hits.get(ip);
+  if (entry && entry.until > now) {
+    if (entry.count >= max) return true;
+    entry.count++;
+    return false;
+  }
+  if (!entry && hits.size >= 5000) return true;
+  hits.set(ip, { count: 1, until: now + windowMs });
+  return false;
 }
 
 // ── API key for server-to-server senders (Gravity Forms, Zapier, custom backends) ─
@@ -40,9 +49,10 @@ export function rotateInboundKey(): string {
 }
 
 export function keyMatches(given: string | null | undefined): boolean {
-  if (!given) return false;
+  const key = db.settings.get("inbound.key");
+  if (!given || !key || given.length !== key.length) return false;
   const a = Buffer.from(given);
-  const b = Buffer.from(getInboundKey());
+  const b = Buffer.from(key);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 

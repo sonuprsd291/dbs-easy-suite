@@ -18,7 +18,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   if (!/^[a-z0-9_]{1,120}$/.test(name)) return NextResponse.json({ error: "Enter the exact approved template name (lowercase, numbers, underscores)" }, { status: 400 });
   const language = typeof b.language === "string" && b.language.trim() ? b.language.trim().slice(0, 10) : "en";
   const values = (Array.isArray(b.params) ? b.params : []).slice(0, 10).map((x: unknown) => String(x ?? "").slice(0, 300));
-  const r = await sendWhatsAppText(lead.phone, `[Template ${name}] ${values.join(" | ")}`, { name, language, params: values }, lead.id);
+  const r = await sendWhatsAppText(lead.phone, `[Template ${name}] ${values.join(" | ")}`, { name, language, params: values }, lead.id, auth.user.id);
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: 502 });
   db.leadNote.add(lead.id, auth.user.id, `WhatsApp template “${name}” sent`, "system");
   db.lead.markResponded(lead.id, auth.user.id);

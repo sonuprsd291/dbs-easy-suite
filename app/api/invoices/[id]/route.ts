@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { visibleLead } from "@/lib/access";
 import { syncCustomer } from "@/lib/invoice-customers";
 import { requireInvoiceUser, canSeeInvoice, parseInvoiceBody } from "@/lib/invoice-api";
 import { audit } from "@/lib/audit";
@@ -24,9 +25,16 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const parsed = parseInvoiceBody(body, cur.type);
   if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const input = { ...parsed.input, type: cur.type };
+  if (input.leadId && input.leadId !== cur.leadId && !visibleLead(auth.user, input.leadId)) {
+    return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+  }
   if (input.number && input.number !== cur.number && numberTaken(cur.type, input.number, id)) return NextResponse.json({ error: `${input.number} is already used by another ${cur.type}.` }, { status: 409 });
   if (cur.status === "draft") {
-    try { Object.assign(input, syncCustomer({ ...input, customerKind: body.customerKind === "business" || body.customerKind === "person" ? body.customerKind : undefined }, auth.user.id)); } catch (e) { console.warn("[invoice-customer]", e); }
+    try { Object.assign(input, syncCustomer({ ...input, customerKind: body.customerKind === "business" || body.customerKind === "person" ? body.customerKind : undefined }, auth.user)); } catch (e) {
+      input.contactId = null;
+      input.companyId = null;
+      console.warn("[invoice-customer]", e);
+    }
   }
   const updated = updateInvoice(id, input);
   audit(auth.user.id, `${cur.type}.update`, cur.number);

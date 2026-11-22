@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import { audit } from "@/lib/audit";
 import db from "@/lib/db";
+import { canSeeContact } from "@/lib/access";
 import { createProject, listProjects, getTemplate } from "@/lib/projects-db";
 import { bad, cleanProject, requireProjectsUser } from "@/lib/projects-api";
 import { projectCreated } from "@/lib/projects-events";
@@ -23,7 +24,11 @@ export async function POST(req: NextRequest) {
   if ("error" in v) return bad(v.error);
   if (body.templateId && !getTemplate(String(body.templateId))) return bad("That template no longer exists");
   // Client name follows the contact when one is picked
-  if (v.value.contactId) { const c = db.contact.findById(v.value.contactId); if (c) v.value.clientName = c.company || c.name; }
+  if (v.value.contactId) {
+    const c = db.contact.findById(v.value.contactId);
+    if (!c || !canSeeContact(auth.user, c)) return bad("Contact not found", 404);
+    v.value.clientName = c.company || c.name;
+  }
   const p = createProject(v.value as Parameters<typeof createProject>[0], auth.user.id, body.templateId ? String(body.templateId) : null);
   audit(auth.user.id, "project.create", p.name);
   projectCreated(auth.user, p);

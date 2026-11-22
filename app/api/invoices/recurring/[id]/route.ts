@@ -19,7 +19,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   if ("error" in auth) return auth.error;
   const id = (await params).id;
   if (!recurring.get(id)) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  const v = cleanRecurring(await req.json().catch(() => ({})), auth.user.id, true);
+  const v = cleanRecurring(await req.json().catch(() => ({})), auth.user, true);
   if ("error" in v) return NextResponse.json({ error: v.error }, { status: 400 });
   const r = recurring.update(id, v.value)!;
   audit(auth.user.id, "recurring.update", r.name);

@@ -10,7 +10,7 @@ import { apiApp, userHasApp } from "@/lib/apps";
 import { enabledModules } from "@/lib/licence";
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import db, { type PublicUser, type User, toPublicUser } from "@/lib/db";
+import db, { getDb, type PublicUser, type User, toPublicUser } from "@/lib/db";
 import { SESSION_COOKIE, SESSION_TTL_SEC, signSession, verifySession } from "@/lib/session";
 
 // ── Passwords (scrypt) ───────────────────────────────────────────────────────
@@ -25,14 +25,20 @@ export function hashPassword(password: string): string {
 }
 
 export function verifyPassword(password: string, stored: string): boolean {
+  if (!password || password.length > 200 || typeof stored !== "string" || stored.length > 512) return false;
   const parts = stored.split("$");
   if (parts.length !== 6 || parts[0] !== "scrypt") return false;
-  const [, N, r, p, saltB64, hashB64] = parts;
+  const [, n, block, parallel, saltB64, hashB64] = parts;
+  const N = Number(n), r = Number(block), p = Number(parallel);
+  if (!Number.isInteger(N) || N < 2 || N > 32768 || !Number.isInteger(r) || r < 1 || r > 8
+    || !Number.isInteger(p) || p < 1 || p > 4 || N * r * p > 262144) return false;
+  const salt = Buffer.from(saltB64, "base64");
   const expected = Buffer.from(hashB64, "base64");
-  const actual = crypto.scryptSync(password, Buffer.from(saltB64, "base64"), expected.length, {
-    N: Number(N), r: Number(r), p: Number(p),
-  });
-  return crypto.timingSafeEqual(actual, expected);
+  if (salt.length < 16 || salt.length > 64 || expected.length < 32 || expected.length > 128) return false;
+  try {
+    const actual = crypto.scryptSync(password, salt, expected.length, { N, r, p });
+    return crypto.timingSafeEqual(actual, expected);
+  } catch { return false; }
 }
 
 // Used when the email doesn't exist, so response time doesn't reveal it
@@ -83,7 +89,7 @@ export function getSessionUser(req: NextRequest): User | null {
   const p = verifySession(req.cookies.get(SESSION_COOKIE)?.value);
   if (!p) return null;
   const u = db.user.findById(p.uid);
-  if (!u || !u.active || u.sessionVersion !== p.ver) return null;
+  if (!u || !u.active || u.sessionVersion !== p.ver || u.role !== p.role) return null;
   return u;
 }
 
@@ -96,7 +102,7 @@ export function requireUser(req: NextRequest): Guard {
   // Per-person app access: a user without an app can't use its API, whatever page they came from
   const app = apiApp(req.nextUrl.pathname);
   if (app && !userHasApp(user, app)) return { error: NextResponse.json({ error: "You don't have access to this app. Ask an admin." }, { status: 403 }) };
-  if (app === "crm" && !enabledModules().includes("crm")) return { error: NextResponse.json({ error: "CRM is unavailable on this workspace" }, { status: 404 }) };
+  if (app && !enabledModules().some((module) => module === app)) return { error: NextResponse.json({ error: "This app is unavailable on this workspace" }, { status: 404 }) };
   return { user, raw: u };
 }
 
@@ -117,8 +123,14 @@ export function ensureBootstrapAdmin() {
     console.warn("[auth] ADMIN_EMAIL / ADMIN_PASSWORD invalid — skipping bootstrap admin");
     return;
   }
-  db.user.create({ name: process.env.ADMIN_NAME || "Admin", email, passwordHash: hashPassword(password), role: "admin" });
-  console.log(`[auth] Created first admin ${email}`);
+  createFirstAdmin(process.env.ADMIN_NAME || "Admin", email, password);
+}
+
+export function createFirstAdmin(name: string, email: string, password: string): User | null {
+  return getDb().transaction(() => {
+    if (db.user.count() > 0) return null;
+    return db.user.create({ name, email, passwordHash: hashPassword(password), role: "admin" });
+  }).immediate();
 }
 
 // ── Login rate limiting (in-memory, per IP + email) ──────────────────────────
@@ -126,6 +138,14 @@ export function ensureBootstrapAdmin() {
 const attempts = new Map<string, { count: number; first: number }>();
 const WINDOW_MS = 15 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
+const MAX_RATE_LIMIT_KEYS = 20_000;
+let sweepAfter = 0;
+
+function sweepRateLimits(now: number) {
+  if (now < sweepAfter) return;
+  for (const [key, entry] of attempts) if (now - entry.first >= WINDOW_MS) attempts.delete(key);
+  sweepAfter = now + 60_000;
+}
 
 /**
  * The caller's IP. X-Forwarded-For can be forged by the client, but the reverse proxy
@@ -140,9 +160,11 @@ export function clientIp(req: NextRequest): string {
 }
 
 export function isRateLimited(key: string, max = MAX_ATTEMPTS): boolean {
+  const now = Date.now();
+  sweepRateLimits(now);
   const a = attempts.get(key);
-  if (!a) return false;
-  if (Date.now() - a.first > WINDOW_MS) {
+  if (!a) return attempts.size >= MAX_RATE_LIMIT_KEYS;
+  if (now - a.first >= WINDOW_MS) {
     attempts.delete(key);
     return false;
   }
@@ -150,9 +172,11 @@ export function isRateLimited(key: string, max = MAX_ATTEMPTS): boolean {
 }
 
 export function recordFailure(key: string) {
+  const now = Date.now();
+  sweepRateLimits(now);
   const a = attempts.get(key);
-  if (!a || Date.now() - a.first > WINDOW_MS) attempts.set(key, { count: 1, first: Date.now() });
-  else a.count++;
+  if (a && now - a.first < WINDOW_MS) a.count++;
+  else if (a || attempts.size < MAX_RATE_LIMIT_KEYS) attempts.set(key, { count: 1, first: now });
 }
 
 export function clearFailures(key: string) {

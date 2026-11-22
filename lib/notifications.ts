@@ -1,5 +1,6 @@
 import webpush from "web-push";
 import db from "@/lib/db";
+import { isPushEndpoint } from "@/lib/push-endpoint";
 import { ensurePushKeys, getPushConfig } from "@/lib/config";
 
 export type NotifyInput = { kind: "lead" | "message" | "assigned" | "task"; title: string; body?: string; url?: string; group?: string };
@@ -39,7 +40,7 @@ export async function pushToUsers(userIds: string[], msg: { title: string; body:
   webpush.setVapidDetails(subject, cfg.publicKey, cfg.privateKey);
   const payload = JSON.stringify(msg);
   return Promise.all(
-    db.pushSubscription.findForUsers(userIds).map(async (sub): Promise<PushResult> => {
+    db.pushSubscription.findForUsers(userIds).filter((sub) => isPushEndpoint(sub.endpoint)).map(async (sub): Promise<PushResult> => {
       const device = (() => { try { return new URL(sub.endpoint).hostname; } catch { return "device"; } })();
       try {
         await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, { TTL: 3600, urgency: "high" });

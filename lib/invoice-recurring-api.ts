@@ -14,7 +14,7 @@ export function requireRecurringUser(req: NextRequest): { user: PublicUser } | {
 
 const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v));
 
-export function cleanRecurring(b: Record<string, unknown>, userId: string, partial = false): { error: string } | { value: Partial<RecurringInput> } {
+export function cleanRecurring(b: Record<string, unknown>, user: PublicUser, partial = false): { error: string } | { value: Partial<RecurringInput> } {
   const v: Partial<RecurringInput> = {};
   if (!partial || b.template !== undefined) {
     const t = (b.template && typeof b.template === "object" ? b.template : {}) as Record<string, unknown>;
@@ -23,7 +23,11 @@ export function cleanRecurring(b: Record<string, unknown>, userId: string, parti
     const { type: _t, issueDate: _i, dueDate: _d, ...tpl } = parsed.input;
     void _t; void _i; void _d;
     // Save the customer to Contacts (person or business) so the schedule stays linked to them
-    try { Object.assign(tpl, syncCustomer({ ...parsed.input, customerKind: t.customerKind === "business" || t.customerKind === "person" ? t.customerKind : undefined }, userId)); } catch (e) { console.warn("[recurring-customer]", e); }
+    try { Object.assign(tpl, syncCustomer({ ...parsed.input, customerKind: t.customerKind === "business" || t.customerKind === "person" ? t.customerKind : undefined }, user)); } catch (e) {
+      tpl.contactId = null;
+      tpl.companyId = null;
+      console.warn("[recurring-customer]", e);
+    }
     v.template = tpl;
   }
   if (!partial || b.name !== undefined) {

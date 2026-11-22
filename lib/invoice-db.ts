@@ -480,10 +480,14 @@ export function convertQuote(id: string, userId: string | null): InvoiceFull | n
 }
 
 /** The customer accepts or declines a quote from the public page. */
-export function respondToQuote(token: string, accept: boolean): InvoiceFull | null {
-  const q = getByToken(token);
-  if (!q || q.type !== "quote" || q.status === "draft" || q.convertedToId) return q;
-  return setStatus(q.id, accept ? "accepted" : "rejected");
+export function respondToQuote(token: string, accept: boolean): { invoice: InvoiceFull; changed: boolean } | null {
+  return d().transaction(() => {
+    const quote = getByToken(token);
+    if (!quote || quote.type !== "quote" || quote.status === "draft") return null;
+    if (quote.convertedToId || quote.displayStatus !== "sent" || quote.archivedAt) return { invoice: quote, changed: false };
+    const invoice = setStatus(quote.id, accept ? "accepted" : "rejected");
+    return invoice ? { invoice, changed: true } : null;
+  }).immediate();
 }
 
 // ── Dashboard ────────────────────────────────────────────────────────────────

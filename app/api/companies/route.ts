@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cleanTags } from "@/lib/tags";
 import { cleanBilling } from "@/lib/billing";
+import { canSeeCompany } from "@/lib/access";
 import { connection } from "next/server";
 import db from "@/lib/db";
 import { requireUser } from "@/lib/auth";
@@ -24,6 +25,7 @@ export async function POST(req: NextRequest) {
   const bill = cleanBilling(b);
   if ("error" in bill) return NextResponse.json({ error: bill.error }, { status: 400 });
   const r = db.company.create({ name, website: str(b.website, 200), phone: str(b.phone, 40), email: str(b.email, 200), notes: str(b.notes, 5000), labels: cleanTags(b.labels) });
+  if (r.existing && !canSeeCompany(auth.user, r.company.id)) return NextResponse.json({ error: "Company already exists" }, { status: 409 });
   if (!r.existing) db.company.setBilling(r.company.id, bill.value);
   return NextResponse.json({ ...r, company: db.company.findById(r.company.id) }, { status: r.existing ? 200 : 201 });
 }

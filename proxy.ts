@@ -21,6 +21,27 @@ const PUBLIC_API = [
 const ADMIN_PAGES = ["/settings", "/users", "/crm/automations", "/crm/settings", "/crm/team-performance", "/invoicing/settings", "/invoicing/automations", "/projects/settings"];
 
 const under = (path: string, list: string[]) => list.some((p) => path === p || path.startsWith(p + "/"));
+const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+const EXTERNAL_WRITE_API = new Set(["/api/form", "/api/leads/inbound", "/api/leads/inbound/fields",
+  "/api/whatsapp/webhook", "/api/meta/leads/webhook"]);
+
+function originOf(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.origin : null;
+  } catch { return null; }
+}
+
+function allowBrowserWrite(req: NextRequest): boolean {
+  const site = req.headers.get("sec-fetch-site");
+  if (site === "cross-site" || site === "same-site") return false;
+  if (site === "same-origin") return true; // Browser-verified, including HTTPS terminated at a reverse proxy.
+  const source = req.headers.get("origin") ?? req.headers.get("referer");
+  if (!source) return true; // Command-line and server clients may omit both.
+  const origin = originOf(source);
+  return !!origin && (origin === req.nextUrl.origin || origin === originOf(process.env.APP_URL));
+}
 
 /**
  * First line of defence: checks the signed session cookie and role.
@@ -30,7 +51,13 @@ export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const isApi = pathname.startsWith("/api/");
 
-  if (under(pathname, isApi ? PUBLIC_API : PUBLIC_PAGES)) return NextResponse.next();
+  const read = READ_METHODS.has(req.method);
+  if (isApi && !read && !EXTERNAL_WRITE_API.has(pathname) && !allowBrowserWrite(req)) {
+    return NextResponse.json({ error: "Cross-origin requests cannot change this workspace" }, { status: 403 });
+  }
+  if (under(pathname, isApi ? PUBLIC_API : PUBLIC_PAGES) && (read || !under(pathname, ["/api/brand"]))) {
+    return NextResponse.next();
+  }
 
   const session = verifySession(req.cookies.get(SESSION_COOKIE)?.value);
   if (!session) {
@@ -48,5 +75,5 @@ export function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|sw.js|manifest.json|icon-.*\\.png|.*\\.svg$).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|sw.js|manifest.json|icon-(?:192|512)\\.png$|(?:file|globe|next|vercel|window)\\.svg$).*)"],
 };

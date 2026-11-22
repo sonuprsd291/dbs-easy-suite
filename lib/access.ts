@@ -31,3 +31,12 @@ export function canSeeTask(user: Who, t: { leadId: string | null; assigneeId: st
   if (t.leadId) return !!visibleLead(user, t.leadId);
   return t.assigneeId === user.id || t.createdBy === user.id;
 }
+
+/** Shared contact and company permissions for lookups and duplicate matches. */
+export function canSeeContact(user: Who, contact: { id: string; createdBy: string | null }): boolean {
+  return seesAllLeads(user) || contact.createdBy === user.id || db.contact.linkedLeads(contact.id).some((lead) => canSeeLead(user, lead));
+}
+
+export function canSeeCompany(user: Who, id: string): boolean {
+  return seesAllLeads(user) || db.company.contacts(id).some((contact) => canSeeContact(user, contact));
+}

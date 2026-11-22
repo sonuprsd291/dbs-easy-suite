@@ -9,19 +9,22 @@ import { verifyTotp } from "@/lib/totp";
 
 export async function POST(req: NextRequest) {
   ensureBootstrapAdmin();
-  const { email, password, code } = await req.json().catch(() => ({}));
-  if (typeof email !== "string" || typeof password !== "string" || !email || !password) {
+  const { email, password, code } = (await req.json().catch(() => null)) ?? {};
+  if (typeof email !== "string" || typeof password !== "string" || !email.trim() || email.length > 254 || !password || password.length > 200) {
     return NextResponse.json({ error: "Email and password are required" }, { status: 400 });
   }
 
   // Two limits: per IP+email, and per email alone (so rotating IPs doesn't help a guesser)
   const mail = email.trim().toLowerCase();
-  const key = `${clientIp(req)}|${mail}`;
+  const ip = clientIp(req);
+  const key = `${ip}|${mail}`;
+  const ipKey = `login-ip|${ip}`;
   const mailKey = `email|${mail}`;
-  if (isRateLimited(key) || isRateLimited(mailKey, 20)) {
+  if (isRateLimited(key) || isRateLimited(mailKey, 20) || isRateLimited(ipKey, 100)) {
     return NextResponse.json({ error: "Too many attempts. Try again in 15 minutes." }, { status: 429 });
   }
 
+  recordFailure(ipKey); // Cap expensive password checks even across rotating email addresses.
   const u = db.user.findByEmail(email);
   const ok = u ? verifyPassword(password, u.passwordHash) : (burnPasswordCheck(password), false);
   if (!u || !ok) {
@@ -33,7 +36,8 @@ export async function POST(req: NextRequest) {
   }
 
   // Two-step sign-in: password was right, now ask for the authenticator code
-  if (u.totpEnabled && u.totpSecret) {
+  if (u.totpEnabled) {
+    if (!u.totpSecret) return NextResponse.json({ error: "Two-step sign-in needs an administrator reset" }, { status: 403 });
     if (typeof code !== "string" || !code.trim()) return NextResponse.json({ needsCode: true });
     if (!verifyTotp(u.id, u.totpSecret, code)) {
       recordFailure(key); recordFailure(mailKey);

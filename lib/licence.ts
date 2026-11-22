@@ -202,7 +202,10 @@ export function refreshLicenceStatus(licenceKey = db.settings.get(LICENCE_KEY)):
 }
 
 function installHost(): string {
-  try { return new URL(process.env.APP_URL || db.settings.get("app.url") || "").host.toLowerCase(); } catch { return ""; }
+  try {
+    const url = new URL(process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || db.settings.get("app.url") || "");
+    return url.protocol === "https:" || url.protocol === "http:" ? url.hostname.toLowerCase().replace(/\.$/, "") : "";
+  } catch { return ""; }
 }
 
 const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -215,7 +218,10 @@ export function licenceState(now = Date.now(), key = db.settings.get(LICENCE_KEY
   if (!r.ok) return { status: "invalid", message: r.error, licence: null, allowed: [], daysLeft: null };
   const l = r.licence;
   const host = installHost();
-  if (l.domain && host && l.domain !== host && !host.endsWith(`.${l.domain}`)) {
+  if (l.domain && !host) {
+    return { status: "invalid", message: "Set APP_URL to this workspace’s public address to use its domain-bound licence.", licence: l, allowed: [], daysLeft: null };
+  }
+  if (l.domain && l.domain !== host && !host.endsWith(`.${l.domain}`)) {
     return { status: "invalid", message: `This licence is for ${l.domain}, not ${host}.`, licence: l, allowed: [], daysLeft: null };
   }
   const status = savedStatus(l.id);

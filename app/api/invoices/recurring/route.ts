@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const auth = requireRecurringUser(req);
   if ("error" in auth) return auth.error;
-  const v = cleanRecurring(await req.json().catch(() => ({})), auth.user.id);
+  const v = cleanRecurring(await req.json().catch(() => ({})), auth.user);
   if ("error" in v) return NextResponse.json({ error: v.error }, { status: 400 });
   const r = recurring.create(v.value as RecurringInput, auth.user.id);
   audit(auth.user.id, "recurring.create", r.name);

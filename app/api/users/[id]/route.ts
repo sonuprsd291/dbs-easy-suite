@@ -35,7 +35,11 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const target = db.user.findById(id);
   if (!target) return NextResponse.json({ error: "User not found" }, { status: 404 });
 
-  const body = await req.json().catch(() => ({}));
+  const body = (await req.json().catch(() => null)) ?? {};
+  if (target.isOwner && target.id !== auth.user.id
+    && (body.email !== undefined || body.password !== undefined || body.resetTotp === true || body.signOut === true)) {
+    return NextResponse.json({ error: "Only the Owner can change the Owner’s sign-in settings" }, { status: 403 });
+  }
   const patch: Parameters<typeof db.user.update>[1] = {};
 
   if (body.name !== undefined) {

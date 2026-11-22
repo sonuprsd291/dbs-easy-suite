@@ -1,5 +1,6 @@
 import webpush from "web-push";
 import db from "@/lib/db";
+import { isPushEndpoint } from "@/lib/push-endpoint";
 import { ensurePushKeys, getPushConfig } from "@/lib/config";
 
 let _configured = false;
@@ -20,7 +21,8 @@ export async function sendPushToAll(payload: { title: string; body: string; url?
   ensureConfigured();
   if (!_configured) return;
 
-  const subs = db.pushSubscription.findAll();
+  const subs = db.pushSubscription.findForUsers(db.user.findAll().filter((user) => user.active).map((user) => user.id))
+    .filter((sub) => isPushEndpoint(sub.endpoint));
   if (subs.length === 0) return;
 
   const json = JSON.stringify(payload);

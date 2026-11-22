@@ -24,15 +24,16 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
 /** { accept: boolean } — the customer accepts or declines a quote. */
 export async function POST(req: NextRequest, { params }: Ctx) {
   if (!invoiceModuleOn()) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  const token = (await params).token;
-  const before = getByToken(token);
-  if (!before || before.type !== "quote" || before.status === "draft") return NextResponse.json({ error: "Not found" }, { status: 404 });
-  if (before.convertedToId || before.status === "accepted" || before.status === "rejected") return NextResponse.json(shape(before));
-  const { accept } = await req.json().catch(() => ({}));
-  const after = respondToQuote(token, accept === true);
-  if (!after) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  if (before.createdBy) {
-    notify([before.createdBy], { kind: "task", title: accept === true ? "Quote accepted" : "Quote declined", body: `${after.number} · ${after.customerName}`, url: `/invoicing/invoices/${after.id}` });
+  const body = await req.json().catch(() => null);
+  if (typeof body?.accept !== "boolean") return NextResponse.json({ error: "Choose whether to accept or decline the quote" }, { status: 400 });
+  const result = respondToQuote((await params).token, body.accept);
+  if (!result) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const { invoice, changed } = result;
+  if (!changed && (invoice.archivedAt || invoice.status !== (body.accept ? "accepted" : "rejected"))) {
+    return NextResponse.json({ error: "This quote is no longer open for a response" }, { status: 409 });
   }
-  return NextResponse.json(shape(after));
+  if (changed && invoice.createdBy) {
+    notify([invoice.createdBy], { kind: "task", title: body.accept ? "Quote accepted" : "Quote declined", body: `${invoice.number} · ${invoice.customerName}`, url: `/invoicing/invoices/${invoice.id}` });
+  }
+  return NextResponse.json(shape(invoice), { headers: { "Cache-Control": "private, no-store" } });
 }

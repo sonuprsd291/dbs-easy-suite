@@ -2,6 +2,7 @@ import { NextRequest, NextResponse, connection } from "next/server";
 import { BILLING_KEYS } from "@/lib/billing";
 import { audit } from "@/lib/audit";
 import db from "@/lib/db";
+import { canSeeContact } from "@/lib/access";
 import { deleteProject, getStages, listActivity, listTasks, listTime, updateProject } from "@/lib/projects-db";
 import { bad, canInvoice, canManageProject, cleanProject, notFound, requireProjectsUser, visibleProject } from "@/lib/projects-api";
 import { projectUpdated } from "@/lib/projects-events";
@@ -30,7 +31,11 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   if (!canManageProject(auth.user, p)) return bad("Only the project lead or a manager can change the project", 403);
   const v = cleanProject(await req.json().catch(() => ({})), true);
   if ("error" in v) return bad(v.error);
-  if (v.value.contactId) { const c = db.contact.findById(v.value.contactId); if (c) v.value.clientName = c.company || c.name; }
+  if (v.value.contactId) {
+    const c = db.contact.findById(v.value.contactId);
+    if (!c || !canSeeContact(auth.user, c)) return bad("Contact not found", 404);
+    v.value.clientName = c.company || c.name;
+  }
   const updated = updateProject(p.id, v.value);
   audit(auth.user.id, "project.update", p.name);
   if (updated) projectUpdated(auth.user, p, updated);
