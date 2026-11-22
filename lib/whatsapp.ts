@@ -118,11 +118,11 @@ export function ensureLeadForConversation(
  * Meta only delivers free-form text within 24 hours of the person's last message to you;
  * outside that window use an approved template (pass `template`). Otherwise the API error is returned so it shows up in the automation log.
  */
-export async function sendWhatsAppText(phone: string, text: string, template?: { name: string; language: string; params: string[] }, leadId?: string, sentBy?: string): Promise<{ ok: true; waMessageId: string | null } | { ok: false; error: string }> {
+export async function sendWhatsAppText(phone: string, text: string, template?: { name: string; language: string; params: string[] }, leadId?: string, sentBy?: string): Promise<{ ok: true; waMessageId: string | null } | { ok: false; error: string; beforeMessageRequest: boolean }> {
   const { phoneNumberId, accessToken } = getWAConfig();
-  if (!phoneNumberId || !accessToken) return { ok: false, error: "WhatsApp isn't connected yet. An admin can add it in Core settings → WhatsApp." };
+  if (!phoneNumberId || !accessToken) return { ok: false, error: "WhatsApp isn't connected yet. An admin can add it in Core settings → WhatsApp.", beforeMessageRequest: true };
   const waId = phone.replace(/\D/g, "");
-  if (waId.length < 8) return { ok: false, error: "No valid phone number" };
+  if (waId.length < 8) return { ok: false, error: "No valid phone number", beforeMessageRequest: true };
   const conv = db.conversation.upsertByWaId({ waId, phone: waId });
   // Keep the chat attached to the lead it was sent for (or the lead with this number)
   if (!conv.leadId) {
@@ -131,6 +131,7 @@ export async function sendWhatsAppText(phone: string, text: string, template?: {
   }
   let waMessageId: string | null = null;
   let error: string | null = null;
+  let beforeMessageRequest = true;
   let shown = text;
   let media: { buf: Buffer; mime: string; name: string; kind: "image" | "video" | "document" } | null = null;
   try {
@@ -144,6 +145,7 @@ export async function sendWhatsAppText(phone: string, text: string, template?: {
     } else {
       payload = { messaging_product: "whatsapp", recipient_type: "individual", to: waId, type: "text", text: { body: text } };
     }
+    beforeMessageRequest = false;
     const res = await fetch(`${GRAPH}/${phoneNumberId}/messages`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
@@ -161,7 +163,7 @@ export async function sendWhatsAppText(phone: string, text: string, template?: {
     ...(media ? { mediaMime: media.mime, mediaName: media.name, mediaSize: media.buf.length, mediaState: "ready" as const } : {}),
   });
   if (media) { fs.mkdirSync(path.dirname(waMediaPath(msg.id)), { recursive: true }); fs.writeFileSync(waMediaPath(msg.id), media.buf); }
-  return error ? { ok: false, error } : { ok: true, waMessageId };
+  return error ? { ok: false, error, beforeMessageRequest } : { ok: true, waMessageId };
 }
 
 /** POST a raw message payload to the Cloud API. Returns the new message id. */

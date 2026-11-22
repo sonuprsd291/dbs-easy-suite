@@ -286,6 +286,10 @@ function migrate(d: Database.Database) {
   // Columns added after the first release
   const cols = (t: string) =>
     (d.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
+  const automationLogCols = cols("AutomationLog");
+  for (const c of ["retryStatus", "retryMessage", "retriedAt"]) {
+    if (!automationLogCols.includes(c)) d.exec(`ALTER TABLE AutomationLog ADD COLUMN ${c} TEXT`);
+  }
   const leadCols = cols("Lead");
   for (const c of ["notes", "utmSource", "utmMedium", "utmCampaign", "utmContent", "utmTerm", "fbclid", "gclid", ...LEAD_TRACKING_COLUMNS]) {
     if (!leadCols.includes(c)) d.exec(`ALTER TABLE Lead ADD COLUMN ${c} TEXT`);
@@ -1699,6 +1703,11 @@ export interface Automation {
   config: Record<string, unknown>; actions: Record<string, unknown>[];
   since: string; runCount: number; lastRunAt: string | null; createdAt: string; updatedAt: string;
 }
+export type AutomationRetryStatus = "running" | "sent" | "failed" | "uncertain";
+export type AutomationLogRow = {
+  id: string; automationId: string; eventKey: string; leadId: string | null; status: string; message: string | null; createdAt: string;
+  retryStatus: AutomationRetryStatus | null; retryMessage: string | null; retriedAt: string | null;
+};
 type AutomationRow = Omit<Automation, "enabled" | "config" | "actions"> & { enabled: number; config: string; actions: string };
 const toAutomation = (r: AutomationRow): Automation => {
   const parse = <T,>(v: string, d: T): T => { try { return JSON.parse(v) as T; } catch { return d; } };
@@ -1749,9 +1758,22 @@ export const automation = {
   recentRunsForLead(leadId: string, sinceIso: string): number {
     return (getDb().prepare("SELECT COUNT(*) n FROM AutomationLog WHERE leadId = ? AND createdAt > ? AND status != 'nomatch'").get(leadId, sinceIso) as { n: number }).n;
   },
-  logs(limit = 60): { id: string; automationId: string; automationName: string; leadId: string | null; leadName: string | null; status: string; message: string | null; createdAt: string }[] {
+  findLog(id: string): AutomationLogRow | null {
+    return (getDb().prepare("SELECT * FROM AutomationLog WHERE id = ?").get(id) as AutomationLogRow | undefined) ?? null;
+  },
+  startRetry(id: string): boolean {
+    return getDb().prepare(`
+      UPDATE AutomationLog SET retryStatus = 'running', retryMessage = NULL, retriedAt = ?
+      WHERE id = ? AND status = 'failed' AND (retryStatus IS NULL OR retryStatus = 'failed')
+    `).run(new Date().toISOString(), id).changes > 0;
+  },
+  finishRetry(id: string, status: Exclude<AutomationRetryStatus, "running">, message: string) {
+    getDb().prepare("UPDATE AutomationLog SET retryStatus = ?, retryMessage = ? WHERE id = ? AND retryStatus = 'running'")
+      .run(status, message.slice(0, 500), id);
+  },
+  logs(limit = 60): (AutomationLogRow & { automationName: string; leadName: string | null; hasPhone: number })[] {
     return getDb().prepare(
-      `SELECT g.id, g.automationId, a.name AS automationName, g.leadId, l.name AS leadName, g.status, g.message, g.createdAt
+      `SELECT g.*, a.name AS automationName, l.name AS leadName, (l.phone IS NOT NULL AND l.phone <> '' AND l.isDemo = 0) AS hasPhone
        FROM AutomationLog g JOIN Automation a ON a.id = g.automationId LEFT JOIN Lead l ON l.id = g.leadId
        WHERE g.status != 'nomatch'
        ORDER BY g.createdAt DESC LIMIT ?`).all(limit) as never;

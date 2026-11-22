@@ -6,7 +6,7 @@
  * event is handled exactly once even across restarts. Automations only react to events that
  * happen after they were switched on, so enabling one never floods old leads.
  */
-import db, { type Automation, type AutomationTrigger, type FullLead, type Task } from "./db";
+import db, { getDb, type Automation, type AutomationLogRow, type AutomationTrigger, type FullLead, type Task } from "./db";
 import { ASSIGN_SOURCES, nextRoundRobin } from "./assign";
 import { escapeHtml, isMailConfigured, sendMail } from "./mailer";
 import { leadAudience, notify } from "./notifications";
@@ -205,6 +205,66 @@ function render(tpl: string, lead: FullLead | null, task: Task | null): string {
     value: lead ? String(lead.value ?? 0) : "", task: task?.title ?? "",
   };
   return tpl.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k: string) => vars[k] ?? "");
+}
+
+/** Older logs only store a summary. Retry only when it identifies a template file failure before dispatch. */
+function retryTemplate(log: AutomationLogRow, rule: Automation | null) {
+  if (!rule || !log.leadId || log.status !== "failed" || (log.retryStatus && log.retryStatus !== "failed")) return null;
+  if (Date.parse(rule.updatedAt) > Date.parse(log.createdAt)) return null;
+  const sends = rule.actions.filter((action) => action.type === "send_whatsapp");
+  if (sends.length !== 1) return null;
+  const action = sends[0];
+  if (typeof action.templateName !== "string" || !/^[a-z0-9_]+$/.test(action.templateName)) return null;
+  const name = action.templateName;
+  const language = String(action.language || "en");
+  const parts = log.message?.split(" · ") ?? [];
+  const label = `${name} (${language})`;
+  const missingHeader = ["document", "image", "video"].some((kind) =>
+    parts.includes(`WhatsApp failed: This template has a ${kind} header. Upload its file in Settings → WhatsApp templates first.`)
+    || parts.includes(`WhatsApp failed: The ${kind === "document" ? "PDF" : kind} for ${label} is missing or unreadable. Upload it in Core settings → WhatsApp → WhatsApp templates.`)
+  );
+  if (!missingHeader) return null;
+  const params = Array.isArray(action.params) ? action.params.map(String) : [];
+  const task = log.eventKey.startsWith("task:") ? db.task.findById(log.eventKey.slice(5)) : null;
+  if (!task && params.some((param) => /\{\{\s*task\s*\}\}/.test(param))) return null;
+  return { name, language, params, task };
+}
+
+export function recentAutomationActivity() {
+  const rules = new Map(db.automation.list().map((rule) => [rule.id, rule]));
+  return db.automation.logs(60).map(({ eventKey, hasPhone, ...log }) => ({
+    ...log,
+    retryTemplate: hasPhone ? retryTemplate({ ...log, eventKey }, rules.get(log.automationId) ?? null)?.name ?? null : null,
+  }));
+}
+
+export async function retryAutomationWhatsApp(logId: string, expectedTemplate: string) {
+  const claim = getDb().transaction(() => {
+    const log = db.automation.findLog(logId);
+    if (!log) return null;
+    const template = retryTemplate(log, db.automation.findById(log.automationId));
+    const lead = log.leadId ? db.lead.findById(log.leadId) : null;
+    if (!template || template.name !== expectedTemplate || !lead?.phone || (lead as { isDemo?: number }).isDemo) return null;
+    if (!db.automation.startRetry(logId)) return null;
+    const { task, ...send } = template;
+    return { lead, phone: lead.phone, template: { ...send, params: send.params.map((param) => render(param, lead, task)) } };
+  }).immediate();
+  if (!claim) return { attempted: false as const };
+
+  const { lead, phone, template } = claim;
+  try {
+    const result = await sendWhatsAppText(phone, `[Template ${template.name}] ${template.params.join(" | ")}`, template, lead.id, "auto");
+    if (result.ok) {
+      db.automation.finishRetry(logId, "sent", "WhatsApp retry sent");
+      return { attempted: true as const, ok: true as const };
+    }
+    db.automation.finishRetry(logId, result.beforeMessageRequest ? "failed" : "uncertain", `WhatsApp retry failed: ${result.error}`);
+    return { attempted: true as const, ok: false as const, error: result.error };
+  } catch {
+    const error = "Could not confirm the retry result. Check the WhatsApp chat before sending again.";
+    db.automation.finishRetry(logId, "uncertain", error);
+    return { attempted: true as const, ok: false as const, error };
+  }
 }
 
 async function runAction(a: Obj, auto: Automation, lead: FullLead | null, task: Task | null): Promise<Step> {

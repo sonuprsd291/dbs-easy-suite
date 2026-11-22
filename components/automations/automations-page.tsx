@@ -14,7 +14,10 @@ type Obj = Record<string, unknown>;
 type Trigger = "new_lead" | "stage_changed" | "lead_idle" | "task_overdue" | "lead_replied" | "followup_due" | "lead_unassigned" | "no_response";
 type Action = Obj & { type: string };
 interface Automation { id: string; name: string; enabled: boolean; trigger: Trigger; config: Obj; actions: Action[]; runCount: number; lastRunAt: string | null }
-interface Log { id: string; automationName: string; leadId: string | null; leadName: string | null; status: string; message: string | null; createdAt: string }
+interface Log {
+  id: string; automationName: string; leadId: string | null; leadName: string | null; status: string; message: string | null; createdAt: string;
+  retryTemplate: string | null; retryStatus: "running" | "sent" | "failed" | "uncertain" | null; retryMessage: string | null;
+}
 interface StageLite { id: string; name: string; color: string }
 type Draft = { id?: string; name: string; trigger: Trigger; config: Obj; actions: Action[] };
 
@@ -82,6 +85,8 @@ const ago = (iso: string | null) => {
 export function AutomationsPage() {
   const [list, setList] = useState<Automation[] | null>(null);
   const [logs, setLogs] = useState<Log[]>([]);
+  const [retrying, setRetrying] = useState<string | null>(null);
+  const [retryError, setRetryError] = useState("");
   const [stages, setStages] = useState<StageLite[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState("");
@@ -142,6 +147,29 @@ export function AutomationsPage() {
     load();
   }
 
+  async function retryWhatsApp(log: Log) {
+    if (!log.retryTemplate || retrying) return;
+    if (!window.confirm(`Retry the WhatsApp template “${log.retryTemplate}” for ${log.leadName || "this lead"}?`)) return;
+    setRetrying(log.id);
+    setRetryError("");
+    try {
+      const res = await fetch(`/api/automations/logs/${encodeURIComponent(log.id)}/retry`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ template: log.retryTemplate }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setRetryError(data.error || "Could not retry this message. Check Recent activity for the result.");
+      }
+    } catch {
+      setRetryError("Could not confirm the retry result. Check Recent activity or the WhatsApp chat.");
+    } finally {
+      await load();
+      setRetrying(null);
+    }
+  }
+
   const tpls = useMemo(() => templates(stages), [stages]);
 
   return (
@@ -196,16 +224,27 @@ export function AutomationsPage() {
 
           <section aria-label="Recent activity">
             <h2 className="text-sm font-semibold mb-2">Recent activity</h2>
+            {retryError && <p role="alert" className="mb-2 text-sm text-red-600">{retryError}</p>}
             {logs.length === 0 ? <p className="text-sm text-muted-foreground">Nothing has run yet. Activity appears here within a minute of an automation firing.</p> : (
               <ul className="rounded-xl border bg-card divide-y">
                 {logs.map((g) => (
                   <li key={g.id} className="px-3 py-2.5 flex items-start gap-2 text-sm">
-                    {g.status === "ok" ? <CheckCircle2 className="w-4 h-4 mt-0.5 text-green-600 shrink-0" /> : g.status === "failed" ? <AlertCircle className="w-4 h-4 mt-0.5 text-red-500 shrink-0" /> : <MinusCircle className="w-4 h-4 mt-0.5 text-muted-foreground shrink-0" />}
+                    {g.status === "ok" || g.retryStatus === "sent" ? <CheckCircle2 className="w-4 h-4 mt-0.5 text-green-600 shrink-0" /> : g.status === "failed" ? <AlertCircle className="w-4 h-4 mt-0.5 text-red-500 shrink-0" /> : <MinusCircle className="w-4 h-4 mt-0.5 text-muted-foreground shrink-0" />}
                     <div className="min-w-0 flex-1">
                       <div><span className="font-medium">{g.automationName}</span>{g.leadName && <> · {g.leadId ? <a href={`/crm/leads/${g.leadId}`} className="text-indigo-600 dark:text-indigo-400 hover:underline">{g.leadName}</a> : g.leadName}</>}</div>
                       <div className="text-xs text-muted-foreground break-words">{g.message || (g.status === "running" ? "Running…" : "")}</div>
+                      {g.retryStatus === "running" && <p className="text-xs text-muted-foreground">Retry started. Check the chat if the result doesn’t appear.</p>}
+                      {g.retryMessage && <p className={`text-xs break-words ${g.retryStatus === "sent" ? "text-green-700 dark:text-green-400" : "text-muted-foreground"}`}>{g.retryMessage}</p>}
                     </div>
-                    <span className="text-xs text-muted-foreground shrink-0 tabular-nums">{ago(g.createdAt)}</span>
+                    <div className="flex shrink-0 flex-col items-end gap-1.5">
+                      <span className="text-xs text-muted-foreground tabular-nums">{ago(g.createdAt)}</span>
+                      {g.retryTemplate && (
+                        <button type="button" onClick={() => void retryWhatsApp(g)} disabled={retrying !== null}
+                          className="rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50">
+                          {retrying === g.id ? "Retrying…" : "Retry WhatsApp"}
+                        </button>
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>
