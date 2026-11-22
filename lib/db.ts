@@ -243,6 +243,18 @@ CREATE TABLE IF NOT EXISTS Activity (
 );
 CREATE INDEX IF NOT EXISTS idx_activity_user ON Activity(userId, createdAt);
 CREATE INDEX IF NOT EXISTS idx_activity_time ON Activity(createdAt);
+CREATE TABLE IF NOT EXISTS ManualLeadEvent (
+  id INTEGER PRIMARY KEY,
+  leadId TEXT NOT NULL,
+  actorId TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  assigneeId TEXT,
+  value REAL,
+  createdAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_manual_lead_event_time ON ManualLeadEvent(createdAt);
+CREATE INDEX IF NOT EXISTS idx_manual_lead_event_lead ON ManualLeadEvent(leadId);
+CREATE INDEX IF NOT EXISTS idx_activity_lead_kind ON Activity(leadId, kind, createdAt);
 CREATE TABLE IF NOT EXISTS Company (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -262,6 +274,7 @@ CREATE INDEX IF NOT EXISTS idx_contact_email ON Contact(emailKey);
 function migrate(d: Database.Database) {
   d.exec(SCHEMA);
   d.exec(CONTACT_SCHEMA);
+  d.prepare("INSERT OR IGNORE INTO Settings (key, value) VALUES ('performance.startedAt', ?)").run(new Date().toISOString());
   if (!(d.prepare("PRAGMA table_info(Contact)").all() as { name: string }[]).some((c) => c.name === "companyId")) d.exec("ALTER TABLE Contact ADD COLUMN companyId TEXT");
   // Billing details, the same set on people and businesses, so either can be invoiced (Invoicing)
   for (const t of ["Contact", "Company"]) {
@@ -920,6 +933,8 @@ export const lead = {
       const me = cleanExtras([...parseEntries(a.extraEmails as string | null), ...parseEntries(b.extraEmails as string | null), { v: b.email, label: b.emailLabel }], "email", ae);
       d.prepare("UPDATE Lead SET extraPhones = ?, extraEmails = ? WHERE id = ?").run(mp.length ? JSON.stringify(mp) : null, me.length ? JSON.stringify(me) : null, intoId);
       for (const t of ["LeadNote", "LeadAttachment", "Task", "Conversation"]) d.prepare(`UPDATE ${t} SET leadId = ? WHERE leadId = ?`).run(intoId, fromId);
+      d.prepare("UPDATE Activity SET leadId = ? WHERE leadId = ?").run(intoId, fromId);
+      d.prepare("UPDATE ManualLeadEvent SET leadId = ? WHERE leadId = ?").run(intoId, fromId);
       d.prepare("UPDATE OR IGNORE MetaLead SET leadId = ? WHERE leadId = ?").run(intoId, fromId);
       d.prepare("DELETE FROM ConversionEvent WHERE leadId = ?").run(fromId);
       d.prepare("DELETE FROM Lead WHERE id = ?").run(fromId);

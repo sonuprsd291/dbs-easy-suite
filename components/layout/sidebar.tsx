@@ -22,6 +22,7 @@ import { useRouter } from "next/navigation";
 const NAV: { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string; app?: AppId; roles?: string[]; group?: string }[] = [
   { icon: CalendarCheck, label: "Today", href: "/crm/today", admin: false, module: "crm", app: "crm" },
   { icon: LayoutDashboard, label: "Dashboard", href: "/crm/dashboard", admin: false, module: "crm", app: "crm" },
+  { icon: BarChart3, label: "Team performance", href: "/crm/team-performance", admin: true, module: "crm", app: "crm" },
   { icon: Kanban, label: "Pipeline", href: "/crm/pipeline", admin: false, module: "crm", app: "crm" },
   { icon: ListChecks, label: "Tasks", href: "/crm/tasks", admin: false, module: "crm", app: "crm" },
   { icon: MessageSquare, label: "WhatsApp", href: "/crm/inbox", admin: false, module: "crm", app: "crm" },

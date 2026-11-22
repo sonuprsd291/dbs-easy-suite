@@ -1,3 +1,4 @@
+import { manualLead } from "@/lib/manual-lead";
 import { NextRequest, NextResponse } from "next/server";
 import { seatLimit } from "@/lib/licence";
 import db, { toPublicUser } from "@/lib/db";
@@ -95,7 +96,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   patch.bumpSession = body.resetTotp === true || body.signOut === true || !!(patch.role || patch.active === false || patch.passwordHash);
   const updated = db.user.update(id, patch)!;
   // Optionally hand the member's leads to someone else (or unassign them) when they leave
-  const moved = body.reassignTo !== undefined && (patch.active === false) ? db.lead.reassignAll(id, body.reassignTo ? String(body.reassignTo) : null) : 0;
+  const moved = body.reassignTo !== undefined && (patch.active === false) ? manualLead.reassignAll(auth.user.id, id, body.reassignTo ? String(body.reassignTo) : null) : 0;
   const changed = Object.keys(patch).filter((k) => k !== "bumpSession").map((k) => (k === "passwordHash" ? "password reset" : k === "appRoles" ? `appRoles=${JSON.stringify(patch.appRoles)}` : k + "=" + String((patch as Record<string, unknown>)[k])));
   if (body.signOut === true) changed.push("signed out everywhere");
   audit(auth.user.id, "user.update", `${target.email}: ${changed.join(", ")}${moved ? `; ${moved} leads reassigned` : ""}`);
@@ -114,7 +115,7 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
     return NextResponse.json({ error: "You can't delete the last active admin" }, { status: 400 });
   }
   const reassignTo = req.nextUrl.searchParams.get("reassignTo");
-  const moved = reassignTo !== null ? db.lead.reassignAll(id, reassignTo || null) : db.lead.reassignAll(id, null);
+  const moved = reassignTo !== null ? manualLead.reassignAll(auth.user.id, id, reassignTo || null) : manualLead.reassignAll(auth.user.id, id, null);
   db.user.delete(id);
   audit(auth.user.id, "user.delete", `${target.email}${moved ? `; ${moved} leads ${reassignTo ? "reassigned" : "unassigned"}` : ""}`);
   return NextResponse.json({ ok: true });

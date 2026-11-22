@@ -1,3 +1,4 @@
+import { manualLead } from "@/lib/manual-lead";
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { audit } from "@/lib/audit";
@@ -50,7 +51,7 @@ export async function POST(req: NextRequest) {
   for (const id of ids) {
     const before = visibleLead(auth.user, id);
     if (!before) continue;
-    const lead = db.lead.update(id, {
+    const lead = manualLead.update(auth.user.id, id, {
       ...(stage && { stageId: stage.id }),
       ...(hasAssign && { assignedTo: assignee }),
     });

@@ -1,3 +1,4 @@
+import { manualLead } from "@/lib/manual-lead";
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { canSeeLead } from "@/lib/access";
@@ -20,7 +21,7 @@ export async function POST(req: NextRequest) {
     const dups = db.lead.findDuplicates(body.phone, body.email).filter((l) => canSeeLead(auth.user, l));
     if (dups.length) return NextResponse.json({ error: "A lead with this phone or email already exists", duplicates: dups.slice(0, 3).map((l) => ({ id: l.id, name: l.name, phone: l.phone, email: l.email })) }, { status: 409 });
   }
-  let lead = db.lead.create({
+  let lead = manualLead.create(auth.user.id, {
     name: body.name,
     company: body.company,
     value: body.value ?? 0,

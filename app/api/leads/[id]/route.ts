@@ -1,3 +1,4 @@
+import { manualLead } from "@/lib/manual-lead";
 import { cleanExtras, cleanLabel } from "@/lib/lead-contacts";
 import { announceWin } from "@/lib/game";
 import { NextRequest, NextResponse } from "next/server";
@@ -32,7 +33,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (!u || !u.active) return NextResponse.json({ error: "That teammate isn't available" }, { status: 400 });
     assignee = u.id;
   }
-  const lead = db.lead.update(id, {
+  const lead = manualLead.update(auth.user.id, id, {
     ...(body.stageId !== undefined && { stageId: body.stageId }),
     ...(body.name !== undefined && { name: body.name }),
     ...(body.company !== undefined && { company: body.company }),

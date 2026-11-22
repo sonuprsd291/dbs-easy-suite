@@ -18,7 +18,7 @@ const PUBLIC_API = [
   "/api/pub-invoice", // customer view of an invoice/quote (the secret link is the credential)
 ];
 // Signed in, admin role only
-const ADMIN_PAGES = ["/settings", "/users", "/crm/automations", "/crm/settings", "/invoicing/settings", "/invoicing/automations", "/projects/settings"];
+const ADMIN_PAGES = ["/settings", "/users", "/crm/automations", "/crm/settings", "/crm/team-performance", "/invoicing/settings", "/invoicing/automations", "/projects/settings"];
 
 const under = (path: string, list: string[]) => list.some((p) => path === p || path.startsWith(p + "/"));
 
