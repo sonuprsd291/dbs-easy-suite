@@ -3,6 +3,7 @@
 import { celebrate } from "@/lib/celebrate";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { ShareInChat } from "@/components/team-chat/share-in-chat";
 import { useRouter } from "next/navigation";
 import { FileText, ArrowLeft, CalendarClock, Check, Copy, IndianRupee, Loader2, Mail, MessageSquare, Pencil, Phone, Building2, MapPin, Trash2, Plus, X } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
@@ -209,6 +210,7 @@ export function LeadPage({ id }: { id: string }) {
           </div>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <ShareInChat kind="lead" id={lead.id} />
           {moduleOn(modules, "invoice") && (
             <>
               <Link href={`/invoicing/invoices/new?type=quote&leadId=${lead.id}`} className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"><FileText className="w-4 h-4" /> Quote</Link>

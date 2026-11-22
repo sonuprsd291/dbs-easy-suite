@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ShareInChat } from "@/components/team-chat/share-in-chat";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
@@ -143,7 +144,8 @@ export function ProjectPage({ id }: { id: string }) {
             </p>
             <div className="w-64 max-w-full"><Progress done={done} total={tasks.length} color={p.color} /></div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <ShareInChat kind="project" id={p.id} />
             {invoiceable && <Link className={btnPrimary} href={`/invoicing/invoices/new?type=invoice&project=${p.id}`}><FileText className="w-4 h-4" /> Create invoice</Link>}
             {p.invoiceId && data.canInvoice && <Link className={btnGhost} href={`/invoicing/invoices/${p.invoiceId}`}><FileText className="w-4 h-4" /> View invoice</Link>}
             {canManage && !finished && p.status !== "cancelled" && <button className={allDone ? btnPrimary : btnGhost} onClick={complete}><CheckCircle2 className="w-4 h-4" /> Mark complete</button>}
@@ -537,6 +539,7 @@ export function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, on
         <div ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Task" className="relative w-full sm:max-w-lg h-full bg-background shadow-2xl flex flex-col outline-none">
           <div className="flex items-center gap-2 px-4 py-3 border-b">
             <span className="text-xs text-muted-foreground mr-auto truncate">{t.projectName ?? "Task (no project)"}</span>
+            {t.projectId && <ShareInChat kind="project-task" id={t.id} />}
             {canDelete && <button aria-label="Delete task" className="p-2 rounded-lg hover:bg-muted text-red-600" onClick={del}><Trash2 className="w-4 h-4" /></button>}
             <button aria-label="Close" className="p-2 rounded-lg hover:bg-muted" onClick={onClose}><X className="w-4 h-4" /></button>
           </div>

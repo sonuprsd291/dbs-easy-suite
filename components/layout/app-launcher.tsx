@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { BookOpenCheck, FileText, FolderKanban, Kanban, type LucideIcon } from "lucide-react";
+import { BookOpenCheck, FileText, FolderKanban, Kanban, MessagesSquare, type LucideIcon } from "lucide-react";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { APPS, appsForUser, type AppId } from "@/lib/apps";
 import { useCurrentUser } from "@/components/auth/use-current-user";
@@ -28,6 +28,12 @@ export function AppLauncher() {
               </Link>
             );
           })}
+          {apps.length > 0 && (
+            <Link href="/team-chat" className="group rounded-xl border bg-card p-5 hover:border-foreground/30 transition-colors flex gap-4">
+              <span className="w-11 h-11 rounded-xl grid place-items-center shrink-0 text-white" style={{ backgroundColor: brandColor }}><MessagesSquare className="w-5 h-5" /></span>
+              <span className="min-w-0"><span className="block font-semibold">Team Chat</span><span className="block text-sm text-muted-foreground">Talk to teammates and share work.</span></span>
+            </Link>
+          )}
         </div>
         {needsLicence ? (
           <p className="text-sm text-muted-foreground">

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone } from "lucide-react";
+import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -27,6 +27,7 @@ const NAV: { icon: typeof Zap; label: string; href: string; admin: boolean; more
   { icon: ListChecks, label: "Tasks", href: "/crm/tasks", admin: false, module: "crm", app: "crm" },
   { icon: MessageSquare, label: "WhatsApp", href: "/crm/inbox", admin: false, module: "crm", app: "crm" },
   { icon: Megaphone, label: "Broadcasts", href: "/crm/broadcasts", admin: true, more: true, module: "crm", app: "crm" },
+  { icon: MessagesSquare, label: "Team Chat", href: "/team-chat", admin: false, more: true },
   { icon: BookUser, label: "Contacts", href: "/contacts", admin: false, more: true },
   { icon: LayoutDashboard, label: "Billing", href: "/invoicing", admin: false, module: "invoice", app: "invoice" },
   { icon: FileText, label: "Invoices", href: "/invoicing/invoices", admin: false, module: "invoice", app: "invoice" },
@@ -134,7 +135,8 @@ export function Sidebar() {
 
   const app = useCurrentApp(pathname);
   useAppGuard(pathname, modules, loaded ? user : null);
-  const navItems = navFor(app).filter((n) => moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
+  const chatAvailable = appsForUser(modules, user).length > 0;
+  const navItems = navFor(app).filter((n) => (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
   const activeIdx = pendingIdx >= 0 ? pendingIdx : navItems.findIndex((n) => isOn(n.href));
@@ -203,6 +205,7 @@ export function Sidebar() {
           {navItems.map(({ icon: Icon, label, href }, idx) => {
             const on = activeIdx === idx;
             const h = heading(idx);
+            const unread = href === "/team-chat" ? notifs.badges["team-chat"] ?? 0 : href === "/crm/inbox" ? notifs.badges["message"] ?? 0 : 0;
             return (
               <div key={label}>
               {h && <p className="h-[26px] pt-2 px-3 text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground/70">{h}</p>}
@@ -221,11 +224,11 @@ export function Sidebar() {
               >
                 <span className="relative">
                   <Icon className={`w-4 h-4 transition-transform duration-200 group-hover:scale-110 ${pending === href ? "animate-pulse" : ""}`} />
-                  {collapsed && href === "/crm/inbox" && notifs.badges["message"] > 0 && <span className="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-green-500 ring-2 ring-background" />}
+                  {collapsed && unread > 0 && <span className="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-green-500 ring-2 ring-background" />}
                 </span>
                 {!collapsed && <span className="transition-transform duration-200 group-hover:translate-x-0.5">{label}</span>}
-                {!collapsed && href === "/crm/inbox" && notifs.badges["message"] > 0 && (
-                  <span className="ml-auto min-w-5 h-5 px-1.5 rounded-full bg-green-500 text-white text-[11px] font-semibold flex items-center justify-center">{notifs.badges["message"] > 99 ? "99+" : notifs.badges["message"]}</span>
+                {!collapsed && unread > 0 && (
+                  <span className="ml-auto min-w-5 h-5 px-1.5 rounded-full bg-green-500 text-white text-[11px] font-semibold flex items-center justify-center">{unread > 99 ? "99+" : unread}</span>
                 )}
               </Link>
               </div>
@@ -337,7 +340,7 @@ function MobileNav({
   const app = useCurrentApp(pathname);
   const { user: me } = useCurrentUser();
   const myApps = appsForUser(modules, me);
-  const appNav = navFor(app).filter((n) => (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me));
+  const appNav = navFor(app).filter((n) => (n.href !== "/team-chat" || myApps.length > 0) && (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me));
   const tabs = appNav.filter((n) => moduleOn(modules, n.module) && !n.admin && !n.more && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   const isActive = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const moreActive = appNav.filter((n) => moduleOn(modules, n.module) && (n.admin || n.more)).some((n) => pathname.startsWith(n.href)) || pathname === "/account" || pathname.startsWith("/account/");
@@ -382,6 +385,7 @@ function MobileNav({
             {appNav.filter((n) => moduleOn(modules, n.module) && ((n.admin && isAdmin) || n.more)).map(({ icon: Icon, label, href }) => (
               <Link key={href} href={href} onClick={() => tap()} className="flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent active:bg-accent">
                 <Icon className="w-4 h-4" /> {label}
+                {href === "/team-chat" && (notifs.badges["team-chat"] ?? 0) > 0 && <span className="ml-auto rounded-full bg-indigo-600 px-1.5 text-xs text-white">{notifs.badges["team-chat"]}</span>}
               </Link>
             ))}
             <Link href="/account" className="flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent">

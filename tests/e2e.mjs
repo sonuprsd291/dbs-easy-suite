@@ -1,6 +1,7 @@
 // End-to-end checks against a running server:  BASE=http://localhost:3000 node tests/e2e.mjs
 // Needs a fresh database (first-run setup is used to create the admin).
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 
 const BASE = process.env.BASE || "http://localhost:3000";
 const jar = () => { const c = new Map(); return {
@@ -83,6 +84,39 @@ assert.equal((await admin.f(`/api/system/backup?download=${encodeURIComponent(".
 // templates + audit
 assert.equal((await admin.f("/api/templates", { method: "POST", body: JSON.stringify({ name: "Hi", body: "Hi {{first_name}}" }) })).status, 201); ok("template saved");
 assert.ok((await json(await admin.f("/api/audit"))).some((r) => r.action === "leads.import")); ok("admin actions are logged");
+
+// team chat
+assert.equal((await anon.f("/api/team-chat")).status, 401);
+assert.equal((await admin.f("/team-chat")).status, 200);
+const peerChat = `/api/team-chat?with=${memberId}`;
+const adminId = (await json(await admin.f("/api/team-chat"))).me;
+const senderChat = `/api/team-chat?with=${adminId}`;
+const sendChat = (jar, path, fields) => jar.f(path, { method: "POST", body: JSON.stringify({ clientId: randomUUID(), ...fields }) });
+assert.equal((await admin.f("/api/team-chat?with=unknown")).status, 404);
+const firstMessage = { clientId: randomUUID(), body: "Internal DM", record: { kind: "lead", id: theirs.id } };
+assert.equal((await sendChat(admin, peerChat, firstMessage)).status, 201);
+assert.equal((await sendChat(admin, peerChat, firstMessage)).status, 200);
+const room = await json(await member.f("/api/team-chat"));
+assert.ok(!room.messages.some(message => message.body === "Internal DM"));
+assert.equal(room.threads.find(thread => thread.id === adminId).unread, 1);
+const direct = await json(await member.f(senderChat));
+assert.equal(direct.messages.length, 1);
+assert.equal(direct.messages[0].body, "Internal DM");
+assert.equal(direct.messages[0].link, null);
+assert.equal((await member.f("/api/team-chat", { method: "PATCH", body: JSON.stringify({ id: direct.messages[0].id }) })).status, 404);
+assert.equal((await json(await member.f(senderChat, { method: "PATCH", body: JSON.stringify({ id: direct.messages[0].id }) }))).unread, 0);
+assert.equal((await sendChat(member, senderChat, { record: { kind: "lead", id: theirs.id } })).status, 404);
+assert.equal((await sendChat(admin, peerChat, { record: { kind: "lead", id: mine.id } })).status, 201);
+assert.equal((await json(await member.f(senderChat))).messages.at(-1).link.href, `/crm/leads/${mine.id}`);
+assert.equal((await sendChat(member, "/api/team-chat", { body: "Team room message" })).status, 201);
+assert.ok((await json(await admin.f("/api/team-chat"))).messages.some(message => message.body === "Team room message"));
+const observer = jar();
+const createObserver = await admin.f("/api/users", { method: "POST", body: JSON.stringify({ name: "Chat Observer", email: "observer@example.com", password: "ObserverPass#2026", role: "user" }) });
+assert.equal(createObserver.status, 201);
+assert.ok((await observer.f("/api/auth/login", { method: "POST", body: JSON.stringify({ email: "observer@example.com", password: "ObserverPass#2026" }) })).ok);
+assert.deepEqual((await json(await observer.f(senderChat))).messages, []);
+assert.ok(!(await json(await observer.f("/api/notifications"))).items.some(item => item.kind === "team-chat"));
+ok("Team Chat respects membership, private conversations, read state, and linked record permissions");
 
 // login throttling
 for (let i = 0; i < 12; i++) await anon.f("/api/auth/login", { method: "POST", body: JSON.stringify({ email: "nobody@example.com", password: "wrong-password" }) });

@@ -8,6 +8,7 @@ import { InvoiceDocument, type InvoiceAssets } from "./invoice-document";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { billingAddressText, type Billing } from "@/lib/billing";
 import Link from "next/link";
+import { ShareInChat } from "@/components/team-chat/share-in-chat";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -287,6 +288,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
         <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h1 className="text-2xl font-bold mr-1">{doc ? doc.number : sp.get("from") ? `Copy as new ${label.toLowerCase()}` : `New ${label.toLowerCase()}`}</h1>
           {doc && <StatusBadge status={doc.displayStatus} />}
+          {doc && <ShareInChat kind="invoice" id={doc.id} />}
           {dirty && <span className="text-xs rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 px-2 py-0.5">Unsaved changes</span>}
           {doc?.convertedToId && <p className="basis-full text-sm text-muted-foreground">Turned into an invoice. <Link className="text-indigo-600 hover:underline" href={`/invoicing/invoices/${doc.convertedToId}`}>Open the invoice</Link></p>}
           {doc?.convertedFromId && <p className="basis-full text-sm text-muted-foreground">Made from a quote. <Link className="text-indigo-600 hover:underline" href={`/invoicing/invoices/${doc.convertedFromId}`}>Open the quote</Link></p>}
