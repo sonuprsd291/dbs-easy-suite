@@ -18,6 +18,21 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm run lint
       - run: npm test
+      - name: Generate a licence issuer for end-to-end tests
+        run: |
+          node <<'NODE'
+          const { generateKeyPairSync } = require("node:crypto");
+          const { appendFileSync, readFileSync, writeFileSync } = require("node:fs");
+          const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+          const target = "lib/licence.ts";
+          const source = readFileSync(target, "utf8");
+          const marker = /^const PUBLIC_KEY = "[A-Za-z0-9+/=]+";$/m;
+          if (!marker.test(source)) throw new Error("Licence public key declaration not found");
+          const publicDer = publicKey.export({ type: "spki", format: "der" }).toString("base64");
+          const privateDer = privateKey.export({ type: "pkcs8", format: "der" }).toString("base64");
+          writeFileSync(target, source.replace(marker, 'const PUBLIC_KEY = "' + publicDer + '";'));
+          appendFileSync(process.env.GITHUB_ENV, "LICENCE_PRIVATE_KEY=" + privateDer + "\n");
+          NODE
       - name: Build
         run: npm run build
         env:

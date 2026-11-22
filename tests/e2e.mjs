@@ -29,11 +29,18 @@ const admin = jar(), member = jar(), anon = jar();
 
 assert.equal((await anon.f("/api/pipeline")).status, 401); ok("API needs sign-in");
 assert.equal((await anon.f("/api/leads/export")).status, 401); ok("export needs sign-in");
+assert.equal((await admin.f("/api/settings", { method: "POST", headers: { "sec-fetch-site": "cross-site" }, body: "{}" })).status, 403);
+ok("cross-origin browser requests cannot write settings");
 
 const mk = await admin.f("/api/users", { method: "POST", body: JSON.stringify({ name: "Member", email: "member@example.com", password: "MemberPass#2026", role: "user" }) });
 const memberUser = mk.status === 409 ? null : await json(mk);
 const login = await member.f("/api/auth/login", { method: "POST", body: JSON.stringify({ email: "member@example.com", password: "MemberPass#2026" }) });
 assert.ok(login.ok); const memberId = (await json(login)).user.id; ok("member signed in");
+
+const createContact = (as) => as.f("/api/contacts", { method: "POST", body: JSON.stringify({ name: "Restricted contact", email: "restricted-contact@example.com" }) });
+assert.equal((await createContact(admin)).status, 201);
+assert.equal((await createContact(member)).status, 409);
+ok("contact duplicate lookup respects record permissions");
 
 const mine = await json(await admin.f("/api/leads", { method: "POST", body: JSON.stringify({ name: "Mine Lead", phone: "+91 90000 00001", assignedTo: memberId }) }));
 const theirs = await json(await admin.f("/api/leads", { method: "POST", body: JSON.stringify({ name: "Not Yours", phone: "+91 90000 00002" }) }));

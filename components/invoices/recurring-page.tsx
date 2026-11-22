@@ -282,7 +282,7 @@ export function RecurringEditor({ id }: { id: string | null }) {
         <div className="grid lg:grid-cols-[minmax(0,1fr)_340px] gap-5 items-start">
           {view === "preview" && <div className="min-w-0 space-y-2">
             <InvoiceDocument doc={previewDoc} assets={docDefaults.assets} />
-            <p className="text-xs text-muted-foreground">The invoice number is given when it's made; the one shown is the next in your series today.</p>
+            <p className="text-xs text-muted-foreground">The invoice number is given when it&apos;s made; the one shown is the next in your series today.</p>
           </div>}
           <div className={`space-y-5 min-w-0 ${view === "preview" ? "hidden" : ""}`}>
             <section className={card}>
@@ -320,7 +320,7 @@ export function RecurringEditor({ id }: { id: string | null }) {
 
             <section className={card}>
               <div><h2 className="font-semibold">Items</h2>
-                <p className="text-xs text-muted-foreground">Words that change each time: click one to add it to the description you're editing. Use <b>Last month</b> when you bill after the work is done.</p>
+                <p className="text-xs text-muted-foreground">Words that change each time: click one to add it to the description you&apos;re editing. Use <b>Last month</b> when you bill after the work is done.</p>
                 <div className="flex flex-wrap gap-1.5 mt-2">
                   {PERIOD_TAGS.map((t) => (
                     <button key={t.tag} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insertTag(t.tag)}
