@@ -1,9 +1,9 @@
 import { userHasApp } from "@/lib/apps";
 import db, { getDb, toPublicUser } from "@/lib/db";
 import { gameTz } from "@/lib/game";
+import { HUMAN_CHAT_NOTES, HUMAN_LEAD_NOTES, IDLE_LEAD_DAYS, OPEN_LEAD_HEALTH, openLeadHealthParams, readPipelineHistory } from "@/lib/pipeline-health";
 
 const DAY_MS = 86_400_000;
-const IDLE_DAYS = 7;
 
 type Person = {
   id: string | null;
@@ -37,29 +37,7 @@ const statsFor = (id: string | null, name: string, active = true): Person => ({
 type Work = { userId: string; kind: "reply" | "note" | "stage" | "task" | "other"; createdAt: string };
 type Event = { actorId: string; leadId: string; kind: string; assigneeId: string | null; value: number | null; createdAt: string };
 
-// These notes come from authenticated lead actions. Automation notes have no user ID.
-const HUMAN_LEAD_NOTES = `
-  SELECT leadId, userId, createdAt,
-    CASE
-      WHEN kind = 'system' AND body LIKE 'Moved from % to %' THEN 'stage'
-      WHEN kind = 'comment' AND body NOT LIKE 'Emailed % — “%' THEN 'note'
-      ELSE 'other'
-    END AS kind
-  FROM LeadNote
-  WHERE userId IS NOT NULL AND (
-    kind = 'comment' OR (kind = 'system' AND (
-      body LIKE 'Moved from % to %' OR body LIKE 'Follow-up set for %' OR body = 'Follow-up cleared'
-    ))
-  )
-`;
-
-const HUMAN_CHAT_NOTES = `
-  SELECT c.leadId, m.sentBy AS userId, m.createdAt, 'note' AS kind
-  FROM Message m JOIN Conversation c ON c.id = m.conversationId
-  WHERE m.direction = 'note' AND m.sentBy IS NOT NULL
-`;
-
-function buildReport(days: number, now: number) {
+function buildReport(days: number, now: number, offsetDays = 0) {
   let tz = gameTz();
   let calendar: Intl.DateTimeFormat;
   try { calendar = new Intl.DateTimeFormat("en-CA", { timeZone: tz }); }
@@ -67,8 +45,10 @@ function buildReport(days: number, now: number) {
     tz = "UTC";
     calendar = new Intl.DateTimeFormat("en-CA", { timeZone: tz });
   }
-  const today = calendar.format(now);
-  const firstDay = new Date(Date.parse(today + "T12:00:00Z") - (days - 1) * DAY_MS).toISOString().slice(0, 10);
+  const currentDay = calendar.format(now);
+  const shift = (day: string, offset: number) => new Date(Date.parse(day + "T12:00:00Z") + offset * DAY_MS).toISOString().slice(0, 10);
+  const today = shift(currentDay, -offsetDays);
+  const firstDay = shift(today, 1 - days);
   // The prior UTC day covers the calendar boundary in the team's timezone.
   const from = new Date(Date.parse(firstDay + "T00:00:00Z") - DAY_MS).toISOString();
   const nowIso = new Date(now).toISOString();
@@ -76,7 +56,7 @@ function buildReport(days: number, now: number) {
     const time = Date.parse(at.includes("T") ? at : at.replace(" ", "T") + "Z");
     if (!Number.isFinite(time) || time > now) return null;
     const day = calendar.format(time);
-    return day >= firstDay ? day : null;
+    return day >= firstDay && day <= today ? day : null;
   };
 
   const users = db.user.findAll().map(toPublicUser);
@@ -125,20 +105,11 @@ function buildReport(days: number, now: number) {
     show.add(reply.userId);
   }
 
-  const backlog = db.query<{ owner: string | null; untouched: number; overdue: number; idle: number }>(`
-    WITH touches AS (
-      SELECT leadId, createdAt FROM Activity WHERE kind IN ('reply', 'task') AND leadId IS NOT NULL
-      UNION ALL SELECT leadId, createdAt FROM (${HUMAN_LEAD_NOTES})
-      UNION ALL SELECT leadId, createdAt FROM (${HUMAN_CHAT_NOTES})
-    ), last_touch AS (
-      SELECT leadId, max(julianday(createdAt)) AS lastAt FROM touches GROUP BY leadId
-    )
-    SELECT l.assignedTo AS owner, sum(t.lastAt IS NULL) AS untouched,
-      sum(CASE WHEN julianday(l.nextFollowUpAt) < julianday(?) THEN 1 ELSE 0 END) AS overdue,
-      sum(CASE WHEN coalesce(t.lastAt, julianday(l.createdAt)) <= julianday(?) THEN 1 ELSE 0 END) AS idle
-    FROM Lead l JOIN Stage s ON s.id = l.stageId LEFT JOIN last_touch t ON t.leadId = l.id
-    WHERE s.type NOT IN ('won', 'lost') GROUP BY l.assignedTo
-  `, nowIso, new Date(now - IDLE_DAYS * DAY_MS).toISOString());
+  const backlog = offsetDays ? [] : db.query<{ owner: string | null; untouched: number; overdue: number; idle: number }>(`
+    ${OPEN_LEAD_HEALTH}
+    SELECT owner, sum(untouched) AS untouched, sum(overdue) AS overdue, sum(idle) AS idle
+    FROM lead_health GROUP BY owner
+  `, ...openLeadHealthParams(now));
   for (const row of backlog) {
     const person = (row.owner && people.get(row.owner)) || unassigned;
     person.untouched += row.untouched;
@@ -147,7 +118,7 @@ function buildReport(days: number, now: number) {
     if (person.id) show.add(person.id);
   }
 
-  const tasks = db.query<{ owner: string | null; overdue: number }>(`
+  const tasks = offsetDays ? [] : db.query<{ owner: string | null; overdue: number }>(`
     SELECT assigneeId AS owner, count(*) AS overdue FROM Task
     WHERE done = 0 AND createdBy IS NOT NULL AND (
       (length(dueAt) = 10 AND dueAt < ?) OR
@@ -197,14 +168,25 @@ function buildReport(days: number, now: number) {
     return row;
   }).sort((a, b) => a.name.localeCompare(b.name));
   return {
-    rows, firstDay, today, tz, idleDays: IDLE_DAYS, unassigned,
+    rows, firstDay, today, tz, idleDays: IDLE_LEAD_DAYS, unassigned,
     trackingStartedAt: db.settings.get("performance.startedAt"),
   };
 }
 
 /** All four views are read from the same snapshot of the workspace database. */
 export function buildTeamPerformance(days: number, now = Date.now()) {
-  return getDb().transaction(() => buildReport(days, now))();
+  return getDb().transaction(() => {
+    const current = buildReport(days, now);
+    const previous = buildReport(days, now, days);
+    const history = readPipelineHistory();
+    const dates = Object.keys(history).filter((day) => day < current.today).sort();
+    const baselineDay = dates.filter((day) => day <= current.firstDay).at(-1) ?? dates[0];
+    return {
+      ...current,
+      previous: { firstDay: previous.firstDay, today: previous.today, rows: previous.rows },
+      backlogBaseline: baselineDay ? { day: baselineDay, counts: history[baselineDay] } : null,
+    };
+  })();
 }
 
 export type TeamPerformanceReport = ReturnType<typeof buildTeamPerformance>;

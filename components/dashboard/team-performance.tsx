@@ -7,7 +7,8 @@ import type { TeamPerformanceReport } from "@/lib/team-performance";
 const PERIODS = [7, 30, 90] as const;
 type Period = (typeof PERIODS)[number];
 type Row = TeamPerformanceReport["rows"][number];
-type Column = { label: string; render: (row: Row) => ReactNode };
+type Measure = Exclude<keyof Row, "id" | "name" | "active">;
+type Column = { label: string; render: (row: Row) => ReactNode; measure?: Measure };
 
 const count = new Intl.NumberFormat("en-IN");
 const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
@@ -16,8 +17,11 @@ const bookedDate = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "sh
 const dateLabel = (date: string) => bookedDate.format(new Date(date));
 const trackingDate = (date: string, timeZone: string) =>
   new Date(date).toLocaleDateString("en-IN", { timeZone, day: "numeric", month: "short", year: "numeric" });
-const field = (label: string, key: "firstReplies" | "untouched" | "overdueFollowUps" | "overdueTasks" | "idle" | "replies" | "notes" | "stageMoves" | "completedTasks" | "activeDays" | "assigned" | "won" | "lost"): Column =>
-  ({ label, render: (row) => row.id === null && !["untouched", "overdueFollowUps", "overdueTasks", "idle"].includes(key) ? "—" : count.format(row[key]) });
+const snapshotOnly = new Set<Measure>(["untouched", "overdueFollowUps", "overdueTasks", "idle"]);
+const field = (label: string, key: Exclude<Measure, "averageFirstReplyMinutes" | "winRate" | "wonValue">): Column => ({
+  label, measure: snapshotOnly.has(key) ? undefined : key,
+  render: (row) => row.id === null && !snapshotOnly.has(key) ? "—" : count.format(row[key]),
+});
 
 function replyTime(minutes: number | null) {
   if (minutes === null) return "—";
@@ -29,7 +33,7 @@ function replyTime(minutes: number | null) {
 }
 
 const speed = [
-  { label: "Avg. first reply", render: (row: Row) => replyTime(row.averageFirstReplyMinutes) },
+  { label: "Avg. first reply", measure: "averageFirstReplyMinutes" as const, render: (row: Row) => replyTime(row.averageFirstReplyMinutes) },
   field("First replies", "firstReplies"),
   field("Untouched open leads", "untouched"),
 ];
@@ -42,11 +46,26 @@ const activity = [
 ];
 const results = [
   field("Leads received", "assigned"), field("Won", "won"), field("Lost", "lost"),
-  { label: "Win rate", render: (row: Row) => row.winRate === null ? "—" : percent.format(row.winRate) },
-  { label: "Won lead value", render: (row: Row) => money.format(row.wonValue) },
+  { label: "Win rate", measure: "winRate" as const, render: (row: Row) => row.winRate === null ? "—" : percent.format(row.winRate) },
+  { label: "Won lead value", measure: "wonValue" as const, render: (row: Row) => money.format(row.wonValue) },
 ];
 
-function MetricTable({ title, description, rows, columns }: { title: string; description: string; rows: Row[]; columns: Column[] }) {
+function formatChange(current: number, previous: number, measure?: Measure) {
+  let delta = current - previous;
+  if (measure === "winRate") {
+    delta = Math.round(delta * 1000) / 10;
+    return delta === 0 ? "No change" : `${delta > 0 ? "+" : "−"}${Math.abs(delta)} pp`;
+  }
+  if (delta === 0) return "No change";
+  if (measure === "averageFirstReplyMinutes" && Math.abs(delta) < 1) return "Under 1 min change";
+  const amount = measure === "averageFirstReplyMinutes" ? replyTime(Math.abs(delta))
+    : measure === "wonValue" ? money.format(Math.abs(delta)) : count.format(Math.abs(delta));
+  return `${delta > 0 ? "+" : "−"}${amount}`;
+}
+
+function MetricTable({ title, description, rows, columns, previous }: {
+  title: string; description: string; rows: Row[]; columns: Column[]; previous?: Map<string | null, Row>;
+}) {
   return (
     <section className="rounded-xl border bg-card">
       <div className="space-y-1 px-4 py-4 md:px-5">
@@ -67,13 +86,50 @@ function MetricTable({ title, description, rows, columns }: { title: string; des
                 <th scope="row" className="px-4 py-3 text-left font-medium md:px-5">
                   {row.name}{!row.active && <span className="ml-2 text-xs font-normal text-muted-foreground">Inactive</span>}
                 </th>
-                {columns.map((c) => <td key={c.label} className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{c.render(row)}</td>)}
+                {columns.map((c) => {
+                  const past = previous?.get(row.id);
+                  const prior = c.measure && past ? past[c.measure] : null;
+                  const current = c.measure ? row[c.measure] : null;
+                  return (
+                    <td key={c.label} className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
+                      {c.render(row)}
+                      {prior !== null && current !== null && <span className="block text-xs text-muted-foreground">{formatChange(current, prior, c.measure)}</span>}
+                    </td>
+                  );
+                })}
               </tr>
             ))}
             {!rows.length && <tr><td colSpan={columns.length + 1} className="px-4 py-4 text-muted-foreground">No team members to show.</td></tr>}
           </tbody>
         </table>
       </div>
+    </section>
+  );
+}
+
+function BacklogSummary({ rows, baseline }: { rows: Row[]; baseline: TeamPerformanceReport["backlogBaseline"] }) {
+  const measures = [
+    { label: "Overdue follow-ups", value: rows.reduce((sum, row) => sum + row.overdueFollowUps, 0), prior: baseline?.counts.overdue },
+    { label: "Idle open leads", value: rows.reduce((sum, row) => sum + row.idle, 0), prior: baseline?.counts.idle },
+    { label: "Untouched open leads", value: rows.reduce((sum, row) => sum + row.untouched, 0), prior: baseline?.counts.untouched },
+  ];
+  return (
+    <section className="space-y-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-base font-semibold">Current pipeline backlog</h2>
+        <p className="text-xs text-muted-foreground">{baseline ? `Compared with ${dateLabel(baseline.day)}` : "A comparison appears once a previous day has been recorded."}</p>
+      </div>
+      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {measures.map(({ label, value, prior }) => (
+          <div key={label} className="rounded-xl border bg-card p-4">
+            <dt className="text-sm text-muted-foreground">{label}</dt>
+            <dd className="mt-1 flex flex-wrap items-baseline gap-2 tabular-nums">
+              <span className="text-2xl font-semibold">{count.format(value)}</span>
+              {prior !== undefined && <span className="text-xs text-muted-foreground">{formatChange(value, prior)}</span>}
+            </dd>
+          </div>
+        ))}
+      </dl>
     </section>
   );
 }
@@ -106,6 +162,10 @@ export function TeamPerformance() {
   }
 
   const rows = report?.rows ?? [];
+  const previous = report ? new Map(report.previous.rows.map((row) => [row.id, row])) : undefined;
+  const resultsComparable = report?.trackingStartedAt
+    ? new Date(report.trackingStartedAt).toLocaleDateString("en-CA", { timeZone: report.tz }) < report.previous.firstDay
+    : false;
   const backlogRows = report && (report.unassigned.untouched || report.unassigned.overdueFollowUps || report.unassigned.overdueTasks || report.unassigned.idle)
     ? [...rows, report.unassigned] : rows;
 
@@ -132,11 +192,15 @@ export function TeamPerformance() {
           {!report && !error && <p role="status" className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">Loading team performance…</p>}
           {report && (
             <>
-              <p className="text-sm text-muted-foreground">{dateLabel(report.firstDay)} – {dateLabel(report.today)} · {report.tz}</p>
-              <MetricTable title="Speed" description="First replies recorded in the CRM are timed from lead creation and credited to the sender. Untouched open leads reflect the current backlog." rows={backlogRows} columns={speed} />
+              <div className="text-sm text-muted-foreground">
+                <p>{dateLabel(report.firstDay)} – {dateLabel(report.today)} · {report.tz}</p>
+                <p>Changes below each period metric compare with {dateLabel(report.previous.firstDay)} – {dateLabel(report.previous.today)}.</p>
+              </div>
+              <BacklogSummary rows={backlogRows} baseline={report.backlogBaseline} />
+              <MetricTable title="Speed" description="First replies recorded in the CRM are timed from lead creation and credited to the sender. Untouched open leads reflect the current backlog." rows={backlogRows} columns={speed} previous={previous} />
               <MetricTable title="Follow-up discipline" description={`Current overdue follow-ups and manually created tasks. Leads are idle after ${report.idleDays} days without a recorded human touch.`} rows={backlogRows} columns={followUp} />
-              <MetricTable title="Activity" description="Replies, notes, stage moves and task completions are credited to the person who performed them." rows={rows} columns={activity} />
-              <MetricTable title="Results" description={`Manually assigned leads are credited to the recipient. Wins and losses use the last manual outcome for each lead in the period. Won value uses the lead amount at closing.${report.trackingStartedAt ? ` Tracking began ${trackingDate(report.trackingStartedAt, report.tz)}.` : ""}`} rows={rows} columns={results} />
+              <MetricTable title="Activity" description="Replies, notes, stage moves and task completions are credited to the person who performed them." rows={rows} columns={activity} previous={previous} />
+              <MetricTable title="Results" description={`Manually assigned leads are credited to the recipient. Wins and losses use the last manual outcome for each lead in the period. Won value uses the lead amount at closing.${report.trackingStartedAt ? ` Tracking began ${trackingDate(report.trackingStartedAt, report.tz)}.` : ""}`} rows={rows} columns={results} previous={resultsComparable ? previous : undefined} />
             </>
           )}
         </div>

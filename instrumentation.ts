@@ -18,6 +18,13 @@ export async function register() {
   setTimeout(tick, 15_000);
   setInterval(tick, 60_000).unref();
 
+  // Admins see newly overdue follow-ups and open leads with no human activity for seven days.
+  const pipelineAlerts = () => Promise.resolve().then(() => {
+    if (enabledModules().includes("crm")) return import("@/lib/pipeline-alerts").then((m) => m.alertAdminsAboutPipeline());
+  }).catch((e) => console.warn("[pipeline] alert check failed:", e));
+  setTimeout(pipelineAlerts, 30_000);
+  setInterval(pipelineAlerts, 5 * 60_000).unref();
+
   // Invoicing: recurring invoices (made and sent from 9 am team time)
   const recurringRun = () => Promise.resolve().then(() => {
     if (enabledModules().includes("invoice")) return import("@/lib/invoice-recurring").then((m) => m.runRecurringInvoices());
