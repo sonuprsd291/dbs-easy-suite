@@ -341,6 +341,8 @@ function migrate(d: Database.Database) {
   }
   const msgCols2 = cols("Message");
   for (const c of ["sentBy", "reaction", "theirReaction"]) if (!msgCols2.includes(c)) d.exec(`ALTER TABLE Message ADD COLUMN ${c} TEXT`);
+  d.exec(`CREATE INDEX IF NOT EXISTS idx_message_outbound_reply_date ON Message(createdAt, conversationId, sentBy)
+    WHERE direction = 'outbound' AND sentBy IS NOT NULL AND status IN ('sent', 'delivered', 'read');`);
   d.exec(`CREATE TABLE IF NOT EXISTS Broadcast (
       id TEXT PRIMARY KEY, name TEXT NOT NULL, template TEXT NOT NULL, audience TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'sending', total INTEGER NOT NULL DEFAULT 0,

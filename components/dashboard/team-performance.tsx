@@ -18,7 +18,7 @@ const dateLabel = (date: string) => bookedDate.format(new Date(date));
 const trackingDate = (date: string, timeZone: string) =>
   new Date(date).toLocaleDateString("en-IN", { timeZone, day: "numeric", month: "short", year: "numeric" });
 const snapshotOnly = new Set<Measure>(["untouched", "overdueFollowUps", "overdueTasks", "idle"]);
-const field = (label: string, key: Exclude<Measure, "averageFirstReplyMinutes" | "winRate" | "wonValue">): Column => ({
+const field = (label: string, key: Exclude<Measure, "averageReplyMinutes" | "winRate" | "wonValue">): Column => ({
   label, measure: snapshotOnly.has(key) ? undefined : key,
   render: (row) => row.id === null && !snapshotOnly.has(key) ? "—" : count.format(row[key]),
 });
@@ -33,8 +33,8 @@ function replyTime(minutes: number | null) {
 }
 
 const speed = [
-  { label: "Avg. first reply", measure: "averageFirstReplyMinutes" as const, render: (row: Row) => replyTime(row.averageFirstReplyMinutes) },
-  field("First replies", "firstReplies"),
+  { label: "Avg. reply time", measure: "averageReplyMinutes" as const, render: (row: Row) => replyTime(row.averageReplyMinutes) },
+  field("Timed replies", "timedReplies"),
   field("Untouched open leads", "untouched"),
 ];
 const followUp = [
@@ -57,8 +57,8 @@ function formatChange(current: number, previous: number, measure?: Measure) {
     return delta === 0 ? "No change" : `${delta > 0 ? "+" : "−"}${Math.abs(delta)} pp`;
   }
   if (delta === 0) return "No change";
-  if (measure === "averageFirstReplyMinutes" && Math.abs(delta) < 1) return "Under 1 min change";
-  const amount = measure === "averageFirstReplyMinutes" ? replyTime(Math.abs(delta))
+  if (measure === "averageReplyMinutes" && Math.abs(delta) < 1) return "Under 1 min change";
+  const amount = measure === "averageReplyMinutes" ? replyTime(Math.abs(delta))
     : measure === "wonValue" ? money.format(Math.abs(delta)) : count.format(Math.abs(delta));
   return `${delta > 0 ? "+" : "−"}${amount}`;
 }
@@ -197,7 +197,7 @@ export function TeamPerformance() {
                 <p>Changes below each period metric compare with {dateLabel(report.previous.firstDay)} – {dateLabel(report.previous.today)}.</p>
               </div>
               <BacklogSummary rows={backlogRows} baseline={report.backlogBaseline} />
-              <MetricTable title="Speed" description="First replies recorded in the CRM are timed from lead creation and credited to the sender. Untouched open leads reflect the current backlog." rows={backlogRows} columns={speed} previous={previous} />
+              <MetricTable title="Speed" description="Measures how long customers wait for a teammate’s WhatsApp reply throughout each conversation. Automated replies don’t stop the clock." rows={backlogRows} columns={speed} previous={previous} />
               <MetricTable title="Follow-up discipline" description={`Current overdue follow-ups and manually created tasks. Leads are idle after ${report.idleDays} days without a recorded human touch.`} rows={backlogRows} columns={followUp} />
               <MetricTable title="Activity" description="Replies, notes, stage moves and task completions are credited to the person who performed them." rows={rows} columns={activity} previous={previous} />
               <MetricTable title="Results" description={`Manually assigned leads are credited to the recipient. Wins and losses use the last manual outcome for each lead in the period. Won value uses the lead amount at closing.${report.trackingStartedAt ? ` Tracking began ${trackingDate(report.trackingStartedAt, report.tz)}.` : ""}`} rows={rows} columns={results} previous={resultsComparable ? previous : undefined} />

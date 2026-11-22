@@ -9,8 +9,8 @@ type Person = {
   id: string | null;
   name: string;
   active: boolean;
-  averageFirstReplyMinutes: number | null;
-  firstReplies: number;
+  averageReplyMinutes: number | null;
+  timedReplies: number;
   untouched: number;
   overdueFollowUps: number;
   overdueTasks: number;
@@ -28,7 +28,7 @@ type Person = {
 };
 
 const statsFor = (id: string | null, name: string, active = true): Person => ({
-  id, name, active, averageFirstReplyMinutes: null, firstReplies: 0,
+  id, name, active, averageReplyMinutes: null, timedReplies: 0,
   untouched: 0, overdueFollowUps: 0, overdueTasks: 0, idle: 0,
   replies: 0, notes: 0, stageMoves: 0, completedTasks: 0, activeDays: 0,
   assigned: 0, won: 0, lost: 0, winRate: null, wonValue: 0,
@@ -88,20 +88,42 @@ function buildReport(days: number, now: number, offsetDays = 0) {
     if (event.kind === "task") person.completedTasks++;
   }
 
-  const firstReplies = db.query<{ userId: string; at: string; minutes: number }>(`
-    WITH first AS (
-      SELECT a.userId, a.leadId, a.createdAt, row_number() OVER (PARTITION BY a.leadId ORDER BY a.createdAt, a.id) AS rank
-      FROM Activity a WHERE a.kind = 'reply' AND a.leadId IS NOT NULL
+  // Each named human reply ends the current wait. Consecutive customer messages share
+  // the same wait, and earlier chat history can start a wait before the reporting period.
+  const until = new Date(Date.parse(today + "T00:00:00Z") + 2 * DAY_MS).toISOString().slice(0, 10);
+  const timedReplies = db.query<{ userId: string; at: string; minutes: number }>(`
+    WITH chats AS (
+      SELECT DISTINCT m.conversationId
+      FROM Message m JOIN User u ON u.id = m.sentBy
+      WHERE m.direction = 'outbound' AND m.sentBy IS NOT NULL
+        AND m.status IN ('sent', 'delivered', 'read') AND m.createdAt >= ? AND m.createdAt < ?
+    ), messages AS (
+      SELECT m.conversationId, m.rowid AS seq, m.sentBy, m.createdAt,
+        julianday(m.createdAt) AS ts, (m.direction = 'outbound') AS humanReply
+      FROM chats c JOIN Message m ON m.conversationId = c.conversationId
+      WHERE m.createdAt < ? AND julianday(m.createdAt) IS NOT NULL AND (
+        (m.direction = 'inbound' AND m.type NOT IN ('reaction', 'system'))
+        OR (m.direction = 'outbound' AND m.status IN ('sent', 'delivered', 'read')
+          AND m.sentBy IS NOT NULL AND m.sentBy NOT IN ('', 'auto', 'broadcast'))
+      )
+    ), turns AS (
+      SELECT *, COALESCE(SUM(humanReply) OVER (
+        PARTITION BY conversationId ORDER BY ts, seq
+        ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+      ), 0) AS turn FROM messages
+    ), waits AS (
+      SELECT *, MIN(CASE WHEN humanReply = 0 THEN ts END) OVER (PARTITION BY conversationId, turn) AS waitingSince
+      FROM turns
     )
-    SELECT f.userId, f.createdAt AS at, (julianday(f.createdAt) - julianday(l.createdAt)) * 1440 AS minutes
-    FROM first f JOIN Lead l ON l.id = f.leadId
-    WHERE f.rank = 1 AND f.createdAt >= ? AND julianday(f.createdAt) >= julianday(l.createdAt)
-  `, from);
-  for (const reply of firstReplies) {
+    SELECT sentBy AS userId, createdAt AS at, (ts - waitingSince) * 1440 AS minutes
+    FROM waits WHERE humanReply = 1 AND waitingSince IS NOT NULL AND createdAt >= ?
+  `, from.slice(0, 10), until, until, from.slice(0, 10));
+  for (const reply of timedReplies) {
     const person = people.get(reply.userId);
-    if (!person || !periodDay(reply.at)) continue;
-    person.firstReplies++;
-    person.averageFirstReplyMinutes = (person.averageFirstReplyMinutes ?? 0) + reply.minutes;
+    const day = periodDay(reply.at);
+    if (!person || !day) continue;
+    person.timedReplies++;
+    person.averageReplyMinutes = (person.averageReplyMinutes ?? 0) + reply.minutes;
     show.add(reply.userId);
   }
 
@@ -163,7 +185,7 @@ function buildReport(days: number, now: number, offsetDays = 0) {
     const row = people.get(id)!;
     row.activeDays = activeDays.get(id)?.size ?? 0;
     row.assigned = assignments.get(id)?.size ?? 0;
-    if (row.firstReplies) row.averageFirstReplyMinutes = (row.averageFirstReplyMinutes ?? 0) / row.firstReplies;
+    if (row.timedReplies) row.averageReplyMinutes = (row.averageReplyMinutes ?? 0) / row.timedReplies;
     if (row.won + row.lost) row.winRate = row.won / (row.won + row.lost);
     return row;
   }).sort((a, b) => a.name.localeCompare(b.name));
