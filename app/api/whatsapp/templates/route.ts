@@ -44,6 +44,7 @@ export async function POST(req: NextRequest) {
     header = { format: "TEXT", text };
   } else if (fmt === "IMAGE" || fmt === "VIDEO" || fmt === "DOCUMENT") {
     if (!file) return NextResponse.json({ error: `Choose the ${fmt.toLowerCase()} for the header` }, { status: 400 });
+    if (!file.size) return NextResponse.json({ error: "Choose a file that isn’t empty" }, { status: 400 });
     const mime = (file.type || "").toLowerCase();
     const okMime = fmt === "IMAGE" ? ["image/jpeg", "image/png"] : fmt === "VIDEO" ? ["video/mp4", "video/3gpp"] : ["application/pdf"];
     if (!okMime.includes(mime)) return NextResponse.json({ error: fmt === "IMAGE" ? "Header image must be a JPG or PNG" : fmt === "VIDEO" ? "Header video must be an MP4" : "Header document must be a PDF" }, { status: 400 });

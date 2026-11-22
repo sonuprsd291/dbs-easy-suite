@@ -11,7 +11,7 @@ export type WaHeaderFormat = "NONE" | "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT";
 export type WaTemplate = {
   id: string; name: string; language: string; status: string; category: string; body: string; vars: number;
   headerFormat: WaHeaderFormat; headerText: string; footer: string; buttons: WaButton[];
-  /** Media header only: whether a file is saved in the CRM to send with it. */
+  /** Media header only: whether the file is readable, and its last saved name if known. */
   mediaSaved: boolean; mediaName: string | null;
 };
 
@@ -41,16 +41,32 @@ export function saveTemplateMedia(name: string, lang: string, buf: Buffer, mime:
   tplCache = null;
 }
 
-export function getTemplateMedia(name: string, lang: string): { buf: Buffer; mime: string; name: string } | null {
+function mediaMeta(name: string, lang: string): { mime: string; name: string } | null {
   try {
-    const meta = JSON.parse(db.settings.get(mediaKey(name, lang)) ?? "null") as { mime: string; name: string } | null;
-    if (!meta) return null;
-    return { buf: fs.readFileSync(mediaFile(name, lang)), mime: meta.mime, name: meta.name };
+    const meta = JSON.parse(db.settings.get(mediaKey(name, lang)) ?? "null");
+    if (!meta || typeof meta.mime !== "string" || !meta.mime || typeof meta.name !== "string" || !meta.name) return null;
+    return { mime: meta.mime, name: meta.name };
   } catch { return null; }
 }
 
-function mediaMeta(name: string, lang: string): { mime: string; name: string } | null {
-  try { return JSON.parse(db.settings.get(mediaKey(name, lang)) ?? "null"); } catch { return null; }
+/** Check availability for the template list without reading each attachment into memory. */
+function hasReadableMedia(name: string, lang: string): boolean {
+  try {
+    const file = mediaFile(name, lang);
+    const stat = fs.statSync(file);
+    if (!stat.isFile() || !stat.size) return false;
+    fs.accessSync(file, fs.constants.R_OK);
+    return true;
+  } catch { return false; }
+}
+
+export function getTemplateMedia(name: string, lang: string): { buf: Buffer; mime: string; name: string } | null {
+  const meta = mediaMeta(name, lang);
+  if (!meta || !hasReadableMedia(name, lang)) return null;
+  try {
+    const buf = fs.readFileSync(mediaFile(name, lang));
+    return buf.length ? { buf, ...meta } : null;
+  } catch { return null; }
 }
 
 type RawComp = { type: string; format?: string; text?: string; buttons?: { type: string; text: string; url?: string; phone_number?: string }[] };
@@ -72,7 +88,7 @@ export async function listWaTemplates(): Promise<WaTemplate[]> {
     return {
       id: t.id, name: t.name, language: t.language, status: t.status, category: t.category, body, vars: varCount(body),
       headerFormat: fmt, headerText: h?.text ?? "", footer: c.find((x) => x.type === "FOOTER")?.text ?? "", buttons,
-      mediaSaved: !!m, mediaName: m?.name ?? null,
+      mediaSaved: !!m && hasReadableMedia(t.name, t.language), mediaName: m?.name ?? null,
     };
   });
   tplCache = { at: Date.now(), list };
@@ -95,7 +111,9 @@ export async function buildTemplateSend(t: { name: string; language: string; par
   let media: { buf: Buffer; mime: string; name: string; kind: "image" | "video" | "document" } | null = null;
   if (tpl && ["IMAGE", "VIDEO", "DOCUMENT"].includes(tpl.headerFormat)) {
     const saved = getTemplateMedia(t.name, t.language);
-    if (!saved) throw new Error(`This template has a ${tpl.headerFormat.toLowerCase()} header. Upload its file in Settings → WhatsApp templates first.`);
+    if (!saved) {
+      throw new Error(`The ${tpl.headerFormat === "DOCUMENT" ? "PDF" : tpl.headerFormat.toLowerCase()} for ${t.name} (${t.language}) is missing or unreadable. Upload it in Core settings → WhatsApp → WhatsApp templates.`);
+    }
     const kind = tpl.headerFormat.toLowerCase() as "image" | "video" | "document";
     const id = await uploadMedia(saved.buf, saved.mime, saved.name);
     components.push({ type: "header", parameters: [{ type: kind, [kind]: { id, ...(kind === "document" ? { filename: saved.name } : {}) } }] });

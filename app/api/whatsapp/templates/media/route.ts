@@ -15,6 +15,7 @@ export async function POST(req: NextRequest) {
   if (!/^[a-z0-9_]{1,120}$/.test(name) || !/^[a-z]{2}(_[A-Z]{2})?$/.test(language) || !(fmt in MAX_HEADER_BYTES) || !f || typeof f === "string") {
     return NextResponse.json({ error: "Choose a file for this template" }, { status: 400 });
   }
+  if (!f.size) return NextResponse.json({ error: "Choose a file that isn’t empty" }, { status: 400 });
   const mime = (f.type || "").toLowerCase();
   const okMime = fmt === "IMAGE" ? ["image/jpeg", "image/png"] : fmt === "VIDEO" ? ["video/mp4", "video/3gpp"] : ["application/pdf"];
   if (!okMime.includes(mime)) return NextResponse.json({ error: fmt === "IMAGE" ? "Use a JPG or PNG image" : fmt === "VIDEO" ? "Use an MP4 video" : "Use a PDF" }, { status: 400 });

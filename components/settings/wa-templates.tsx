@@ -131,7 +131,7 @@ export function WhatsAppTemplatesCard() {
                 {t.buttons.length > 0 && <p className="text-[11px] text-indigo-500 mt-1">{t.buttons.map((b) => b.text).join("  ·  ")}</p>}
                 {accept[t.headerFormat] && (
                   <label className={`text-xs mt-1 inline-flex items-center gap-1 cursor-pointer hover:underline ${t.mediaSaved ? "text-muted-foreground" : "text-amber-600 font-medium"}`}>
-                    <Paperclip className="w-3 h-3" />{t.mediaSaved ? `Sends: ${t.mediaName} · replace` : "Upload the file to send (required)"}
+                    <Paperclip className="w-3 h-3" />{t.mediaSaved ? `Sends: ${t.mediaName} · replace` : t.mediaName ? `${t.mediaName} is unavailable · re-upload` : "Upload the file to send (required)"}
                     <input type="file" hidden accept={accept[t.headerFormat]} onChange={(e) => { void replaceMedia(t, e.target.files?.[0]); e.target.value = ""; }} />
                   </label>
                 )}

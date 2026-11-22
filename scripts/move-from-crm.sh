@@ -86,9 +86,13 @@ docker run --rm --entrypoint "" -v "$OLD_VOL":/from -v "$NEW_VOL":/data "$IMG" n
   db.backup("/data/imports/crm-import-onstartup.db").then(() => { db.close(); console.log("Database copied"); }).catch((e) => { console.error(e); process.exit(1); });
 ' || { dc_old start; die "couldn't copy the CRM database; the CRM was started again"; }
 APPS_JSON="[$(echo "$APPS" | tr ',' '\n' | sed 's/[^a-z]//g' | { grep -v '^$' || true; } | sed 's/.*/"&"/' | paste -sd,)]"
-docker run --rm -v "$OLD_VOL":/from:ro -v "$NEW_VOL":/to alpine sh -c "
-  mkdir -p /to/uploads && cp -an /from/uploads/. /to/uploads/ 2>/dev/null; echo '$APPS_JSON' > /to/imports/onstartup-apps.json
-  chown -R 1000:1000 /to; echo \"Attachments copied: \$(ls /to/uploads 2>/dev/null | wc -l)\""
+docker run --rm -v "$OLD_VOL":/from:ro -v "$NEW_VOL":/to alpine sh -ec "
+  mkdir -p /to/uploads
+  if [ -d /from/uploads ]; then cp -an /from/uploads/. /to/uploads/; fi
+  echo '$APPS_JSON' > /to/imports/onstartup-apps.json
+  chown -R 1000:1000 /to
+  echo \"Attachments copied: \$(ls /to/uploads | wc -l)\"
+" || { dc_old start; die "couldn't copy the CRM's uploads; the CRM was started again"; }
 
 say "5/6  Starting the suite (it imports the CRM on first start)"
 dc_new up -d
