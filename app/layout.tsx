@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import React from "react";
 import "./globals.css";
+import { FloatingChatProvider } from "@/components/team-chat/floating-chat";
 import PushInit from "@/components/PushInit";
 import { THEME_INIT_SCRIPT } from "@/components/theme/init-script";
 import { KeyboardShortcuts } from "@/components/layout/shortcuts";
@@ -45,7 +46,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="apple-touch-icon" href="/icon-192.png" />
       </head>
       <body className="min-h-full flex flex-col">
-        {children}
+        <FloatingChatProvider>{children}</FloatingChatProvider>
         <PushInit />
         <ThemeSync />
         <React.Suspense fallback={null}><KeyboardShortcuts /></React.Suspense>
