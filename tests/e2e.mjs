@@ -124,6 +124,29 @@ assert.ok((await observer.f("/api/auth/login", { method: "POST", body: JSON.stri
 assert.deepEqual((await json(await observer.f(senderChat))).messages, []);
 assert.ok(!(await json(await observer.f("/api/notifications"))).items.some(item => item.kind === "team-chat"));
 ok("Team Chat respects membership, private conversations, read state, and linked record permissions");
+const originalId = direct.messages[0].id;
+const reactTo = (as, path, selected, emoji = "👍") => as.f(path, { method: "PATCH",
+  body: JSON.stringify({ action: "reaction", id: originalId, emoji, selected }) });
+assert.equal((await reactTo(member, "/api/team-chat", true)).status, 404);
+assert.equal((await reactTo(observer, senderChat, true)).status, 404);
+assert.equal((await reactTo(member, senderChat, true, "invalid")).status, 400);
+assert.deepEqual((await json(await reactTo(member, senderChat, true))).reactions, [{ emoji: "👍", count: 1, mine: 1 }]);
+assert.deepEqual((await json(await reactTo(member, senderChat, true))).reactions, [{ emoji: "👍", count: 1, mine: 1 }]);
+assert.deepEqual((await json(await admin.f(peerChat))).messages.find(message => message.id === originalId).reactions, [{ emoji: "👍", count: 1, mine: 0 }]);
+assert.deepEqual((await json(await reactTo(member, senderChat, false))).reactions, []);
+assert.equal((await sendChat(member, "/api/team-chat", { body: "Cross-channel reply", replyTo: originalId })).status, 404);
+const answer = { clientId: randomUUID(), body: "Acknowledged by teammate", replyTo: originalId };
+assert.equal((await sendChat(member, senderChat, answer)).status, 201);
+assert.equal((await sendChat(member, senderChat, answer)).status, 200);
+assert.equal((await sendChat(member, senderChat, { ...answer, replyTo: null })).status, 409);
+const found = (await json(await admin.f(peerChat + "&q=acknowledged"))).messages;
+assert.equal(found.length, 1);
+assert.equal(found[0].reply.preview, "Internal DM");
+assert.equal(found[0].reply.id, originalId);
+assert.deepEqual((await json(await observer.f(senderChat + "&q=internal"))).messages, []);
+assert.deepEqual((await json(await member.f("/api/team-chat?q=internal"))).messages, []);
+ok("Team Chat replies, reactions and message search stay within the conversation");
+
 
 // login throttling
 for (let i = 0; i < 12; i++) await anon.f("/api/auth/login", { method: "POST", body: JSON.stringify({ email: "nobody@example.com", password: "wrong-password" }) });

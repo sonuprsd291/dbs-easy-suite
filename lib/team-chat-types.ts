@@ -2,6 +2,14 @@ export type ChatRecordKind = "lead" | "project" | "project-task" | "invoice";
 export type ChatRecord = { kind: ChatRecordKind; id: string };
 export type ChatLink = { href: string; label: string };
 export type ChatThread = { id: string; name: string; unread: number };
+export const CHAT_REACTIONS = [
+  { emoji: "👍", label: "Thumbs up" }, { emoji: "❤️", label: "Heart" }, { emoji: "😂", label: "Laugh" },
+  { emoji: "🎉", label: "Celebrate" }, { emoji: "👀", label: "Eyes" }, { emoji: "✅", label: "Check mark" },
+] as const;
+export type ChatEmoji = typeof CHAT_REACTIONS[number]["emoji"];
+export type ChatReaction = { emoji: ChatEmoji; count: number; mine: 0 | 1 };
+export type ChatReply = { id: number; senderName: string; preview: string };
+
 export type ChatMessage = {
   id: number;
   senderId: string | null;
@@ -9,6 +17,8 @@ export type ChatMessage = {
   body: string;
   createdAt: string;
   link: ChatLink | null;
+  reply: ChatReply | null;
+  reactions: ChatReaction[];
 };
 export type ChatView = {
   me: string;
@@ -19,6 +29,8 @@ export type ChatView = {
 };
 
 export const CHAT_MAX_MESSAGE = 4000;
+export const CHAT_SEARCH_LIMIT = 120;
+export const chatPreview = (body: string) => body.trim().replace(/\s+/g, " ").slice(0, 180) || "Shared record";
 
 export function chatRecord(kind: unknown, id: unknown): ChatRecord | null {
   if (kind !== "lead" && kind !== "project" && kind !== "project-task" && kind !== "invoice") return null;
