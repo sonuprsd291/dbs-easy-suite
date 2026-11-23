@@ -339,3 +339,15 @@ h1 { font-weight: 800; letter-spacing: -0.025em; }
 .dark .empty-icon { background: rgb(59 130 246 / 0.14); color: #93c5fd; }
 .sidebar-navy .text-red-600 { color: #fca5a5; }
 input.uppercase::placeholder, textarea.uppercase::placeholder { text-transform: none; }
+
+@media screen and (max-width: 767px) {
+  .team-chat-window {
+    bottom: calc(max(var(--mobile-nav-h), var(--chat-keyboard-inset, 0px)) + 0.5rem);
+    height: min(34rem, calc(var(--chat-visible-height, 100dvh) - 1rem));
+    max-height: calc(100dvh - max(var(--mobile-nav-h), var(--chat-keyboard-inset, 0px)) - 1rem);
+  }
+
+  .team-chat-page {
+    max-height: min(100%, calc(var(--chat-visible-height, 100dvh) - 0.5rem));
+  }
+}
