@@ -2,6 +2,7 @@
 
 import { BusyShortcuts } from "@/components/shortcuts/shortcuts";
 import Link from "next/link";
+import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
@@ -322,6 +323,8 @@ function MobileNav({
   brandColor: string; brandName: string; whatsappEnabled: boolean; notifState: NotifState; enableNotifications: () => void;
 }) {
   const { modules } = usePublicConfig();
+  const [portal, setPortal] = useState<HTMLElement | null>(null);
+  useEffect(() => { setPortal(document.body); }, []);
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
@@ -349,19 +352,20 @@ function MobileNav({
   const pendingIdx = pending ? tabs.findIndex((t) => t.href === pending) : -1;
   const activeIdx = open && !closing ? tabs.length : pendingIdx >= 0 ? pendingIdx : tabs.findIndex((t) => isActive(t.href)) >= 0 ? tabs.findIndex((t) => isActive(t.href)) : moreActive ? tabs.length : -1;
 
-  return (
+  if (!portal) return null;
+  return createPortal(
     <div className="md:hidden">
       {bellOpen && <NotificationPanel {...notifs} onClose={() => setBellOpen(false)} />}
       {open && (
-        <div className="fixed inset-0 z-40" onClick={closeSheet}>
+        <div className="mobile-more-open fixed inset-0 z-[34]" onClick={closeSheet}>
           <div className={`absolute inset-0 bg-black/40 transition-opacity duration-200 ${closing ? "opacity-0" : "fade-in-fast"}`} />
           <div
             role="dialog" aria-label="More"
             onClick={(e) => e.stopPropagation()}
-            className={`${closing ? "translate-y-full" : "sheet-up"} transition-transform duration-200 absolute left-0 right-0 rounded-t-2xl border-t bg-popover text-popover-foreground shadow-2xl p-4 space-y-1`}
-            style={{ bottom: "var(--mobile-nav-h)" }}
+            className={`${closing ? "translate-y-full" : "sheet-up"} mobile-more-sheet transition-transform duration-200 absolute left-0 right-0 flex flex-col overflow-hidden rounded-t-2xl border-t bg-popover text-popover-foreground shadow-2xl`}
+            onKeyDown={event => { if (event.key === "Escape") closeSheet(); }}
           >
-            <div className="flex items-center gap-3 pb-3 mb-1 border-b">
+            <div className="flex shrink-0 items-center gap-3 border-b px-4 py-3">
               <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ backgroundColor: brandColor }}>
                 <span className="text-white text-sm font-medium">{(user?.name?.[0] || brandName[0] || "?").toUpperCase()}</span>
               </div>
@@ -370,55 +374,57 @@ function MobileNav({
                 <div className="text-xs text-muted-foreground capitalize">{user?.role ?? ""}</div>
               </div>
               <BellButton unread={notifs.unread} onClick={() => { closeSheet(); setBellOpen(true); }} className="p-2" />
-              <button onClick={closeSheet} className="p-2 rounded-full hover:bg-muted" aria-label="Close"><X className="w-4 h-4" /></button>
+              <button type="button" onClick={closeSheet} className="grid size-11 place-items-center rounded-full hover:bg-muted" aria-label="Close More menu"><X className="w-4 h-4" /></button>
             </div>
-            {myApps.length > 1 && (
-              <div className="pb-2 mb-1 border-b">
-                <div className="text-[11px] uppercase tracking-wide text-muted-foreground px-3 py-1">Apps</div>
-                {myApps.map((a) => (
-                  <Link key={a.id} href={a.home} onClick={() => tap()} className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm hover:bg-accent ${a.id === app ? "bg-accent/60 font-medium" : ""}`}>
-                    <LayoutGrid className="w-4 h-4" /> {a.name}
-                  </Link>
-                ))}
-              </div>
-            )}
-            {appNav.filter((n) => moduleOn(modules, n.module) && ((n.admin && isAdmin) || n.more)).map(({ icon: Icon, label, href }) => (
-              <Link key={href} href={href} onClick={() => tap()} className="flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent active:bg-accent">
-                <Icon className="w-4 h-4" /> {label}
-                {href === "/team-chat" && (notifs.badges["team-chat"] ?? 0) > 0 && <span className="ml-auto rounded-full bg-indigo-600 px-1.5 text-xs text-white">{notifs.badges["team-chat"]}</span>}
+            <div className="min-h-0 overflow-y-auto overscroll-contain p-4 space-y-1">
+              {myApps.length > 1 && (
+                <div className="pb-2 mb-1 border-b">
+                  <div className="text-[11px] uppercase tracking-wide text-muted-foreground px-3 py-1">Apps</div>
+                  {myApps.map((a) => (
+                    <Link key={a.id} href={a.home} onClick={() => { tap(); closeSheet(); }} className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm hover:bg-accent ${a.id === app ? "bg-accent/60 font-medium" : ""}`}>
+                      <LayoutGrid className="w-4 h-4" /> {a.name}
+                    </Link>
+                  ))}
+                </div>
+              )}
+              {appNav.filter((n) => moduleOn(modules, n.module) && ((n.admin && isAdmin) || n.more)).map(({ icon: Icon, label, href }) => (
+                <Link key={href} href={href} onClick={() => tap()} className="flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent active:bg-accent">
+                  <Icon className="w-4 h-4" /> {label}
+                  {href === "/team-chat" && (notifs.badges["team-chat"] ?? 0) > 0 && <span className="ml-auto rounded-full bg-indigo-600 px-1.5 text-xs text-white">{notifs.badges["team-chat"]}</span>}
+                </Link>
+              ))}
+              <Link href="/account" onClick={closeSheet} className="flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent">
+                <KeyRound className="w-4 h-4" /> Change password
               </Link>
-            ))}
-            <Link href="/account" className="flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent">
-              <KeyRound className="w-4 h-4" /> Change password
-            </Link>
-            <Link href="/account" className="flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent">
-              <Mail className="w-4 h-4" /> Email alerts
-            </Link>
-            {notifState !== "unsupported" && notifState !== "granted" && (
-              <button onClick={enableNotifications} disabled={notifState === "denied"}
-                className="w-full flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent disabled:opacity-40">
-                <Bell className="w-4 h-4" /> {notifState === "denied" ? "Notifications blocked" : "Enable notifications"}
+              <Link href="/account" className="flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent">
+                <Mail className="w-4 h-4" /> Email alerts
+              </Link>
+              {notifState !== "unsupported" && notifState !== "granted" && (
+                <button onClick={enableNotifications} disabled={notifState === "denied"}
+                  className="w-full flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent disabled:opacity-40">
+                  <Bell className="w-4 h-4" /> {notifState === "denied" ? "Notifications blocked" : "Enable notifications"}
+                </button>
+              )}
+              {notifState === "granted" && (
+                <div className="flex items-center gap-3 px-3 py-3 text-sm text-green-600 dark:text-green-400"><Bell className="w-4 h-4" /> Notifications on</div>
+              )}
+              <UpdateNotice className="my-1" />
+              <div className="px-3 py-2">
+                <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1.5">Theme</div>
+                <ThemeToggle />
+              </div>
+              <button onClick={logout} className="w-full flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent text-red-600 dark:text-red-400">
+                <LogOut className="w-4 h-4" /> Sign out
               </button>
-            )}
-            {notifState === "granted" && (
-              <div className="flex items-center gap-3 px-3 py-3 text-sm text-green-600 dark:text-green-400"><Bell className="w-4 h-4" /> Notifications on</div>
-            )}
-            <UpdateNotice className="my-1" />
-            <div className="px-3 py-2">
-              <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1.5">Theme</div>
-              <ThemeToggle />
             </div>
-            <button onClick={logout} className="w-full flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent text-red-600 dark:text-red-400">
-              <LogOut className="w-4 h-4" /> Sign out
-            </button>
           </div>
         </div>
       )}
 
       <nav
         aria-label="Main"
-        className="fixed bottom-0 inset-x-0 z-50 border-t bg-background/95 backdrop-blur flex"
-        style={{ height: "var(--mobile-nav-h)", paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
+        className="fixed bottom-0 inset-x-0 z-[35] border-t bg-background/95 backdrop-blur flex"
+        style={{ height: "var(--mobile-nav-h)", paddingBottom: "var(--mobile-nav-inset)" }}
       >
         {/* Sliding indicator: glides to whichever tab is current */}
         {activeIdx >= 0 && (
@@ -453,6 +459,6 @@ function MobileNav({
           More
         </button>
       </nav>
-    </div>
+    </div>, portal,
   );
 }

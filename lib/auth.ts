@@ -100,9 +100,16 @@ export function requireUser(req: NextRequest): Guard {
   if (!u) return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
   const user = toPublicUser(u);
   // Per-person app access: a user without an app can't use its API, whatever page they came from
-  const app = apiApp(req.nextUrl.pathname);
-  if (app && !userHasApp(user, app)) return { error: NextResponse.json({ error: "You don't have access to this app. Ask an admin." }, { status: 403 }) };
-  if (app && !enabledModules().some((module) => module === app)) return { error: NextResponse.json({ error: "This app is unavailable on this workspace" }, { status: 404 }) };
+  const path = req.nextUrl.pathname;
+  const app = apiApp(path);
+  const allowedApps = path === "/api/whatsapp/templates" || path === "/api/whatsapp/templates/media"
+    ? ["crm", "invoice"]
+    : app ? [app] : [];
+  if (allowedApps.length) {
+    const permitted = allowedApps.filter(module => userHasApp(user, module));
+    if (!permitted.length) return { error: NextResponse.json({ error: "You don't have access to this app. Ask an admin." }, { status: 403 }) };
+    if (!enabledModules().some(module => permitted.includes(module))) return { error: NextResponse.json({ error: "This app is unavailable on this workspace" }, { status: 404 }) };
+  }
   return { user, raw: u };
 }
 

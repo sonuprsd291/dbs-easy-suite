@@ -159,6 +159,7 @@ async function uploadHeaderExample(accessToken: string, f: { buf: Buffer; mime: 
 export async function createWaTemplate(i: NewTemplate) {
   const { wabaId, accessToken } = cfg();
   const vars = varCount(i.body);
+  if (!Number.isSafeInteger(vars) || vars > 10) throw Object.assign(new Error("Use template variables from {{1}} through {{10}}."), { status: 400 });
   const components: Record<string, unknown>[] = [];
   if (i.header?.format === "TEXT") components.push({ type: "HEADER", format: "TEXT", text: i.header.text });
   else if (i.header) {

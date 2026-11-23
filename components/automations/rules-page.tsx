@@ -1,5 +1,6 @@
 "use client";
 
+import { WaTemplateFields } from "@/components/leads/wa-template-fields";
 import { useCallback, useEffect, useState } from "react";
 import { BellRing, CheckCircle2, FileText, Mail, MessageCircle, Plus, Trash2, Users, X, Zap } from "lucide-react";
 import { useConfirm } from "@/components/invoices/shared";
@@ -301,7 +302,7 @@ function Recipes({ m, onCustomise, onChanged, toggle }: { m: Meta; onCustomise: 
           </ul>
         </div>
       ))}
-      <p className="text-xs text-muted-foreground">WhatsApp only delivers a free-text business message if the customer messaged you in the last 24 hours. For reminders that always arrive, get a template approved in Meta, then add its name under Edit → WhatsApp.</p>
+      <p className="text-xs text-muted-foreground">WhatsApp only delivers a free-text business message if the customer messaged you in the last 24 hours. For reminders that always arrive, get a template approved in Meta, then select it under Edit → WhatsApp.</p>
     </section>
   );
 }
@@ -354,11 +355,10 @@ function Editor({ app, m, draft, setDraft, save, busy, err, cancel }: {
                 <L label="Message (sent within 24 hours of their last message; otherwise use an approved template below)">
                   <textarea className={input + " resize-y"} rows={4} value={String(a.text ?? "")} onChange={(e) => setAction(i, { text: e.target.value })} />
                 </L>
-                <div className="grid sm:grid-cols-3 gap-2">
-                  <L label="Approved template name (optional)"><input className={input} value={String(a.templateName ?? "")} placeholder="payment_reminder" onChange={(e) => setAction(i, { templateName: e.target.value })} /></L>
-                  <L label="Language"><input className={input} value={String(a.language ?? "en")} onChange={(e) => setAction(i, { language: e.target.value })} /></L>
-                  <L label="Template values, one per line"><textarea className={input + " resize-y"} rows={2} value={((a.params as string[]) ?? []).join("\n")} onChange={(e) => setAction(i, { params: e.target.value.split("\n") })} /></L>
-                </div>
+                <WaTemplateFields field={input} presetScope="invoice"
+                  value={{ name: String(a.templateName ?? ""), language: String(a.language ?? "en"), params: Array.isArray(a.params) ? a.params as string[] : [] }}
+                  onChange={value => setAction(i, { templateName: value.name, language: value.language, params: value.params })}
+                  hint="Choose an approved template or leave it blank to use the free-text message. Ready-made templates can fill the matching invoice values." />
               </>
             )}
             {a.type === "email_customer" && (

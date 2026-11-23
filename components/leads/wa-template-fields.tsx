@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { presetAutomationValues, type WaPresetScope } from "@/lib/wa-template-presets";
 import type { WaTemplate } from "@/lib/wa-templates";
 
 type Loaded = { list: WaTemplate[] | null; error: string };
 let cache: Promise<Loaded> | null = null;
+let loadedAt = 0;
 function loadWa(fresh = false) {
-  if (fresh || !cache) {
+  if (fresh || !cache || Date.now() - loadedAt > 30_000) {
+    loadedAt = Date.now();
     cache = fetch("/api/whatsapp/templates", { cache: "no-store" })
       .then(async (r) => {
         const j = await r.json().catch(() => null);
@@ -25,7 +28,7 @@ export type WaTpl = { name: string; language: string; params: string[] };
 export const tplReady = (t: WaTpl) => !!t.name && t.params.every((p) => p.trim() !== "");
 
 /** Pick an approved WhatsApp template and fill its values. Falls back to typing the name if the list can't be loaded. */
-export function WaTemplateFields({ value, onChange, field, hint }: { value: WaTpl; onChange: (v: WaTpl) => void; field: string; hint?: string }) {
+export function WaTemplateFields({ value, onChange, field, hint, presetScope }: { value: WaTpl; onChange: (v: WaTpl) => void; field: string; hint?: string; presetScope?: WaPresetScope }) {
   const [list, setList] = useState<WaTemplate[] | null | undefined>(undefined);
   const [why, setWhy] = useState("");
   const [retrying, setRetrying] = useState(false);
@@ -33,20 +36,24 @@ export function WaTemplateFields({ value, onChange, field, hint }: { value: WaTp
   useEffect(() => { let on = true; loadWa().then((l) => { if (on) { setList(l.list); setWhy(l.error); } }); return () => { on = false; }; }, []);
   const approved = (list ?? []).filter((t) => t.status === "APPROVED");
   const cur = approved.find((t) => t.name === value.name && t.language === value.language);
+  const missingSelection = !!value.name && !cur;
   const setParams = (n: number, params = value.params) => Array.from({ length: n }, (_, i) => params[i] ?? "");
 
   return (
     <div className="space-y-1.5">
       {approved.length > 0 ? (
-        <select aria-label="Approved template" className={field} value={cur ? `${cur.name}|${cur.language}` : ""}
+        <select aria-label="Approved template" className={field} value={cur ? `${cur.name}|${cur.language}` : missingSelection ? "__saved" : ""}
           onChange={(e) => {
+            if (e.target.value === "__saved") return;
             const t = approved.find((x) => `${x.name}|${x.language}` === e.target.value);
-            onChange(t ? { name: t.name, language: t.language, params: setParams(t.vars) } : { name: "", language: "en", params: [] });
+            onChange(t ? { name: t.name, language: t.language, params: (presetScope ? presetAutomationValues(t, presetScope) : null) ?? setParams(t.vars) } : { name: "", language: "en", params: [] });
           }}>
           <option value="">Choose an approved template…</option>
+          {missingSelection && <option value="__saved">{value.name} ({value.language})</option>}
           {approved.map((t) => <option key={t.id} value={`${t.name}|${t.language}`}>{t.name} ({t.language})</option>)}
         </select>
-      ) : (
+      ) : null}
+      {(approved.length === 0 || missingSelection) && (
         <div className="flex gap-1.5">
           <input value={value.name} onChange={(e) => onChange({ ...value, name: e.target.value.trim() })} placeholder="template_name" aria-label="Template name" className={field} />
           <input value={value.language} onChange={(e) => onChange({ ...value, language: e.target.value.trim() })} aria-label="Language" className={field + " !w-16"} />
@@ -68,10 +75,11 @@ export function WaTemplateFields({ value, onChange, field, hint }: { value: WaTp
         <input key={k} value={pv} onChange={(e) => onChange({ ...value, params: (cur ? setParams(cur.vars) : value.params).map((x, j) => (j === k ? e.target.value : x)) })}
           placeholder={`Value for {{${k + 1}}} — e.g. {{first_name}}`} aria-label={`Template value ${k + 1}`} className={field} />
       ))}
-      {!cur && approved.length === 0 && (
+      {!cur && (approved.length === 0 || missingSelection) && (
         <button type="button" onClick={() => onChange({ ...value, params: [...value.params, ""] })} className="text-xs text-indigo-500 hover:underline">+ Add value</button>
       )}
-      {value.params.some((p) => !p.trim()) && <p className="text-xs text-amber-700 dark:text-amber-400">Fill in every value. {"{{first_name}}"}, {"{{name}}"} or {"{{company}}"} fill in from the customer.</p>}
+      {value.params.some((p) => !p.trim()) && <p className="text-xs text-amber-700 dark:text-amber-400">Fill in every value before sending.</p>}
+      {list && <button type="button" disabled={retrying} onClick={() => { setRetrying(true); void fetchList(true); }} className="text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-300">{retrying ? "Refreshing…" : "Refresh approved templates"}</button>}
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
       {list === null && (
         <div className="text-xs rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 p-2 space-y-1">
@@ -80,7 +88,7 @@ export function WaTemplateFields({ value, onChange, field, hint }: { value: WaTp
           <button type="button" disabled={retrying} onClick={() => { setRetrying(true); fetchList(true); }} className="font-medium underline underline-offset-2 disabled:opacity-60">{retrying ? "Trying…" : "Try again"}</button>
         </div>
       )}
-      {list && approved.length === 0 && <p className="text-xs text-muted-foreground">No approved templates yet. Create one in Core settings → WhatsApp → Message templates; Meta usually approves within minutes to a few hours.</p>}
+      {list && approved.length === 0 && <p className="text-xs text-muted-foreground">No approved templates yet. Open Core settings → WhatsApp → WhatsApp templates to submit one for review.</p>}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { presetAutomationValues, WA_TEMPLATE_PRESETS } from "../lib/wa-template-presets";
 import { parseInvoiceRecipients } from "../lib/invoice-recipients";
 
 // Isolated database for these tests (must be set before lib/db is imported)
@@ -92,4 +93,17 @@ test("invoice email rejects invalid addresses and too many recipients before sen
   assert.match(parseInvoiceRecipients({ to: "a@example.com.b@example.com" }).error ?? "", /valid email/);
   assert.match(parseInvoiceRecipients({ to: "ok@example.com", bcc: "Bcc: hidden@example.com" }).error ?? "", /valid email/);
   assert.match(parseInvoiceRecipients({ to: Array.from({ length: 11 }, (_, i) => `a${i}@example.com`).join(",") }).error ?? "", /10 recipients/);
+});
+
+test("WhatsApp presets have sequential placeholders, examples and scoped automation mappings", () => {
+  for (const item of WA_TEMPLATE_PRESETS) {
+    const positions = [...item.body.matchAll(/\{\{(\d+)\}\}/g)].map(match => Number(match[1]));
+    assert.deepEqual(positions, item.variables.map((_, index) => index + 1));
+    assert.ok(item.variables.every(variable => variable.example && variable.value));
+    const approved = { name: item.name, body: item.body, language: "en", status: "APPROVED", vars: positions.length };
+    assert.deepEqual(presetAutomationValues(approved, item.scope), item.variables.map(variable => variable.value));
+    assert.equal(presetAutomationValues({ ...approved, status: "PENDING" }, item.scope), null);
+    assert.equal(presetAutomationValues({ ...approved, body: "Changed " + item.body }, item.scope), null);
+    assert.equal(presetAutomationValues(approved, item.scope === "crm" ? "invoice" : "crm"), null);
+  }
 });

@@ -409,9 +409,9 @@ function Editor({ draft, stages, team, onClose, onSaved }: { draft: Draft; stage
                     <textarea value={String(a.text ?? "")} onChange={(e) => setAction(i, { text: e.target.value })} rows={3} aria-label="WhatsApp message" className={field} />
                     <p className="text-xs text-muted-foreground">Free text only delivers if the person messaged you in the last 24 hours. Failures show in Recent activity. {VARS}.</p>
                   </>) : (<>
-                    <WaTemplateFields field={field} value={{ name: String(a.templateName ?? ""), language: String(a.language ?? "en"), params: Array.isArray(a.params) ? (a.params as string[]) : [] }}
+                    <WaTemplateFields field={field} presetScope="crm" value={{ name: String(a.templateName ?? ""), language: String(a.language ?? "en"), params: Array.isArray(a.params) ? (a.params as string[]) : [] }}
                       onChange={(v) => setAction(i, { templateName: v.name, language: v.language, params: v.params })}
-                      hint={`Create templates in Core settings → WhatsApp. Values can use {{name}}, {{company}}, {{owner}}, {{phone}}.`} />
+                      hint={`Create templates in Core settings → WhatsApp. Values can use {{name}}, {{company}}, {{owner}}, {{phone}}, or {{stage}}.`} />
                   </>)}
                 </>)}
                 {a.type === "notify" && (<>

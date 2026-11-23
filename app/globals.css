@@ -176,7 +176,11 @@ h1, h2, h3, h4, h5, h6 {
   /* 16px inputs stop iOS from zooming the page on focus */
   input, textarea, select { font-size: 16px !important; }
 }
-:root { --mobile-nav-h: calc(3.5rem + env(safe-area-inset-bottom, 0px)); }
+:root {
+  --mobile-nav-inset: max(0.5rem, env(safe-area-inset-bottom, 0px));
+  --mobile-nav-h: calc(3.5rem + var(--mobile-nav-inset));
+  --mobile-chat-dock: var(--mobile-nav-h);
+}
 html, body { overscroll-behavior-y: none; }
 body { -webkit-tap-highlight-color: transparent; }
 
@@ -341,10 +345,24 @@ h1 { font-weight: 800; letter-spacing: -0.025em; }
 input.uppercase::placeholder, textarea.uppercase::placeholder { text-transform: none; }
 
 @media screen and (max-width: 767px) {
+  body:has(.invoice-mobile-actions) {
+    --mobile-chat-dock: calc(var(--mobile-nav-h) + 3.75rem);
+  }
+
+  .mobile-more-sheet {
+    bottom: var(--mobile-nav-h);
+    max-height: calc(100dvh - var(--mobile-nav-h) - env(safe-area-inset-top, 0px) - 0.5rem);
+  }
+
+  body:has(.mobile-more-open) :is(.team-chat-launcher, .team-chat-window) {
+    visibility: hidden;
+    pointer-events: none;
+  }
+
   .team-chat-window {
-    bottom: calc(max(var(--mobile-nav-h), var(--chat-keyboard-inset, 0px)) + 0.5rem);
+    bottom: calc(max(var(--mobile-chat-dock), var(--chat-keyboard-inset, 0px)) + 0.5rem);
     height: min(34rem, calc(var(--chat-visible-height, 100dvh) - 1rem));
-    max-height: calc(100dvh - max(var(--mobile-nav-h), var(--chat-keyboard-inset, 0px)) - 1rem);
+    max-height: calc(100dvh - max(var(--mobile-chat-dock), var(--chat-keyboard-inset, 0px)) - 1rem);
   }
 
   .team-chat-page {

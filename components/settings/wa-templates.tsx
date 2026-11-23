@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, MessageSquare, Paperclip, RefreshCw, X } from "lucide-react";
+import { WA_TEMPLATE_PRESETS, type WaPresetScope } from "@/lib/wa-template-presets";
 import type { WaButton, WaTemplate } from "@/lib/wa-templates";
 
 const field = "w-full rounded-lg border bg-background px-3 py-2 text-sm";
@@ -19,6 +20,8 @@ export function WhatsAppTemplatesCard() {
   const [edit, setEdit] = useState<Edit | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  const [library, setLibrary] = useState<WaPresetScope | null>(null);
+  const [presetName, setPresetName] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true); setError("");
@@ -29,7 +32,9 @@ export function WhatsAppTemplatesCard() {
   }, []);
   useEffect(() => { void load(); }, [load]);
 
-  const vars = edit ? Math.max(0, ...[...edit.body.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((m) => Number(m[1]))) : 0;
+  const picked = WA_TEMPLATE_PRESETS.find(item => item.name === presetName);
+  const matchesDraft = !!picked && edit?.body === picked.body;
+  const vars = edit ? Math.min(10, Math.max(0, ...[...edit.body.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((m) => Number(m[1])))) : 0;
 
   async function submit() {
     if (!edit) return;
@@ -42,8 +47,8 @@ export function WhatsAppTemplatesCard() {
     const d = await r?.json().catch(() => ({}));
     setBusy(false);
     if (!r?.ok) { setError(d?.error || "Meta rejected the template"); return; }
-    setNote(`“${d.name}” was sent to Meta for review (status: ${d.status ?? "PENDING"}). Approval usually takes a few minutes to a day.`);
-    setEdit(null); void load();
+    setNote(`“${d.name}” was sent to Meta for review (status: ${d.status ?? "PENDING"}). Refresh here to check the review status.`);
+    setEdit(null); setPresetName(""); void load();
   }
 
   async function replaceMedia(t: WaTemplate, file: File | undefined) {
@@ -61,21 +66,63 @@ export function WhatsAppTemplatesCard() {
 
   return (
     <div className="rounded-xl border bg-card p-5 space-y-4">
-      <div className="flex items-start gap-3">
+      <div className="flex flex-wrap items-start gap-3">
         <MessageSquare className="w-5 h-5 text-green-600 mt-0.5 shrink-0" />
         <div className="mr-auto">
           <h2 className="text-base font-semibold">WhatsApp templates</h2>
-          <p className="text-sm text-muted-foreground mt-0.5">Templates let you message people first, at any time. Create one here, Meta reviews it, and once it shows Approved you can pick it in automations and on a lead.</p>
+          <p className="text-sm text-muted-foreground mt-0.5">Prepare a template and submit it to Meta for review. Approved templates appear in the automation and lead message pickers.</p>
         </div>
         <button onClick={load} className={btn} disabled={loading} aria-label="Refresh">{loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}</button>
-        {!edit && <button onClick={() => setEdit(blank())} className={primary}>New template</button>}
+        {!edit && <button type="button" onClick={() => { setEdit(blank()); setLibrary(null); }} className={btn}>New template</button>}
       </div>
+
+      {!edit && (
+        <div className="space-y-3 rounded-xl border bg-muted/25 p-3 sm:p-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold">Ready-made templates</h3>
+              <p className="mt-0.5 text-sm text-muted-foreground">Start with a draft that includes sample values for Meta.</p>
+            </div>
+            <button type="button" className={library ? btn : primary} aria-expanded={!!library}
+              onClick={() => setLibrary(library ? null : "crm")}>{library ? "Close library" : "Browse templates"}</button>
+          </div>
+          {library && (
+            <>
+              <div className="flex flex-wrap gap-2" aria-label="Template groups">
+                {(["crm", "invoice"] as const).map(scope => (
+                  <button key={scope} type="button" aria-pressed={library === scope} onClick={() => setLibrary(scope)}
+                    className={`rounded-full border px-3 py-1.5 text-xs font-medium ${library === scope ? "border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300" : "hover:bg-muted"}`}>
+                    {scope === "crm" ? "CRM automations" : "Billing notifications"}
+                  </button>
+                ))}
+              </div>
+              <ul className="grid gap-2 sm:grid-cols-2">
+                {WA_TEMPLATE_PRESETS.filter(item => item.scope === library).map(item => (
+                  <li key={item.name} className="flex min-w-0 flex-col items-start gap-2 rounded-lg border bg-card p-3">
+                    <div className="flex w-full flex-wrap items-center justify-between gap-1">
+                      <h4 className="text-sm font-medium">{item.title}</h4>
+                      <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{item.category === "UTILITY" ? "Utility" : "Marketing"}</span>
+                    </div>
+                    <p className="flex-1 text-xs text-muted-foreground">{item.use}</p>
+                    <button type="button" className={btn} onClick={() => {
+                      setError(""); setNote(""); setPresetName(item.name);
+                      setEdit({ ...blank(), name: item.name, category: item.category, body: item.body, examples: item.variables.map(variable => variable.example) });
+                    }}>Use template<span className="sr-only"> {item.title}</span></button>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-xs text-muted-foreground">Use templates with customers who agreed to receive those WhatsApp messages. Meta reviews each submission.</p>
+            </>
+          )}
+        </div>
+      )}
 
       {edit && (
         <div className="space-y-2 rounded-lg border p-3">
+          {picked && <p className="text-sm font-medium">{picked.title} <span className="font-normal text-muted-foreground">· Editable draft</span></p>}
           <div className="grid gap-2 sm:grid-cols-[1fr_9rem_5rem]">
-            <input className={field} placeholder="template_name (lowercase)" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} maxLength={100} />
-            <select className={field} value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value })}>
+            <input className={field} placeholder="template_name (lowercase)" aria-label="Template name" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} maxLength={100} />
+            <select className={field} aria-label="Template category" value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value })}>
               <option value="UTILITY">Utility</option><option value="MARKETING">Marketing</option></select>
             <input className={field} value={edit.language} onChange={(e) => setEdit({ ...edit, language: e.target.value.trim() })} aria-label="Language code" />
           </div>
@@ -92,12 +139,21 @@ export function WhatsAppTemplatesCard() {
             )}
           </div>
           {accept[edit.headerFormat] && <p className="text-xs text-muted-foreground">This file is shown to Meta as the example and then sent with every message from this template.</p>}
-          <textarea className={field + " resize-y"} rows={4} maxLength={1024} value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} />
+          <textarea className={field + " resize-y"} rows={4} maxLength={1024} aria-label="Template message" value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} />
           <p className="text-xs text-muted-foreground">Use {"{{1}}"}, {"{{2}}"}… for values filled in per lead (for example the name). Meta needs an example for each.</p>
           {Array.from({ length: vars }, (_, k) => (
-            <input key={k} className={field} placeholder={`Example for {{${k + 1}}}, e.g. Rahul`} value={edit.examples[k] ?? ""}
-              onChange={(e) => { const ex = [...edit.examples]; ex[k] = e.target.value; setEdit({ ...edit, examples: ex }); }} />
+            <label key={k} className="block space-y-1 text-sm">
+              <span>{matchesDraft ? picked.variables[k]?.label : "Sample value"} · { `{{${k + 1}}}` }</span>
+              <input className={field} maxLength={100} value={edit.examples[k] ?? ""}
+                onChange={(e) => { const ex = [...edit.examples]; ex[k] = e.target.value; setEdit({ ...edit, examples: ex }); }} />
+            </label>
           ))}
+          {picked && (
+            <div className="rounded-lg bg-muted/50 p-3 text-sm space-y-1">
+              <p className="text-xs font-medium text-muted-foreground">Preview with sample values</p>
+              <p className="whitespace-pre-wrap break-words">{edit.body.replace(/\{\{\s*(\d+)\s*\}\}/g, (token, position: string) => edit.examples[Number(position) - 1]?.trim() || token)}</p>
+            </div>
+          )}
           <input className={field} placeholder="Footer (optional, max 60 characters)" maxLength={60} value={edit.footer} onChange={(e) => setEdit({ ...edit, footer: e.target.value })} />
           {edit.buttons.map((b, i) => (
             <div key={i} className="grid gap-2 sm:grid-cols-[9rem_1fr_1fr_auto]">
@@ -111,8 +167,8 @@ export function WhatsAppTemplatesCard() {
           ))}
           {edit.buttons.length < 3 && <button type="button" onClick={() => setEdit({ ...edit, buttons: [...edit.buttons, { type: "QUICK_REPLY", text: "" }] })} className="text-xs text-indigo-500 hover:underline">+ Add button</button>}
           <div className="flex gap-2">
-            <button onClick={submit} disabled={busy || !edit.name || !edit.body || (!!accept[edit.headerFormat] && !edit.file)} className={primary}>{busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Submit to Meta</button>
-            <button onClick={() => setEdit(null)} className={btn}>Cancel</button>
+            <button onClick={submit} disabled={busy || !edit.name || !edit.body || Array.from({ length: vars }, (_, k) => edit.examples[k]?.trim()).some(value => !value) || (!!accept[edit.headerFormat] && !edit.file)} className={primary}>{busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Submit to Meta</button>
+            <button type="button" disabled={busy} onClick={() => { setEdit(null); setPresetName(""); }} className={btn}>Cancel</button>
           </div>
         </div>
       )}

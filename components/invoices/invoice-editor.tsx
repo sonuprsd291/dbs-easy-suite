@@ -512,7 +512,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
 
       {/* Phone: actions in a bar at the bottom */}
       {!viewer && (
-        <Portal><div className="lg:hidden fixed inset-x-0 z-30 border-t bg-background/95 backdrop-blur px-4 py-2.5 flex items-center gap-2" style={{ bottom: "var(--mobile-nav-h, 0px)" }}>
+        <Portal><div className="invoice-mobile-actions lg:hidden fixed inset-x-0 bottom-[var(--mobile-nav-h,0px)] md:bottom-0 z-30 border-t bg-background/95 backdrop-blur px-4 py-2.5 flex items-center gap-2">
           <div className="mr-auto min-w-0">
             <p className="text-xs text-muted-foreground leading-none">{doc?.status === "paid" ? "Paid in full" : showBalance ? "Balance due" : doc?.status === "cancelled" ? "Cancelled" : "Total"}</p>
             <p className={`font-semibold tabular-nums ${doc?.status === "paid" ? "text-green-600" : ""}`}>{formatINR(showBalance && doc?.status !== "paid" ? due : totals.total)}</p>
@@ -643,7 +643,7 @@ function MobileActions(p: ActProps) {
       {open && (
         <Portal><div className="fixed inset-0 z-40" onClick={() => setOpen(false)}>
           <div className="absolute inset-0 bg-black/40" />
-          <div role="dialog" aria-label="More actions" onClick={(e) => e.stopPropagation()} className="absolute inset-x-0 rounded-t-2xl border-t bg-popover p-3 pb-4 space-y-1" style={{ bottom: "var(--mobile-nav-h, 0px)" }}>
+          <div role="dialog" aria-label="More actions" onClick={(e) => e.stopPropagation()} className="absolute inset-x-0 bottom-[var(--mobile-nav-h,0px)] md:bottom-0 rounded-t-2xl border-t bg-popover p-3 pb-4 space-y-1">
             {rest.map((a) => (
               <div key={a.key} onClick={() => setOpen(false)}><ActionButton a={{ ...a, primary: false }} busy={p.busy} full /></div>
             ))}
