@@ -61,6 +61,13 @@ assert.ok(csv.includes("Mine Lead") && !csv.includes("Not Yours")); ok("member e
 assert.equal((await member.f("/api/leads/import", { method: "POST", body: JSON.stringify({ rows: [["name"], ["x"]], mapping: { name: 0 } }) })).status, 403); ok("member can't import");
 assert.equal((await member.f("/api/system/backup")).status, 403); ok("member can't list backups");
 assert.equal((await member.f("/api/audit")).status, 403); ok("member can't read the audit log");
+assert.equal((await anon.f("/api/settings/email-log")).status, 401);
+assert.equal((await member.f("/api/settings/email-log")).status, 403);
+const outgoingEmail = await admin.f("/api/settings/email-log");
+assert.equal(outgoingEmail.status, 200);
+assert.equal(outgoingEmail.headers.get("cache-control"), "private, no-store");
+assert.ok(Array.isArray((await json(outgoingEmail)).entries));
+ok("outgoing email log is private to admins");
 
 // duplicates
 const dup = await admin.f("/api/leads", { method: "POST", body: JSON.stringify({ name: "Again", phone: "090000 00001" }) });

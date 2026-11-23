@@ -26,6 +26,7 @@ import { WhatsAppTemplatesCard } from "@/components/settings/wa-templates";
 import { WhatsAppAutoRepliesCard } from "@/components/settings/wa-auto-replies";
 import { WhatsAppProfileCard } from "@/components/settings/wa-profile";
 import { WhatsAppOfficeHoursCard } from "@/components/settings/wa-office-hours";
+import { EmailLogCard } from "@/components/settings/email-log";
 import { WhatsAppHistoryCard } from "@/components/settings/wa-history";
 import { AuditCard, BackupCard, DemoCard, ImportExportCard, MetaMappingCard, MetaSyncCard, TemplatesCard } from "@/components/settings/data-tools";
 
@@ -373,6 +374,7 @@ export function SettingsView({ scope }: { scope: Scope }) {
         {tab === "crmimport" && <CrmImportCard />}
         {tab === "whatsapp" && <><WhatsAppProfileCard /><WhatsAppAutoRepliesCard /><WhatsAppOfficeHoursCard /><WhatsAppHistoryCard /><WhatsAppTemplatesCard /></>}
         {tab === "data" && (<><BackupCard /><ImportExportCard /><TemplatesCard /><DemoCard /><AuditCard /></>)}
+        {tab === "notifications" && <EmailLogCard />}
         {tab === "tracking" && (<><WebsiteTracking /><ConversionTools /></>)}
       </div>
       </div>
