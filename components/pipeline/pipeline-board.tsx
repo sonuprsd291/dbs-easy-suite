@@ -35,6 +35,7 @@ import { Dropdown } from "@/components/ui/dropdown";
 import { useCustomFields as useCF } from "@/components/custom-fields/custom-field-input";
 import { fieldDefs } from "@/lib/lead-fields";
 import { FilterBar, DEFAULT_FILTERS, matchesFilters, type Filters } from "./filter-bar";
+import { customDateBounds, pipelineDateBounds } from "@/lib/pipeline-date-range";
 import { StageDialog } from "./stage-dialog";
 import { LostReasonPrompt } from "./lost-reason";
 import { CustomFieldInput, useCustomFields } from "@/components/custom-fields/custom-field-input";
@@ -105,7 +106,16 @@ export function PipelineBoard() {
     try { if (localStorage.getItem("crm-pipeline-view") === "list") setView("list"); } catch {}
   }, []);
   useEffect(() => {
-    try { const raw = localStorage.getItem("crm-pipeline-filters"); if (raw) setFilters({ ...DEFAULT_FILTERS, ...JSON.parse(raw) }); } catch {}
+    try {
+      const raw = localStorage.getItem("crm-pipeline-filters");
+      if (!raw) return;
+      const saved = { ...DEFAULT_FILTERS, ...JSON.parse(raw) } as Filters;
+      if (saved.period === "custom" && !customDateBounds(saved.dateRange)) {
+        saved.period = "all";
+        saved.dateRange = null;
+      }
+      setFilters(saved);
+    } catch { /* Ignore unreadable browser preferences. */ }
   }, []);
   function changeFilters(f: Filters) {
     setFilters(f);
@@ -175,7 +185,8 @@ export function PipelineBoard() {
   const visibleStages = useMemo(
     () => {
       const defs = fieldDefs(cfDefs);
-      return stages.map((s) => ({ ...s, leads: s.leads.filter((l) => matchesFilters(l, filters, me?.id, defs)) }));
+      const dates = pipelineDateBounds(filters.period, filters.dateRange);
+      return stages.map((s) => ({ ...s, leads: s.leads.filter((l) => matchesFilters(l, filters, me?.id, defs, dates)) }));
     },
     [stages, filters, me?.id, cfDefs]
   );

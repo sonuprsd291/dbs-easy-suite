@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { customDateBounds, matchesPipelineDate, pipelineDateBounds } from "../lib/pipeline-date-range";
 import { presetAutomationValues, WA_TEMPLATE_PRESETS } from "../lib/wa-template-presets";
 import { parseInvoiceRecipients } from "../lib/invoice-recipients";
 
@@ -106,4 +107,30 @@ test("WhatsApp presets have sequential placeholders, examples and scoped automat
     assert.equal(presetAutomationValues({ ...approved, body: "Changed " + item.body }, item.scope), null);
     assert.equal(presetAutomationValues(approved, item.scope === "crm" ? "invoice" : "crm"), null);
   }
+});
+
+test("custom pipeline dates include both local calendar days", () => {
+  const start = new Date(2026, 9, 31).getTime();
+  const nextDay = new Date(2026, 10, 2).getTime();
+  const bounds = customDateBounds({ from: "2026-10-31", to: "2026-11-01" });
+  assert.deepEqual(bounds, { from: start, until: nextDay });
+  assert.equal(matchesPipelineDate(new Date(start - 1).toISOString(), bounds), false);
+  assert.equal(matchesPipelineDate(new Date(start).toISOString(), bounds), true);
+  assert.equal(matchesPipelineDate(new Date(nextDay - 1).toISOString(), bounds), true);
+  assert.equal(matchesPipelineDate(new Date(nextDay).toISOString(), bounds), false);
+  assert.equal(matchesPipelineDate("invalid", bounds), false);
+  assert.deepEqual(customDateBounds({ from: "2026-11-01", to: "2026-11-01" }), {
+    from: new Date(2026, 10, 1).getTime(), until: nextDay,
+  });
+});
+
+test("pipeline dates reject incomplete or invalid ranges and keep preset cutoffs", () => {
+  assert.equal(customDateBounds({ from: "", to: "2026-11-23" }), null);
+  assert.equal(customDateBounds({ from: "2026-11-24", to: "2026-11-23" }), null);
+  assert.equal(customDateBounds({ from: "2025-02-29", to: "2025-03-01" }), null);
+  assert.ok(customDateBounds({ from: "2024-02-29", to: "2024-02-29" }));
+  const now = new Date(2026, 10, 23, 14);
+  assert.deepEqual(pipelineDateBounds("today", undefined, now), { from: new Date(2026, 10, 23).getTime() });
+  assert.deepEqual(pipelineDateBounds("7d", undefined, now), { from: now.getTime() - 7 * 86_400_000 });
+  assert.equal(pipelineDateBounds("all"), null);
 });
