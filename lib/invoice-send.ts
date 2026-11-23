@@ -3,6 +3,7 @@
  * Used by the Send button, recurring invoices and automations, so all three say the same thing.
  */
 import { getBrand } from "@/lib/config";
+import { parseInvoiceRecipients, type RecipientInput } from "@/lib/invoice-recipients";
 import { formatINR } from "@/lib/gst";
 import type { InvoiceFull } from "@/lib/invoice-db";
 import { renderInvoicePdf } from "@/lib/invoice-pdf";
@@ -23,20 +24,29 @@ function lines(inv: InvoiceFull) {
 
 export type SendResult = { ok: true; to: string } | { ok: false; error: string; waLink?: string };
 
-export async function emailDocument(inv: InvoiceFull, to?: string | null, base?: string): Promise<SendResult> {
-  const addr = (to ?? "").trim() || inv.customerEmail || "";
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr)) return { ok: false, error: "Enter a valid email address" };
-  if (!isMailConfigured()) return { ok: false, error: "Email isn't connected yet. An admin can add it in Core settings → Email & push." };
+type EmailResult = { ok: true; to: string; sentRecipients: string[]; failedRecipients: string[] }
+  | { ok: false; error: string; status: 400 | 502 };
+
+export async function emailDocument(inv: InvoiceFull, to?: string | RecipientInput | null, base?: string): Promise<EmailResult> {
+  const input = typeof to === "object" && to !== null ? to : { to: to?.trim() || inv.customerEmail };
+  const parsed = parseInvoiceRecipients(input);
+  if (!parsed.recipients) return { ok: false, error: parsed.error, status: 400 };
+  if (!isMailConfigured()) return { ok: false, status: 400, error: "Email isn't connected yet. An admin can add it in Core settings → Email & push." };
   const { label, from, amountLine } = lines(inv);
   const link = publicLink(inv, base);
-  const pdf = await renderInvoicePdf(inv, { color: getBrand().color });
   const text = `Hello ${inv.customerName},\n\nPlease find ${label.toLowerCase()} ${inv.number} from ${from} attached.\n${amountLine}\n\nView online: ${link}\n\nThank you,\n${from}`;
   const html = `<p>Hello ${escapeHtml(inv.customerName)},</p><p>Please find ${label.toLowerCase()} <b>${escapeHtml(inv.number)}</b> from ${escapeHtml(from)} attached.<br>${escapeHtml(amountLine)}</p><p><a href="${escapeHtml(link)}">View online</a></p><p>Thank you,<br>${escapeHtml(from)}</p>`;
   try {
-    await sendMail({ to: addr, subject: `${label} ${inv.number} from ${from}`, text, html, replyTo: inv.seller.email || undefined, attachments: [{ filename: `${inv.number.replace(/[^\w.-]+/g, "-")}.pdf`, content: pdf, contentType: "application/pdf" }] });
-    return { ok: true, to: addr };
+    const pdf = await renderInvoicePdf(inv, { color: getBrand().color });
+    const delivery = await sendMail({ to: parsed.recipients.to, cc: parsed.recipients.cc, bcc: parsed.recipients.bcc, subject: `${label} ${inv.number} from ${from}`, text, html, replyTo: inv.seller.email || undefined, attachments: [{ filename: `${inv.number.replace(/[^\w.-]+/g, "-")}.pdf`, content: pdf, contentType: "application/pdf" }] });
+    const accepted = new Set(delivery.accepted.map((address: string) => address.toLowerCase()));
+    const recipients = [...parsed.recipients.to, ...parsed.recipients.cc, ...parsed.recipients.bcc];
+    const sentRecipients = recipients.filter(address => accepted.has(address.toLowerCase()));
+    const failedRecipients = recipients.filter(address => !accepted.has(address.toLowerCase()));
+    if (!sentRecipients.length) return { ok: false, error: "The mail server accepted none of the recipients.", status: 502 };
+    return { ok: true, to: sentRecipients.join(", "), sentRecipients, failedRecipients };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "Email failed" };
+    return { ok: false, error: e instanceof Error ? e.message : "Email failed", status: 502 };
   }
 }
 

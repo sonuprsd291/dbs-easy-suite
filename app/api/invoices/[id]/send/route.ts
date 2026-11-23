@@ -15,15 +15,16 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   if (!inv || !canSeeInvoice(auth.user, inv)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (inv.status === "cancelled") return NextResponse.json({ error: "This document is cancelled" }, { status: 400 });
   if (inv.status === "draft") { const b = issueBlock(inv); if (b) return NextResponse.json({ error: b }, { status: 400 }); }
-  const body = await req.json().catch(() => ({}));
+  const body = (await req.json().catch(() => null)) ?? {};
   const channel = body.channel;
   const link = `${publicBase(req)}/i/${inv.publicToken}`;
 
   let result: Record<string, unknown> = { link };
   if (channel === "email") {
-    const r = await emailDocument(inv, typeof body.to === "string" ? body.to : null, publicBase(req));
-    if (!r.ok) return NextResponse.json({ error: r.error }, { status: /valid email|isn't connected/.test(r.error) ? 400 : 502 });
-    result = { ...result, sentTo: r.to };
+    const explicit = body.to != null || body.cc != null || body.bcc != null;
+    const r = await emailDocument(inv, explicit ? { to: body.to, cc: body.cc, bcc: body.bcc } : null, publicBase(req));
+    if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+    result = { ...result, sentTo: r.to, sentRecipients: r.sentRecipients, failedRecipients: r.failedRecipients };
   } else if (channel === "whatsapp") {
     const r = await whatsappDocument(inv, typeof body.to === "string" ? body.to : null, publicBase(req));
     if (!r.ok) return NextResponse.json({ error: r.error, ...result, waLink: r.waLink }, { status: /country code|isn.t connected/.test(r.error) ? 400 : 502 });

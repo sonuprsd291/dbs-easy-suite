@@ -8,6 +8,7 @@ import { InvoiceDocument, type InvoiceAssets } from "./invoice-document";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { billingAddressText, type Billing } from "@/lib/billing";
 import Link from "next/link";
+import { MAX_INVOICE_RECIPIENTS, parseInvoiceRecipients } from "@/lib/invoice-recipients";
 import { ShareInChat } from "@/components/team-chat/share-in-chat";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -219,7 +220,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
   /** POST/DELETE to a document sub-route; refreshes the page state. Returns the response even when it failed. */
   async function act(path: string, init: RequestInit, okText?: string) {
     setBusy(true); setMsg(null);
-    const r = await api<Doc & { invoice?: Doc; link?: string; waLink?: string }>(`/api/invoices/${id}${path}`, init);
+    const r = await api<Doc & { invoice?: Doc; link?: string; waLink?: string; sentRecipients?: string[]; failedRecipients?: string[] }>(`/api/invoices/${id}${path}`, init);
     setBusy(false);
     if (!r.ok) { flash({ ok: false, text: r.data.error ?? "Something went wrong", link: r.data.waLink }); return r; }
     const next = (r.data.invoice ?? r.data) as Doc;
@@ -746,13 +747,14 @@ export function CustomerPicker({ kind, onPick }: { kind: "person" | "business"; 
 
 // ── Send dialog ──────────────────────────────────────────────────────────────
 
-type Act = (path: string, init: RequestInit, okText?: string) => Promise<{ ok: boolean; data: Doc & { link?: string; waLink?: string; error?: string } }>;
+type Act = (path: string, init: RequestInit, okText?: string) => Promise<{ ok: boolean; data: Doc & { link?: string; waLink?: string; error?: string; sentRecipients?: string[]; failedRecipients?: string[] } }>;
 
 function SendDialog({ doc, onClose, act }: { doc: Doc; onClose: () => void; act: Act }) {
-  const [email, setEmail] = useState(doc.customerEmail ?? "");
+  const [email, setEmail] = useState({ to: doc.customerEmail ?? "", cc: "", bcc: "" });
+  const [showCopies, setShowCopies] = useState(false);
   const [phone, setPhone] = useState(doc.customerPhone ?? "");
   const [busy, setBusy] = useState<"" | "email" | "whatsapp" | "link">("");
-  const [out, setOut] = useState<{ ok: boolean; text: string; link?: string; waLink?: string } | null>(null);
+  const [out, setOut] = useState<{ ok: boolean; text: string; link?: string; waLink?: string; email?: boolean } | null>(null);
   const label = doc.type === "quote" ? "quote" : "invoice";
 
   useEffect(() => {
@@ -762,11 +764,28 @@ function SendDialog({ doc, onClose, act }: { doc: Doc; onClose: () => void; act:
   }, [onClose]);
 
   async function send(channel: "email" | "whatsapp" | "link") {
+    if (busy) return;
+    const parsed = channel === "email" ? parseInvoiceRecipients(email) : null;
+    if (parsed && !parsed.recipients) { setOut({ ok: false, text: parsed.error, email: true }); return; }
     setBusy(channel); setOut(null);
-    const r = await act("/send", { method: "POST", body: JSON.stringify({ channel, to: channel === "email" ? email : channel === "whatsapp" ? phone : undefined }) });
+    const recipients = channel === "email" ? email : channel === "whatsapp" ? { to: phone } : {};
+    const r = await act("/send", { method: "POST", body: JSON.stringify({ channel, ...recipients }) });
     setBusy("");
-    if (!r.ok) { setOut({ ok: false, text: r.data.error ?? "Couldn't send", waLink: r.data.waLink, link: r.data.link }); return; }
-    let text = channel === "email" ? `Emailed to ${email}` : channel === "whatsapp" ? `Sent on WhatsApp to ${phone}` : `Link ready${doc.status === "draft" ? "; marked as sent" : ""}`;
+    if (!r.ok) { setOut({ ok: false, text: r.data.error ?? "Couldn't send", email: channel === "email", waLink: r.data.waLink, link: r.data.link }); return; }
+    if (channel === "email") {
+      const sent = r.data.sentRecipients ?? [];
+      const failed = r.data.failedRecipients ?? [];
+      if (failed.length && parsed?.recipients) {
+        const rejected = new Set(failed.map(address => address.toLowerCase()));
+        const retry = (addresses: string[]) => addresses.filter(address => rejected.has(address.toLowerCase())).join(", ");
+        setEmail({ to: retry(parsed.recipients.to), cc: retry(parsed.recipients.cc), bcc: retry(parsed.recipients.bcc) });
+        setShowCopies(true);
+      }
+      const summary = sent.length === 1 ? `Emailed to ${sent[0]}.` : sent.length ? `Emailed to ${sent.length} recipients.` : "Email sent.";
+      setOut({ ok: failed.length === 0, email: true, text: failed.length ? `${summary} The mail server rejected ${failed.join(", ")}. Only those addresses are left in the fields for retry.` : summary });
+      return;
+    }
+    let text = channel === "whatsapp" ? `Sent on WhatsApp to ${phone}` : `Link ready${doc.status === "draft" ? "; marked as sent" : ""}`;
     if (channel === "link" && r.data.link) {
       try { await navigator.clipboard.writeText(r.data.link); text = `Link copied${doc.status === "draft" ? "; marked as sent" : ""}`; } catch { /* the link is shown to copy by hand */ }
     }
@@ -784,12 +803,33 @@ function SendDialog({ doc, onClose, act }: { doc: Doc; onClose: () => void; act:
           <button type="button" aria-label="Close" className="p-1.5 rounded-lg hover:bg-muted" onClick={onClose}><X className="w-4 h-4" /></button>
         </div>
 
-        <section className="space-y-2">
-          <p className="text-sm font-medium flex items-center gap-1.5"><Mail className="w-4 h-4" /> Email with the PDF attached</p>
-          <div className="flex gap-2">
-            <input className={field} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="customer@example.com" aria-label="Customer email" />
-            <button type="button" className={btnPrimary + " shrink-0"} disabled={!!busy || !email} onClick={() => send("email")}>{busy === "email" ? <Loader2 className="w-4 h-4 animate-spin" /> : null} Send</button>
+        <section aria-labelledby="invoice-email-title" className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p id="invoice-email-title" className="flex items-center gap-1.5 text-sm font-medium"><Mail className="w-4 h-4" /> Email with the PDF attached</p>
+            <button type="button" aria-expanded={showCopies} aria-controls={showCopies ? "invoice-email-copies" : undefined}
+              className="text-sm font-medium text-indigo-700 dark:text-indigo-300 hover:underline" disabled={!!busy}
+              onClick={() => setShowCopies(value => !value)}>{showCopies ? "Hide Cc / Bcc" : "Show Cc / Bcc"}</button>
           </div>
+          <label className="block space-y-1 text-sm">
+            <span>To</span>
+            <textarea className={field + " min-h-10"} rows={1} inputMode="email" autoCapitalize="none" spellCheck={false} maxLength={3000}
+              value={email.to} disabled={!!busy} onChange={e => setEmail({ ...email, to: e.target.value })}
+              placeholder="billing@example.com" aria-describedby="invoice-email-help" />
+          </label>
+          {showCopies && <div id="invoice-email-copies" className="space-y-2">
+            {(["cc", "bcc"] as const).map(key => <label key={key} className="block space-y-1 text-sm">
+              <span>{key === "cc" ? "Cc" : "Bcc"}</span>
+              <textarea className={field + " min-h-10"} rows={1} inputMode="email" autoCapitalize="none" spellCheck={false} maxLength={3000}
+                value={email[key]} disabled={!!busy} onChange={e => setEmail({ ...email, [key]: e.target.value })} />
+            </label>)}
+          </div>}
+          <p id="invoice-email-help" className="text-xs text-muted-foreground">
+            Separate addresses with commas, semicolons, or new lines. Up to {MAX_INVOICE_RECIPIENTS} recipients.
+            {showCopies && " Bcc addresses are hidden from other recipients."}
+          </p>
+          <button type="button" className={btnPrimary} disabled={!!busy || !Object.values(email).some(value => value.trim())}
+            onClick={() => send("email")}>{busy === "email" && <Loader2 className="w-4 h-4 animate-spin" />} Send email</button>
+          {out?.email && <p role={out.ok ? "status" : "alert"} className={`break-words rounded-lg p-2.5 text-sm ${out.ok ? "bg-green-500/10 text-green-700 dark:text-green-300" : "bg-red-500/10 text-red-700 dark:text-red-300"}`}>{out.text}</p>}
         </section>
 
         <section className="space-y-2">
@@ -806,7 +846,7 @@ function SendDialog({ doc, onClose, act }: { doc: Doc; onClose: () => void; act:
           <button type="button" className={btnGhost} disabled={!!busy} onClick={() => send("link")}>{busy === "link" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Copy className="w-4 h-4" />} Copy customer link</button>
         </section>
 
-        {out && (
+        {out && !out.email && (
           <div role={out.ok ? "status" : "alert"} className={`rounded-lg p-3 text-sm space-y-2 ${out.ok ? "bg-green-500/10 text-green-700 dark:text-green-300" : "bg-red-500/10 text-red-700 dark:text-red-300"}`}>
             <p>{out.text}</p>
             {out.link && <input readOnly className={field + " text-foreground"} value={out.link} onFocus={(e) => e.currentTarget.select()} aria-label="Customer link" />}

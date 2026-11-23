@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { parseInvoiceRecipients } from "../lib/invoice-recipients";
 
 // Isolated database for these tests (must be set before lib/db is imported)
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "crm-test-"));
@@ -76,4 +77,19 @@ test("backup: creates a restorable copy", async () => {
   const copy = new Database(path.join(dir, "backups", b.name), { readonly: true });
   assert.ok((copy.prepare("SELECT COUNT(*) AS n FROM Lead").get() as { n: number }).n >= 1);
   copy.close();
+});
+
+test("invoice email accepts distinct To, Cc and Bcc recipients", () => {
+  assert.deepEqual(parseInvoiceRecipients({
+    to: "billing@example.com, office@example.com",
+    cc: "BILLING@example.com; manager@example.com\n",
+    bcc: "records@example.com",
+  }), { recipients: { to: ["billing@example.com", "office@example.com"], cc: ["manager@example.com"], bcc: ["records@example.com"] } });
+  assert.deepEqual(parseInvoiceRecipients({ bcc: "records@example.com" }), { recipients: { to: [], cc: [], bcc: ["records@example.com"] } });
+});
+
+test("invoice email rejects invalid addresses and too many recipients before sending", () => {
+  assert.match(parseInvoiceRecipients({ to: "a@example.com.b@example.com" }).error ?? "", /valid email/);
+  assert.match(parseInvoiceRecipients({ to: "ok@example.com", bcc: "Bcc: hidden@example.com" }).error ?? "", /valid email/);
+  assert.match(parseInvoiceRecipients({ to: Array.from({ length: 11 }, (_, i) => `a${i}@example.com`).join(",") }).error ?? "", /10 recipients/);
 });
