@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Megaphone } from "lucide-react";
 
 const GROUPS: { title: string; fields: [string, string][] }[] = [
   {
@@ -43,7 +44,7 @@ function parse(json: unknown): Record<string, string> | null {
 }
 
 /** Collapsible attribution panel for the lead detail drawer. */
-export function LeadTracking({ lead }: { lead: Record<string, unknown> }) {
+export function LeadTracking({ lead, card = false }: { lead: Record<string, unknown>; card?: boolean }) {
   const [open, setOpen] = useState(false);
   const extra = parse(lead.extra);
   const first = parse(lead.firstTouch);
@@ -63,9 +64,9 @@ export function LeadTracking({ lead }: { lead: Record<string, unknown> }) {
   const summary = [lead.utmSource, lead.utmMedium, lead.utmCampaign].filter(Boolean).join(" / ");
 
   return (
-    <div className="space-y-2 pt-2 border-t">
+    <div className={card ? "rounded-2xl border bg-card p-4 space-y-3" : "space-y-2 pt-2 border-t"}>
       <button onClick={() => setOpen((o) => !o)} className="w-full flex items-center justify-between text-left">
-        <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Tracking</span>
+        {card ? <span className="text-sm font-semibold inline-flex items-center gap-2"><Megaphone className="w-4 h-4 text-indigo-600" /> Campaign tracking</span> : <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Tracking</span>}
         <span className="text-xs text-indigo-600">{open ? "Hide" : "Show"}</span>
       </button>
       {!open && summary && <p className="text-xs text-muted-foreground truncate">{summary}</p>}

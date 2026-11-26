@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { prettyValue } from "@/lib/pretty-value";
+import { SlidersHorizontal } from "lucide-react";
 import { CustomFieldInput, useCustomFields, type CustomFieldDef as Field } from "@/components/custom-fields/custom-field-input";
 
 function parse(json: unknown): Record<string, string> {
@@ -13,7 +14,9 @@ function parse(json: unknown): Record<string, string> {
 export function LeadCustomFields({
   lead,
   onSaved,
+  card = false,
 }: {
+  card?: boolean;
   lead: { id: string; custom?: string | null };
   onSaved: (updated: Record<string, unknown>) => void;
 }) {
@@ -59,9 +62,9 @@ export function LeadCustomFields({
   };
 
   return (
-    <div className="space-y-2 pt-2 border-t">
+    <div className={card ? "rounded-2xl border bg-card p-4 space-y-3" : "space-y-2 pt-2 border-t"}>
       <div className="flex items-center justify-between">
-        <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Details</span>
+        {card ? <h2 className="text-sm font-semibold inline-flex items-center gap-2"><SlidersHorizontal className="w-4 h-4 text-indigo-600" /> Details</h2> : <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Details</span>}
         {!editing ? (
           <button onClick={() => { setDraft(values); setEditing(true); }} className="text-xs text-indigo-600 hover:underline">Edit</button>
         ) : (
@@ -96,7 +99,7 @@ export function LeadCustomFields({
               <>
                 {shown.length === 0 && <p className="text-xs text-muted-foreground">Nothing filled in yet.</p>}
                 {shown.length > 0 && (
-                  <dl className="grid grid-cols-[7.5rem_1fr] gap-x-2 gap-y-1.5 text-xs">
+                  <dl className={card ? "grid grid-cols-[minmax(0,8rem)_1fr] gap-x-3 gap-y-2 text-sm" : "grid grid-cols-[7.5rem_1fr] gap-x-2 gap-y-1.5 text-xs"}>
                     {shown.map((f) => (
                       <div key={f.key} className="contents">
                         <dt className="text-muted-foreground">{f.label}</dt>

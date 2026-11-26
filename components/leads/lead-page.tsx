@@ -5,7 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ShareInChat } from "@/components/team-chat/share-in-chat";
 import { useRouter } from "next/navigation";
-import { FileText, ArrowLeft, CalendarClock, Check, Copy, IndianRupee, Loader2, Mail, MessageSquare, Pencil, Phone, Building2, MapPin, Trash2, Plus, X } from "lucide-react";
+import { FileText, ArrowLeft, CalendarClock, Check, Clock, Copy, History, IndianRupee, ListChecks, Loader2, Mail, MessageCircle, Paperclip, Pencil, Phone, Building2, MapPin, ReceiptText, Tag as TagIcon, Trash2, Trophy, Plus, UserRound, X, XCircle } from "lucide-react";
+import { parseTags } from "@/lib/tags";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Dropdown } from "@/components/ui/dropdown";
 import { useTeam } from "@/components/auth/use-team";
@@ -61,6 +62,7 @@ export function LeadPage({ id }: { id: string }) {
   const [dupes, setDupes] = useState<Dup[]>([]);
   const [askLost, setAskLost] = useState(false);
   const [merging, setMerging] = useState(false);
+  const [editValue, setEditValue] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -140,6 +142,14 @@ export function LeadPage({ id }: { id: string }) {
     finally { setSaving(false); }
   }
 
+  async function saveValue() {
+    if (editValue === null || !lead) return;
+    const v = parseFloat(editValue) || 0;
+    setEditValue(null);
+    if (v === (lead.value ?? 0)) return;
+    try { await patch({ value: v }); setActivityKey((k) => k + 1); } catch (e) { setError(e instanceof Error ? e.message : "Could not save"); }
+  }
+
   async function setFollowUp(v: string) {
     setError("");
     try { await patch({ nextFollowUpAt: v || null }); setActivityKey((k) => k + 1); }
@@ -182,61 +192,138 @@ export function LeadPage({ id }: { id: string }) {
 
   const stage = stages.find((s) => s.id === lead.stageId);
   const digits = (lead.phone || "").replace(/\D/g, "");
-  const tabs: { key: Tab; label: string; count?: number }[] = [
-    { key: "activity", label: "Activity" },
-    ...(convId ? [{ key: "whatsapp" as Tab, label: "WhatsApp" }] : []),
-    ...(lead.email ? [{ key: "email" as Tab, label: "Email" }] : []),
-    { key: "tasks", label: "Tasks", count: counts.tasks },
-    { key: "files", label: "Files", count: counts.files },
+  const tabs: { key: Tab; label: string; icon: React.ComponentType<{ className?: string }>; count?: number }[] = [
+    { key: "activity", label: "Activity", icon: History },
+    ...(convId ? [{ key: "whatsapp" as Tab, label: "WhatsApp", icon: MessageCircle }] : []),
+    ...(lead.email ? [{ key: "email" as Tab, label: "Email", icon: Mail }] : []),
+    { key: "tasks", label: "Tasks", icon: ListChecks, count: counts.tasks },
+    { key: "files", label: "Files", icon: Paperclip, count: counts.files },
   ];
+  const openStages = stages.filter((s) => s.type !== "won" && s.type !== "lost");
+  const wonStage = stages.find((s) => s.type === "won");
+  const lostStage = stages.find((s) => s.type === "lost");
+  const curIdx = openStages.findIndex((s) => s.id === lead.stageId);
+  const closed = stage?.type === "won" || stage?.type === "lost";
+  const tags = parseTags(lead.tags as string | null);
+  const follow = lead.nextFollowUpAt ? String(lead.nextFollowUpAt) : "";
+  const overdue = !!follow && Date.parse(follow) < Date.now();
+  const days = Math.max(0, Math.floor((Date.now() - Date.parse(lead.createdAt)) / 864e5));
+  const accent = stage?.color ?? "#6366f1";
+  const btn = "inline-flex items-center gap-1.5 h-9 rounded-lg border bg-card px-3 text-sm font-medium hover:bg-muted transition-colors";
 
   return shell(
-    <div className="max-w-6xl mx-auto p-4 md:p-6">
+    <div className="max-w-6xl mx-auto p-4 md:p-6 space-y-5">
       {askLost && <LostReasonPrompt leadId={id} leadName={lead.name} onDone={() => { setAskLost(false); fetch(`/api/leads/${id}`, { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((l) => l && setLead(l)); setActivityKey((k) => k + 1); }} />}
-      <Link href="/crm/pipeline" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-4">
+      <Link href="/crm/pipeline" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="w-4 h-4" /> Pipeline
       </Link>
 
-      <header className="flex flex-wrap items-center gap-3 mb-6">
-        <div className="w-12 h-12 rounded-full bg-indigo-100 dark:bg-indigo-900 flex items-center justify-center shrink-0">
-          <span className="text-indigo-700 dark:text-indigo-300 text-lg font-bold">{lead.name.charAt(0).toUpperCase()}</span>
-        </div>
-        <div className="min-w-0 mr-auto">
-          <h1 className="text-xl font-semibold truncate">{lead.name}</h1>
-          <div className="flex items-center gap-2 text-sm text-muted-foreground flex-wrap">
-            {lead.company && <span>{lead.company}</span>}
-            <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded-full ${SOURCE_COLORS[lead.source] ?? SOURCE_COLORS.manual}`}>{SOURCE_LABELS[lead.source] ?? lead.source}</span>
-            <span>Added {new Date(lead.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}</span>
+      {/* Who, where in the pipeline, and the numbers that matter */}
+      <header className="rounded-2xl border bg-card overflow-hidden">
+        <div className="h-1" style={{ backgroundColor: accent }} />
+        <div className="p-4 md:p-5 space-y-5">
+          <div className="flex flex-wrap items-start gap-4">
+            <div className="w-14 h-14 rounded-2xl grid place-items-center shrink-0 text-white text-xl font-bold" style={{ backgroundColor: accent }} aria-hidden>
+              {lead.name.charAt(0).toUpperCase()}
+            </div>
+            <div className="min-w-0 flex-1 basis-60">
+              <h1 className="text-xl md:text-2xl font-bold leading-tight break-words">{lead.name}</h1>
+              <div className="mt-1 flex items-center gap-x-2 gap-y-1 text-sm text-muted-foreground flex-wrap">
+                {lead.company && <span className="inline-flex items-center gap-1"><Building2 className="w-3.5 h-3.5" />{lead.company}</span>}
+                <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded-full ${SOURCE_COLORS[lead.source] ?? SOURCE_COLORS.manual}`}>{SOURCE_LABELS[lead.source] ?? lead.source}</span>
+                <span>Added {new Date(lead.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</span>
+              </div>
+              {tags.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">{tags.map((t) => <span key={t} className="rounded-md bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-xs font-medium px-2 py-0.5">{t}</span>)}</div>
+              )}
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              {lead.phone && <a href={`tel:${lead.phone}`} className={btn}><Phone className="w-4 h-4 text-indigo-600" /> <span className="sr-only sm:not-sr-only">Call</span></a>}
+              {convId && <button type="button" onClick={() => setTab("whatsapp")} className={btn}><MessageCircle className="w-4 h-4 text-green-600" /> <span className="sr-only sm:not-sr-only">WhatsApp</span></button>}
+              {lead.email && <button type="button" onClick={() => { setMailTo(null); setTab("email"); }} className={btn}><Mail className="w-4 h-4 text-indigo-600" /> <span className="sr-only sm:not-sr-only">Email</span></button>}
+              {moduleOn(modules, "invoice") && (
+                <>
+                  <Link href={`/invoicing/invoices/new?type=quote&leadId=${lead.id}`} className={btn}><FileText className="w-4 h-4 text-muted-foreground" /> <span className="sr-only sm:not-sr-only">Quote</span></Link>
+                  <Link href={`/invoicing/invoices/new?type=invoice&leadId=${lead.id}`} className={btn}><ReceiptText className="w-4 h-4 text-muted-foreground" /> <span className="sr-only sm:not-sr-only">Invoice</span></Link>
+                </>
+              )}
+              <ShareInChat kind="lead" id={lead.id} />
+              {isAdmin && (
+                <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-red-500" onClick={remove} disabled={deleting} aria-label="Delete lead" title="Delete lead">
+                  {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                </Button>
+              )}
+            </div>
           </div>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <ShareInChat kind="lead" id={lead.id} />
-          {moduleOn(modules, "invoice") && (
-            <>
-              <Link href={`/invoicing/invoices/new?type=quote&leadId=${lead.id}`} className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"><FileText className="w-4 h-4" /> Quote</Link>
-              <Link href={`/invoicing/invoices/new?type=invoice&leadId=${lead.id}`} className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"><FileText className="w-4 h-4" /> Invoice</Link>
-            </>
+
+          {/* Stage path: click a step to move the lead */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div role="radiogroup" aria-label="Stage" className="flex w-full xl:w-auto xl:flex-1 min-w-0 overflow-x-auto rounded-lg bg-muted/60 p-1 gap-1 [scrollbar-width:none]">
+              {openStages.map((s, i) => {
+                const on = s.id === lead.stageId, done = !closed && curIdx > i;
+                return (
+                  <button key={s.id} type="button" role="radio" aria-checked={on} onClick={() => changeStage(s.id)} title={`Move to ${s.name}`}
+                    ref={on ? (el) => { const p = el?.parentElement; if (el && p && p.scrollWidth > p.clientWidth) p.scrollLeft = el.offsetLeft - p.clientWidth / 2 + el.clientWidth / 2; } : undefined}
+                    className={`flex-1 min-w-max inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md text-xs font-medium transition-colors ${on ? "text-white shadow-sm" : done ? "bg-card text-foreground" : "text-muted-foreground hover:bg-card hover:text-foreground"}`}
+                    style={on ? { backgroundColor: s.color } : undefined}>
+                    {done ? <Check className="w-3.5 h-3.5" style={{ color: s.color }} /> : <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: on ? "rgba(255,255,255,.9)" : s.color }} />}
+                    {s.name}
+                  </button>
+                );
+              })}
+            </div>
+            {wonStage && (
+              <button type="button" onClick={() => changeStage(wonStage.id)} aria-pressed={stage?.type === "won"}
+                className={`inline-flex items-center gap-1.5 h-10 px-4 rounded-lg text-sm font-semibold transition-colors ${stage?.type === "won" ? "bg-green-600 text-white" : "border border-green-300 text-green-700 hover:bg-green-50 dark:border-green-800 dark:text-green-400 dark:hover:bg-green-950"}`}>
+                <Trophy className="w-4 h-4" /> {stage?.type === "won" ? "Won" : "Mark won"}
+              </button>
+            )}
+            {lostStage && (
+              <button type="button" onClick={() => changeStage(lostStage.id)} aria-pressed={stage?.type === "lost"}
+                className={`inline-flex items-center gap-1.5 h-10 px-4 rounded-lg text-sm font-semibold transition-colors ${stage?.type === "lost" ? "bg-red-600 text-white" : "border text-muted-foreground hover:text-red-600 hover:border-red-300"}`}>
+                <XCircle className="w-4 h-4" /> {stage?.type === "lost" ? "Lost" : "Mark lost"}
+              </button>
+            )}
+          </div>
+          {stage?.type === "lost" && (
+            <p className="-mt-2 text-sm text-muted-foreground">Lost because: <button onClick={() => setAskLost(true)} className="text-foreground hover:underline">{String(lead.lostReason || "") || "not recorded, add a reason"}</button></p>
           )}
-          <div className="w-44">
-            <Dropdown aria-label="Owner" value={lead.assignedTo ?? ""} onChange={changeOwner} placeholder="Unassigned"
-              options={[{ value: "", label: "Unassigned" }, ...team.map((t) => ({ value: t.id, label: t.name }))]} />
-          </div>
-          <div className="w-44">
-            <Dropdown aria-label="Stage" value={lead.stageId} onChange={changeStage}
-              options={stages.map((st) => ({ value: st.id, label: st.name, color: st.color }))} />
-          </div>
-          {isAdmin && (
-            <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-red-500" onClick={remove} disabled={deleting} aria-label="Delete lead">
-              {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-            </Button>
-          )}
+
+          <dl className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+            <div className="rounded-xl bg-muted/50 px-3 py-2.5 min-w-0">
+              <dt className="text-[11px] text-muted-foreground flex items-center gap-1"><IndianRupee className="w-3 h-3" /> Deal value</dt>
+              {editValue !== null ? (
+                <dd className="flex items-center gap-1 mt-0.5">
+                  <input autoFocus inputMode="decimal" aria-label="Deal value" value={editValue} onChange={(e) => setEditValue(e.target.value.replace(/[^\d.]/g, ""))}
+                    onKeyDown={(e) => { if (e.key === "Enter") saveValue(); if (e.key === "Escape") setEditValue(null); }} onBlur={saveValue}
+                    className="w-full h-8 rounded-md border bg-background px-2 text-sm font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                </dd>
+              ) : (
+                <dd><button type="button" onClick={() => setEditValue(String(lead.value || ""))} title="Change the deal value" className="text-lg font-bold tabular-nums hover:text-indigo-600">₹{(lead.value ?? 0).toLocaleString("en-IN")}</button></dd>
+              )}
+            </div>
+            <div className="rounded-xl bg-muted/50 px-3 py-2.5 min-w-0">
+              <dt className="text-[11px] text-muted-foreground flex items-center gap-1"><UserRound className="w-3 h-3" /> Owner</dt>
+              <dd className="mt-0.5"><Dropdown size="sm" aria-label="Owner" value={lead.assignedTo ?? ""} onChange={changeOwner} placeholder="Unassigned" menuWidth="content"
+                options={[{ value: "", label: "Unassigned" }, ...team.map((t) => ({ value: t.id, label: t.name }))]} /></dd>
+            </div>
+            <div className="rounded-xl bg-muted/50 px-3 py-2.5 min-w-0">
+              <dt className="text-[11px] text-muted-foreground flex items-center gap-1"><CalendarClock className="w-3 h-3" /> Next follow-up</dt>
+              <dd><a href="#follow-up" className={`text-sm font-semibold hover:underline ${overdue ? "text-red-600" : follow ? "" : "text-muted-foreground font-medium"}`}>{follow ? `${overdue ? "Overdue · " : ""}${formatDue(follow)}` : "Not set"}</a></dd>
+            </div>
+            <div className="rounded-xl bg-muted/50 px-3 py-2.5 min-w-0">
+              <dt className="text-[11px] text-muted-foreground flex items-center gap-1"><Clock className="w-3 h-3" /> In pipeline</dt>
+              <dd className="text-sm font-semibold">{days === 0 ? "Since today" : `${days} day${days === 1 ? "" : "s"}`}</dd>
+            </div>
+          </dl>
         </div>
       </header>
-      {error && <p className="text-sm text-red-500 mb-4">{error}</p>}
+
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
       {dupes.length > 0 && (
-        <div role="status" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 p-3 text-sm flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 p-3 text-sm flex flex-wrap items-center gap-x-3 gap-y-1">
           <Copy className="w-4 h-4 text-amber-600 shrink-0" />
-          <span>Possible duplicate:</span>
+          <span className="font-medium">Possible duplicate:</span>
           {dupes.map((d) => (
             <span key={d.id} className="inline-flex items-center gap-2">
               <Link href={`/crm/leads/${d.id}`} className="text-indigo-600 hover:underline">{d.name}</Link>
@@ -246,23 +333,17 @@ export function LeadPage({ id }: { id: string }) {
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[22rem_1fr] items-start">
+      <div className="grid gap-5 lg:grid-cols-[22rem_minmax(0,1fr)] items-start">
         {/* Left: who they are */}
-        <div className="space-y-5 min-w-0">
-          <section className="rounded-xl border bg-card p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Contact</h2>
-              {!editing && (
-                <button onClick={startEdit} className="text-xs text-indigo-600 hover:underline inline-flex items-center gap-1"><Pencil className="w-3 h-3" /> Edit</button>
-              )}
-            </div>
+        <div className="space-y-4 min-w-0">
+          <Card title="Contact" icon={UserRound} action={!editing && <button onClick={startEdit} className="text-xs font-medium text-indigo-600 hover:underline inline-flex items-center gap-1"><Pencil className="w-3 h-3" /> Edit</button>}>
             {editing ? (
               <div className="space-y-3">
-                {([["name", "Name"], ["company", "Company"], ["phone", "Phone"], ["email", "Email"], ["address", "Address"], ["city", "City"], ["state", "State"], ["zip", "PIN / ZIP"], ["value", "Deal value (₹)"]] as const).map(([k, label]) => (
+                {([["name", "Name"], ["company", "Company"], ["phone", "Phone"], ["email", "Email"], ["address", "Street address"]] as const).map(([k, label]) => (
                   <div key={k} className="space-y-1.5">
-                    <Label>{label}</Label>
+                    <Label htmlFor={`e-${k}`}>{label}</Label>
                     <div className="flex items-center gap-1.5">
-                      <Input type={k === "value" ? "number" : k === "email" ? "email" : "text"} value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
+                      <Input id={`e-${k}`} type={k === "email" ? "email" : k === "phone" ? "tel" : "text"} value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
                       {(k === "phone" || k === "email") && <LabelSelect value={labels[k]} onChange={(v) => setLabels({ ...labels, [k]: v })} />}
                     </div>
                     {(k === "phone" || k === "email") && (
@@ -270,6 +351,12 @@ export function LeadPage({ id }: { id: string }) {
                     )}
                   </div>
                 ))}
+                <div className="grid grid-cols-3 gap-2">
+                  {([["city", "City"], ["state", "State"], ["zip", "PIN"]] as const).map(([k, label]) => (
+                    <div key={k} className="space-y-1.5 min-w-0"><Label htmlFor={`e-${k}`}>{label}</Label><Input id={`e-${k}`} value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} /></div>
+                  ))}
+                </div>
+                <div className="space-y-1.5"><Label htmlFor="e-value">Deal value (₹)</Label><Input id="e-value" inputMode="decimal" value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value.replace(/[^\d.]/g, "") })} /></div>
                 <div className="flex gap-2 pt-1">
                   <Button variant="outline" className="flex-1" onClick={() => setEditing(false)}>Cancel</Button>
                   <Button className="flex-1 bg-indigo-600 hover:bg-indigo-700 gap-1.5" onClick={saveEdit} disabled={saving}>
@@ -278,63 +365,64 @@ export function LeadPage({ id }: { id: string }) {
                 </div>
               </div>
             ) : (
-              <div className="space-y-2.5 text-sm">
-                <Row icon={IndianRupee}><span className="font-semibold">₹{(lead.value ?? 0).toLocaleString("en-IN")}</span></Row>
-                {lead.company && <Row icon={Building2}>{lead.company}</Row>}
+              <div className="space-y-1 text-sm -mx-2">
                 {lead.phone && (
-                  <Row icon={Phone}>
+                  <Row icon={Phone} copy={lead.phone}>
                     <a href={`tel:${lead.phone}`} className="hover:underline">{lead.phone}</a><Tag label={lead.phoneLabel} />
-                    {digits && <WhatsAppMenu lead={lead as never} digits={digits} onSent={() => { void refreshCounts(); }} />}
+                    {digits && <span className="ml-2 align-middle"><WhatsAppMenu lead={lead as never} digits={digits} onSent={() => { void refreshCounts(); }} /></span>}
                   </Row>
                 )}
                 {parseEntries(lead.extraPhones).map(({ v: p, label }) => {
                   const dg = p.replace(/\D/g, "");
                   return (
-                    <Row key={p} icon={Phone}>
+                    <Row key={p} icon={Phone} copy={p}>
                       <a href={`tel:${p}`} className="hover:underline">{p}</a><Tag label={label} />
-                      {dg && <WhatsAppMenu lead={lead as never} digits={dg} onSent={() => { void refreshCounts(); }} />}
+                      {dg && <span className="ml-2 align-middle"><WhatsAppMenu lead={lead as never} digits={dg} onSent={() => { void refreshCounts(); }} /></span>}
                     </Row>
                   );
                 })}
-                {lead.email && <Row icon={Mail}><button type="button" onClick={() => { setMailTo(null); setTab("email"); }} title="Send an email" className="hover:underline break-all text-left">{lead.email}</button><Tag label={lead.emailLabel} /></Row>}
+                {lead.email && <Row icon={Mail} copy={lead.email}><button type="button" onClick={() => { setMailTo(null); setTab("email"); }} title="Send an email" className="hover:underline break-all text-left">{lead.email}</button><Tag label={lead.emailLabel} /></Row>}
                 {parseEntries(lead.extraEmails).map(({ v: m, label }) => (
-                  <Row key={m} icon={Mail}><button type="button" onClick={() => { setMailTo(m); setTab("email"); }} title="Send an email" className="hover:underline break-all text-left">{m}</button><Tag label={label} /></Row>
+                  <Row key={m} icon={Mail} copy={m}><button type="button" onClick={() => { setMailTo(m); setTab("email"); }} title="Send an email" className="hover:underline break-all text-left">{m}</button><Tag label={label} /></Row>
                 ))}
+                {lead.company && <Row icon={Building2}>{lead.company}</Row>}
                 {(() => {
                   const area = [lead.city, lead.state, lead.zip, lead.country].map((x) => String(x ?? "").trim()).filter(Boolean).join(", ");
-                  const lines = [String(lead.address ?? "").trim(), area].filter(Boolean);
-                  return lines.length > 0 ? <Row icon={MapPin}><span className="whitespace-pre-wrap break-words">{lines.join("\n")}</span></Row> : null;
+                  const street = String(lead.address ?? "").trim();
+                  // Imported addresses often already end with the city/PIN: don't print it twice
+                  const lines = [street, area && !street.toLowerCase().includes(String(lead.zip ?? "~~").toLowerCase()) ? area : ""].filter(Boolean);
+                  if (!lines.length && area) lines.push(area);
+                  const q = encodeURIComponent([street, area].filter(Boolean).join(", "));
+                  return lines.length > 0 ? <Row icon={MapPin} copy={[street, area].filter(Boolean).join(", ")}><span className="whitespace-pre-wrap break-words">{lines.join("\n")}</span><a href={`https://www.google.com/maps/search/?api=1&query=${q}`} target="_blank" rel="noreferrer" className="block text-xs text-indigo-600 hover:underline mt-0.5">Open in Maps</a></Row> : null;
                 })()}
-                {!lead.phone && !lead.email && !lead.address && !lead.city && <p className="text-muted-foreground">No phone or email yet.</p>}
+                {!lead.phone && !lead.email && !lead.address && !lead.city && <p className="px-2 text-muted-foreground">No phone or email yet. <button onClick={startEdit} className="text-indigo-600 hover:underline">Add them</button></p>}
               </div>
             )}
-          </section>
+          </Card>
 
-          <section className="rounded-xl border bg-card p-4 space-y-3">
-            <h2 className="text-xs font-medium text-muted-foreground uppercase tracking-wide inline-flex items-center gap-1.5"><CalendarClock className="w-3.5 h-3.5" /> Follow-up</h2>
-            <DateTimeField label="Follow-up" value={String(lead.nextFollowUpAt ?? "")} onChange={setFollowUp} />
-            {!!lead.nextFollowUpAt && Date.parse(String(lead.nextFollowUpAt)) < Date.now() && <p className="text-xs text-red-600">Overdue — shows on your Today page.</p>}
-            {!!lead.nextFollowUpAt && Date.parse(String(lead.nextFollowUpAt)) >= Date.now() && <p className="text-xs text-muted-foreground">You&apos;ll get a reminder at {formatDue(String(lead.nextFollowUpAt))}.</p>}
-            {stage?.type === "lost" && (
-              <div className="text-sm pt-1 border-t">
-                <p className="text-xs text-muted-foreground mb-1">Lost because</p>
-                <button onClick={() => setAskLost(true)} className="text-left hover:underline">{String(lead.lostReason || "") || <span className="text-muted-foreground">Not recorded — add a reason</span>}</button>
-              </div>
-            )}
-          </section>
+          <Card title="Follow-up" icon={CalendarClock} id="follow-up">
+            <DateTimeField label="Follow-up" value={follow} onChange={setFollowUp} />
+            {overdue && <p className="mt-2 text-xs text-red-600">Overdue. It shows on your Today page.</p>}
+            {!!follow && !overdue && <p className="mt-2 text-xs text-muted-foreground">You&apos;ll get a reminder at {formatDue(follow)}.</p>}
+            {!!follow && <button type="button" onClick={() => setFollowUp("")} className="mt-1 text-xs text-muted-foreground hover:text-red-600">Clear follow-up</button>}
+          </Card>
 
-          <LeadCustomFields lead={lead} onSaved={(u) => setLead(u as FullLead)} />
-          <LeadTracking lead={lead} />
+          <Card title="Tags" icon={TagIcon}>
+            <TagEditor tags={tags} onChange={async (t) => { try { await patch({ tags: t }); } catch (e) { setError(e instanceof Error ? e.message : "Could not save tags"); } }} />
+          </Card>
+
+          <LeadCustomFields card lead={lead} onSaved={(u) => setLead(u as FullLead)} />
+          <LeadTracking card lead={lead} />
         </div>
 
         {/* Right: work on the lead */}
-        <section className="rounded-xl border bg-card min-w-0">
-          <div role="tablist" className="flex border-b px-2">
+        <section className="rounded-2xl border bg-card min-w-0 overflow-hidden">
+          <div role="tablist" className="flex overflow-x-auto border-b px-2 [scrollbar-width:none]">
             {tabs.map((t) => (
               <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}
-                className={`px-4 py-3 text-sm font-medium border-b-2 -mb-px transition-colors ${tab === t.key ? "border-indigo-600 text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
-                {t.label}
-                {!!t.count && <span className="ml-1.5 text-xs bg-muted text-muted-foreground px-1.5 py-0.5 rounded-full">{t.count}</span>}
+                className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-3 text-sm font-medium border-b-2 -mb-px transition-colors ${tab === t.key ? "border-indigo-600 text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+                <t.icon className="w-4 h-4" />{t.label}
+                {!!t.count && <span className="text-[11px] bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 px-1.5 rounded-full tabular-nums">{t.count}</span>}
               </button>
             ))}
           </div>
@@ -353,11 +441,53 @@ export function LeadPage({ id }: { id: string }) {
   );
 }
 
-function Row({ icon: Icon, children }: { icon: React.ComponentType<{ className?: string }>; children: React.ReactNode }) {
+function Card({ title, icon: Icon, action, children, id }: { title: string; icon: React.ComponentType<{ className?: string }>; action?: React.ReactNode; children: React.ReactNode; id?: string }) {
   return (
-    <div className="flex items-start gap-3 min-w-0">
+    <section id={id} className="rounded-2xl border bg-card p-4 scroll-mt-4">
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <h2 className="text-sm font-semibold inline-flex items-center gap-2"><Icon className="w-4 h-4 text-indigo-600" /> {title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Add tags with Enter or a comma; remove with ×. Saves straight away. */
+function TagEditor({ tags, onChange }: { tags: string[]; onChange: (t: string[]) => void }) {
+  const [draft, setDraft] = useState("");
+  const add = (raw: string) => {
+    const next = [...tags];
+    for (const p of raw.split(",").map((x) => x.trim().replace(/\s+/g, " ").slice(0, 30)).filter(Boolean)) if (!next.some((x) => x.toLowerCase() === p.toLowerCase()) && next.length < 12) next.push(p);
+    setDraft("");
+    if (next.length !== tags.length) onChange(next);
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {tags.map((t) => (
+        <span key={t} className="inline-flex items-center gap-1 rounded-md bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-xs font-medium pl-2 pr-1 py-0.5">
+          {t}<button type="button" onClick={() => onChange(tags.filter((x) => x !== t))} aria-label={`Remove tag ${t}`} className="rounded p-0.5 hover:bg-indigo-100 dark:hover:bg-indigo-900"><X className="w-3 h-3" /></button>
+        </span>
+      ))}
+      <input aria-label="Add a tag" value={draft} onChange={(e) => (e.target.value.endsWith(",") ? add(e.target.value) : setDraft(e.target.value))}
+        onKeyDown={(e) => { if (e.key === "Enter" && draft.trim()) { e.preventDefault(); add(draft); } }} onBlur={() => draft.trim() && add(draft)}
+        placeholder={tags.length ? "Add…" : "Hot, Repeat buyer… (Enter to add)"} className="flex-1 min-w-28 h-7 bg-transparent text-sm outline-none px-1 placeholder:text-muted-foreground/70" />
+    </div>
+  );
+}
+
+function Row({ icon: Icon, children, copy }: { icon: React.ComponentType<{ className?: string }>; children: React.ReactNode; copy?: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <div className="group flex items-start gap-3 min-w-0 rounded-lg px-2 py-1.5 hover:bg-muted/50">
       <Icon className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" />
-      <div className="min-w-0">{children}</div>
+      <div className="min-w-0 flex-1">{children}</div>
+      {copy && (
+        <button type="button" aria-label="Copy" title="Copy" onClick={() => { navigator.clipboard?.writeText(copy).then(() => { setDone(true); setTimeout(() => setDone(false), 1200); }).catch(() => {}); }}
+          className="shrink-0 p-1 rounded text-muted-foreground opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-foreground">
+          {done ? <Check className="w-3.5 h-3.5 text-green-600" /> : <Copy className="w-3.5 h-3.5" />}
+        </button>
+      )}
     </div>
   );
 }
