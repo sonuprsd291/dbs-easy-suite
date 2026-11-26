@@ -1,6 +1,6 @@
 import { Shell } from "@/components/invoices/shared";
-import { AppLauncher } from "@/components/layout/app-launcher";
+import { HomeDashboard } from "@/components/layout/home-dashboard";
 
 export default function AppsPage() {
-  return <Shell><AppLauncher /></Shell>;
+  return <Shell><HomeDashboard /></Shell>;
 }
