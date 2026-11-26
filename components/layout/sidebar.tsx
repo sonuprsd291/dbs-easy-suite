@@ -140,7 +140,8 @@ export function Sidebar() {
   const app = useCurrentApp(pathname);
   useAppGuard(pathname, modules, loaded ? user : null);
   const chatAvailable = appsForUser(modules, user).length > 0;
-  const navItems = navFor(app).filter((n) => (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
+  const multiApp = appsForUser(modules, user).length > 1;
+  const navItems = navFor(app).filter((n) => (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
   const activeIdx = pendingIdx >= 0 ? pendingIdx : navItems.findIndex((n) => isOn(n.href));
@@ -346,7 +347,7 @@ function MobileNav({
   const app = useCurrentApp(pathname);
   const { user: me } = useCurrentUser();
   const myApps = appsForUser(modules, me);
-  const appNav = navFor(app).filter((n) => (n.href !== "/team-chat" || myApps.length > 0) && (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me));
+  const appNav = navFor(app).filter((n) => (n.href !== "/apps" || myApps.length > 1) && (n.href !== "/team-chat" || myApps.length > 0) && (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me));
   const tabs = appNav.filter((n) => moduleOn(modules, n.module) && !n.admin && !n.more && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   const isActive = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const moreActive = appNav.filter((n) => moduleOn(modules, n.module) && (n.admin || n.more)).some((n) => pathname.startsWith(n.href)) || pathname === "/account" || pathname.startsWith("/account/");

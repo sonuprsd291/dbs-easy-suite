@@ -50,7 +50,7 @@ function Stat({ label, value, sub, href, tone }: { label: string; value: string 
   return href ? <Link href={href} className={`${cls} hover:bg-muted transition-colors`}>{body}</Link> : <div className={cls}>{body}</div>;
 }
 
-function AppCard({ id, title, href, children, color }: { id: AppId; title: string; href: string; children: React.ReactNode; color: string }) {
+function AppCard({ id, title, href, children, color, wide }: { id: AppId; title: string; href: string; children: React.ReactNode; color: string; wide?: boolean }) {
   const Icon = APP_ICON[id];
   return (
     <section className="rounded-xl border bg-card p-4 space-y-3 min-w-0">
@@ -59,7 +59,7 @@ function AppCard({ id, title, href, children, color }: { id: AppId; title: strin
         <h2 className="font-semibold mr-auto truncate">{title}</h2>
         <Link href={href} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">Open <ArrowRight className="w-3 h-3" /></Link>
       </div>
-      <dl className="grid grid-cols-2 gap-2">{children}</dl>
+      <dl className={`grid grid-cols-2 gap-2 ${wide ? "sm:grid-cols-4" : ""}`}>{children}</dl>
     </section>
   );
 }
@@ -102,19 +102,37 @@ export function HomeDashboard() {
 
   const crm = data?.crm, inv = data?.invoice, prj = data?.projects, acc = data?.accounts;
   const adm = data?.admin;
+  const cardCount = [crm, inv, prj, acc].filter(Boolean).length;
+  // Same kind of alert in a row (e.g. several "Pipeline needs attention") shows once with a count
+  const recent: { n: HomeData["notifications"][number]; more: number }[] = [];
+  for (const n of data?.notifications ?? []) {
+    const g = recent.find((r) => r.n.title === n.title);
+    if (g) g.more++; else if (recent.length < 6) recent.push({ n, more: 0 });
+  }
 
   return (
     <div className="page flex-1 overflow-y-auto">
       <div className="max-w-6xl mx-auto w-full p-4 md:p-6 space-y-5">
-        <header className="flex items-start gap-3">
+        <header className="flex flex-wrap items-end gap-x-4 gap-y-3">
           <div className="mr-auto min-w-0">
             <p className="text-xs uppercase tracking-wide text-muted-foreground">{brandName}</p>
             <h1 className="text-2xl font-bold">{greeting}{user ? `, ${user.name.split(" ")[0]}` : ""}</h1>
-            <p className="text-sm text-muted-foreground">{dateLabel}{dateLabel ? " · " : ""}everything across your apps in one place</p>
+            <p className="text-sm text-muted-foreground">{dateLabel}</p>
           </div>
-          <button onClick={load} className="shrink-0 h-9 w-9 inline-flex items-center justify-center rounded-lg border text-muted-foreground hover:text-foreground hover:bg-muted" aria-label="Refresh dashboard" title="Refresh">
-            <RefreshCw className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 max-w-full min-w-0">
+            {actions.some((a) => a.show) && (
+              <nav aria-label="Quick actions" className="flex gap-2 overflow-x-auto min-w-0 [scrollbar-width:none]">
+                {actions.filter((a) => a.show).map((a, i) => (
+                  <Link key={a.label} href={a.href} className={`shrink-0 inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-sm font-medium ${i === 0 ? "bg-indigo-600 text-white hover:bg-indigo-700" : "border bg-card hover:bg-muted"}`}>
+                    <a.icon className={`w-4 h-4 ${i === 0 ? "" : "text-indigo-600"}`} /> {a.label}
+                  </Link>
+                ))}
+              </nav>
+            )}
+            <button onClick={load} className="shrink-0 h-9 w-9 inline-flex items-center justify-center rounded-lg border bg-card text-muted-foreground hover:text-foreground hover:bg-muted" aria-label="Refresh dashboard" title="Refresh">
+              <RefreshCw className="w-4 h-4" />
+            </button>
+          </div>
         </header>
 
         {needsLicence && (
@@ -128,15 +146,6 @@ export function HomeDashboard() {
           <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">You don&apos;t have access to any app yet. Ask your workspace admin to give you access.</p>
         )}
 
-        {actions.some((a) => a.show) && (
-          <nav aria-label="Quick actions" className="flex gap-2 overflow-x-auto -mx-4 px-4 md:mx-0 md:px-0 pb-1 [scrollbar-width:none]">
-            {actions.filter((a) => a.show).map((a) => (
-              <Link key={a.label} href={a.href} className="shrink-0 inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border bg-card text-sm font-medium hover:bg-muted">
-                <a.icon className="w-4 h-4 text-indigo-600" /> {a.label}
-              </Link>
-            ))}
-          </nav>
-        )}
 
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
         {!data && !error && apps.length > 0 && (
@@ -144,75 +153,23 @@ export function HomeDashboard() {
         )}
 
         {data && (
-          <>
-            {/* What needs you, and what happened */}
-            <div className="grid gap-4 lg:grid-cols-5">
-              <section className="lg:col-span-3 rounded-xl border bg-card min-w-0">
-                <h2 className="flex items-center gap-2 px-4 py-3 border-b text-sm font-semibold">
-                  <CircleAlert className="w-4 h-4 text-red-500" /> Needs your attention
-                  <span className="ml-auto text-xs bg-muted text-muted-foreground px-1.5 py-0.5 rounded-full tabular-nums">{data.attention.length}</span>
-                </h2>
-                {data.attention.length === 0 ? (
-                  <div className="px-4 py-8 text-center">
-                    <CheckCircle2 className="w-8 h-8 mx-auto text-green-500" />
-                    <p className="mt-2 font-medium">You&apos;re all caught up</p>
-                    <p className="text-sm text-muted-foreground">Nothing overdue or waiting on you right now.</p>
-                  </div>
-                ) : (
-                  <ul className="divide-y">
-                    {data.attention.map((a, i) => (
-                      <li key={i}>
-                        <Link href={a.href} className="flex items-center gap-3 px-4 py-2.5 hover:bg-muted/50 min-w-0">
-                          <span className={`w-2 h-2 rounded-full shrink-0 ${TONE[a.tone]}`} aria-hidden />
-                          <span className="min-w-0 flex-1">
-                            <span className="block text-sm font-medium truncate">{a.title}</span>
-                            <span className="block text-xs text-muted-foreground truncate">{a.detail}</span>
-                          </span>
-                          <span className="text-[11px] rounded-full bg-muted px-2 py-0.5 text-muted-foreground shrink-0">{a.app}</span>
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-
-              <section className="lg:col-span-2 rounded-xl border bg-card min-w-0">
-                <h2 className="flex items-center gap-2 px-4 py-3 border-b text-sm font-semibold"><Clock className="w-4 h-4 text-indigo-500" /> Recent activity</h2>
-                {data.notifications.length === 0 ? <p className="px-4 py-8 text-sm text-center text-muted-foreground">No notifications yet.</p> : (
-                  <ul className="divide-y">
-                    {data.notifications.map((n) => {
-                      const row = (
-                        <span className="flex gap-3 px-4 py-2.5 min-w-0">
-                          <span className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${n.read ? "bg-transparent" : "bg-indigo-500"}`} aria-hidden />
-                          <span className="min-w-0 flex-1">
-                            <span className={`block text-sm truncate ${n.read ? "" : "font-medium"}`}>{n.title}</span>
-                            {n.body && <span className="block text-xs text-muted-foreground truncate">{n.body}</span>}
-                          </span>
-                          <span className="text-[11px] text-muted-foreground shrink-0">{ago(n.at)}</span>
-                        </span>
-                      );
-                      return <li key={n.id}>{n.url ? <Link href={n.url} className="block hover:bg-muted/50">{row}</Link> : row}</li>;
-                    })}
-                  </ul>
-                )}
-              </section>
-            </div>
-
+          <div className="grid gap-4 lg:grid-cols-3 items-start">
+            <div className="lg:col-span-2 space-y-4 min-w-0">
             {/* One card per app */}
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className={`grid gap-4 ${cardCount > 1 ? "md:grid-cols-2" : ""}`}>
               {crm && (
-                <AppCard id="crm" title="CRM" href="/crm/today" color={brandColor}>
+                <AppCard id="crm" title="CRM" href="/crm/today" color={brandColor} wide={cardCount === 1}>
                   <Stat label="Open leads" value={crm.openLeads.toLocaleString("en-IN")} sub={`${inr(crm.pipelineValue)} in the pipeline`} href="/crm/pipeline" />
                   <Stat label="Follow-ups" value={crm.followUpsOverdue ? `${crm.followUpsOverdue} overdue` : crm.followUpsToday} sub={crm.followUpsOverdue ? `${crm.followUpsToday} more today` : "due today"} tone={crm.followUpsOverdue ? "red" : undefined} href="/crm/today" />
                   <Stat label="Won · last 30 days" value={crm.won30 ?? "–"} sub={crm.wonValue30 != null ? `${inr(crm.wonValue30)}${crm.winRate30 != null ? ` · ${Math.round(crm.winRate30)}% win rate` : ""}` : undefined} tone="green" href="/crm/dashboard" />
                   <Stat label="New leads · 30 days" value={crm.newLeads30 ?? "–"} sub={`${crm.untouched} not contacted · ${crm.idle} gone quiet`} tone={crm.idle ? "amber" : undefined} href="/crm/today" />
                   {crm.stages.length > 0 && (
-                    <div className="col-span-2 pt-1" aria-label="Leads by stage">
+                    <div className="col-span-full pt-1" aria-label="Leads by stage">
                       <div className="flex h-2 rounded-full overflow-hidden bg-muted">
                         {crm.stages.filter((s) => s.count).map((s) => <span key={s.name} style={{ backgroundColor: s.color, flexGrow: s.count }} title={`${s.name}: ${s.count}`} />)}
                       </div>
                       <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
-                        {crm.stages.map((s) => (
+                        {crm.stages.filter((s) => s.count).map((s) => (
                           <span key={s.name} className="inline-flex items-center gap-1 text-[11px] text-muted-foreground"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: s.color }} />{s.name} <b className="font-medium text-foreground tabular-nums">{s.count}</b></span>
                         ))}
                       </div>
@@ -221,13 +178,13 @@ export function HomeDashboard() {
                 </AppCard>
               )}
               {inv && (
-                <AppCard id="invoice" title="Billing" href="/invoicing" color={brandColor}>
+                <AppCard id="invoice" title="Billing" href="/invoicing" color={brandColor} wide={cardCount === 1}>
                   <Stat label="Outstanding" value={inr(inv.outstanding, true)} sub="to collect" href="/invoicing/invoices" />
                   <Stat label="Overdue" value={inr(inv.overdue, true)} sub={`${inv.overdueCount} invoice${inv.overdueCount === 1 ? "" : "s"}`} tone={inv.overdueCount ? "red" : undefined} href="/invoicing/invoices" />
                   <Stat label="Billed this month" value={inr(inv.billedMonth, true)} sub={`${inr(inv.collectedMonth, true)} collected`} tone="green" href="/invoicing/reports" />
                   <Stat label="Open quotes" value={inv.quotesOpen} sub={`${inr(inv.quotesOpenValue, true)} · ${inv.drafts} draft${inv.drafts === 1 ? "" : "s"}`} href="/invoicing/invoices" />
                   {inv.recent.length > 0 && (
-                    <ul className="col-span-2 divide-y rounded-lg border text-sm">
+                    <ul className="col-span-full divide-y rounded-lg border text-sm">
                       {inv.recent.map((r) => (
                         <li key={r.id}><Link href={`/invoicing/invoices/${r.id}`} className="flex items-center gap-2 px-3 py-1.5 hover:bg-muted/50 min-w-0">
                           <span className="font-medium shrink-0">{r.number}</span>
@@ -241,7 +198,7 @@ export function HomeDashboard() {
                 </AppCard>
               )}
               {prj && (
-                <AppCard id="projects" title="Projects" href="/projects" color={brandColor}>
+                <AppCard id="projects" title="Projects" href="/projects" color={brandColor} wide={cardCount === 1}>
                   <Stat label="Active projects" value={prj.activeProjects} sub={`${prj.retainers} retainer${prj.retainers === 1 ? "" : "s"}`} href="/projects/all" />
                   <Stat label="My tasks" value={prj.myOverdue ? `${prj.myOverdue} overdue` : prj.myToday} sub={prj.myOverdue ? `${prj.myToday} due today` : "due today"} tone={prj.myOverdue ? "red" : undefined} href="/projects/tasks" />
                   <Stat label="Team overdue" value={prj.teamOverdue} sub="tasks past their date" tone={prj.teamOverdue ? "amber" : undefined} href="/projects" />
@@ -249,9 +206,9 @@ export function HomeDashboard() {
                 </AppCard>
               )}
               {acc && (
-                <AppCard id="accounts" title="Accounts" href={acc.limited ? "/accounts/expenses" : "/accounts"} color={brandColor}>
+                <AppCard id="accounts" title="Accounts" href={acc.limited ? "/accounts/expenses" : "/accounts"} color={brandColor} wide={cardCount === 1}>
                   {acc.limited ? (
-                    <div className="col-span-2 text-sm text-muted-foreground flex items-center gap-2"><Wallet className="w-4 h-4" /> Add and track your own expenses. <Link href="/accounts/expenses/new" className="text-indigo-600 hover:underline">Record one</Link></div>
+                    <div className="col-span-full text-sm text-muted-foreground flex items-center gap-2"><Wallet className="w-4 h-4" /> Add and track your own expenses. <Link href="/accounts/expenses/new" className="text-indigo-600 hover:underline">Record one</Link></div>
                   ) : (
                     <>
                       <Stat label="Cash & bank" value={inr(acc.cash, true)} sub="all accounts today" href="/accounts/banking" />
@@ -272,7 +229,7 @@ export function HomeDashboard() {
                   <h2 className="font-semibold mr-auto">Workspace</h2>
                   <Link href="/settings" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"><Settings className="w-3 h-3" /> Core settings</Link>
                 </div>
-                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 text-sm">
+                <div className="grid gap-2 grid-cols-2 xl:grid-cols-4 text-sm">
                   <Link href="/settings#licence" className="rounded-lg bg-muted/50 px-3 py-2 hover:bg-muted min-w-0">
                     <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><KeyRound className="w-3.5 h-3.5" /> Licence</span>
                     <span className={`block font-medium truncate ${["expired", "invalid", "revoked", "unverified", "none"].includes(adm.licence.status) ? "text-red-600" : adm.licence.status === "grace" || (adm.licence.daysLeft != null && adm.licence.daysLeft <= 14) ? "text-amber-600" : ""}`}>
@@ -305,33 +262,85 @@ export function HomeDashboard() {
                 </div>
               </section>
             )}
-          </>
-        )}
-
-        {/* All apps */}
-        {apps.length > 0 && (
-          <section className="space-y-2">
-            <h2 className="text-sm font-semibold text-muted-foreground">Your apps</h2>
-            <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(200px,1fr))]">
-              {apps.map((a) => {
-                const Icon = APP_ICON[a.id];
-                return (
-                  <Link key={a.id} href={a.home} className="rounded-xl border bg-card p-3 hover:border-foreground/30 transition-colors flex gap-3 min-w-0">
-                    <span className="w-9 h-9 rounded-lg grid place-items-center shrink-0 text-white" style={{ backgroundColor: brandColor }}><Icon className="w-4 h-4" /></span>
-                    <span className="min-w-0"><span className="block text-sm font-semibold truncate">{a.name}</span><span className="block text-xs text-muted-foreground line-clamp-2">{a.tagline}</span></span>
-                  </Link>
-                );
-              })}
-              <Link href="/team-chat" className="rounded-xl border bg-card p-3 hover:border-foreground/30 transition-colors flex gap-3 min-w-0">
-                <span className="relative w-9 h-9 rounded-lg grid place-items-center shrink-0 text-white" style={{ backgroundColor: brandColor }}>
-                  <MessagesSquare className="w-4 h-4" />
-                  {!!data?.chatUnread && <span className="absolute -top-1.5 -right-1.5 min-w-4 h-4 px-1 rounded-full bg-red-500 text-[10px] leading-4 text-center">{data.chatUnread > 9 ? "9+" : data.chatUnread}</span>}
-                </span>
-                <span className="min-w-0"><span className="block text-sm font-semibold">Team Chat</span><span className="block text-xs text-muted-foreground">Talk to teammates and share work</span></span>
-              </Link>
             </div>
-            {isAdmin && APPS.length > apps.length && !needsLicence && <p className="text-xs text-muted-foreground">Switch apps on or off in Core settings → Workspace → Products.</p>}
-          </section>
+            <aside className="space-y-4 min-w-0">
+              <section className="rounded-xl border bg-card min-w-0">
+                <h2 className="flex items-center gap-2 px-4 py-3 border-b text-sm font-semibold">
+                  <CircleAlert className="w-4 h-4 text-red-500" /> Needs your attention
+                  <span className="ml-auto text-xs bg-muted text-muted-foreground px-1.5 py-0.5 rounded-full tabular-nums">{data.attention.length}</span>
+                </h2>
+                {data.attention.length === 0 ? (
+                  <div className="px-4 py-5 text-center">
+                    <CheckCircle2 className="w-8 h-8 mx-auto text-green-500" />
+                    <p className="mt-2 font-medium">You&apos;re all caught up</p>
+                    <p className="text-sm text-muted-foreground">Nothing overdue or waiting on you right now.</p>
+                  </div>
+                ) : (
+                  <ul className="divide-y">
+                    {data.attention.map((a, i) => (
+                      <li key={i}>
+                        <Link href={a.href} className="flex items-center gap-3 px-4 py-2.5 hover:bg-muted/50 min-w-0">
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${TONE[a.tone]}`} aria-hidden />
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-medium truncate">{a.title}</span>
+                            <span className="block text-xs text-muted-foreground truncate">{a.detail}</span>
+                          </span>
+                          <span className="text-[11px] rounded-full bg-muted px-2 py-0.5 text-muted-foreground shrink-0">{a.app}</span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+              <section className="rounded-xl border bg-card min-w-0">
+                <h2 className="flex items-center gap-2 px-4 py-3 border-b text-sm font-semibold"><Clock className="w-4 h-4 text-indigo-500" /> Recent activity
+</h2>
+                {recent.length === 0 ? <p className="px-4 py-6 text-sm text-center text-muted-foreground">Nothing yet.</p> : (
+                  <ul className="divide-y">
+                    {recent.map(({ n, more }) => {
+                      const row = (
+                        <span className="flex gap-3 px-4 py-2.5 min-w-0">
+                          <span className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${n.read ? "bg-muted-foreground/30" : "bg-indigo-500"}`} aria-hidden />
+                          <span className="min-w-0 flex-1">
+                            <span className={`block text-sm truncate ${n.read ? "" : "font-medium"}`}>{n.title}{more > 0 && <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">+{more} more</span>}</span>
+                            {n.body && <span className="block text-xs text-muted-foreground truncate">{n.body}</span>}
+                          </span>
+                          <span className="text-[11px] text-muted-foreground shrink-0">{ago(n.at)}</span>
+                        </span>
+                      );
+                      return <li key={n.id}>{n.url ? <Link href={n.url} className="block hover:bg-muted/50">{row}</Link> : row}</li>;
+                    })}
+                  </ul>
+                )}
+              </section>
+              {apps.length > 0 && (
+                <section className="rounded-xl border bg-card min-w-0">
+                  <h2 className="px-4 py-3 border-b text-sm font-semibold">Your apps</h2>
+                  <ul className="p-1.5">
+                    {apps.map((a) => {
+                      const Icon = APP_ICON[a.id];
+                      return (
+                        <li key={a.id}><Link href={a.home} className="flex items-center gap-3 rounded-lg px-2.5 py-2 hover:bg-muted min-w-0">
+                          <span className="w-8 h-8 rounded-lg grid place-items-center shrink-0 text-white" style={{ backgroundColor: brandColor }}><Icon className="w-4 h-4" /></span>
+                          <span className="min-w-0 flex-1"><span className="block text-sm font-medium truncate">{a.name}</span><span className="block text-xs text-muted-foreground truncate">{a.tagline}</span></span>
+                          <ArrowRight className="w-4 h-4 text-muted-foreground shrink-0" />
+                        </Link></li>
+                      );
+                    })}
+                    <li><Link href="/team-chat" className="flex items-center gap-3 rounded-lg px-2.5 py-2 hover:bg-muted min-w-0">
+                      <span className="relative w-8 h-8 rounded-lg grid place-items-center shrink-0 text-white" style={{ backgroundColor: brandColor }}>
+                        <MessagesSquare className="w-4 h-4" />
+                        {!!data.chatUnread && <span className="absolute -top-1.5 -right-1.5 min-w-4 h-4 px-1 rounded-full bg-red-500 text-[10px] leading-4 text-center">{data.chatUnread > 9 ? "9+" : data.chatUnread}</span>}
+                      </span>
+                      <span className="min-w-0 flex-1"><span className="block text-sm font-medium">Team Chat</span><span className="block text-xs text-muted-foreground truncate">Talk to teammates and share work</span></span>
+                      <ArrowRight className="w-4 h-4 text-muted-foreground shrink-0" />
+                    </Link></li>
+                  </ul>
+                  {isAdmin && APPS.length > apps.length && !needsLicence && <p className="px-4 pb-3 text-xs text-muted-foreground">More apps: Core settings → Workspace → Products.</p>}
+                </section>
+              )}
+            </aside>
+          </div>
         )}
       </div>
     </div>

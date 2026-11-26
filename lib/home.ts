@@ -26,8 +26,8 @@ function crmSection(u: PublicUser, attention: Attention[]) {
   const closed = new Set(stages.filter((s) => s.type === "won" || s.type === "lost").map((s) => s.id));
   const all = seesAllLeads(u);
   const open = stages.flatMap((s) => s.leads).filter((l) => !closed.has(l.stageId) && canSeeLead(u, l));
-  // "Mine" for the to-do numbers: an admin's own leads plus unowned ones; a member's visible leads are theirs already
-  const mine = all ? open.filter((l) => l.assignedTo === u.id || !l.assignedTo) : open;
+  // Admins and managers see the whole team's numbers; sales see their own leads (all they can see)
+  const mine = open;
   const now = Date.now();
   const endOfDay = new Date(); endOfDay.setHours(23, 59, 59, 999);
   const fu = (l: { nextFollowUpAt?: string | null }) => l.nextFollowUpAt ?? null;
@@ -145,7 +145,7 @@ export async function buildHome(u: PublicUser) {
     crm, invoice, projects, accounts,
     chatUnread: chatUnreadCount,
     attention: attention.slice(0, 12),
-    notifications: db.notification.list(u.id, 8).map((n) => ({ id: n.id, title: n.title, body: n.body, url: n.url, at: n.createdAt, read: !!n.readAt })),
+    notifications: db.notification.list(u.id, 30).map((n) => ({ id: n.id, title: n.title, body: n.body, url: n.url, at: n.createdAt, read: !!n.readAt })),
     admin: u.role === "admin" ? adminSection() : null,
   };
 }
