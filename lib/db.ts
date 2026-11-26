@@ -959,7 +959,7 @@ export const lead = {
     for (const f of files) { try { fs.rmSync(path.join(UPLOAD_DIR, f.id), { force: true }); } catch {} }
     // Unlink WhatsApp conversations first, otherwise the FK blocks the delete
     db.transaction(() => {
-      db.prepare("UPDATE Conversation SET leadId = NULL WHERE leadId = ?").run(id);
+      db.prepare("UPDATE Conversation SET leadId = NULL, updatedAt = ? WHERE leadId = ?").run(new Date().toISOString(), id);
       db.prepare("DELETE FROM Lead WHERE id = ?").run(id);
     })();
   },
@@ -978,6 +978,20 @@ export const conversation = {
       lead: c.leadId
         ? (db.prepare("SELECT * FROM Lead WHERE id = ?").get(c.leadId) as Lead)
         : null,
+    }));
+  },
+
+  /** The inbox list: one query, only what the list shows (a short preview and the lead's id/name/owner). */
+  listForInbox(): (Conversation & { lead: { id: string; name: string; company: string | null; assignedTo: string | null } | null })[] {
+    const rows = getDb().prepare(
+      `SELECT c.id, c.waId, c.leadId, c.name, c.phone, substr(c.lastMsg, 1, 160) AS lastMsg, c.lastMsgAt, c.unread, c.status, c.optedOut, c.createdAt, c.updatedAt,
+              l.id AS l_id, l.name AS l_name, l.company AS l_company, l.assignedTo AS l_assignedTo
+       FROM Conversation c LEFT JOIN Lead l ON l.id = c.leadId
+       ORDER BY c.lastMsgAt DESC, c.createdAt DESC`
+    ).all() as (Conversation & { l_id: string | null; l_name: string; l_company: string | null; l_assignedTo: string | null })[];
+    return rows.map(({ l_id, l_name, l_company, l_assignedTo, ...c }) => ({
+      ...c,
+      lead: l_id ? { id: l_id, name: l_name, company: l_company, assignedTo: l_assignedTo } : null,
     }));
   },
 
@@ -1126,7 +1140,7 @@ export const message = {
       now
     );
     // A new customer message reopens a closed chat
-    if (data.direction === "inbound" && !data.quiet) db.prepare("UPDATE Conversation SET status = 'open', closedAt = NULL WHERE id = ? AND status = 'closed'").run(data.conversationId);
+    if (data.direction === "inbound" && !data.quiet) db.prepare("UPDATE Conversation SET status = 'open', closedAt = NULL, updatedAt = ? WHERE id = ? AND status = 'closed'").run(new Date().toISOString(), data.conversationId);
     // Update conversation snippet + unread count
     const incUnread = data.direction === "inbound" && !data.quiet ? 1 : 0;
     // an older synced message must not replace a newer chat snippet

@@ -3,7 +3,7 @@
 
 import { celebrate } from "@/lib/celebrate";
 import { BoardSkeleton, TableSkeleton } from "@/components/ui/skeletons";
-import { Fragment, useState, useEffect, useCallback, useMemo } from "react";
+import { Fragment, useState, useEffect, useCallback, useDeferredValue, useMemo, useRef } from "react";
 import { useLiveRefresh } from "@/components/layout/use-live-refresh";
 import { useRouter } from "next/navigation";
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, KeyboardSensor, MouseSensor, TouchSensor, closestCenter, pointerWithin, rectIntersection, useSensor, useSensors } from "@dnd-kit/core";
@@ -80,6 +80,8 @@ export function PipelineBoard() {
   const [loading, setLoading] = useState(true);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  // Typing stays instant; the board re-filters right after
+  const deferredSearch = useDeferredValue(search);
   const [refreshing, setRefreshing] = useState(false);
   const router = useRouter();
   const { isAdmin, user: me } = useCurrentUser();
@@ -94,6 +96,7 @@ export function PipelineBoard() {
   /** Save a new stage order (optimistic; reverts if the server refuses). */
   async function saveStageOrder(ids: string[]) {
     const snapshot = stages;
+    lastBoard.current = "";
     setStages(ids.map((sid) => stages.find((s) => s.id === sid)!).filter(Boolean));
     const res = await fetch("/api/stages/reorder", {
       method: "POST",
@@ -147,6 +150,7 @@ export function PipelineBoard() {
     const lead = stages.flatMap((s) => s.leads).find((l) => l.id === leadId);
     if (!lead || lead.stageId === stageId) return;
     const snapshot = stages;
+    lastBoard.current = "";
     setStages((prev) =>
       prev.map((s) => ({
         ...s,
@@ -165,12 +169,15 @@ export function PipelineBoard() {
     }
   }
 
+  const lastBoard = useRef("");
   const fetchPipeline = useCallback(async () => {
     try {
       const res = await fetch("/api/pipeline");
       if (!res.ok) return;
-      const data = await res.json();
-      if (Array.isArray(data)) setStages(data);
+      const text = await res.text();
+      if (text === lastBoard.current) return; // nothing changed: keep every card as it is
+      const data = JSON.parse(text);
+      if (Array.isArray(data)) { lastBoard.current = text; setStages(data); }
     } catch (e) {
       console.error("Failed to load pipeline", e);
     } finally {
@@ -213,9 +220,7 @@ export function PipelineBoard() {
     router.push(`/crm/leads/new${stageId ? `?stage=${encodeURIComponent(stageId)}` : ""}`);
   }
 
-  function openDetail(lead: Lead) {
-    router.push(`/crm/leads/${lead.id}`);
-  }
+  const openDetail = useCallback((lead: Lead) => { router.push(`/crm/leads/${lead.id}`); }, [router]);
 
   function handleDragStart(event: DragStartEvent) {
     setActiveId(event.active.id as string);
@@ -249,6 +254,7 @@ export function PipelineBoard() {
 
     const lead = sourceStage.leads.find((l) => l.id === activeLeadId)!;
 
+    lastBoard.current = "";
     setStages((prev) =>
       prev.map((s) => {
         if (s.id === sourceStage.id) return { ...s, leads: s.leads.filter((l) => l.id !== activeLeadId) };
@@ -350,7 +356,7 @@ export function PipelineBoard() {
           {loading ? (
             view === "list" ? <TableSkeleton /> : <BoardSkeleton />
           ) : view === "list" ? (
-            <LeadList stages={visibleStages} search={search} onOpenLead={openDetail} onMoveLead={moveLead} onChanged={fetchPipeline} isAdmin={isAdmin} />
+            <LeadList stages={visibleStages} search={deferredSearch} onOpenLead={openDetail} onMoveLead={moveLead} onChanged={fetchPipeline} isAdmin={isAdmin} />
           ) : (
             <DndContext
               sensors={sensors}
@@ -378,7 +384,7 @@ export function PipelineBoard() {
                   <PipelineColumn
                     key={stage.id}
                     stage={stage}
-                    search={search}
+                    search={deferredSearch}
                     sort={filters.sort}
                     onOpenLead={openDetail}
                     onAddLead={() => openAddLead(stage.id)}

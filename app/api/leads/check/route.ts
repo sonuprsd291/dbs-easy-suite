@@ -4,11 +4,12 @@ import { canSeeLead } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 
 /** Live duplicate check for the Add lead form: leads (you can see) with the same phone or email. */
-export async function GET(req: NextRequest) {
+/** POST, so phone numbers and emails never end up in access logs as part of a URL. */
+export async function POST(req: NextRequest) {
   const auth = requireUser(req);
   if ("error" in auth) return auth.error;
-  const q = req.nextUrl.searchParams;
-  const phone = (q.get("phone") ?? "").slice(0, 40), email = (q.get("email") ?? "").slice(0, 120);
+  const body = (await req.json().catch(() => ({}))) as { phone?: unknown; email?: unknown };
+  const phone = (typeof body.phone === "string" ? body.phone : "").slice(0, 40), email = (typeof body.email === "string" ? body.email : "").slice(0, 120);
   if (phone.replace(/\D/g, "").length < 7 && !email.includes("@")) return NextResponse.json({ duplicates: [] });
   const stages = new Map(db.stage.findMany().map((s) => [s.id, s.name]));
   const dups = db.lead.findDuplicates(phone || undefined, email || undefined)

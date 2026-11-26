@@ -1,7 +1,7 @@
 "use client";
 
 import { prettyValue } from "@/lib/pretty-value";
-import { useRef } from "react";
+import { memo, useRef } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Phone, MessageSquare, GripVertical } from "lucide-react";
@@ -120,7 +120,8 @@ interface Props {
 }
 
 /** Draggable card: grab anywhere to move it; a plain click opens the lead. */
-export function LeadCard({ lead, onOpen }: Props) {
+/** Memoised: typing in search or a poll that changes nothing doesn't re-render every card */
+export const LeadCard = memo(function LeadCard({ lead, onOpen }: Props) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: lead.id });
   const wasDragging = useRef(false);
   if (isDragging) wasDragging.current = true;
@@ -146,4 +147,4 @@ export function LeadCard({ lead, onOpen }: Props) {
       <LeadCardView lead={lead} />
     </div>
   );
-}
+});

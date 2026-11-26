@@ -121,8 +121,7 @@ export function NewLeadPage() {
     const phone = form.phone, email = form.email;
     if (digits(phone).length < 7 && !emailOk(email)) { setDupes([]); return; }
     const t = setTimeout(() => {
-      const q = new URLSearchParams({ ...(digits(phone).length >= 7 && { phone }), ...(emailOk(email) && { email }) });
-      fetch(`/api/leads/check?${q}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : { duplicates: [] })).then((d) => setDupes(d.duplicates ?? [])).catch(() => {});
+      fetch("/api/leads/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: digits(phone).length >= 7 ? phone : "", email: emailOk(email) ? email : "" }) }).then((r) => (r.ok ? r.json() : { duplicates: [] })).then((d) => setDupes(d.duplicates ?? [])).catch(() => {});
     }, 450);
     return () => clearTimeout(t);
   }, [form.phone, form.email]);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useDeferredValue, useMemo, useRef } from "react";
 import Link from "next/link";
 import { Search, Phone, MessageSquare, ArrowLeft, ExternalLink, EyeOff, MailOpen, PanelRight, CheckCircle2, RotateCcw, Megaphone, UserRound } from "lucide-react";
 import { useTeam } from "@/components/auth/use-team";
@@ -60,11 +60,19 @@ export function InboxView() {
     try { localStorage.setItem("crm.inbox.details", open ? "1" : "0"); } catch {}
   }
 
+  // Polled every few seconds: only re-render the list when something actually changed
+  const lastList = useRef("");
+  const listVersion = useRef("");
   const fetchConversations = useCallback(async () => {
     try {
-      const res = await fetch("/api/whatsapp/conversations", { cache: "no-store" });
-      if (res.ok) setConversations(await res.json());
-    } finally { setListLoading(false); }
+      const res = await fetch("/api/whatsapp/conversations", { cache: "no-store", headers: lastList.current ? { "x-list-version": listVersion.current } : {} });
+      if (res.status === 204 || !res.ok) return;
+      listVersion.current = res.headers.get("x-list-version") ?? "";
+      const text = await res.text();
+      if (text === lastList.current) return;
+      lastList.current = text;
+      setConversations(JSON.parse(text));
+    } catch { /* offline: next poll retries */ } finally { setListLoading(false); }
   }, []);
 
   useEffect(() => {
@@ -76,6 +84,7 @@ export function InboxView() {
   }, [fetchConversations]);
 
   async function setUnread(id: string, unread: boolean) {
+    lastList.current = "";
     setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, unread: unread ? Math.max(c.unread, 1) : 0 } : c)));
     await fetch(`/api/whatsapp/conversations/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ unread }) }).catch(() => {});
     fetchConversations();
@@ -98,6 +107,7 @@ export function InboxView() {
       pushed.current = true;
     }
     setSelectedId(conv.id);
+    lastList.current = "";
     setConversations((prev) => prev.map((c) => (c.id === conv.id ? { ...c, unread: 0 } : c)));
   }
 
@@ -110,14 +120,33 @@ export function InboxView() {
     if (f === "unread") return c.unread > 0;
     return true;
   }, [me]);
+  const deferredSearch = useDeferredValue(search);
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return conversations.filter((c) =>
       matches(c, filter) &&
       (!q || [c.name, c.phone, c.lastMsg, c.lead?.name].some((v) => (v ?? "").toLowerCase().includes(q)))
     );
-  }, [conversations, search, filter, matches]);
-  const count = (f: Filter) => conversations.filter((c) => matches(c, f)).length;
+  }, [conversations, deferredSearch, filter, matches]);
+  const counts = useMemo(() => {
+    const n: Record<Filter, number> = { open: 0, mine: 0, unassigned: 0, unread: 0, closed: 0 };
+    for (const c of conversations) for (const f of Object.keys(n) as Filter[]) if (matches(c, f)) n[f]++;
+    return n;
+  }, [conversations, matches]);
+  const count = (f: Filter) => counts[f];
+  // Long inboxes render in pages; scrolling to the end shows more
+  const LIST_PAGE = 60;
+  const [shown, setShown] = useState(LIST_PAGE);
+  useEffect(() => { setShown(LIST_PAGE); }, [filter, search]);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const hiddenCount = Math.max(0, filtered.length - shown);
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver((e) => { if (e[0]?.isIntersecting) setShown((n) => n + LIST_PAGE); }, { rootMargin: "200px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hiddenCount, shown]);
 
   async function patchConv(id: string, body: Record<string, unknown>) {
     const r = await fetch(`/api/whatsapp/conversations/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
@@ -181,7 +210,7 @@ export function InboxView() {
               </p>
             </div>
           ) : (
-            filtered.map((conv) => {
+            <>{filtered.slice(0, shown).map((conv) => {
               const name = displayName(conv);
               const active = selectedId === conv.id;
               return (
@@ -215,7 +244,13 @@ export function InboxView() {
                 </button>
                 </div>
               );
-            })
+            })}
+            {hiddenCount > 0 && (
+              <button ref={moreRef} onClick={() => setShown((n) => n + LIST_PAGE)} className="w-full py-3 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/60">
+                Show more · {hiddenCount} older chat{hiddenCount === 1 ? "" : "s"}
+              </button>
+            )}
+            </>
           )}
         </div>
       </div>
