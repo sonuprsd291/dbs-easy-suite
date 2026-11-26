@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ShareInChat } from "@/components/team-chat/share-in-chat";
 import { useRouter } from "next/navigation";
-import { FileText, ArrowLeft, CalendarClock, Check, Clock, Copy, History, IndianRupee, ListChecks, Loader2, Mail, MessageCircle, Paperclip, Pencil, Phone, Building2, IdCard, MapPin, ReceiptText, Tag as TagIcon, Trash2, Trophy, Plus, UserRound, X, XCircle } from "lucide-react";
+import { FileText, ArrowLeft, CalendarClock, Check, Clock, Copy, History, IndianRupee, ListChecks, Loader2, Mail, MessageCircle, Paperclip, Pencil, Phone, Building2, MapPin, ReceiptText, Tag as TagIcon, Trash2, Trophy, Plus, UserRound, X, XCircle } from "lucide-react";
 import { parseTags } from "@/lib/tags";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Dropdown } from "@/components/ui/dropdown";
@@ -37,7 +37,7 @@ type FullLead = Record<string, unknown> & {
 };
 type StageRow = { id: string; name: string; color: string; type?: string };
 type Dup = { id: string; name: string; phone: string | null; email: string | null };
-type Tab = "activity" | "details" | "whatsapp" | "email" | "tasks" | "files";
+type Tab = "activity" | "whatsapp" | "email" | "tasks" | "files";
 
 export function LeadPage({ id }: { id: string }) {
   const router = useRouter();
@@ -194,7 +194,6 @@ export function LeadPage({ id }: { id: string }) {
   const digits = (lead.phone || "").replace(/\D/g, "");
   const tabs: { key: Tab; label: string; icon: React.ComponentType<{ className?: string }>; count?: number }[] = [
     { key: "activity", label: "Activity", icon: History },
-    { key: "details", label: "Details", icon: IdCard },
     ...(convId ? [{ key: "whatsapp" as Tab, label: "WhatsApp", icon: MessageCircle }] : []),
     ...(lead.email ? [{ key: "email" as Tab, label: "Email", icon: Mail }] : []),
     { key: "tasks", label: "Tasks", icon: ListChecks, count: counts.tasks },
@@ -310,7 +309,7 @@ export function LeadPage({ id }: { id: string }) {
             </div>
             <div className="rounded-xl bg-muted/50 px-3 py-2.5 min-w-0">
               <dt className="text-[11px] text-muted-foreground flex items-center gap-1"><CalendarClock className="w-3 h-3" /> Next follow-up</dt>
-              <dd><a href="#follow-up" onClick={(e) => { e.preventDefault(); setTab("details"); setTimeout(() => document.getElementById("follow-up")?.scrollIntoView({ behavior: "smooth", block: "center" }), 60); }} className={`text-sm font-semibold hover:underline ${overdue ? "text-red-600" : follow ? "" : "text-muted-foreground font-medium"}`}>{follow ? `${overdue ? "Overdue · " : ""}${formatDue(follow)}` : "Not set"}</a></dd>
+              <dd><a href="#follow-up" className={`text-sm font-semibold hover:underline ${overdue ? "text-red-600" : follow ? "" : "text-muted-foreground font-medium"}`}>{follow ? `${overdue ? "Overdue · " : ""}${formatDue(follow)}` : "Not set"}</a></dd>
             </div>
             <div className="rounded-xl bg-muted/50 px-3 py-2.5 min-w-0">
               <dt className="text-[11px] text-muted-foreground flex items-center gap-1"><Clock className="w-3 h-3" /> In pipeline</dt>
@@ -334,24 +333,10 @@ export function LeadPage({ id }: { id: string }) {
         </div>
       )}
 
-      <div>
-        {/* Right: work on the lead */}
-        <section id="lead-tabs" className="rounded-2xl border bg-card min-w-0 overflow-hidden">
-          <div role="tablist" className="flex overflow-x-auto border-b px-2 [scrollbar-width:none]">
-            {tabs.map((t) => (
-              <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}
-                className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-3 text-sm font-medium border-b-2 -mb-px transition-colors ${tab === t.key ? "border-indigo-600 text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
-                <t.icon className="w-4 h-4" />{t.label}
-                {!!t.count && <span className="text-[11px] bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 px-1.5 rounded-full tabular-nums">{t.count}</span>}
-              </button>
-            ))}
-          </div>
-          <div key={tab} className="p-4 md:p-5 fade-in-fast">
-            {tab === "activity" && <LeadActivity leadId={id} refreshKey={activityKey} />}
-            {tab === "details" && (
-              <div className="grid gap-4 md:grid-cols-2 items-start">
-                <div className="space-y-4 min-w-0">
-                  <Card title="Contact" icon={UserRound} action={!editing && <button onClick={startEdit} className="text-xs font-medium text-indigo-600 hover:underline inline-flex items-center gap-1"><Pencil className="w-3 h-3" /> Edit</button>}>
+      <div className="grid gap-5 lg:grid-cols-[22rem_minmax(0,1fr)] items-start">
+        {/* Left: who they are */}
+        <div className="space-y-4 min-w-0">
+          <Card title="Contact" icon={UserRound} action={!editing && <button onClick={startEdit} className="text-xs font-medium text-indigo-600 hover:underline inline-flex items-center gap-1"><Pencil className="w-3 h-3" /> Edit</button>}>
             {editing ? (
               <div className="space-y-3">
                 {([["name", "Name"], ["company", "Company"], ["phone", "Phone"], ["email", "Email"], ["address", "Street address"]] as const).map(([k, label]) => (
@@ -421,17 +406,28 @@ export function LeadPage({ id }: { id: string }) {
             {!!follow && !overdue && <p className="mt-2 text-xs text-muted-foreground">You&apos;ll get a reminder at {formatDue(follow)}.</p>}
             {!!follow && <button type="button" onClick={() => setFollowUp("")} className="mt-1 text-xs text-muted-foreground hover:text-red-600">Clear follow-up</button>}
           </Card>
-                </div>
-                <div className="space-y-4 min-w-0">
-                  <Card title="Tags" icon={TagIcon}>
+
+          <Card title="Tags" icon={TagIcon}>
             <TagEditor tags={tags} onChange={async (t) => { try { await patch({ tags: t }); } catch (e) { setError(e instanceof Error ? e.message : "Could not save tags"); } }} />
           </Card>
 
           <LeadCustomFields card lead={lead} onSaved={(u) => setLead(u as FullLead)} />
           <LeadTracking card lead={lead} />
-                </div>
-              </div>
-            )}
+        </div>
+
+        {/* Right: work on the lead */}
+        <section className="rounded-2xl border bg-card min-w-0 overflow-hidden">
+          <div role="tablist" className="flex overflow-x-auto border-b px-2 [scrollbar-width:none]">
+            {tabs.map((t) => (
+              <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}
+                className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-3 text-sm font-medium border-b-2 -mb-px transition-colors ${tab === t.key ? "border-indigo-600 text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+                <t.icon className="w-4 h-4" />{t.label}
+                {!!t.count && <span className="text-[11px] bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 px-1.5 rounded-full tabular-nums">{t.count}</span>}
+              </button>
+            ))}
+          </div>
+          <div key={tab} className="p-4 md:p-5 fade-in-fast">
+            {tab === "activity" && <LeadActivity leadId={id} refreshKey={activityKey} />}
             {tab === "whatsapp" && convId && (
               <div className="flex flex-col h-[max(420px,min(620px,calc(100vh-240px)))] rounded-lg border overflow-hidden"><ChatPanel conversationId={convId} compact /></div>
             )}
