@@ -6,6 +6,7 @@ import path from "node:path";
 import { customDateBounds, matchesPipelineDate, pipelineDateBounds } from "../lib/pipeline-date-range";
 import { presetAutomationValues, WA_TEMPLATE_PRESETS } from "../lib/wa-template-presets";
 import { parseInvoiceRecipients } from "../lib/invoice-recipients";
+import { cleanConditions, describeConds, leadMatches } from "../lib/automation-fields";
 
 // Isolated database for these tests (must be set before lib/db is imported)
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "crm-test-"));
@@ -133,4 +134,23 @@ test("pipeline dates reject incomplete or invalid ranges and keep preset cutoffs
   assert.deepEqual(pipelineDateBounds("today", undefined, now), { from: new Date(2026, 10, 23).getTime() });
   assert.deepEqual(pipelineDateBounds("7d", undefined, now), { from: now.getTime() - 7 * 86_400_000 });
   assert.equal(pipelineDateBounds("all"), null);
+});
+
+test("automation filters: And binds first, Or starts a new group", () => {
+  const conds = cleanConditions([
+    { field: "notes", op: "contains", value: "white labelling" },
+    { field: "notes", op: "not_contains", value: "wedding" },
+    { field: "city", op: "is", value: "Pune", join: "or" },
+  ])!;
+  assert.equal(conds[0].join, undefined);
+  assert.equal(conds[2].join, "or");
+  assert.equal(leadMatches({ notes: "White Labelling", city: "" }, conds), true);
+  assert.equal(leadMatches({ notes: "White labelling, wedding", city: "" }, conds), false);
+  assert.equal(leadMatches({ notes: "Wedding", city: "pune" }, conds), true);
+  assert.equal(leadMatches({ notes: "", city: "" }, conds), false);
+  assert.equal(leadMatches({}, []), true);
+  // A leading "or" is ignored; old rules without join stay all-must-match
+  assert.equal(cleanConditions([{ field: "city", op: "is", value: "Pune", join: "or" }])![0].join, undefined);
+  assert.equal(leadMatches({ notes: "a", city: "x" }, [{ field: "notes", op: "contains", value: "a" }, { field: "city", op: "is", value: "y" }]), false);
+  assert.equal(describeConds(conds), "Notes contains any of “white labelling” and Notes contains none of “wedding”, or City is “Pune”");
 });

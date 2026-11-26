@@ -3,12 +3,12 @@
 import { useCloseGuard } from "@/components/ui/close-guard";
 
 import { WaTemplateFields } from "@/components/leads/wa-template-fields";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, CheckCircle2, MinusCircle, Pencil, Plus, Trash2, X, Zap } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Dropdown } from "@/components/ui/dropdown";
 import { useTeam } from "@/components/auth/use-team";
-import { COND_FIELDS, COND_OPS, describeCond, type Cond } from "@/lib/automation-fields";
+import { COND_FIELDS, COND_OPS, describeConds, type Cond } from "@/lib/automation-fields";
 
 type Obj = Record<string, unknown>;
 type Trigger = "new_lead" | "stage_changed" | "lead_idle" | "task_overdue" | "lead_replied" | "followup_due" | "lead_unassigned" | "no_response";
@@ -112,7 +112,7 @@ export function AutomationsPage() {
 
   function summary(a: Automation): string {
     const c = a.config as { stageId?: string; days?: number; source?: string; minutes?: number; conditions?: Cond[] };
-    const only = c.conditions?.length ? ` (only when ${c.conditions.map((x) => describeCond(x)).join(" and ")})` : "";
+    const only = c.conditions?.length ? ` (only when ${describeConds(c.conditions)})` : "";
     const src = c.source ? ` from ${SOURCES.find((s) => s[0] === c.source)?.[1]}` : "";
     const when =
       a.trigger === "new_lead" ? `a new lead arrives${src}` :
@@ -334,12 +334,27 @@ function Editor({ draft, stages, team, onClose, onSaved }: { draft: Draft; stage
             {d.trigger === "lead_replied" && <p className="text-xs text-muted-foreground">Runs for every message the lead sends. Old imported chats never trigger it.</p>}
             {d.trigger !== "task_overdue" && (
               <div className="space-y-2">
-                <label className={label}>Only when (all must match)</label>
+                <label className={label}>Only when</label>
+                {conds.some((c, i) => i > 0 && c.join === "or") && <p className="text-xs text-muted-foreground -mt-1">Runs if every row in any one group matches. Or starts a new group.</p>}
                 {conds.map((c, i) => {
                   const kind = fieldKind(c.field);
                   const needs = COND_OPS.find((o) => o.key === c.op)?.needsValue !== false;
+                  const or = c.join === "or";
                   return (
-                    <div key={i} className="grid gap-2 sm:grid-cols-[1.2fr_1fr_1.4fr_auto] items-start">
+                    <Fragment key={i}>
+                    {i > 0 && (
+                      <div className={`flex items-center gap-2 ${or ? "py-1" : ""}`}>
+                        {or && <span className="h-px flex-1 bg-border" />}
+                        <div role="radiogroup" aria-label={`Join filter ${i + 1}`} className="inline-flex rounded-md border p-0.5 text-[11px] font-semibold">
+                          {(["and", "or"] as const).map((j) => (
+                            <button key={j} type="button" role="radio" aria-checked={(c.join ?? "and") === j} onClick={() => setCond(i, { join: j === "or" ? "or" : undefined })}
+                              className={`px-2 py-0.5 rounded uppercase ${(c.join ?? "and") === j ? (j === "or" ? "bg-amber-500 text-white" : "bg-indigo-600 text-white") : "text-muted-foreground hover:text-foreground"}`}>{j}</button>
+                          ))}
+                        </div>
+                        <span className="h-px flex-1 bg-border" />
+                      </div>
+                    )}
+                    <div className="grid gap-2 sm:grid-cols-[1.2fr_1fr_1.4fr_auto] items-start">
                       <select aria-label="Field" className={field} value={c.field} onChange={(e) => setCond(i, { field: e.target.value, value: "" })}>
                         {[...new Set(COND_FIELDS.map((f) => f.group))].map((g) => (
                           <optgroup key={g} label={g}>{COND_FIELDS.filter((f) => f.group === g).map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}</optgroup>
@@ -358,8 +373,9 @@ function Editor({ draft, stages, team, onClose, onSaved }: { draft: Draft; stage
                       ) : (
                         <input aria-label="Value" className={field} value={c.value} onChange={(e) => setCond(i, { value: e.target.value })} placeholder={c.op === "contains" || c.op === "is" ? "value, or several separated by commas" : "value"} inputMode={c.op === "gt" || c.op === "lt" ? "decimal" : undefined} />
                       )}
-                      <button onClick={() => setCfg({ conditions: conds.filter((_, j) => j !== i) })} aria-label="Remove filter" className="p-1.5 rounded hover:bg-muted text-muted-foreground hover:text-red-500"><X className="w-4 h-4" /></button>
+                      <button onClick={() => setCfg({ conditions: conds.filter((_, j) => j !== i).map((x, j) => (j === 0 ? { field: x.field, op: x.op, value: x.value } : x)) })} aria-label="Remove filter" className="p-1.5 rounded hover:bg-muted text-muted-foreground hover:text-red-500"><X className="w-4 h-4" /></button>
                     </div>
+                    </Fragment>
                   );
                 })}
                 {conds.length < 10 && <button type="button" onClick={() => setCfg({ conditions: [...conds, { field: "formName", op: "contains", value: "" }] })} className="text-xs text-indigo-500 hover:underline">+ Add a filter (any lead field)</button>}

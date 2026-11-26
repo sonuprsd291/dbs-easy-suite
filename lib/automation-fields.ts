@@ -1,5 +1,6 @@
 /** Lead fields an automation can filter on ("Only when…"). Pure data + matching, shared by the editor and the engine. */
-export type Cond = { field: string; op: string; value: string };
+/** `join` links a row to the one before it ("and" if missing). Or starts a new group: A and B or C = (A and B) or C. */
+export type Cond = { field: string; op: string; value: string; join?: "and" | "or" };
 
 export type FieldDef = { key: string; label: string; group: string; kind?: "text" | "number" | "stage" | "owner" | "source" };
 
@@ -43,7 +44,8 @@ export function cleanConditions(raw: unknown): Cond[] | null {
     const value = typeof c?.value === "string" ? c.value.trim().slice(0, 300) : "";
     if (!isCondField(field) || !OPS.has(op)) return null;
     if (COND_OPS.find((o) => o.key === op)!.needsValue && !value) return null;
-    out.push({ field, op, value });
+    const join = c?.join === "or" && out.length > 0 ? "or" as const : undefined;
+    out.push(join ? { field, op, value, join } : { field, op, value });
   }
   return out;
 }
@@ -60,9 +62,22 @@ export function leadFieldValue(lead: Record<string, unknown>, field: string): st
   return lead[field] === null || lead[field] === undefined ? "" : String(lead[field]);
 }
 
-/** All conditions must hold (AND). Several values separated by commas mean "any of". Text compares case-insensitively. */
+/** Splits the rows into groups at each "or". */
+export function condGroups(conds: Cond[]): Cond[][] {
+  const groups: Cond[][] = [];
+  conds.forEach((c, i) => { if (i === 0 || c.join === "or") groups.push([c]); else groups[groups.length - 1].push(c); });
+  return groups;
+}
+
+/** Every row in at least one group must hold (rows joined by And; Or starts a new group). No rows = match.
+ *  Several values separated by commas mean "any of". Text compares case-insensitively. */
 export function leadMatches(lead: Record<string, unknown>, conds: Cond[]): boolean {
-  return conds.every((c) => {
+  if (!conds.length) return true;
+  return condGroups(conds).some((g) => g.every((c) => condHolds(lead, c)));
+}
+
+function condHolds(lead: Record<string, unknown>, c: Cond): boolean {
+  {
     const v = leadFieldValue(lead, c.field).trim().toLowerCase();
     const wants = c.value.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
     switch (c.op) {
@@ -77,7 +92,12 @@ export function leadMatches(lead: Record<string, unknown>, conds: Cond[]): boole
       case "lt": return v !== "" && Number(v) < Number(c.value);
       default: return false;
     }
-  });
+  }
+}
+
+/** "A and B, or C" in words. */
+export function describeConds(conds: Cond[], labelOf?: (k: string) => string): string {
+  return condGroups(conds).map((g) => g.map((c) => describeCond(c, labelOf)).join(" and ")).join(", or ");
 }
 
 export function describeCond(c: Cond, labelOf: (k: string) => string = (k) => k): string {
