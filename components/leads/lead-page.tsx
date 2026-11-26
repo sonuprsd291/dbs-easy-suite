@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ShareInChat } from "@/components/team-chat/share-in-chat";
 import { useRouter } from "next/navigation";
-import { FileText, ArrowLeft, CalendarClock, Check, Clock, Copy, History, IndianRupee, ListChecks, Loader2, Mail, MessageCircle, Paperclip, Pencil, Phone, Building2, MapPin, ReceiptText, Tag as TagIcon, Trash2, Trophy, Plus, UserRound, X, XCircle } from "lucide-react";
+import { FileText, ArrowLeft, ArrowRight, CalendarClock, Check, Clock, Copy, History, IndianRupee, ListChecks, Loader2, Mail, MessageCircle, Paperclip, Pencil, Phone, Building2, MapPin, ReceiptText, Tag as TagIcon, Trash2, Trophy, Plus, UserRound, X, XCircle } from "lucide-react";
 import { parseTags } from "@/lib/tags";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Dropdown } from "@/components/ui/dropdown";
@@ -204,6 +204,7 @@ export function LeadPage({ id }: { id: string }) {
   const lostStage = stages.find((s) => s.type === "lost");
   const curIdx = openStages.findIndex((s) => s.id === lead.stageId);
   const closed = stage?.type === "won" || stage?.type === "lost";
+  const next = !closed && curIdx >= 0 ? openStages[curIdx + 1] ?? null : null;
   const tags = parseTags(lead.tags as string | null);
   const follow = lead.nextFollowUpAt ? String(lead.nextFollowUpAt) : "";
   const overdue = !!follow && Date.parse(follow) < Date.now();
@@ -256,33 +257,50 @@ export function LeadPage({ id }: { id: string }) {
             </div>
           </div>
 
-          {/* Stage path: click a step to move the lead */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div role="radiogroup" aria-label="Stage" className="flex w-full xl:w-auto xl:flex-1 min-w-0 overflow-x-auto rounded-lg bg-muted/60 p-1 gap-1 [scrollbar-width:none]">
-              {openStages.map((s, i) => {
-                const on = s.id === lead.stageId, done = !closed && curIdx > i;
-                return (
-                  <button key={s.id} type="button" role="radio" aria-checked={on} onClick={() => changeStage(s.id)} title={`Move to ${s.name}`}
-                    ref={on ? (el) => { const p = el?.parentElement; if (el && p && p.scrollWidth > p.clientWidth) p.scrollLeft = el.offsetLeft - p.clientWidth / 2 + el.clientWidth / 2; } : undefined}
-                    className={`flex-1 min-w-max inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md text-xs font-medium transition-colors ${on ? "text-white shadow-sm" : done ? "bg-card text-foreground" : "text-muted-foreground hover:bg-card hover:text-foreground"}`}
-                    style={on ? { backgroundColor: s.color } : undefined}>
-                    {done ? <Check className="w-3.5 h-3.5" style={{ color: s.color }} /> : <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: on ? "rgba(255,255,255,.9)" : s.color }} />}
-                    {s.name}
-                  </button>
-                );
-              })}
+          {/* Stage: current stage, a one-click "next", won / lost, and a progress bar that works with any number of stages */}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="w-full sm:w-60">
+                <Dropdown aria-label="Stage" value={lead.stageId} onChange={changeStage} menuWidth="content"
+                  options={stages.map((st) => ({ value: st.id, label: st.name, color: st.color }))} />
+              </div>
+              {next && (
+                <button type="button" onClick={() => changeStage(next.id)} className={`${btn} h-10 max-w-full min-w-0`} title={`Move to ${next.name}`}>
+                  <span className="text-muted-foreground shrink-0">Next:</span> <span className="truncate">{next.name}</span> <ArrowRight className="w-4 h-4 shrink-0" />
+                </button>
+              )}
+              <span className="hidden sm:block flex-1" />
+              {wonStage && (
+                <button type="button" onClick={() => changeStage(wonStage.id)} aria-pressed={stage?.type === "won"}
+                  className={`inline-flex items-center gap-1.5 h-10 px-4 rounded-lg text-sm font-semibold transition-colors ${stage?.type === "won" ? "bg-green-600 text-white" : "border border-green-300 text-green-700 hover:bg-green-50 dark:border-green-800 dark:text-green-400 dark:hover:bg-green-950"}`}>
+                  <Trophy className="w-4 h-4" /> {stage?.type === "won" ? "Won" : "Mark won"}
+                </button>
+              )}
+              {lostStage && (
+                <button type="button" onClick={() => changeStage(lostStage.id)} aria-pressed={stage?.type === "lost"}
+                  className={`inline-flex items-center gap-1.5 h-10 px-4 rounded-lg text-sm font-semibold transition-colors ${stage?.type === "lost" ? "bg-red-600 text-white" : "border text-muted-foreground hover:text-red-600 hover:border-red-300"}`}>
+                  <XCircle className="w-4 h-4" /> {stage?.type === "lost" ? "Lost" : "Mark lost"}
+                </button>
+              )}
             </div>
-            {wonStage && (
-              <button type="button" onClick={() => changeStage(wonStage.id)} aria-pressed={stage?.type === "won"}
-                className={`inline-flex items-center gap-1.5 h-10 px-4 rounded-lg text-sm font-semibold transition-colors ${stage?.type === "won" ? "bg-green-600 text-white" : "border border-green-300 text-green-700 hover:bg-green-50 dark:border-green-800 dark:text-green-400 dark:hover:bg-green-950"}`}>
-                <Trophy className="w-4 h-4" /> {stage?.type === "won" ? "Won" : "Mark won"}
-              </button>
-            )}
-            {lostStage && (
-              <button type="button" onClick={() => changeStage(lostStage.id)} aria-pressed={stage?.type === "lost"}
-                className={`inline-flex items-center gap-1.5 h-10 px-4 rounded-lg text-sm font-semibold transition-colors ${stage?.type === "lost" ? "bg-red-600 text-white" : "border text-muted-foreground hover:text-red-600 hover:border-red-300"}`}>
-                <XCircle className="w-4 h-4" /> {stage?.type === "lost" ? "Lost" : "Mark lost"}
-              </button>
+            {openStages.length > 1 && (
+              <div className="flex items-center gap-3">
+                <div className="flex flex-1 gap-1">
+                  {openStages.map((s, i) => {
+                    const filled = stage?.type === "won" || (!closed && i <= curIdx);
+                    return (
+                      <button key={s.id} type="button" onClick={() => changeStage(s.id)} title={`${s.name}${s.id === lead.stageId ? " (current)" : ""}`} aria-label={`Move to ${s.name}`}
+                        className="group flex-1 py-1.5">
+                        <span className={`block h-1.5 rounded-full transition-colors ${filled ? "" : "bg-muted group-hover:bg-muted-foreground/30"}`}
+                          style={filled ? { backgroundColor: stage?.type === "won" ? "#16a34a" : s.color } : undefined} />
+                      </button>
+                    );
+                  })}
+                </div>
+                <span className="text-xs text-muted-foreground tabular-nums shrink-0">
+                  {stage?.type === "won" ? "Won" : stage?.type === "lost" ? "Closed" : curIdx >= 0 ? `Step ${curIdx + 1} of ${openStages.length}` : ""}
+                </span>
+              </div>
             )}
           </div>
           {stage?.type === "lost" && (
