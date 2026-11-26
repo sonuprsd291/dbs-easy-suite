@@ -281,6 +281,21 @@ export function PipelineBoard() {
     }
   }
 
+  const actions = (
+    <>
+      <button type="button" onClick={async () => { setRefreshing(true); await fetchPipeline(); setTimeout(() => setRefreshing(false), 400); }}
+        title="Refresh" aria-label="Refresh pipeline" className="h-8 w-8 shrink-0 inline-flex items-center justify-center rounded-md border text-muted-foreground hover:text-foreground hover:bg-muted">
+        <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
+      </button>
+      {view === "board" && <CardViewMenu />}
+      <HeaderBell />
+      <Button size="sm" className="h-8 shrink-0 gap-1.5 bg-indigo-600 hover:bg-indigo-700" onClick={() => openAddLead()} aria-label="Add lead">
+        <Plus className="w-3.5 h-3.5" />
+        <span className="hidden md:inline">Add Lead</span>
+      </Button>
+    </>
+  );
+
   return (
     <div className="flex w-full h-full">
       <Sidebar />
@@ -288,20 +303,22 @@ export function PipelineBoard() {
       {/* Main */}
       <main className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Topbar */}
-        <header className="min-h-14 border-b bg-card px-3 md:px-6 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-3 md:gap-4">
-            <h1 className="text-base font-semibold">Pipeline</h1>
+        <header className="border-b bg-card px-3 md:px-6 py-2 shrink-0 flex flex-col gap-2 xl:min-h-14 xl:flex-row xl:items-center xl:justify-between">
+          {/* Row 1 on phones: title, totals and actions; on wider screens the actions sit on the right */}
+          <div className="flex items-center gap-3 md:gap-4 min-w-0 min-h-9">
+            <h1 className="text-base font-semibold shrink-0">Pipeline</h1>
             {!loading && (
-              <div className="hidden sm:flex items-center gap-2 text-xs text-muted-foreground bg-muted px-3 py-1.5 rounded-full">
+              <div className="hidden sm:flex items-center gap-2 text-xs text-muted-foreground bg-muted px-3 py-1.5 rounded-full whitespace-nowrap">
                 <span className="font-medium text-foreground">{totalLeads} leads</span>
                 <span>·</span>
                 <span>₹{(totalValue / 100000).toFixed(1)}L pipeline</span>
               </div>
             )}
+            <div className="ml-auto flex items-center gap-2 xl:hidden">{actions}</div>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap flex-1 md:flex-none justify-end">
-            <div role="radiogroup" aria-label="View" className="flex rounded-lg border bg-muted/50 p-0.5 gap-0.5">
+          <div className="flex items-center gap-2 min-w-0 xl:justify-end xl:shrink-0">
+            <div role="radiogroup" aria-label="View" className="flex shrink-0 rounded-lg border bg-muted/50 p-0.5 gap-0.5">
               {([["board", "Board", Columns3], ["list", "List", List]] as const).map(([v, label, Icon]) => (
                 <button
                   key={v}
@@ -317,7 +334,7 @@ export function PipelineBoard() {
                 </button>
               ))}
             </div>
-            <div className="relative flex-1 min-w-32 md:flex-none">
+            <div className="relative flex-1 min-w-0 xl:flex-none">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
               <Input
                 type="search"
@@ -329,19 +346,10 @@ export function PipelineBoard() {
                 placeholder="Search leads..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="pl-8 h-8 w-full md:w-52 text-sm"
+                className="pl-8 h-8 w-full xl:w-52 text-sm"
               />
             </div>
-            <button type="button" onClick={async () => { setRefreshing(true); await fetchPipeline(); setTimeout(() => setRefreshing(false), 400); }}
-              title="Refresh" aria-label="Refresh pipeline" className="h-8 w-8 inline-flex items-center justify-center rounded-md border text-muted-foreground hover:text-foreground hover:bg-muted">
-              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
-            </button>
-            {view === "board" && <CardViewMenu />}
-            <HeaderBell />
-            <Button size="sm" className="h-8 gap-1.5 bg-indigo-600 hover:bg-indigo-700" onClick={() => openAddLead()}>
-              <Plus className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Add Lead</span>
-            </Button>
+            <div className="hidden xl:flex items-center gap-2">{actions}</div>
           </div>
         </header>
 
