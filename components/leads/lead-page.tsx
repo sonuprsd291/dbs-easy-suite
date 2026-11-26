@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ShareInChat } from "@/components/team-chat/share-in-chat";
 import { useRouter } from "next/navigation";
-import { FileText, ArrowLeft, ArrowRight, CalendarClock, Check, Clock, Copy, History, IndianRupee, ListChecks, Loader2, Mail, MessageCircle, Paperclip, Pencil, Phone, Building2, MapPin, ReceiptText, Tag as TagIcon, Trash2, Trophy, Plus, UserRound, X, XCircle } from "lucide-react";
+import { FileText, ArrowLeft, ArrowRight, CalendarClock, Check, Clock, Copy, History, IndianRupee, ListChecks, Loader2, Mail, MessageCircle, Paperclip, Pencil, Phone, Building2, MapPin, ReceiptText, SlidersHorizontal, Tag as TagIcon, Trash2, Trophy, Plus, UserRound, X, XCircle } from "lucide-react";
 import { parseTags } from "@/lib/tags";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Dropdown } from "@/components/ui/dropdown";
@@ -18,6 +18,7 @@ import { usePublicConfig } from "@/components/auth/use-public-config";
 import { moduleOn } from "@/lib/modules";
 import { LeadTracking } from "@/components/pipeline/lead-tracking";
 import { LeadCustomFields } from "@/components/pipeline/lead-custom-fields";
+import { useCustomFields } from "@/components/custom-fields/custom-field-input";
 import { SOURCE_COLORS, SOURCE_LABELS } from "@/components/pipeline/lead-card";
 import { LeadPageSkeleton } from "@/components/ui/skeletons";
 import { LeadActivity } from "./lead-activity";
@@ -37,7 +38,7 @@ type FullLead = Record<string, unknown> & {
 };
 type StageRow = { id: string; name: string; color: string; type?: string };
 type Dup = { id: string; name: string; phone: string | null; email: string | null };
-type Tab = "activity" | "whatsapp" | "email" | "tasks" | "files";
+type Tab = "activity" | "details" | "whatsapp" | "email" | "tasks" | "files";
 
 export function LeadPage({ id }: { id: string }) {
   const router = useRouter();
@@ -107,6 +108,7 @@ export function LeadPage({ id }: { id: string }) {
   }
 
   const team = useTeam();
+  const customFields = useCustomFields();
   async function changeOwner(v: string) {
     if (!lead || (v || null) === (lead.assignedTo ?? null)) return;
     setError("");
@@ -192,8 +194,12 @@ export function LeadPage({ id }: { id: string }) {
 
   const stage = stages.find((s) => s.id === lead.stageId);
   const digits = (lead.phone || "").replace(/\D/g, "");
+  const customVals = (() => { try { return JSON.parse(String(lead.custom ?? "{}")) as Record<string, unknown>; } catch { return {}; } })();
+  const filledCustom = customFields.filter((f) => String(customVals[f.key] ?? "").trim()).length;
+  const hasCustom = customFields.length > 0;
   const tabs: { key: Tab; label: string; icon: React.ComponentType<{ className?: string }>; count?: number }[] = [
     { key: "activity", label: "Activity", icon: History },
+    ...(hasCustom ? [{ key: "details" as Tab, label: "Details", icon: SlidersHorizontal, count: filledCustom }] : []),
     ...(convId ? [{ key: "whatsapp" as Tab, label: "WhatsApp", icon: MessageCircle }] : []),
     ...(lead.email ? [{ key: "email" as Tab, label: "Email", icon: Mail }] : []),
     { key: "tasks", label: "Tasks", icon: ListChecks, count: counts.tasks },
@@ -429,7 +435,6 @@ export function LeadPage({ id }: { id: string }) {
             <TagEditor tags={tags} onChange={async (t) => { try { await patch({ tags: t }); } catch (e) { setError(e instanceof Error ? e.message : "Could not save tags"); } }} />
           </Card>
 
-          <LeadCustomFields card lead={lead} onSaved={(u) => setLead(u as FullLead)} />
           <LeadTracking card lead={lead} />
         </div>
 
@@ -446,6 +451,7 @@ export function LeadPage({ id }: { id: string }) {
           </div>
           <div key={tab} className="p-4 md:p-5 fade-in-fast">
             {tab === "activity" && <LeadActivity leadId={id} refreshKey={activityKey} />}
+            {tab === "details" && <LeadCustomFields layout="tab" lead={lead} onSaved={(u) => setLead(u as FullLead)} />}
             {tab === "whatsapp" && convId && (
               <div className="flex flex-col h-[max(420px,min(620px,calc(100vh-240px)))] rounded-lg border overflow-hidden"><ChatPanel conversationId={convId} compact /></div>
             )}
