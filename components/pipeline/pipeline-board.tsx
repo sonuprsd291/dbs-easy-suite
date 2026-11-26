@@ -8,7 +8,7 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { useLiveRefresh } from "@/components/layout/use-live-refresh";
 import { useRouter } from "next/navigation";
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, KeyboardSensor, MouseSensor, TouchSensor, pointerWithin, rectIntersection, useSensor, useSensors } from "@dnd-kit/core";
-import { Plus, Search, X, Loader2, Phone, Columns3, List, RefreshCw } from "lucide-react";
+import { Plus, Search, X, Loader2, Columns3, List, RefreshCw } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { BellButton, NotificationPanel, useNotifications } from "@/components/layout/notification-bell";
 

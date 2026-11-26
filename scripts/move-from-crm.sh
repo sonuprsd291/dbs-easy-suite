@@ -1,9 +1,11 @@
 #!/bin/bash
 # Moves a DBS EasyCRM install onto DBS Easy Business Suite, in place, on the same server.
 #
-#   bash scripts/move-from-crm.sh [old CRM folder] [apps]
+#   bash scripts/move-from-crm.sh [old CRM folder] [apps] [licence key]
 #     old CRM folder  default: /opt/smb-crm
 #     apps            comma-separated apps to switch on, default: crm  (e.g. crm,invoice)
+#     licence key     the client's key from your Licences card. Without one, the apps stay locked until an
+#                     admin adds it in Core settings (new leads and WhatsApp messages are still saved).
 #
 # Run it as root from the suite folder (e.g. /opt/dbs-suite) after cloning it.
 # What it does:
@@ -19,6 +21,10 @@ set -euo pipefail
 NEW="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OLD="${1:-/opt/smb-crm}"
 APPS="${2:-crm}"
+LICENCE="$(printf '%s' "${3:-${LICENCE_KEY:-}}" | tr -d '[:space:]')"
+if [ -n "$LICENCE" ] && ! printf '%s' "$LICENCE" | grep -Eq '^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$'; then
+  echo "That licence key doesn't look right (it should be one long line with a single dot). Paste it again, in quotes." >&2; exit 1
+fi
 say() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 die() { printf '\n\033[1;31mStopped: %s\033[0m\n' "$*" >&2; exit 1; }
 
@@ -90,6 +96,7 @@ docker run --rm -v "$OLD_VOL":/from:ro -v "$NEW_VOL":/to alpine sh -ec "
   mkdir -p /to/uploads
   if [ -d /from/uploads ]; then cp -an /from/uploads/. /to/uploads/; fi
   echo '$APPS_JSON' > /to/imports/onstartup-apps.json
+  [ -n '$LICENCE' ] && printf '%s' '$LICENCE' > /to/imports/onstartup-licence.txt
   chown -R 1000:1000 /to
   echo \"Attachments copied: \$(ls /to/uploads | wc -l)\"
 " || { dc_old start; die "couldn't copy the CRM's uploads; the CRM was started again"; }
@@ -123,6 +130,8 @@ cat <<EOF
 
 Done. Same address, same logins (everyone signs in again once).
 Apps switched on: $APPS  (turn others on in Core settings → Workspace → Products).
+$(if [ -n "$LICENCE" ]; then printf '%s' "$RESULT" | grep -o '"Licence[^"]*"' | tr -d '"' || true; echo "The apps unlock within a minute, once the licence is checked."; \
+  else echo "No licence key was given: the apps stay locked until an admin adds one in Core settings → Workspace → Licence."; echo "New leads and WhatsApp messages are still saved meanwhile."; fi)
 The old CRM is stopped but untouched in $OLD. To go back:
    cd $NEW && docker compose stop && cd $OLD && docker compose start
 Once you're happy (give it a week), you can remove it:  cd $OLD && docker compose down

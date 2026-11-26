@@ -7,7 +7,7 @@ import { MODULES } from "@/lib/modules";
 
 type Licence = { id: string; client: string; apps: string[]; expires?: string; domain?: string; users?: number; issued: string; key?: string };
 type State = {
-  status: "issuer" | "valid" | "grace" | "expired" | "none" | "invalid" | "revoked" | "unverified";
+  status: "issuer" | "valid" | "grace" | "expired" | "none" | "invalid" | "revoked" | "unverified"; verifyWarning?: string;
   message: string; licence: Licence | null; allowed: string[]; daysLeft: number | null;
   seats: { limit: number | null; used: number }; issuer: boolean; issued?: Licence[];
 };
@@ -41,7 +41,7 @@ function ClientCard({ st, reload }: { st: State; reload: () => Promise<void> }) 
   const [err, setErr] = useState("");
   const [open, setOpen] = useState(st.status === "none" || st.status === "invalid");
   const good = st.status === "valid";
-  const warn = st.status === "grace" || (good && st.daysLeft !== null && st.daysLeft <= 14);
+  const warn = st.status === "grace" || !!st.verifyWarning || (good && st.daysLeft !== null && st.daysLeft <= 14);
   const bad = st.status === "expired" || st.status === "invalid" || st.status === "revoked" || st.status === "unverified";
 
   async function save() {
@@ -60,6 +60,7 @@ function ClientCard({ st, reload }: { st: State; reload: () => Promise<void> }) 
         <div className="min-w-0 flex-1">
           <h2 className="text-base font-semibold">Licence{st.licence ? <span className="font-normal text-muted-foreground"> · {st.licence.client}</span> : null}</h2>
           <p className={`text-sm mt-0.5 ${bad ? "text-red-600" : warn ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}>{good && st.daysLeft !== null && st.daysLeft <= 14 ? `Renews soon: ${st.daysLeft} day${st.daysLeft === 1 ? "" : "s"} left (until ${fmt(st.licence!.expires!)}).` : st.message}</p>
+          {st.verifyWarning && <p role="status" className="text-sm mt-1 text-amber-700 dark:text-amber-400">{st.verifyWarning}</p>}
         </div>
       </div>
 

@@ -10,7 +10,8 @@
 import fs from "fs";
 import path from "path";
 import Database from "better-sqlite3";
-import { DB_PATH, UPLOAD_DIR, getDb } from "@/lib/db";
+import db, { DB_PATH, UPLOAD_DIR, getDb } from "@/lib/db";
+import { LICENCE_KEY, readLicence } from "@/lib/licence";
 import { parseEnabled } from "@/lib/modules";
 import { listInvoices } from "@/lib/invoice-db";
 
@@ -214,7 +215,8 @@ function matchExisting(dst: Database.Database, t: string, row: Record<string, un
 
 /**
  * Moving a whole CRM install onto the suite (scripts/move-from-crm.sh): the script copies the CRM's
- * database to imports/crm-import-onstartup.db and, optionally, imports/onstartup-apps.json (["crm"]).
+ * database to imports/crm-import-onstartup.db and, optionally, imports/onstartup-apps.json (["crm"]) and
+ * imports/onstartup-licence.txt (the client's licence key, saved so its apps unlock once it's checked).
  * On the next start the suite imports it once, switches on just those apps, and leaves a result file.
  */
 export function importOnStartup(): void {
@@ -225,11 +227,26 @@ export function importOnStartup(): void {
   try {
     const r = runImport(name);
     const appsFile = path.join(IMPORT_DIR, "onstartup-apps.json");
+    const licenceFile = path.join(IMPORT_DIR, "onstartup-licence.txt");
+    let apps: string[] = [];
     if (fs.existsSync(appsFile)) {
-      const apps = JSON.parse(fs.readFileSync(appsFile, "utf8"));
-      if (Array.isArray(apps) && apps.length) getDb().prepare("INSERT INTO Settings (key, value) VALUES ('modules.enabled', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(apps.map(String)));
+      const list = JSON.parse(fs.readFileSync(appsFile, "utf8"));
+      if (Array.isArray(list)) apps = list.map(String);
       fs.rmSync(appsFile, { force: true });
     }
+    let licence: string | null = null;
+    if (fs.existsSync(licenceFile)) {
+      const key = fs.readFileSync(licenceFile, "utf8").trim().replace(/\s+/g, "");
+      fs.rmSync(licenceFile, { force: true });
+      const checked = readLicence(key);
+      if (checked.ok) {
+        db.settings.set(LICENCE_KEY, key);
+        apps = [...new Set([...apps, ...checked.licence.apps])];
+        licence = `${checked.licence.client}: ${checked.licence.apps.join(", ")}`;
+      } else licence = `not saved: ${checked.error}`;
+    }
+    if (apps.length) getDb().prepare("INSERT INTO Settings (key, value) VALUES ('modules.enabled', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(apps));
+    if (licence) r.warnings.push(`Licence ${licence}`);
     fs.writeFileSync(resultFile, JSON.stringify({ ok: true, at: new Date().toISOString(), ...r }, null, 2));
     console.log(`[move-from-crm] imported: ${r.tables.map((t) => `${t.label} ${t.added}`).join(", ")}`);
   } catch (e) {

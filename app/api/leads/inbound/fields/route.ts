@@ -10,13 +10,13 @@ import { NextRequest, NextResponse } from "next/server";
 import db, { CUSTOM_FIELD_TYPES, type CustomFieldType } from "@/lib/db";
 import { keyMatches } from "@/lib/inbound";
 import { clientIp, isRateLimited, recordFailure } from "@/lib/auth";
-import { enabledModules } from "@/lib/licence";
+import { acceptsIncoming } from "@/lib/licence";
 import { cleanOptions, isReservedKey, toFieldKey } from "@/lib/tracking";
 
 const list = () => db.customField.findAll().map(({ key, label, type, options }) => ({ key, label, type, options }));
 
 function gate(req: NextRequest) {
-  if (!enabledModules().includes("crm")) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!acceptsIncoming("crm")) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const key = `inbound|${clientIp(req)}`;
   if (isRateLimited(key, 10)) return NextResponse.json({ error: "Try again later" }, { status: 429 });
   if (keyMatches(req.headers.get("x-crm-key") || req.nextUrl.searchParams.get("key"))) return null;

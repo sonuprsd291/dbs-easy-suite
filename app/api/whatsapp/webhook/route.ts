@@ -1,4 +1,4 @@
-import { enabledModules } from "@/lib/licence";
+import { acceptsIncoming } from "@/lib/licence";
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import db from "@/lib/db";
@@ -13,7 +13,7 @@ import { emailTeam } from "@/lib/notify";
 
 // GET – Meta webhook verification challenge
 export async function GET(req: NextRequest) {
-  if (!enabledModules().includes("crm")) return new Response("Not found", { status: 404 });
+  if (!acceptsIncoming("crm")) return new Response("Not found", { status: 404 });
   const { searchParams } = new URL(req.url);
   const mode = searchParams.get("hub.mode");
   const token = searchParams.get("hub.verify_token");
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
 
 // POST – Incoming messages from Meta
 export async function POST(req: NextRequest) {
-  if (!enabledModules().includes("crm")) return new Response("Not found", { status: 404 });
+  if (!acceptsIncoming("crm")) return new Response("Not found", { status: 404 });
   // Verify Meta's signature when an App Secret is configured
   const raw = await req.text();
   const { appSecret } = getWAConfig();

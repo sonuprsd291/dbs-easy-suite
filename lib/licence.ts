@@ -21,7 +21,10 @@ const CONFIGURED = PUBLIC_KEY.startsWith("MC");
 
 export const LICENCE_KEY = "licence.key";
 export const LICENCE_STATUS_INTERVAL_MS = 60_000;
-const LICENCE_STATUS_MAX_AGE_MS = 24 * 60 * 60_000;
+/** How long apps keep working when the issuer can't be reached (an outage or firewall must not lock clients out). */
+const LICENCE_STATUS_MAX_AGE_MS = 14 * 24 * 60 * 60_000;
+/** After this long without a check, admins are warned. */
+const LICENCE_STATUS_WARN_AGE_MS = 24 * 60 * 60_000;
 const LICENCE_STATUS_URL = "https://erp.marketingwithdbs.com/api/system/licence/status";
 const CLOCK_SKEW_MS = 2 * 60_000;
 const GRACE_DAYS = 7;
@@ -45,6 +48,8 @@ export type LicenceState = {
   status: "issuer" | "valid" | "grace" | "expired" | "none" | "invalid" | "revoked" | "unverified";
   message: string;
   licence: LicencePayload | null;
+  /** Set when the licence hasn't been checked with the issuer for a while (apps still work until the limit) */
+  verifyWarning?: string;
   /** Apps this install may switch on */
   allowed: ModuleId[];
   daysLeft: number | null;
@@ -229,15 +234,34 @@ export function licenceState(now = Date.now(), key = db.settings.get(LICENCE_KEY
     return { status: "revoked", message: "This licence was revoked. Ask Marketing with DBS for a replacement key.", licence: l, allowed: [], daysLeft: null };
   }
   if (!status || status.checkedAt > now + CLOCK_SKEW_MS || now - status.checkedAt >= LICENCE_STATUS_MAX_AGE_MS) {
-    return { status: "unverified", message: "Unable to verify this licence with Marketing with DBS. Apps unlock when the licence can be verified.", licence: l, allowed: [], daysLeft: null };
+    return { status: "unverified", message: (status ? "This licence couldn't be checked with Marketing with DBS for 14 days, so apps are locked." : "This licence hasn't been checked with Marketing with DBS yet, so apps are locked.") + " Check this server's internet connection; apps unlock as soon as a check succeeds. New leads and WhatsApp messages are still being saved.", licence: l, allowed: [], daysLeft: null };
   }
   const apps = [...new Set(l.apps.filter((a) => SELLABLE.includes(a)))];
+  const st = stateFor(l, apps, now);
+  const age = now - status.checkedAt;
+  if (age >= LICENCE_STATUS_WARN_AGE_MS && st.allowed.length) {
+    const left = Math.max(1, Math.ceil((LICENCE_STATUS_MAX_AGE_MS - age) / 864e5));
+    st.verifyWarning = `Couldn't reach Marketing with DBS to check the licence for ${Math.floor(age / 864e5)} day${Math.floor(age / 864e5) === 1 ? "" : "s"}. Check this server's internet connection; apps lock in ${left} day${left === 1 ? "" : "s"} if it can't be checked.`;
+  }
+  return st;
+}
+
+function stateFor(l: LicencePayload, apps: ModuleId[], now: number): LicenceState {
   if (!l.expires) return { status: "valid", message: "Licensed, no expiry.", licence: l, allowed: apps, daysLeft: null };
   const end = Date.parse(`${l.expires}T23:59:59+05:30`);
   const daysLeft = Math.ceil((end - now) / 864e5);
   if (daysLeft >= 0) return { status: "valid", message: `Licensed until ${day(l.expires)}.`, licence: l, allowed: apps, daysLeft };
   if (daysLeft >= -GRACE_DAYS) return { status: "grace", message: `The licence ended on ${day(l.expires)}. Apps lock in ${GRACE_DAYS + daysLeft} day${GRACE_DAYS + daysLeft === 1 ? "" : "s"}; renew to keep them.`, licence: l, allowed: apps, daysLeft };
   return { status: "expired", message: `The licence ended on ${day(l.expires)}. Renew to unlock your apps. Your data is still here.`, licence: l, allowed: [], daysLeft };
+}
+
+/**
+ * Apps whose incoming data (WhatsApp, Meta lead forms, website forms) is still accepted and stored even while
+ * the licence is locked: the screens lock, but leads and messages are never refused or lost.
+ * Only an app an admin switched off stops taking data.
+ */
+export function acceptsIncoming(app: ModuleId): boolean {
+  return parseEnabled(db.settings.get("modules.enabled")).includes(app);
 }
 
 /** The apps switched on AND licensed. Use this on the server instead of parseEnabled(settings). */
