@@ -26,8 +26,7 @@ export function KeyboardShortcuts() {
         return;
       }
       if (e.key === "n") {
-        if (pathname.startsWith("/crm/pipeline")) window.dispatchEvent(new Event("crm:add-lead"));
-        else router.push("/crm/pipeline?add=1");
+        if (!pathname.startsWith("/crm/leads/new")) router.push("/crm/leads/new");
         return;
       }
       if (e.key === "g") { g = Date.now(); return; }

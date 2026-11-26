@@ -92,7 +92,7 @@ export function HomeDashboard() {
   const invoiceRole = isAdmin ? "accountant" : user?.appRoles?.invoice ?? "sales";
 
   const actions: { label: string; href: string; icon: LucideIcon; show: boolean }[] = [
-    { label: "Add lead", href: "/crm/pipeline?add=1", icon: Plus, show: has("crm") },
+    { label: "Add lead", href: "/crm/leads/new", icon: Plus, show: has("crm") },
     { label: "New invoice", href: "/invoicing/invoices/new", icon: FileText, show: has("invoice") && invoiceRole !== "viewer" },
     { label: "New project", href: "/projects/all", icon: FolderKanban, show: has("projects") },
     { label: "Record expense", href: "/accounts/expenses/new", icon: ReceiptText, show: has("accounts") && accountsRole !== "viewer" },

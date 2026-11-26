@@ -8,6 +8,11 @@ import { leadAudience, notify } from "@/lib/notifications";
 import { emailTeam } from "@/lib/notify";
 import { autoAssign } from "@/lib/assign";
 import { applyFieldRules } from "@/lib/field-rules";
+import { cleanExtras, cleanLabel } from "@/lib/lead-contacts";
+import { cleanTags } from "@/lib/tags";
+
+const str = (v: unknown, max = 200) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+const TRACKING = ["utmSource", "utmMedium", "utmCampaign", "utmContent", "utmTerm", "formName", "landingPage", "referrer"] as const;
 
 export async function POST(req: NextRequest) {
   const auth = requireUser(req);
@@ -21,16 +26,39 @@ export async function POST(req: NextRequest) {
     const dups = db.lead.findDuplicates(body.phone, body.email).filter((l) => canSeeLead(auth.user, l));
     if (dups.length) return NextResponse.json({ error: "A lead with this phone or email already exists", duplicates: dups.slice(0, 3).map((l) => ({ id: l.id, name: l.name, phone: l.phone, email: l.email })) }, { status: 409 });
   }
+  const stageId = typeof body.stageId === "string" && db.stage.findById(body.stageId) ? body.stageId : db.stage.first()?.id ?? "new";
+  const assignedTo = typeof body.assignedTo === "string" && db.user.findById(body.assignedTo)?.active ? body.assignedTo : null;
   let lead = manualLead.create(auth.user.id, {
-    name: body.name,
-    company: body.company,
-    value: body.value ?? 0,
-    phone: body.phone,
-    email: body.email,
-    source: body.source ?? "manual",
-    stageId: body.stageId ?? db.stage.first()?.id ?? "new",
-    assignedTo: typeof body.assignedTo === "string" && db.user.findById(body.assignedTo)?.active ? body.assignedTo : null,
+    name: body.name.trim().slice(0, 120),
+    company: str(body.company, 120),
+    value: Math.max(0, Number(body.value) || 0),
+    phone: str(body.phone, 40),
+    email: str(body.email, 120),
+    source: typeof body.source === "string" && body.source ? body.source.slice(0, 30) : "manual",
+    stageId,
+    assignedTo,
+    ...Object.fromEntries(TRACKING.map((k) => [k, str(body[k], 300)])),
   });
+  // Everything else the form can fill in
+  const extraPhones = cleanExtras(body.extraPhones, "phone", lead.phone);
+  const extraEmails = cleanExtras(body.extraEmails, "email", lead.email);
+  const tags = cleanTags(body.tags);
+  const follow = typeof body.nextFollowUpAt === "string" && !isNaN(Date.parse(body.nextFollowUpAt)) ? new Date(body.nextFollowUpAt).toISOString() : null;
+  const more = {
+    ...(cleanLabel(body.phoneLabel) && { phoneLabel: cleanLabel(body.phoneLabel)! }),
+    ...(cleanLabel(body.emailLabel) && { emailLabel: cleanLabel(body.emailLabel)! }),
+    ...(extraPhones.length && { extraPhones: JSON.stringify(extraPhones) }),
+    ...(extraEmails.length && { extraEmails: JSON.stringify(extraEmails) }),
+    ...(tags.length && { tags: JSON.stringify(tags) }),
+    ...(follow && { nextFollowUpAt: follow }),
+    ...Object.fromEntries((["address", "city", "state", "zip"] as const).flatMap((k) => (str(body[k], k === "address" ? 300 : 80) ? [[k, str(body[k], k === "address" ? 300 : 80)]] : []))),
+  };
+  if (Object.keys(more).length) lead = db.lead.update(lead.id, more) ?? lead;
+  const country = str(body.country, 80);
+  if (country) { db.lead.fillContact(lead.id, { country }); lead = db.lead.findById(lead.id) ?? lead; }
+  const note = str(body.note, 5000);
+  if (note) db.leadNote.add(lead.id, auth.user.id, note);
+  if (follow) db.leadNote.add(lead.id, auth.user.id, `Follow-up set for ${new Date(follow).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST`, "system");
   // Custom-field values: keep only fields the business has defined
   if (body.custom && typeof body.custom === "object" && !Array.isArray(body.custom)) {
     const allowed = new Set(db.customField.findAll().map((f) => f.key));

@@ -1,6 +1,5 @@
 "use client";
 
-import { useCloseGuard } from "@/components/ui/close-guard";
 
 import { celebrate } from "@/lib/celebrate";
 import { BoardSkeleton, TableSkeleton } from "@/components/ui/skeletons";
@@ -9,7 +8,7 @@ import { useLiveRefresh } from "@/components/layout/use-live-refresh";
 import { useRouter } from "next/navigation";
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, KeyboardSensor, MouseSensor, TouchSensor, closestCenter, pointerWithin, rectIntersection, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, arrayMove, horizontalListSortingStrategy } from "@dnd-kit/sortable";
-import { Plus, Search, X, Loader2, Columns3, List, RefreshCw } from "lucide-react";
+import { Plus, Search, Columns3, List, RefreshCw } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { BellButton, NotificationPanel, useNotifications } from "@/components/layout/notification-bell";
 
@@ -40,20 +39,17 @@ function HeaderBell() {
 }
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { PipelineColumn, stageDragId } from "./pipeline-column";
 import { CardViewMenu } from "./card-view";
 import { LeadCardView } from "./lead-card";
 import { LeadList } from "./lead-list";
 import { useCurrentUser } from "@/components/auth/use-current-user";
-import { Dropdown } from "@/components/ui/dropdown";
 import { useCustomFields as useCF } from "@/components/custom-fields/custom-field-input";
 import { fieldDefs } from "@/lib/lead-fields";
 import { FilterBar, DEFAULT_FILTERS, matchesFilters, type Filters } from "./filter-bar";
 import { customDateBounds, pipelineDateBounds } from "@/lib/pipeline-date-range";
 import { StageDialog } from "./stage-dialog";
 import { LostReasonPrompt } from "./lost-reason";
-import { CustomFieldInput, useCustomFields } from "@/components/custom-fields/custom-field-input";
 
 export type Lead = {
   id: string;
@@ -78,25 +74,17 @@ export type Stage = {
   leads: Lead[];
 };
 
-const EMPTY_FORM = { name: "", company: "", phone: "", email: "", value: "", source: "manual", stageId: "" };
 
 export function PipelineBoard() {
   const [stages, setStages] = useState<Stage[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [showAddLead, setShowAddLead] = useState(false);
-  const closeAddLead = useCallback(() => setShowAddLead(false), []);
-  const addGuard = useCloseGuard(closeAddLead, { open: showAddLead });
   const [refreshing, setRefreshing] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState(EMPTY_FORM);
   const router = useRouter();
   const { isAdmin, user: me } = useCurrentUser();
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [view, setView] = useState<"board" | "list">("board");
-  const [customValues, setCustomValues] = useState<Record<string, string>>({});
-  const customFields = useCustomFields(showAddLead);
   // undefined = closed, null = adding a new stage, Stage = editing it
   const [stageDialog, setStageDialog] = useState<Stage | null | undefined>(undefined);
   /** Where a new stage will go (index); undefined = at the end */
@@ -151,7 +139,6 @@ export function PipelineBoard() {
 
   /** Move any lead to a stage (used by the list view). Reverts on failure. */
   const [lostFor, setLostFor] = useState<{ id: string; name: string } | null>(null);
-  const [dupes, setDupes] = useState<{ id: string; name: string; phone: string | null; email: string | null }[]>([]);
   const askIfLost = (leadId: string, name: string, stageId: string) => {
     if (stages.find((s) => s.id === stageId)?.type === "lost") setLostFor({ id: leadId, name });
   };
@@ -193,7 +180,7 @@ export function PipelineBoard() {
 
   useEffect(() => { fetchPipeline(); }, [fetchPipeline]);
   // New leads and teammates' moves appear without a reload (not while dragging or editing)
-  useLiveRefresh(fetchPipeline, !!activeId || showAddLead || stageDialog !== undefined || !!lostFor);
+  useLiveRefresh(fetchPipeline, !!activeId || stageDialog !== undefined || !!lostFor);
 
   // Mouse: start dragging after 6px so a click still opens the lead.
   // Touch: press and hold briefly so the board can still scroll.
@@ -217,19 +204,13 @@ export function PipelineBoard() {
   const totalValue = visibleStages.filter((s) => s.type !== "lost").flatMap((s) => s.leads).reduce((sum, l) => sum + l.value, 0);
   const totalLeads = visibleStages.flatMap((s) => s.leads).length;
 
+  // Old links (?add=1) open the Add lead page
   useEffect(() => {
-    const open = () => openAddLead();
-    window.addEventListener("crm:add-lead", open);
-    if (new URLSearchParams(window.location.search).has("add")) { window.history.replaceState(null, "", "/crm/pipeline"); setTimeout(open, 400); }
-    return () => window.removeEventListener("crm:add-lead", open);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stages.length]);
+    if (new URLSearchParams(window.location.search).has("add")) router.replace("/crm/leads/new");
+  }, [router]);
 
   function openAddLead(stageId?: string) {
-    setDupes([]);
-    setForm({ ...EMPTY_FORM, stageId: stageId ?? stages[0]?.id ?? "" });
-    setCustomValues({});
-    setShowAddLead(true);
+    router.push(`/crm/leads/new${stageId ? `?stage=${encodeURIComponent(stageId)}` : ""}`);
   }
 
   function openDetail(lead: Lead) {
@@ -287,31 +268,6 @@ export function PipelineBoard() {
     } catch (e) {
       console.error("Failed to move lead", e);
       fetchPipeline();
-    }
-  }
-
-  async function handleAddLead(e: React.FormEvent | null, force = false) {
-    e?.preventDefault();
-    setSaving(true);
-    try {
-      const r = await fetch("/api/leads", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, value: parseFloat(form.value) || 0, custom: customValues, force }),
-      });
-      if (r.status === 409) {
-        const d = await r.json().catch(() => ({}));
-        setDupes(d.duplicates ?? []);
-        return;
-      }
-      setDupes([]);
-      setShowAddLead(false);
-      setForm(EMPTY_FORM);
-      fetchPipeline();
-    } catch (e) {
-      console.error("Failed to add lead", e);
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -466,98 +422,6 @@ export function PipelineBoard() {
 
       {lostFor && <LostReasonPrompt leadId={lostFor.id} leadName={lostFor.name} onDone={() => setLostFor(null)} />}
 
-      {/* Add Lead Modal */}
-      {showAddLead && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 fade-in-fast" onClick={addGuard.request}>
-          <div {...addGuard.track} className="pop-in bg-card rounded-xl shadow-xl w-full max-w-md p-6 mx-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-            {addGuard.bar && <div className="mb-4">{addGuard.bar}</div>}
-            <div className="flex items-center justify-between mb-5">
-              <h2 className="text-base font-semibold">Add New Lead</h2>
-              <Button data-no-dirty variant="ghost" size="icon" className="h-7 w-7" onClick={addGuard.request}>
-                <X className="w-4 h-4" />
-              </Button>
-            </div>
-
-            <form onSubmit={(e) => handleAddLead(e)} className="space-y-4">
-              {dupes.length > 0 && (
-                <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 p-3 text-sm space-y-2">
-                  <p className="font-medium">This person may already be in your CRM:</p>
-                  <ul className="space-y-1">
-                    {dupes.map((d) => (
-                      <li key={d.id}><a href={`/crm/leads/${d.id}`} className="text-indigo-600 hover:underline">{d.name}</a> <span className="text-muted-foreground text-xs">{d.phone || d.email}</span></li>
-                    ))}
-                  </ul>
-                  <button type="button" onClick={() => handleAddLead(null, true)} className="text-xs underline text-muted-foreground hover:text-foreground">Add as a new lead anyway</button>
-                </div>
-              )}
-              <div className="grid grid-cols-2 gap-3">
-                <div className="col-span-2 space-y-1.5">
-                  <Label htmlFor="name">Name *</Label>
-                  <Input id="name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Ravi Sharma" />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="company">Company</Label>
-                  <Input id="company" value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} placeholder="Sharma Traders" />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="value">Deal Value (₹)</Label>
-                  <Input id="value" type="number" value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} placeholder="50000" />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="phone">Phone</Label>
-                  <Input id="phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+919876543210" />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="email">Email</Label>
-                  <Input id="email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="ravi@example.com" />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="source">Source</Label>
-                  <Dropdown
-                    aria-label="Source"
-                    value={form.source}
-                    onChange={(v) => setForm({ ...form, source: v })}
-                    options={[
-                      { value: "manual", label: "Manual" },
-                      { value: "meta", label: "Meta Ads" },
-                      { value: "google", label: "Google Ads" },
-                      { value: "whatsapp", label: "WhatsApp" },
-                      { value: "form", label: "Website Form" },
-                    ]}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="stageId">Stage</Label>
-                  <Dropdown
-                    aria-label="Stage"
-                    value={form.stageId}
-                    onChange={(v) => setForm({ ...form, stageId: v })}
-                    options={stages.map((st) => ({ value: st.id, label: st.name, color: st.color }))}
-                  />
-                </div>
-                {customFields.map((f) => (
-                  <div key={f.key} className={`space-y-1.5 ${f.type === "long_text" ? "col-span-2" : ""}`}>
-                    <Label>{f.label}</Label>
-                    <CustomFieldInput
-                      field={f}
-                      value={customValues[f.key] ?? ""}
-                      onChange={(v) => setCustomValues((c) => ({ ...c, [f.key]: v }))}
-                      className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
-                    />
-                  </div>
-                ))}
-              </div>
-
-              <div className="flex gap-2 pt-1">
-                <Button type="button" variant="outline" className="flex-1" onClick={() => setShowAddLead(false)}>Cancel</Button>
-                <Button type="submit" className="flex-1 bg-indigo-600 hover:bg-indigo-700" disabled={saving}>
-                  {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : "Add Lead"}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
