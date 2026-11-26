@@ -18,18 +18,26 @@ export function TabTitle({ page, app, brand, unread, icon }: { page: string; app
       for (const h of document.querySelectorAll<HTMLElement>(".page h1, main h1")) if (h.offsetParent !== null && h.textContent?.trim()) return h.textContent.trim();
       return "";
     };
+    // Browsers collapse runs of spaces in document.title ("Ravi  Kumar" reads back as "Ravi Kumar"), so compare
+    // the collapsed form; otherwise a name with a double space never "matches" and the title is set forever.
+    const norm = (t: string) => t.replace(/\s+/g, " ").trim();
+    let applied = 0, windowStart = Date.now();
     const apply = () => {
-      const h = heading();
+      // Safety net: never re-apply more than a few times a second, whatever the browser does to the title
+      const now = Date.now();
+      if (now - windowStart > 1000) { windowStart = now; applied = 0; }
+      if (++applied > 5) return;
+      const h = norm(heading());
       const name = h && h.length <= 60 ? h : page;
       const parts = [name, app && app !== name ? app : "", brand].filter(Boolean);
-      want.current = `${unread > 0 ? `(${unread > 99 ? "99+" : unread}) ` : ""}${[...new Set(parts)].join(" · ")}`;
-      if (document.title !== want.current) document.title = want.current;
+      want.current = norm(`${unread > 0 ? `(${unread > 99 ? "99+" : unread}) ` : ""}${[...new Set(parts)].join(" · ")}`);
+      if (norm(document.title) !== want.current) document.title = want.current;
     };
     apply();
     // Headings arrive after data loads; Next.js may also reset the title after navigating
     const timers = [150, 600, 1500, 3000].map((ms) => setTimeout(apply, ms));
     const titleEl = document.querySelector("title");
-    const obs = titleEl ? new MutationObserver(() => { if (document.title !== want.current) apply(); }) : null;
+    const obs = titleEl ? new MutationObserver(() => { if (norm(document.title) !== want.current) apply(); }) : null;
     if (titleEl) obs!.observe(titleEl, { childList: true, characterData: true, subtree: true });
     return () => { timers.forEach(clearTimeout); obs?.disconnect(); };
   }, [page, app, brand, unread]);
