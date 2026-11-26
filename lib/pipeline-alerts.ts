@@ -1,4 +1,5 @@
-import db, { getDb } from "@/lib/db";
+import db, { getDb, toPublicUser } from "@/lib/db";
+import { userHasApp } from "@/lib/apps";
 import { dayKey, gameTz } from "@/lib/game";
 import { pushToUsers } from "@/lib/notifications";
 import { OPEN_LEAD_HEALTH, openLeadHealthParams, PIPELINE_HEALTH_HISTORY, readPipelineHistory } from "@/lib/pipeline-health";
@@ -9,6 +10,7 @@ const DAY_MS = 86_400_000;
 type LeadHealth = {
   id: string;
   name: string;
+  owner: string | null;
   nextFollowUpAt: string | null;
   idleSince: number | null;
   untouched: number;
@@ -35,19 +37,20 @@ function saveDailyCounts(leads: LeadHealth[], now: number) {
 function collectAlert(now: number) {
   const leads = db.query<LeadHealth>(`
     ${OPEN_LEAD_HEALTH}
-    SELECT id, name, nextFollowUpAt, idleSince, untouched, overdue, idle
+    SELECT id, name, owner, nextFollowUpAt, idleSince, untouched, overdue, idle
     FROM lead_health ORDER BY id
   `, ...openLeadHealthParams(now));
   saveDailyCounts(leads, now);
 
-  const recipients = db.user.findAll().filter((user) => user.active && user.role === "admin").map((user) => user.id);
-  if (!recipients.length) return null;
+  const active = db.user.findAll().filter((user) => user.active);
+  const admins = active.filter((user) => user.role === "admin").map((user) => user.id);
+  // Owners who can open the CRM (someone without CRM access can't act on the alert)
+  const activeIds = new Set(active.filter((user) => userHasApp(toPublicUser(user), "crm")).map((user) => user.id));
   const raw = db.settings.get(ALERT_STATE);
   const previous = JSON.parse(raw ?? "{}") as AlertState;
   const next: AlertState = Object.create(null);
-  let overdue = 0;
-  let idle = 0;
-  const affected: LeadHealth[] = [];
+  // Each new problem counted once: [lead, new overdue?, new idle?]
+  const affected: { lead: LeadHealth; overdue: boolean; idle: boolean }[] = [];
   for (const lead of leads) {
     if (!lead.overdue && !lead.idle) continue;
     const dueAt = lead.overdue ? lead.nextFollowUpAt : null;
@@ -55,32 +58,49 @@ function collectAlert(now: number) {
     next[lead.id] = [dueAt, idleSince];
     const newOverdue = dueAt !== null && previous[lead.id]?.[0] !== dueAt;
     const newIdle = idleSince !== null && previous[lead.id]?.[1] !== idleSince;
-    if (newOverdue) overdue++;
-    if (newIdle) idle++;
-    if (newOverdue || newIdle) affected.push(lead);
+    if (newOverdue || newIdle) affected.push({ lead, overdue: newOverdue, idle: newIdle });
   }
 
   const saved = JSON.stringify(next);
   if (saved !== raw) db.settings.set(ALERT_STATE, saved);
   if (!affected.length) return null;
 
-  const counts = [
-    overdue ? `${overdue} overdue follow-up${overdue === 1 ? "" : "s"}` : "",
-    idle ? `${idle} idle lead${idle === 1 ? "" : "s"}` : "",
-  ].filter(Boolean).join(" · ");
-  const names = affected.slice(0, 3).map((lead) => lead.name.slice(0, 45)).join(", ");
-  const message = {
-    kind: "task",
-    title: "Pipeline needs attention",
-    body: `${counts} · ${names}${affected.length > 3 ? ` +${affected.length - 3} more` : ""}`,
-    url: affected.length === 1 ? `/crm/leads/${affected[0].id}` : "/crm/team-performance",
+  const digest = (items: typeof affected, url: string, title: string) => {
+    const overdue = items.filter((x) => x.overdue).length;
+    const idle = items.filter((x) => x.idle).length;
+    const counts = [
+      overdue ? `${overdue} overdue follow-up${overdue === 1 ? "" : "s"}` : "",
+      idle ? `${idle} idle lead${idle === 1 ? "" : "s"}` : "",
+    ].filter(Boolean).join(" · ");
+    const names = items.slice(0, 3).map((x) => x.lead.name.slice(0, 45)).join(", ");
+    return {
+      kind: "task", title,
+      body: `${counts} · ${names}${items.length > 3 ? ` +${items.length - 3} more` : ""}`,
+      url: items.length === 1 ? `/crm/leads/${items[0].lead.id}` : url,
+    };
   };
-  for (const userId of recipients) db.notification.add(userId, message);
-  return { recipients, message };
+
+  const sends: { to: string[]; message: ReturnType<typeof digest> }[] = [];
+  // Admins: the whole pipeline
+  if (admins.length) sends.push({ to: admins, message: digest(affected, "/crm/team-performance", "Pipeline needs attention") });
+  // Each lead owner: just their own leads (admins already got the full list)
+  const byOwner = new Map<string, typeof affected>();
+  for (const x of affected) {
+    const owner = x.lead.owner;
+    if (!owner || !activeIds.has(owner) || admins.includes(owner)) continue;
+    byOwner.set(owner, [...(byOwner.get(owner) ?? []), x]);
+  }
+  for (const [owner, items] of byOwner) sends.push({ to: [owner], message: digest(items, "/crm/today", "Your leads need attention") });
+
+  for (const s of sends) for (const userId of s.to) db.notification.add(userId, s.message);
+  return sends.length ? sends : null;
 }
 
-/** Commit alert history and bell notifications together. Push delivery follows the commit. */
+/**
+ * Overdue follow-ups and idle leads: admins get the whole pipeline, each owner gets their own leads.
+ * Alert history and bell notifications are committed together; push delivery follows the commit.
+ */
 export async function alertAdminsAboutPipeline(now = Date.now()) {
-  const alert = getDb().transaction(() => collectAlert(now)).immediate();
-  if (alert) await pushToUsers(alert.recipients, alert.message);
+  const sends = getDb().transaction(() => collectAlert(now)).immediate();
+  for (const s of sends ?? []) await pushToUsers(s.to, s.message);
 }

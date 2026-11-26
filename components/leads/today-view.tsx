@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { CalendarClock, CheckSquare, MessageCircle, Sparkles, UserX } from "lucide-react";
+import { CalendarClock, CheckSquare, Hourglass, MessageCircle, Sparkles, UserX } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { timeAgo } from "./time";
@@ -13,7 +13,7 @@ import { formatDue } from "@/components/ui/datetime-field";
 type L = { id: string; name: string; phone: string | null; company: string | null; stage: string; nextFollowUpAt: string | null; createdAt: string };
 type T = { id: string; title: string; dueAt: string | null; leadId: string | null; leadName: string | null };
 type C = { id: string; name: string; lastMsg: string | null; lastMsgAt: string | null; leadId: string | null };
-type Data = { followUps: L[]; tasks: T[]; untouched: L[]; unread: C[]; unassigned: number };
+type Data = { followUps: L[]; tasks: T[]; untouched: L[]; unread: C[]; unassigned: number; idle?: (L & { idleSince: string })[]; idleTotal?: number; idleDays?: number };
 
 function Card({ icon: Icon, title, count, tone, children }: { icon: React.ComponentType<{ className?: string }>; title: string; count: number; tone: string; children: React.ReactNode }) {
   return (
@@ -57,7 +57,7 @@ export function TodayView() {
           <GamePanel isAdmin={isAdmin} />
           {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
           {!data && !error && <div className="grid gap-4 md:grid-cols-2">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-40 rounded-xl" />)}</div>}
-          {data && !data.followUps.length && !data.tasks.length && !data.unread.length && !data.untouched.length && (
+          {data && !data.followUps.length && !data.tasks.length && !data.unread.length && !data.untouched.length && !data.idle?.length && (
             <div className="rounded-xl border bg-card px-6 py-8 text-center">
               <p className="text-3xl">🎉</p>
               <p className="mt-2 font-semibold">You&apos;re all caught up</p>
@@ -104,6 +104,18 @@ export function TodayView() {
                   </Link></li>
                 ))}
               </Card>
+              {!!data.idle?.length && (
+                <Card icon={Hourglass} title={`Gone quiet (no activity in ${data.idleDays ?? 7}+ days)`} count={data.idleTotal ?? data.idle.length} tone="text-rose-600">
+                  {data.idle.map((l) => (
+                    <li key={l.id}><Link href={`/crm/leads/${l.id}`} className={row}>
+                      <span className="font-medium truncate">{l.name}</span>
+                      <span className="text-xs text-muted-foreground truncate">{l.stage}</span>
+                      <span className="ml-auto text-xs text-rose-600 shrink-0">Last touched {timeAgo(l.idleSince)}</span>
+                    </Link></li>
+                  ))}
+                  {(data.idleTotal ?? 0) > data.idle.length && <li className="px-4 py-2 text-xs text-muted-foreground">Showing the {data.idle.length} quietest of {data.idleTotal}.</li>}
+                </Card>
+              )}
               {isAdmin && data.unassigned > 0 && (
                 <Link href="/crm/pipeline" className="md:col-span-2 flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 px-4 py-3 text-sm">
                   <UserX className="w-4 h-4 text-amber-600" /> {data.unassigned} open lead{data.unassigned === 1 ? " has" : "s have"} no owner. Team members can&apos;t see them until you assign them.

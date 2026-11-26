@@ -19,5 +19,11 @@ export async function POST(req: NextRequest) {
   }
   const color = typeof body.color === "string" && /^#[0-9a-f]{6}$/i.test(body.color) ? body.color : undefined;
   const stage = db.stage.create({ name, color, type: body.type as StageType | undefined });
+  // { position: n } puts the new stage at that place in the pipeline (0 = first); otherwise it goes last
+  if (Number.isInteger(body.position) && body.position >= 0) {
+    const ids = db.stage.findMany().map((s) => s.id).filter((id) => id !== stage.id);
+    ids.splice(Math.min(body.position, ids.length), 0, stage.id);
+    db.stage.reorder(ids);
+  }
   return NextResponse.json(stage, { status: 201 });
 }

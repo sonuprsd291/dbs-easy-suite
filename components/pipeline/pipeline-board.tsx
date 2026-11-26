@@ -4,15 +4,30 @@ import { useCloseGuard } from "@/components/ui/close-guard";
 
 import { celebrate } from "@/lib/celebrate";
 import { BoardSkeleton, TableSkeleton } from "@/components/ui/skeletons";
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { Fragment, useState, useEffect, useCallback, useMemo } from "react";
 import { useLiveRefresh } from "@/components/layout/use-live-refresh";
 import { useRouter } from "next/navigation";
-import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, KeyboardSensor, MouseSensor, TouchSensor, pointerWithin, rectIntersection, useSensor, useSensors } from "@dnd-kit/core";
+import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, KeyboardSensor, MouseSensor, TouchSensor, closestCenter, pointerWithin, rectIntersection, useSensor, useSensors } from "@dnd-kit/core";
+import { SortableContext, arrayMove, horizontalListSortingStrategy } from "@dnd-kit/sortable";
 import { Plus, Search, X, Loader2, Columns3, List, RefreshCw } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { BellButton, NotificationPanel, useNotifications } from "@/components/layout/notification-bell";
 
 /** Page-header bell: opens the same notification list as the sidebar bell (desktop only; phones use the More menu). */
+/** The gap between two stage columns: an admin can hover it to add a stage there. */
+function StageGap({ admin, label, onAdd }: { admin: boolean; label: string; onAdd: () => void }) {
+  if (!admin) return <div className="w-3 shrink-0" aria-hidden />;
+  return (
+    <div className="group/gap relative w-3 shrink-0 flex justify-center">
+      <span className="absolute inset-y-6 w-px bg-indigo-400/0 group-hover/gap:bg-indigo-400/60 transition-colors" aria-hidden />
+      <button type="button" onClick={onAdd} aria-label={label} title={label}
+        className="relative z-10 mt-0.5 h-6 w-6 rounded-full border bg-card text-muted-foreground shadow-sm flex items-center justify-center opacity-0 scale-75 transition group-hover/gap:opacity-100 group-hover/gap:scale-100 focus-visible:opacity-100 focus-visible:scale-100 hover:text-indigo-600 hover:border-indigo-400">
+        <Plus className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  );
+}
+
 function HeaderBell() {
   const n = useNotifications();
   const [open, setOpen] = useState(false);
@@ -26,7 +41,7 @@ function HeaderBell() {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { PipelineColumn } from "./pipeline-column";
+import { PipelineColumn, stageDragId } from "./pipeline-column";
 import { CardViewMenu } from "./card-view";
 import { LeadCardView } from "./lead-card";
 import { LeadList } from "./lead-list";
@@ -84,6 +99,21 @@ export function PipelineBoard() {
   const customFields = useCustomFields(showAddLead);
   // undefined = closed, null = adding a new stage, Stage = editing it
   const [stageDialog, setStageDialog] = useState<Stage | null | undefined>(undefined);
+  /** Where a new stage will go (index); undefined = at the end */
+  const [newStageAt, setNewStageAt] = useState<number | undefined>(undefined);
+  const addStageAt = (index?: number) => { setNewStageAt(index); setStageDialog(null); };
+
+  /** Save a new stage order (optimistic; reverts if the server refuses). */
+  async function saveStageOrder(ids: string[]) {
+    const snapshot = stages;
+    setStages(ids.map((sid) => stages.find((s) => s.id === sid)!).filter(Boolean));
+    const res = await fetch("/api/stages/reorder", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    }).catch(() => null);
+    if (!res || !res.ok) setStages(snapshot);
+  }
 
   async function moveStage(id: string, dir: -1 | 1) {
     const ids = stages.map((s) => s.id);
@@ -91,14 +121,7 @@ export function PipelineBoard() {
     const j = i + dir;
     if (i < 0 || j < 0 || j >= ids.length) return;
     [ids[i], ids[j]] = [ids[j], ids[i]];
-    const snapshot = stages;
-    setStages(ids.map((sid) => stages.find((s) => s.id === sid)!));
-    const res = await fetch("/api/stages/reorder", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ids }),
-    }).catch(() => null);
-    if (!res || !res.ok) setStages(snapshot);
+    await saveStageOrder(ids);
   }
 
   // Remember board/list choice per browser
@@ -181,6 +204,7 @@ export function PipelineBoard() {
   );
 
   const activeLead = activeId ? stages.flatMap((s) => s.leads).find((l) => l.id === activeId) : null;
+  const activeStage = activeId?.startsWith("stage:") ? stages.find((s) => s.id === activeId.slice(6)) ?? null : null;
   const cfDefs = useCF(true);
   const visibleStages = useMemo(
     () => {
@@ -220,6 +244,16 @@ export function PipelineBoard() {
     const { active, over } = event;
     setActiveId(null);
     if (!over) return;
+
+    // A whole stage was dragged to a new place
+    if (String(active.id).startsWith("stage:")) {
+      const ids = stages.map((s) => s.id);
+      const from = ids.indexOf(String(active.id).slice(6));
+      const overStage = String(over.id).startsWith("stage:") ? String(over.id).slice(6) : stages.find((s) => s.id === over.id || s.leads.some((l) => l.id === over.id))?.id;
+      const to = overStage ? ids.indexOf(overStage) : -1;
+      if (from >= 0 && to >= 0 && from !== to) await saveStageOrder(arrayMove(ids, from, to));
+      return;
+    }
 
     const activeLeadId = active.id as string;
     const overId = over.id as string;
@@ -365,6 +399,12 @@ export function PipelineBoard() {
             <DndContext
               sensors={sensors}
               collisionDetection={(args) => {
+                // Dragging a stage: only other stages count, nearest one wins
+                if (String(args.active.id).startsWith("stage:")) {
+                  return closestCenter({ ...args, droppableContainers: args.droppableContainers.filter((c) => String(c.id).startsWith("stage:")) });
+                }
+                // Dragging a lead: stage columns (not their drag handles) are the targets
+                args = { ...args, droppableContainers: args.droppableContainers.filter((c) => !String(c.id).startsWith("stage:")) };
                 const pointerCollisions = pointerWithin(args);
                 if (pointerCollisions.length > 0) return pointerCollisions;
                 return rectIntersection(args);
@@ -373,8 +413,12 @@ export function PipelineBoard() {
               onDragEnd={handleDragEnd}
               onDragCancel={() => setActiveId(null)}
             >
-              <div className="flex gap-3 h-full min-w-max">
-                {visibleStages.map((stage) => (
+              <SortableContext items={visibleStages.map((s) => stageDragId(s.id))} strategy={horizontalListSortingStrategy}>
+              <div className="flex h-full min-w-max">
+                {visibleStages.map((stage, index) => (
+                  <Fragment key={stage.id}>
+                  {/* Hover the gap between two stages to add one there */}
+                  {index > 0 && <StageGap admin={isAdmin} label={`Add a stage between ${visibleStages[index - 1].name} and ${stage.name}`} onAdd={() => addStageAt(index)} />}
                   <PipelineColumn
                     key={stage.id}
                     stage={stage}
@@ -387,19 +431,29 @@ export function PipelineBoard() {
                     isLast={stages[stages.length - 1]?.id === stage.id}
                     onEdit={() => setStageDialog(stage)}
                     onMove={(dir) => moveStage(stage.id, dir)}
+                    onInsert={(side) => addStageAt(side < 0 ? index : index + 1)}
                   />
+                  </Fragment>
                 ))}
                 {isAdmin && (
                   <button
-                    onClick={() => setStageDialog(null)}
-                    className="w-56 shrink-0 h-10 flex items-center justify-center gap-1.5 rounded-xl border border-dashed text-sm text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                    onClick={() => addStageAt()}
+                    className="ml-3 w-56 shrink-0 h-10 flex items-center justify-center gap-1.5 rounded-xl border border-dashed text-sm text-muted-foreground hover:text-foreground hover:bg-muted/50"
                   >
                     <Plus className="w-3.5 h-3.5" /> Add stage
                   </button>
                 )}
               </div>
+              </SortableContext>
               <DragOverlay>
                 {activeLead && <LeadCardView lead={activeLead} lifted />}
+                {activeStage && (
+                  <div className="w-72 rounded-xl border bg-card/95 shadow-xl px-3 py-2.5 flex items-center gap-2 rotate-1">
+                    <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: activeStage.color }} />
+                    <span className="text-sm font-medium">{activeStage.name}</span>
+                    <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded-full">{activeStage.leads.length}</span>
+                  </div>
+                )}
               </DragOverlay>
             </DndContext>
           )}
@@ -407,7 +461,7 @@ export function PipelineBoard() {
       </main>
 
       {stageDialog !== undefined && (
-        <StageDialog stage={stageDialog} stages={stages} onClose={() => setStageDialog(undefined)} onChanged={fetchPipeline} />
+        <StageDialog stage={stageDialog} stages={stages} position={stageDialog ? undefined : newStageAt} onClose={() => setStageDialog(undefined)} onChanged={fetchPipeline} />
       )}
 
       {lostFor && <LostReasonPrompt leadId={lostFor.id} leadName={lostFor.name} onDone={() => setLostFor(null)} />}

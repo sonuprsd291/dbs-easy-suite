@@ -25,9 +25,11 @@ interface Props {
   stages: Stage[];
   onClose: () => void;
   onChanged: () => void;
+  /** Where a new stage goes (0 = first); omitted = last */
+  position?: number;
 }
 
-export function StageDialog({ stage, stages, onClose, onChanged }: Props) {
+export function StageDialog({ stage, stages, onClose, onChanged, position }: Props) {
   const g = useCloseGuard(onClose);
   const [name, setName] = useState(stage?.name ?? "");
   const [color, setColor] = useState(stage?.color ?? "#6366f1");
@@ -64,7 +66,7 @@ export function StageDialog({ stage, stages, onClose, onChanged }: Props) {
   const save = () => {
     if (!name.trim()) return setError("Stage name is required");
     if (stage) call(`/api/stages/${stage.id}`, "PATCH", { name, color, type });
-    else call("/api/stages", "POST", { name, color, type });
+    else call("/api/stages", "POST", { name, color, type, position });
   };
 
   const leadCount = stage?.leads.length ?? 0;
@@ -74,7 +76,14 @@ export function StageDialog({ stage, stages, onClose, onChanged }: Props) {
       <div {...g.track} className="pop-in w-full max-w-md bg-card rounded-xl shadow-2xl border" onClick={(e) => e.stopPropagation()}>
         {g.bar && <div className="p-3 pb-0">{g.bar}</div>}
         <div className="flex items-center justify-between px-5 py-4 border-b">
-          <h2 className="font-semibold">{stage ? "Edit stage" : "Add stage"}</h2>
+          <div>
+            <h2 className="font-semibold">{stage ? "Edit stage" : "Add stage"}</h2>
+            {!stage && position !== undefined && (
+              <p className="text-xs text-muted-foreground">
+                {position === 0 ? `Goes first, before ${stages[0]?.name ?? "the others"}` : position >= stages.length ? `Goes last, after ${stages[stages.length - 1]?.name ?? "the others"}` : `Goes between ${stages[position - 1]?.name} and ${stages[position]?.name}`}
+              </p>
+            )}
+          </div>
           <Button data-no-dirty variant="ghost" size="icon" className="h-7 w-7" onClick={g.request}><X className="w-4 h-4" /></Button>
         </div>
 

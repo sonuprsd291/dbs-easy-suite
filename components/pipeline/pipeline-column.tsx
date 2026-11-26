@@ -1,9 +1,10 @@
 "use client";
 
 import { useDroppable } from "@dnd-kit/core";
-import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { useEffect, useRef, useState } from "react";
-import { Plus, MoreHorizontal, Check, Pencil, ArrowLeft, ArrowRight } from "lucide-react";
+import { Plus, MoreHorizontal, Check, Pencil, ArrowLeft, ArrowRight, GripVertical, ArrowLeftToLine, ArrowRightToLine } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Stage, Lead } from "./pipeline-board";
 import { LeadCard } from "./lead-card";
@@ -20,7 +21,12 @@ interface Props {
   isLast?: boolean;
   onEdit?: () => void;
   onMove?: (dir: -1 | 1) => void;
+  /** Add a new stage just before (-1) or after (1) this one */
+  onInsert?: (side: -1 | 1) => void;
 }
+
+/** Stage columns are dragged by their header; prefixed so they never clash with lead ids. */
+export const stageDragId = (id: string) => `stage:${id}`;
 
 type SortKey = "newest" | "oldest" | "value" | "name";
 
@@ -41,8 +47,9 @@ function sortLeads(leads: Lead[], key: SortKey): Lead[] {
   }
 }
 
-export function PipelineColumn({ stage, search, sort, onOpenLead, onAddLead, isAdmin, isFirst, isLast, onEdit, onMove }: Props) {
+export function PipelineColumn({ stage, search, sort, onOpenLead, onAddLead, isAdmin, isFirst, isLast, onEdit, onMove, onInsert }: Props) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.id });
+  const sortable = useSortable({ id: stageDragId(stage.id), disabled: !isAdmin, data: { type: "stage" } });
   const [menuOpen, setMenuOpen] = useState(false);
   const [localSort, setSortBy] = useState<SortKey | null>(null);
   const sortBy = localSort ?? sort ?? "newest";
@@ -90,9 +97,16 @@ export function PipelineColumn({ stage, search, sort, onOpenLead, onAddLead, isA
   const stageValue = stage.leads.reduce((sum, l) => sum + l.value, 0);
 
   return (
-    <div className="flex flex-col w-72 shrink-0 h-full min-h-0">
-      <div className="flex items-center justify-between mb-2 px-1">
-        <div className="flex items-center gap-2">
+    <div ref={sortable.setNodeRef} style={{ transform: CSS.Translate.toString(sortable.transform), transition: sortable.transition }}
+      className={`flex flex-col w-72 shrink-0 h-full min-h-0 ${sortable.isDragging ? "opacity-40" : ""}`}>
+      <div className="group/head flex items-center justify-between mb-2 px-1">
+        <div className="flex items-center gap-2 min-w-0">
+          {isAdmin && (
+            <button type="button" {...sortable.attributes} {...sortable.listeners} aria-label={`Drag to move the ${stage.name} stage`} title="Drag to rearrange stages"
+              className="-ml-1 p-0.5 rounded text-muted-foreground/50 hover:text-foreground hover:bg-muted cursor-grab active:cursor-grabbing touch-none opacity-60 group-hover/head:opacity-100 focus-visible:opacity-100">
+              <GripVertical className="w-3.5 h-3.5" />
+            </button>
+          )}
           <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: stage.color }} />
           <span className="text-sm font-medium">{stage.name}</span>
           <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded-full">
@@ -117,7 +131,7 @@ export function PipelineColumn({ stage, search, sort, onOpenLead, onAddLead, isA
               <MoreHorizontal className="w-3.5 h-3.5" />
             </Button>
             {menuOpen && (
-              <div className="pop-in origin-top-right absolute right-0 top-full mt-1 w-44 rounded-lg border bg-popover shadow-lg p-1 text-sm z-30">
+              <div className="pop-in origin-top-right absolute right-0 top-full mt-1 w-48 rounded-lg border bg-popover shadow-lg p-1 text-sm z-30">
                 <button
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md hover:bg-accent text-left"
                   onClick={() => { setMenuOpen(false); onAddLead(); }}
@@ -137,6 +151,15 @@ export function PipelineColumn({ stage, search, sort, onOpenLead, onAddLead, isA
                     <button disabled={isLast} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md hover:bg-accent text-left disabled:opacity-40 disabled:hover:bg-transparent"
                       onClick={() => { setMenuOpen(false); onMove?.(1); }}>
                       <ArrowRight className="w-3.5 h-3.5" /> Move right
+                    </button>
+                    <div className="my-1 border-t" />
+                    <button className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md hover:bg-accent text-left"
+                      onClick={() => { setMenuOpen(false); onInsert?.(-1); }}>
+                      <ArrowLeftToLine className="w-3.5 h-3.5" /> Add stage before
+                    </button>
+                    <button className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md hover:bg-accent text-left"
+                      onClick={() => { setMenuOpen(false); onInsert?.(1); }}>
+                      <ArrowRightToLine className="w-3.5 h-3.5" /> Add stage after
                     </button>
                   </>
                 )}
