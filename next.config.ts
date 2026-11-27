@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 const { version } = JSON.parse(readFileSync("./package.json", "utf8")) as { version: string };
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false, // don't advertise the framework in every response
   env: { APP_VERSION: version },
   output: "standalone",
   // Dev only: let tunnels (for testing webhooks / WordPress against a local CRM) load the app
