@@ -30,7 +30,10 @@ export async function POST(req: NextRequest) {
     const it = prev ? items.update(prev.id, v.value)! : items.create(v.value);
     if (prev) updated++; else { created++; all.push(items.get(it.id)!); }
     const qty = Number(row.qty);
-    if (Number.isFinite(qty) && qty > 0) opening.push({ itemId: it.id, qty });
+    if (Number.isFinite(qty) && qty > 0) {
+      if (it.tracking !== "none") { errors.push(`Row ${i + 2}: ${it.name} needs ${it.tracking === "serial" ? "serial" : "batch"} numbers: add its stock with Stock in`); return; }
+      opening.push({ itemId: it.id, qty });
+    }
   });
   let low = 0;
   if (opening.length) {

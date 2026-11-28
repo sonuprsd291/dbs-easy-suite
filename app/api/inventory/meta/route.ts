@@ -2,7 +2,7 @@ import { NextRequest, NextResponse, connection } from "next/server";
 import db from "@/lib/db";
 import { featureOn } from "@/lib/features";
 import { listBranches } from "@/lib/branches";
-import { items, locations } from "@/lib/inventory-db";
+import { expiryDays, items, locations, tracking } from "@/lib/inventory-db";
 import { canBill, lowAlertsOn, requireInventory, seesCost } from "@/lib/inventory-api";
 
 /** What every Inventory screen needs: role, locations, categories and settings. */
@@ -13,8 +13,8 @@ export async function GET(req: NextRequest) {
   const branchesOn = featureOn("branches");
   return NextResponse.json({
     role: auth.role, seesCost: seesCost(auth.role), canBill: canBill(auth.user),
-    locations: locations.list(), categories: items.categories(),
-    settings: { allowNegative: db.settings.get("inventory.allowNegative") === "1", lowAlerts: lowAlertsOn(), poTerms: db.settings.get("inventory.poTerms") || "" },
+    locations: locations.list(), categories: items.categories(), uses: tracking.usedBy(),
+    settings: { allowNegative: db.settings.get("inventory.allowNegative") === "1", lowAlerts: lowAlertsOn(), poTerms: db.settings.get("inventory.poTerms") || "", expiryDays: expiryDays() },
     branches: branchesOn ? listBranches().map((b) => ({ id: b.id, name: b.name })) : null,
   }, { headers: { "Cache-Control": "private, no-store" } });
 }

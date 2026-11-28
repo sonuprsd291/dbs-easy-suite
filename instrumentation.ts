@@ -62,6 +62,11 @@ export async function register() {
   setTimeout(auto, 20_000);
   setInterval(auto, 30_000).unref();
 
+  // Inventory: tell managers about batches about to expire (each batch once)
+  const expiry = () => Promise.resolve().then(async () => { if (enabledModules().includes("inventory")) return (await import("@/lib/inventory-api")).runExpiryAlerts(); }).catch((e) => console.warn("[inventory] expiry alerts failed:", e));
+  setTimeout(expiry, 60_000);
+  setInterval(expiry, 60 * 60_000).unref();
+
   // WhatsApp question flow: nudge chats waiting on an answer
   const { runFlowNudges } = await import("@/lib/wa-flow");
   const nudge = () => Promise.resolve().then(() => { if (enabledModules().includes("crm")) return runFlowNudges(); }).catch((e) => console.warn("[wa-flow] nudges failed:", e));

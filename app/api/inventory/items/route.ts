@@ -24,6 +24,7 @@ export async function POST(req: NextRequest) {
     .filter((o) => o.qty > 0);
   if (opening.some((o) => !Number.isFinite(o.qty) || !locations.get(o.locationId)?.active)) return bad("Check the opening stock: pick a location and a quantity");
   if (opening.length && !v.value.trackStock) return bad("Turn on stock tracking to add opening stock");
+  if (opening.length && v.value.tracking !== "none") return bad(`Add this item's stock with Record stock → Stock in, so you can enter its ${v.value.tracking === "serial" ? "serial numbers" : "batch numbers"}`);
   const it = items.create(v.value);
   const date = isDate(b.openingDate) ? b.openingDate : todayIso();
   for (const o of opening) {

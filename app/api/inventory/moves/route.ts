@@ -23,8 +23,11 @@ export async function POST(req: NextRequest) {
   const kind = KINDS.find((k) => k === b.kind);
   if (!kind) return bad("Choose stock in, out, adjust or transfer");
   if (kind === "adjust" && auth.role !== "manager") return bad("Only an inventory manager can adjust stock counts", 403);
-  const lines = (Array.isArray(b.lines) ? b.lines : []).slice(0, 500).map((l: { itemId?: unknown; qty?: unknown; costRate?: unknown }) => ({
-    itemId: String(l?.itemId ?? ""), qty: Number(l?.qty),
+  const lines = (Array.isArray(b.lines) ? b.lines : []).slice(0, 500).map((l: { itemId?: unknown; qty?: unknown; costRate?: unknown; serials?: unknown; batchId?: unknown; batchNo?: unknown; expiry?: unknown }) => ({
+    itemId: String(l?.itemId ?? ""), qty: Number(l?.qty ?? 0),
+    serials: Array.isArray(l?.serials) ? (l.serials as unknown[]).slice(0, 2000).map(String) : undefined,
+    batchId: typeof l?.batchId === "string" && l.batchId ? l.batchId : null, batchNo: typeof l?.batchNo === "string" ? l.batchNo : null,
+    expiry: typeof l?.expiry === "string" && isDate(l.expiry) ? l.expiry : null,
     ...(auth.role === "manager" && l?.costRate !== undefined && l?.costRate !== "" && l?.costRate !== null ? { costRate: Number(l.costRate) } : {}),
   }));
   if (lines.some((l) => "costRate" in l && (!Number.isFinite(l.costRate) || (l.costRate as number) < 0))) return bad("Cost must be 0 or more");

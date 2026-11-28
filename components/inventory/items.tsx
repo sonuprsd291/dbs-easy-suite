@@ -125,7 +125,7 @@ export function ItemForm({ initial, onSaved, onCancel }: { initial?: Item; onSav
   const [f, setF] = useState({
     name: initial?.name ?? "", sku: initial?.sku ?? "", category: initial?.category ?? "", unit: initial?.unit ?? "nos", hsn: initial?.hsn ?? "",
     gstRate: String(initial?.gstRate ?? 18), rate: toRupees(initial?.rate ?? 0), costRate: toRupees(initial?.costRate ?? 0), reorderLevel: initial?.reorderLevel ? String(initial.reorderLevel) : "",
-    barcode: initial?.barcode ?? "", description: initial?.description ?? "", trackStock: initial?.trackStock ?? true, supplierId: initial?.supplierId ?? "",
+    barcode: initial?.barcode ?? "", description: initial?.description ?? "", trackStock: initial?.trackStock ?? true, supplierId: initial?.supplierId ?? "", tracking: initial?.tracking ?? "none",
   });
   const { suppliers } = useSuppliers();
   const [opening, setOpening] = useState<Record<string, string>>({});
@@ -140,7 +140,7 @@ export function ItemForm({ initial, onSaved, onCancel }: { initial?: Item; onSav
     if (Number.isNaN(rate) || Number.isNaN(costRate)) { setErr("Enter prices as numbers"); return; }
     setBusy(true);
     const body = { ...f, rate, ...(cost ? { costRate } : {}), gstRate: Number(f.gstRate), reorderLevel: Number(f.reorderLevel || 0),
-      ...(initial ? {} : { opening: Object.entries(opening).filter(([, v]) => Number(v) > 0).map(([locationId, v]) => ({ locationId, qty: Number(v) })), openingDate }) };
+      ...(initial || f.tracking !== "none" ? {} : { opening: Object.entries(opening).filter(([, v]) => Number(v) > 0).map(([locationId, v]) => ({ locationId, qty: Number(v) })), openingDate }) };
     const r = await api<Item>(initial ? `/api/inventory/items/${initial.id}` : "/api/inventory/items", { method: initial ? "PATCH" : "POST", body: JSON.stringify(body) });
     setBusy(false);
     if (!r.ok) { setErr(r.data.error ?? "Couldn't save"); return; }
@@ -162,11 +162,15 @@ export function ItemForm({ initial, onSaved, onCancel }: { initial?: Item; onSav
         <L label="Selling price (₹, before GST)"><input className={field} value={f.rate} onChange={set("rate")} inputMode="decimal" placeholder="0" /></L>
         {cost && <L label="Cost price (₹)"><input className={field} value={f.costRate} onChange={set("costRate")} inputMode="decimal" placeholder="0" /></L>}
         <L label="Reorder level"><input className={field} value={f.reorderLevel} onChange={set("reorderLevel")} inputMode="decimal" placeholder="Tell me when stock falls to…" /></L>
+        <L label="Numbers to track"><select className={field} value={f.tracking} onChange={set("tracking")} disabled={!!initial && Math.abs(initial.qty) > 1e-9}
+          title={initial && Math.abs(initial.qty) > 1e-9 ? "Can only change while the item has no stock" : undefined}>
+          <option value="none">Quantity only</option><option value="serial">Serial number on each piece</option><option value="batch">Batch numbers with expiry</option></select></L>
         <L label="Usual supplier"><select className={field} value={f.supplierId} onChange={set("supplierId")}><option value="">None</option>{suppliers?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></L>
       </div>
       <L label="Description (optional)"><textarea className={field} rows={2} value={f.description} onChange={set("description")} maxLength={500} /></L>
       {initial && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.trackStock} onChange={set("trackStock")} /> Track stock for this item <span className="text-muted-foreground">(off for services)</span></label>}
-      {!initial && meta && (
+      {!initial && f.tracking !== "none" && <p className="text-sm text-muted-foreground">Add this item first, then book its stock with Record stock → Stock in, where you enter the {f.tracking === "serial" ? "serial numbers" : "batch numbers and expiry dates"}.</p>}
+      {!initial && meta && f.tracking === "none" && (
         <fieldset className="rounded-xl border p-3 space-y-2">
           <legend className="px-1 text-sm font-medium">Opening stock <span className="font-normal text-muted-foreground">(optional)</span></legend>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { AlertTriangle, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Boxes, ClipboardCheck, Plus, ShoppingCart, Warehouse } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { CalendarClock, ScanLine, AlertTriangle, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Boxes, ClipboardCheck, Plus, ShoppingCart, Warehouse } from "lucide-react";
 import { EmptyState } from "@/components/ui/stat-card";
 import { KindChip, Page, PageHead, api, btnGhost, btnPrimary, card, fmtDate, inr, qtyText, useInvMeta, withUnit, type Move } from "./shared";
 
@@ -12,6 +13,8 @@ type Dash = {
   locations: { id: string; name: string; value: number; items: number }[];
   month: { inValue: number; outValue: number; adjustValue: number };
   recent: Move[];
+  expiring: { id: string; itemId: string; batchNo: string; expiry: string; itemName: string; unit: string | null; qty: number; expired: boolean }[];
+  uses: { serial: number; batch: number };
   orders: { drafts: number; open: number; late: number };
 };
 
@@ -119,6 +122,21 @@ export function InventoryOverview() {
             </section>
           </div>
 
+          {d.expiring.length > 0 && (
+            <section id="expiring" className={`${card} scroll-mt-4`}>
+              <header className="flex items-center gap-2 px-4 pt-4"><CalendarClock className="w-4 h-4 text-red-500" /><h2 className="font-semibold mr-auto">Expiring soon</h2><span className="text-xs text-muted-foreground">within {meta?.settings.expiryDays ?? 30} days</span></header>
+              <ul className="divide-y mt-2">
+                {d.expiring.slice(0, 15).map((b) => (
+                  <li key={b.id}><Link href={`/inventory/items/${b.itemId}`} className="flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-muted/40">
+                    <span className="min-w-0 mr-auto"><span className="block font-medium truncate">{b.itemName}</span><span className="block text-xs text-muted-foreground">Batch {b.batchNo} · {withUnit(b.qty, b.unit)}</span></span>
+                    <span className={`text-xs font-medium whitespace-nowrap ${b.expired ? "text-red-600" : "text-amber-600"}`}>{b.expired ? "Expired " : ""}{fmtDate(b.expiry)}</span>
+                  </Link></li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {d.uses.serial > 0 && <SerialFind />}
+
           <section className={card}>
             <header className="flex items-center px-4 pt-4"><h2 className="font-semibold mr-auto">Recent stock movements</h2><Link href="/inventory/history" className="text-sm text-indigo-600 hover:underline">Stock history</Link></header>
             {d.recent.length === 0 ? <p className="px-4 py-6 text-sm text-muted-foreground">No movements yet.</p> : (
@@ -136,6 +154,18 @@ export function InventoryOverview() {
         </>
       )}
     </Page>
+  );
+}
+
+function SerialFind() {
+  const router = useRouter();
+  const [q, setQ] = useState("");
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (q.trim()) router.push(`/inventory/serials?q=${encodeURIComponent(q.trim())}`); }} className={`${card} flex items-center gap-2 px-4 py-3`}>
+      <ScanLine className="w-4 h-4 text-indigo-500 shrink-0" />
+      <input aria-label="Find a serial number" className="flex-1 min-w-0 bg-transparent text-sm outline-none" placeholder="Find a serial number: where it is, when it came and went" value={q} onChange={(e) => setQ(e.target.value)} />
+      <button className={btnGhost} disabled={!q.trim()}>Find</button>
+    </form>
   );
 }
 

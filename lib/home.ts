@@ -99,6 +99,8 @@ async function inventorySection(u: PublicUser, attention: Attention[]) {
   const { overview } = await import("@/lib/inventory-db");
   const o = overview();
   const role = inventoryRole(u);
+  const exp = o.expiring.filter((b) => b.expired).length;
+  if (o.expiring.length) attention.push({ app: "Inventory", title: exp ? `${exp} batch${exp === 1 ? " has" : "es have"} expired` : `${o.expiring.length} batch${o.expiring.length === 1 ? "" : "es"} expiring soon`, detail: o.expiring.slice(0, 3).map((b) => `${b.itemName} ${b.batchNo}`).join(", "), href: "/inventory#expiring", tone: exp ? "red" : "amber" });
   const { purchases } = await import("@/lib/inventory-purchase");
   const pc = purchases.counts();
   if (pc.late) attention.push({ app: "Inventory", title: `${pc.late} purchase order${pc.late === 1 ? " is" : "s are"} late`, detail: "Expected date has passed", href: "/inventory/purchases?status=open", tone: "amber" });

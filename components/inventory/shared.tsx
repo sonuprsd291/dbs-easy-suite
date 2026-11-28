@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import { formatINR } from "@/lib/gst";
-import { api } from "@/components/invoices/shared";
+import { api, fmtDate } from "@/components/invoices/shared";
 
 export { api, btnGhost, btnPrimary, field, fmtDate, Shell, Toast, useConfirm } from "@/components/invoices/shared";
 
@@ -12,16 +12,17 @@ export type Role = "manager" | "staff" | "viewer";
 export type Location = { id: string; name: string; address: string | null; branchId: string | null; isDefault: boolean; active: boolean };
 export type Item = {
   id: string; name: string; description: string | null; sku: string | null; hsn: string | null; unit: string | null; category: string | null; barcode: string | null;
-  rate: number; costRate: number; gstRate: number; reorderLevel: number; trackStock: boolean; active: boolean; supplierId: string | null;
+  rate: number; costRate: number; gstRate: number; reorderLevel: number; trackStock: boolean; active: boolean; supplierId: string | null; tracking: "none" | "serial" | "batch";
   qty: number; value: number; byLocation: Record<string, number>; low: boolean;
 };
 export type Move = {
   id: string; groupId: string; number: number; date: string; kind: string; itemId: string; itemName: string; unit: string | null; locationId: string; locationName: string;
   qty: number; balance: number; costRate: number; refType: string | null; refId: string | null; note: string | null; userId: string | null; userName: string | null; reversedBy: string | null; createdAt: string;
+  batchId: string | null; batchNo: string | null; expiry: string | null; serials: string[];
 };
 export type Meta = {
-  role: Role; seesCost: boolean; canBill: boolean; locations: Location[]; categories: string[];
-  settings: { allowNegative: boolean; lowAlerts: boolean; poTerms: string }; branches: { id: string; name: string }[] | null;
+  role: Role; seesCost: boolean; canBill: boolean; locations: Location[]; categories: string[]; uses: { serial: number; batch: number };
+  settings: { allowNegative: boolean; lowAlerts: boolean; poTerms: string; expiryDays: number }; branches: { id: string; name: string }[] | null;
 };
 export type Msg = { ok: boolean; text: string; link?: string } | null;
 
@@ -198,4 +199,82 @@ export function useSuppliers() {
   const load = useCallback(() => api<{ suppliers: Supplier[] }>("/api/inventory/suppliers").then((r) => setList(r.ok ? r.data.suppliers : [])), []);
   useEffect(() => { void load(); }, [load]);
   return { suppliers: list, reload: load };
+}
+
+export type Batch = { id: string; itemId: string; batchNo: string; expiry: string | null; byLocation: Record<string, number>; qty: number };
+export type TrackInfo = { tracking: "none" | "serial" | "batch"; serials: { serial: string; locationId: string | null }[]; batches: Batch[] };
+
+/** Serials in stock and batches for items on a page, fetched once per item and refreshed after a save */
+export function useTracking() {
+  const [info, setInfo] = useState<Record<string, TrackInfo>>({});
+  const load = useCallback(async (itemId: string) => {
+    const r = await api<TrackInfo>(`/api/inventory/items/${itemId}/tracking`);
+    if (r.ok) setInfo((m) => ({ ...m, [itemId]: r.data }));
+    return r.ok ? r.data : null;
+  }, []);
+  const refreshAll = useCallback(() => { setInfo((m) => { for (const id of Object.keys(m)) void load(id); return m; }); }, [load]);
+  return { info, load, refreshAll };
+}
+
+/** Line under an item name: its batch and expiry, or serial numbers */
+export function TrackText({ m }: { m: Pick<Move, "batchNo" | "expiry" | "serials"> }) {
+  if (m.batchNo) return <span className="block text-xs text-muted-foreground">Batch {m.batchNo}{m.expiry ? ` · exp ${fmtDate(m.expiry)}` : ""}</span>;
+  if (m.serials?.length) return <span className="block text-xs text-muted-foreground break-all">S/N {m.serials.slice(0, 6).join(", ")}{m.serials.length > 6 ? ` +${m.serials.length - 6}` : ""}</span>;
+  return null;
+}
+
+/** Type or scan serial numbers: Enter, comma or a pasted list adds them */
+export function SerialInput({ value, onChange, label, placeholder = "Scan or type; Enter, comma or space adds" }: { value: string[]; onChange: (v: string[]) => void; label: string; placeholder?: string }) {
+  const [t, setT] = useState("");
+  const add = (raw: string) => {
+    const xs = raw.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
+    if (!xs.length) return;
+    const have = new Set(value.map((x) => x.toLowerCase()));
+    onChange([...value, ...xs.filter((x) => { const k = x.toLowerCase(); if (have.has(k)) return false; have.add(k); return true; })]);
+    setT("");
+  };
+  return (
+    <div className="rounded-lg border bg-background px-2 py-1.5 flex flex-wrap gap-1.5 items-center min-w-0">
+      {value.map((s) => (
+        <span key={s} className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-xs font-mono">{s}
+          <button type="button" aria-label={`Remove ${s}`} className="text-muted-foreground hover:text-foreground" onClick={() => onChange(value.filter((x) => x !== s))}><X className="w-3 h-3" /></button></span>
+      ))}
+      <input aria-label={label} className="flex-1 min-w-[8rem] bg-transparent text-sm outline-none py-0.5" placeholder={value.length ? "" : placeholder} value={t}
+        onChange={(e) => { if (/[\s,;]/.test(e.target.value)) add(e.target.value); else setT(e.target.value); }}
+        onPaste={(e) => { const x = e.clipboardData.getData("text"); if (/[\s,;]/.test(x)) { e.preventDefault(); add(t + x); } }}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); add(t); } else if (e.key === "Backspace" && !t && value.length) onChange(value.slice(0, -1)); }}
+        onBlur={() => add(t)} />
+    </div>
+  );
+}
+
+/** Tick the serial numbers that go (out, transfer) or were found (count). Scanning one ticks it. */
+export function SerialPicker({ available, value, onChange, label }: { available: string[]; value: string[]; onChange: (v: string[]) => void; label: string }) {
+  const [t, setT] = useState("");
+  const [err, setErr] = useState("");
+  const shown = available.filter((s) => !t.trim() || s.toLowerCase().includes(t.trim().toLowerCase())).slice(0, 200);
+  const toggle = (s: string, on: boolean) => onChange(on ? [...value, s] : value.filter((x) => x !== s));
+  return (
+    <div className="space-y-1.5 min-w-0">
+      <input aria-label={label} className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-sm" placeholder={available.length ? "Scan or search a serial number" : "None in stock here"} value={t}
+        onChange={(e) => { setT(e.target.value); setErr(""); }}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter") return;
+          e.preventDefault(); e.stopPropagation();
+          const hit = available.find((s) => s.toLowerCase() === t.trim().toLowerCase());
+          if (hit) { if (!value.includes(hit)) onChange([...value, hit]); setT(""); } else if (t.trim()) setErr(`${t.trim()} isn't in stock here`);
+        }} />
+      {err && <p className="text-xs text-red-600">{err}</p>}
+      {available.length > 0 && (
+        <div className="max-h-40 overflow-auto rounded-lg border divide-y">
+          {shown.map((s) => (
+            <label key={s} className="flex items-center gap-2 px-2.5 py-1 text-sm font-mono cursor-pointer hover:bg-muted/40">
+              <input type="checkbox" checked={value.includes(s)} onChange={(e) => toggle(s, e.target.checked)} /> {s}
+            </label>
+          ))}
+        </div>
+      )}
+      {available.length > 1 && <div className="flex gap-3 text-xs"><button type="button" className="text-indigo-600 hover:underline" onClick={() => onChange([...available])}>All {available.length}</button><button type="button" className="text-muted-foreground hover:underline" onClick={() => onChange([])}>None</button></div>}
+    </div>
+  );
 }

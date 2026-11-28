@@ -7,7 +7,7 @@ import { ArrowLeft, CheckCircle2, ClipboardList, PackageCheck, Pencil, Plus, Pri
 import { EmptyState } from "@/components/ui/stat-card";
 import { SupplierSelect } from "./suppliers";
 import {
-  ItemPicker, KindChip, LocationSelect, POChip, Page, PageHead, Toast, api, btnGhost, btnPrimary, card, field, fmtDate, inr, qtyText, rupeesIn, toRupees, today,
+  ItemPicker, KindChip, LocationSelect, POChip, Page, PageHead, SerialInput, Toast, api, btnGhost, btnPrimary, card, field, fmtDate, inr, qtyText, rupeesIn, toRupees, today,
   useConfirm, useInvMeta, useItems, useSuppliers, withUnit, type Item, type Move, type Msg, type PO,
 } from "./shared";
 
@@ -351,17 +351,25 @@ function ReceivePanel({ po, onDone, onCancel }: { po: PO; onDone: (n: number, st
   const [date, setDate] = useState(today());
   const [note, setNote] = useState("");
   const [qty, setQty] = useState<Record<string, string>>(() => Object.fromEntries(po.lines.map((l) => [l.id, String(Math.max(0, Math.round((l.qty - l.received) * 1000) / 1000) || "")])));
+  const { items } = useItems();
+  const [sn, setSn] = useState<Record<string, string[]>>({});
+  const [bt, setBt] = useState<Record<string, { batchNo: string; expiry: string }>>({});
+  const trk = (itemId: string) => items?.find((i) => i.id === itemId)?.tracking ?? "none";
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   async function go() {
     setBusy(true); setErr("");
-    const r = await api<{ number: number; status: string }>(`/api/inventory/purchases/${po.id}/receive`, { method: "POST", body: JSON.stringify({ date, locationId: loc, note, lines: po.lines.map((l) => ({ lineId: l.id, qty: Number(qty[l.id] || 0) })) }) });
+    const r = await api<{ number: number; status: string }>(`/api/inventory/purchases/${po.id}/receive`, { method: "POST", body: JSON.stringify({ date, locationId: loc, note, lines: po.lines.map((l) => {
+      const t = trk(l.itemId);
+      if (t === "serial") return { lineId: l.id, qty: (sn[l.id] ?? []).length, serials: sn[l.id] ?? [] };
+      return { lineId: l.id, qty: Number(qty[l.id] || 0), ...(t === "batch" ? { batchNo: bt[l.id]?.batchNo ?? "", expiry: bt[l.id]?.expiry || null } : {}) };
+    }) }) });
     setBusy(false);
     if (!r.ok) { setErr(r.data.error ?? "Couldn't save"); return; }
     onDone(r.data.number, r.data.status);
   }
   if (!meta) return null;
-  const any = po.lines.some((l) => Number(qty[l.id]) > 0);
+  const any = po.lines.some((l) => (trk(l.itemId) === "serial" ? (sn[l.id] ?? []).length > 0 : Number(qty[l.id]) > 0));
   return (
     <section className={`${card} p-4 md:p-5 space-y-4 border-indigo-300 dark:border-indigo-800`}>
       <h2 className="font-semibold">What arrived?</h2>
@@ -373,9 +381,19 @@ function ReceivePanel({ po, onDone, onCancel }: { po: PO; onDone: (n: number, st
       </div>
       <ul className="divide-y rounded-xl border">
         {po.lines.map((l) => (
-          <li key={l.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5 text-sm">
-            <span className="min-w-0 flex-1"><span className="block font-medium truncate">{l.name}</span><span className="block text-xs text-muted-foreground">{qtyText(l.received)} of {withUnit(l.qty, l.unit)} arrived so far</span></span>
-            <input inputMode="decimal" aria-label={`Arrived now: ${l.name}`} className={`${field} !w-24 text-right`} value={qty[l.id] ?? ""} onChange={(e) => setQty({ ...qty, [l.id]: e.target.value })} />
+          <li key={l.id} className="px-3 py-2.5 text-sm space-y-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="min-w-0 flex-1"><span className="block font-medium truncate">{l.name}</span><span className="block text-xs text-muted-foreground">{qtyText(l.received)} of {withUnit(l.qty, l.unit)} arrived so far</span></span>
+              {trk(l.itemId) === "serial" ? <span className="text-xs text-muted-foreground">{(sn[l.id] ?? []).length} scanned</span>
+                : <input inputMode="decimal" aria-label={`Arrived now: ${l.name}`} className={`${field} !w-24 text-right`} value={qty[l.id] ?? ""} onChange={(e) => setQty({ ...qty, [l.id]: e.target.value })} />}
+            </div>
+            {trk(l.itemId) === "serial" && <SerialInput label={`Serial numbers arrived: ${l.name}`} value={sn[l.id] ?? []} onChange={(v) => setSn({ ...sn, [l.id]: v })} />}
+            {trk(l.itemId) === "batch" && Number(qty[l.id]) > 0 && (
+              <div className="flex flex-wrap gap-2">
+                <input aria-label={`Batch number: ${l.name}`} placeholder="Batch number" className={`${field} !w-40`} value={bt[l.id]?.batchNo ?? ""} onChange={(e) => setBt({ ...bt, [l.id]: { batchNo: e.target.value, expiry: bt[l.id]?.expiry ?? "" } })} />
+                <label className="flex items-center gap-1.5 text-xs text-muted-foreground">Expiry<input type="date" aria-label={`Expiry: ${l.name}`} className={`${field} !w-40`} value={bt[l.id]?.expiry ?? ""} onChange={(e) => setBt({ ...bt, [l.id]: { batchNo: bt[l.id]?.batchNo ?? "", expiry: e.target.value } })} /></label>
+              </div>
+            )}
           </li>
         ))}
       </ul>

@@ -23,6 +23,13 @@ export function InventorySettings() {
       <section className={`${card} p-5 space-y-4`}>
         <h2 className="font-semibold">Stock rules</h2>
         <Switch id="inv-low" label="Low-stock alerts" hint="Tell inventory managers (bell and phone) when an item falls to its reorder level." checked={meta.settings.lowAlerts} onChange={(v) => toggle("lowAlerts", v)} />
+        {meta.uses.batch > 0 && (
+          <div className="flex items-start gap-3">
+            <div className="flex-1"><label htmlFor="inv-exp" className="text-sm font-medium">Warn about expiry</label><p className="text-xs text-muted-foreground mt-0.5">Batches expiring within this many days show on Overview and Home, and managers get one alert per batch.</p></div>
+            <input id="inv-exp" type="number" min={0} max={365} className="w-20 rounded-lg border bg-background px-2 py-1.5 text-sm text-right" defaultValue={meta.settings.expiryDays}
+              onBlur={(e) => { const n = Math.round(Number(e.target.value)); if (Number.isFinite(n) && n >= 0 && n <= 365 && n !== meta.settings.expiryDays) void api("/api/inventory/settings", { method: "POST", body: JSON.stringify({ expiryDays: n }) }).then((r) => say(r.ok ? { ok: true, text: "Saved" } : { ok: false, text: "Couldn't save" })); }} />
+          </div>
+        )}
         <Switch id="inv-neg" label="Allow stock below zero" hint="Off: you can't take out more than you have, which catches typing mistakes. Turn on only if goods sometimes go out before they're booked in." checked={meta.settings.allowNegative} onChange={(v) => toggle("allowNegative", v)} />
       </section>
       <TermsCard initial={meta.settings.poTerms} onMsg={say} />

@@ -139,12 +139,12 @@ export const purchases = {
     return purchases.get(id)!;
   },
   /** Goods arrived: book them into stock at the order's price, and move the PO on. */
-  receive(id: string, r: { date: string; locationId: string; note: string | null; lines: { lineId: string; qty: number }[] }, userId: string | null): { po: POFull; number: number; low: LowHit[] } | { error: string } {
+  receive(id: string, r: { date: string; locationId: string; note: string | null; lines: { lineId: string; qty: number; serials?: string[]; batchNo?: string | null; expiry?: string | null }[] }, userId: string | null): { po: POFull; number: number; low: LowHit[] } | { error: string } {
     const g = d();
     const cur = purchases.get(id);
     if (!cur) return { error: "Not found" };
     if (cur.status !== "ordered" && cur.status !== "partial") return { error: cur.status === "draft" ? "Mark the order as sent to the supplier first" : "This order is finished" };
-    const take = r.lines.filter((x) => x.qty > 0);
+    const take = r.lines.map((x) => (x.serials?.length ? { ...x, qty: x.serials.length } : x)).filter((x) => x.qty > 0);
     if (!take.length) return { error: "Enter what arrived" };
     for (const x of take) {
       const l = cur.lines.find((y) => y.id === x.lineId);
@@ -156,7 +156,7 @@ export const purchases = {
         const mv = recordMove({
           kind: "purchase", date: r.date, locationId: r.locationId, refType: "po", refId: id,
           note: [`${poRef(cur.number)} · ${cur.vendorName}`, r.note].filter(Boolean).join(" · "),
-          lines: take.map((x) => { const l = cur.lines.find((y) => y.id === x.lineId)!; return { itemId: l.itemId, qty: x.qty, costRate: l.rate }; }),
+          lines: take.map((x) => { const l = cur.lines.find((y) => y.id === x.lineId)!; return { itemId: l.itemId, qty: x.qty, costRate: l.rate, serials: x.serials, batchNo: x.batchNo, expiry: x.expiry }; }),
         }, userId);
         if ("error" in mv) throw new Error(mv.error);
         const upd = g.prepare("UPDATE InvPOLine SET received = received + ? WHERE id = ?");

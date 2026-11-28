@@ -73,3 +73,18 @@ export function canBill(user: PublicUser): boolean {
   if (!enabledModules().includes("accounts") || !userHasApp(user, "accounts")) return false;
   return user.role === "admin" || user.appRoles?.accounts === "accountant";
 }
+
+/** Once a day or so: tell managers about batches that expire within the warning window (each batch once). */
+export async function runExpiryAlerts() {
+  const { tracking, expiryCutoff } = await import("@/lib/inventory-db");
+  const due = tracking.expiring(expiryCutoff()).filter((b) => !b.alertedAt);
+  if (!due.length) return;
+  const to = db.user.findAll().filter((u) => u.active).map(toPublicUser).filter((u) => userHasApp(u, "inventory") && inventoryRole(u) === "manager").map((u) => u.id);
+  const fmt = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  await notify(to, {
+    kind: "stock", group: "stock-expiry", url: "/inventory#expiring",
+    title: due.length === 1 ? `Expiring: ${due[0].itemName} batch ${due[0].batchNo}` : `${due.length} batches expiring soon`,
+    body: due.slice(0, 4).map((b) => `${b.itemName} ${b.batchNo}: ${Math.round(b.qty * 1000) / 1000}${b.unit ? " " + b.unit : ""}, ${fmt(b.expiry)}`).join(" · "),
+  });
+  tracking.markAlerted(due.map((b) => b.id));
+}

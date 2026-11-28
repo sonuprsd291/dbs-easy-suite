@@ -25,6 +25,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const v = cleanItem((await req.json().catch(() => ({}))) as Record<string, unknown>, prev);
   if ("error" in v) return bad(v.error);
   if (!v.value.trackStock && Math.abs(prev.qty) > 1e-9) return bad("This item has stock. Adjust it to 0 before you stop tracking it.");
+  if (v.value.tracking !== prev.tracking && Math.abs(prev.qty) > 1e-9) return bad("Serial or batch tracking can only change while the item has no stock. Take it to 0 first, change it, then book the stock in again with its numbers.");
   const it = items.update(prev.id, v.value)!;
   const changed = (Object.keys(v.value) as (keyof typeof v.value)[]).filter((k) => v.value[k] !== prev[k]);
   if (changed.length) audit(auth.user.id, "inventory.item.update", `${it.name}: ${changed.join(", ")}`);

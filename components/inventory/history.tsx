@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Download, History as HistoryIcon, Undo2 } from "lucide-react";
 import { EmptyState } from "@/components/ui/stat-card";
 import { groupMoves } from "./overview";
-import { KIND, KindChip, Page, PageHead, Toast, api, btnGhost, card, downloadCsv, fmtDate, inr, qtyText, useConfirm, useInvMeta, type Move, type Msg } from "./shared";
+import { KIND, KindChip, Page, PageHead, Toast, TrackText, api, btnGhost, card, downloadCsv, fmtDate, inr, qtyText, useConfirm, useInvMeta, type Move, type Msg } from "./shared";
 
 export function StockHistory() {
   const sp = useSearchParams();
@@ -32,7 +32,7 @@ export function StockHistory() {
 
   const groups = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return groupMoves(rows ?? []).filter((g) => !t || g.lines.some((l) => l.itemName.toLowerCase().includes(t)) || (g.head.note ?? "").toLowerCase().includes(t) || `#${g.head.number}` === t);
+    return groupMoves(rows ?? []).filter((g) => !t || g.lines.some((l) => l.itemName.toLowerCase().includes(t)) || (g.head.note ?? "").toLowerCase().includes(t) || g.lines.some((l) => l.serials.some((s) => s.toLowerCase() === t) || l.batchNo?.toLowerCase() === t) || `#${g.head.number}` === t);
   }, [rows, q]);
   const manager = meta?.role === "manager";
 
@@ -57,7 +57,7 @@ export function StockHistory() {
       </PageHead>
       {!group && (
         <div className="flex flex-wrap gap-2">
-          <input aria-label="Search item or note" className={`${sel} flex-1 min-w-[180px]`} placeholder="Search item, note or #number" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input aria-label="Search item or note" className={`${sel} flex-1 min-w-[180px]`} placeholder="Search item, note, #number, serial or batch" value={q} onChange={(e) => setQ(e.target.value)} />
           <select aria-label="Type" className={sel} value={kind} onChange={(e) => setKind(e.target.value)}><option value="">All types</option>{Object.entries(KIND).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>
           {(meta?.locations.length ?? 0) > 1 && <select aria-label="Location" className={sel} value={loc} onChange={(e) => setLoc(e.target.value)}><option value="">All locations</option>{meta!.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>}
           <input aria-label="From" type="date" className={sel} value={from} onChange={(e) => setFrom(e.target.value)} />
@@ -87,7 +87,7 @@ export function StockHistory() {
                 <ul className="divide-y mt-2 text-sm">
                   {shown.map((l) => (
                     <li key={l.id} className="flex items-center gap-3 px-4 py-2">
-                      <Link href={`/inventory/items/${l.itemId}`} className="mr-auto truncate hover:underline">{l.itemName}</Link>
+                      <span className="mr-auto min-w-0"><Link href={`/inventory/items/${l.itemId}`} className="block truncate hover:underline">{l.itemName}</Link><TrackText m={l} /></span>
                       <span className={`tabular-nums font-medium ${transfer ? "" : l.qty > 0 ? "text-green-700 dark:text-green-400" : "text-orange-700 dark:text-orange-400"}`}>{transfer ? "" : l.qty > 0 ? "+" : "−"}{qtyText(Math.abs(l.qty))}{l.unit ? ` ${l.unit}` : ""}</span>
                       {!transfer && <span className="text-xs text-muted-foreground tabular-nums w-20 text-right">→ {qtyText(l.balance)}</span>}
                     </li>

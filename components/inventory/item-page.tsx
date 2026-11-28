@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowDownToLine, ArrowLeft, ArrowLeftRight, ArrowUpFromLine, Archive, ClipboardCheck, Pencil, ShoppingCart } from "lucide-react";
 import { ItemForm } from "./items";
-import { KindChip, MoveRef, Page, StockChip, Toast, api, btnGhost, card, fmtDate, inr, qtyText, useConfirm, useInvMeta, withUnit, type Item, type Move, type Msg } from "./shared";
+import { KindChip, MoveRef, Page, StockChip, Toast, TrackText, api, btnGhost, card, fmtDate, inr, qtyText, useConfirm, useInvMeta, withUnit, type Item, type Location, type Move, type Msg, type TrackInfo } from "./shared";
 
 export function ItemPage({ id }: { id: string }) {
   const router = useRouter();
@@ -75,6 +75,7 @@ export function ItemPage({ id }: { id: string }) {
             {fact("Reorder level", it.reorderLevel ? withUnit(it.reorderLevel, it.unit) : null)}
             {fact("Barcode", it.barcode)}
             {fact("On order", d.onOrder ? withUnit(d.onOrder, it.unit) : null)}
+            {it.tracking !== "none" && fact("Tracked by", it.tracking === "serial" ? "Serial number" : "Batch and expiry")}
           </dl>
           {d.orders.length > 0 && (
             <ul className="mt-3 pt-3 border-t space-y-1 text-sm">
@@ -100,6 +101,8 @@ export function ItemPage({ id }: { id: string }) {
         </section>
       </div>
 
+      {it.tracking !== "none" && <TrackingCard item={it} locations={meta.locations} />}
+
       <section className={card}>
         <h2 className="font-semibold px-4 pt-4">Stock history</h2>
         {d.moves.length === 0 ? <p className="px-4 py-6 text-sm text-muted-foreground">No movements yet.</p> : (
@@ -111,7 +114,7 @@ export function ItemPage({ id }: { id: string }) {
                   <tr key={m.id} className={m.reversedBy ? "opacity-60" : ""}>
                     <td className="px-4 py-2 whitespace-nowrap">{fmtDate(m.date)}</td>
                     <td className="px-2 py-2 whitespace-nowrap"><span className="inline-flex items-center gap-1.5"><MoveRef m={m} /><KindChip kind={m.kind} /></span></td>
-                    <td className="px-2 py-2">{m.locationName}</td>
+                    <td className="px-2 py-2">{m.locationName}<TrackText m={m} /></td>
                     <td className={`px-2 py-2 text-right tabular-nums font-medium ${m.qty > 0 ? "text-green-700 dark:text-green-400" : "text-orange-700 dark:text-orange-400"}`}>{m.qty > 0 ? "+" : "−"}{qtyText(Math.abs(m.qty))}</td>
                     <td className="px-2 py-2 text-right tabular-nums">{qtyText(m.balance)}</td>
                     <td className="px-4 py-2 text-muted-foreground"><span className="line-clamp-1">{[m.userName, m.note, m.reversedBy ? "undone" : null].filter(Boolean).join(" · ")}</span></td>
@@ -125,5 +128,55 @@ export function ItemPage({ id }: { id: string }) {
       {dialog}
       <Toast msg={msg} onClose={() => setMsg(null)} />
     </Page>
+  );
+}
+
+/** Serial numbers in stock, or batches with their expiry, by location */
+function TrackingCard({ item, locations }: { item: Item; locations: Location[] }) {
+  const [t, setT] = useState<TrackInfo | null>(null);
+  const [q, setQ] = useState("");
+  useEffect(() => { void api<TrackInfo>(`/api/inventory/items/${item.id}/tracking`).then((r) => r.ok && setT(r.data)); }, [item.id, item.qty]);
+  const locName = (id: string | null) => locations.find((l) => l.id === id)?.name ?? "";
+  const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+  if (!t) return <div className="skeleton h-32 rounded-2xl" />;
+  if (item.tracking === "serial") {
+    const shown = t.serials.filter((s) => !q.trim() || s.serial.toLowerCase().includes(q.trim().toLowerCase()));
+    return (
+      <section className={card}>
+        <header className="flex flex-wrap items-center gap-2 px-4 pt-4"><h2 className="font-semibold mr-auto">Serial numbers in stock · {t.serials.length}</h2>
+          {t.serials.length > 8 && <input aria-label="Find a serial number" className="rounded-lg border bg-background px-2.5 py-1.5 text-sm" placeholder="Find…" value={q} onChange={(e) => setQ(e.target.value)} />}</header>
+        {t.serials.length === 0 ? <p className="px-4 py-4 text-sm text-muted-foreground">None in stock.</p> : (
+          <ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-4 px-4 py-3 text-sm">
+            {shown.slice(0, 300).map((s) => <li key={s.serial} className="flex items-center gap-2 py-1 border-b border-dashed"><Link href={`/inventory/serials?q=${encodeURIComponent(s.serial)}`} className="font-mono mr-auto hover:underline truncate">{s.serial}</Link><span className="text-xs text-muted-foreground">{locName(s.locationId)}</span></li>)}
+          </ul>
+        )}
+      </section>
+    );
+  }
+  return (
+    <section className={card}>
+      <h2 className="font-semibold px-4 pt-4">Batches in stock · {t.batches.length}</h2>
+      {t.batches.length === 0 ? <p className="px-4 py-4 text-sm text-muted-foreground">None in stock.</p> : (
+        <div className="overflow-x-auto mt-2">
+          <table className="w-full text-sm">
+            <thead><tr className="text-left text-xs text-muted-foreground border-b"><th className="px-4 py-2 font-medium">Batch</th><th className="px-2 py-2 font-medium">Expiry</th><th className="px-2 py-2 font-medium">Where</th><th className="px-4 py-2 font-medium text-right">Qty</th></tr></thead>
+            <tbody className="divide-y">
+              {t.batches.map((b) => {
+                const gone = !!b.expiry && b.expiry < today;
+                const soon = !!b.expiry && !gone && b.expiry <= new Date(Date.parse(today) + 30 * 864e5).toISOString().slice(0, 10);
+                return (
+                  <tr key={b.id}>
+                    <td className="px-4 py-2 font-mono">{b.batchNo}</td>
+                    <td className={`px-2 py-2 whitespace-nowrap ${gone ? "text-red-600 font-medium" : soon ? "text-amber-600" : ""}`}>{b.expiry ? fmtDate(b.expiry) : "–"}{gone ? " · expired" : ""}</td>
+                    <td className="px-2 py-2 text-muted-foreground">{Object.entries(b.byLocation).map(([l, n]) => `${locName(l)} ${qtyText(n)}`).join(" · ")}</td>
+                    <td className="px-4 py-2 text-right tabular-nums font-medium">{withUnit(b.qty, item.unit)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
