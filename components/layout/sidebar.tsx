@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History } from "lucide-react";
+import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -65,7 +65,9 @@ const BASE_NAV: NavItem[] = [
   { icon: LayoutDashboard, label: "Overview", href: "/inventory", admin: false, module: "inventory", app: "inventory" },
   { icon: Boxes, label: "Items", href: "/inventory/items", admin: false, module: "inventory", app: "inventory" },
   { icon: ArrowLeftRight, label: "Record stock", href: "/inventory/stock", admin: false, module: "inventory", app: "inventory", roles: ["manager", "staff"] },
-  { icon: History, label: "Stock history", href: "/inventory/history", admin: false, module: "inventory", app: "inventory" },
+  { icon: ShoppingCart, label: "Purchases", href: "/inventory/purchases", admin: false, module: "inventory", app: "inventory" },
+  { icon: History, label: "Stock history", href: "/inventory/history", admin: false, more: true, module: "inventory", app: "inventory" },
+  { icon: Truck, label: "Suppliers", href: "/inventory/suppliers", admin: false, more: true, module: "inventory", app: "inventory" },
   { icon: SlidersHorizontal, label: "Inventory settings", href: "/inventory/settings", admin: false, more: true, module: "inventory", app: "inventory", roles: ["manager"] },
   { icon: Settings, label: "Core settings", href: "/settings", admin: true },
 ];

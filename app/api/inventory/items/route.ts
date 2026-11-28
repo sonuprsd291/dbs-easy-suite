@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import { audit } from "@/lib/audit";
 import { cleanItem, items, locations, recordMove } from "@/lib/inventory-db";
+import { purchases } from "@/lib/inventory-purchase";
 import { alertLow, bad, isDate, requireInventory, shapeItem, todayIso } from "@/lib/inventory-api";
 
 export async function GET(req: NextRequest) {
@@ -9,7 +10,7 @@ export async function GET(req: NextRequest) {
   if ("error" in auth) return auth.error;
   const sp = req.nextUrl.searchParams;
   const list = items.list({ all: sp.get("all") === "1", q: sp.get("q") ?? "" });
-  return NextResponse.json({ items: list.map((i) => shapeItem(i, auth.role)), untracked: items.untrackedCount() });
+  return NextResponse.json({ items: list.map((i) => shapeItem(i, auth.role)), untracked: items.untrackedCount(), onOrder: purchases.onOrder() });
 }
 
 /** New item, with optional opening stock per location: { opening: [{ locationId, qty }], openingDate } */

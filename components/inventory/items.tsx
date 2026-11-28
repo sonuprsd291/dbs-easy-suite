@@ -7,7 +7,7 @@ import { Boxes, Download, FileUp, Plus, X } from "lucide-react";
 import { EmptyState } from "@/components/ui/stat-card";
 import { UNITS } from "@/lib/units";
 import {
-  Page, PageHead, StockChip, Toast, api, btnGhost, btnPrimary, card, downloadCsv, field, inr, qtyText, rupeesIn, toRupees, today, useInvMeta, useItems,
+  Page, PageHead, StockChip, Toast, api, btnGhost, btnPrimary, card, downloadCsv, field, inr, qtyText, rupeesIn, toRupees, today, useInvMeta, useItems, useSuppliers,
   type Item, type Msg,
 } from "./shared";
 
@@ -125,8 +125,9 @@ export function ItemForm({ initial, onSaved, onCancel }: { initial?: Item; onSav
   const [f, setF] = useState({
     name: initial?.name ?? "", sku: initial?.sku ?? "", category: initial?.category ?? "", unit: initial?.unit ?? "nos", hsn: initial?.hsn ?? "",
     gstRate: String(initial?.gstRate ?? 18), rate: toRupees(initial?.rate ?? 0), costRate: toRupees(initial?.costRate ?? 0), reorderLevel: initial?.reorderLevel ? String(initial.reorderLevel) : "",
-    barcode: initial?.barcode ?? "", description: initial?.description ?? "", trackStock: initial?.trackStock ?? true,
+    barcode: initial?.barcode ?? "", description: initial?.description ?? "", trackStock: initial?.trackStock ?? true, supplierId: initial?.supplierId ?? "",
   });
+  const { suppliers } = useSuppliers();
   const [opening, setOpening] = useState<Record<string, string>>({});
   const [openingDate, setOpeningDate] = useState(today());
   const [busy, setBusy] = useState(false);
@@ -161,6 +162,7 @@ export function ItemForm({ initial, onSaved, onCancel }: { initial?: Item; onSav
         <L label="Selling price (₹, before GST)"><input className={field} value={f.rate} onChange={set("rate")} inputMode="decimal" placeholder="0" /></L>
         {cost && <L label="Cost price (₹)"><input className={field} value={f.costRate} onChange={set("costRate")} inputMode="decimal" placeholder="0" /></L>}
         <L label="Reorder level"><input className={field} value={f.reorderLevel} onChange={set("reorderLevel")} inputMode="decimal" placeholder="Tell me when stock falls to…" /></L>
+        <L label="Usual supplier"><select className={field} value={f.supplierId} onChange={set("supplierId")}><option value="">None</option>{suppliers?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></L>
       </div>
       <L label="Description (optional)"><textarea className={field} rows={2} value={f.description} onChange={set("description")} maxLength={500} /></L>
       {initial && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.trackStock} onChange={set("trackStock")} /> Track stock for this item <span className="text-muted-foreground">(off for services)</span></label>}

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { AlertTriangle, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Boxes, ClipboardCheck, Plus, Warehouse } from "lucide-react";
+import { AlertTriangle, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Boxes, ClipboardCheck, Plus, ShoppingCart, Warehouse } from "lucide-react";
 import { EmptyState } from "@/components/ui/stat-card";
 import { KindChip, Page, PageHead, api, btnGhost, btnPrimary, card, fmtDate, inr, qtyText, useInvMeta, withUnit, type Move } from "./shared";
 
@@ -12,6 +12,7 @@ type Dash = {
   locations: { id: string; name: string; value: number; items: number }[];
   month: { inValue: number; outValue: number; adjustValue: number };
   recent: Move[];
+  orders: { drafts: number; open: number; late: number };
 };
 
 /** Group movement lines back into movements for the "Recent" list */
@@ -69,6 +70,14 @@ export function InventoryOverview() {
               <Quick href="/inventory/stock?type=transfer" icon={ArrowLeftRight} label="Transfer" tone="text-blue-600" />
               {manager ? <Quick href="/inventory/stock?type=adjust" icon={ClipboardCheck} label="Stock count" tone="text-violet-600" /> : <Quick href="/inventory/history" icon={ClipboardCheck} label="History" tone="text-violet-600" />}
             </nav>
+          )}
+
+          {(d.orders.open > 0 || d.orders.drafts > 0) && (
+            <Link href="/inventory/purchases?status=open" className={`${card} flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm hover:bg-muted/30`}>
+              <ShoppingCart className="w-4 h-4 text-indigo-500" /><span className="font-medium">Purchase orders</span>
+              <span className="text-muted-foreground">{d.orders.open} waiting for goods{d.orders.drafts ? ` · ${d.orders.drafts} draft${d.orders.drafts === 1 ? "" : "s"}` : ""}</span>
+              {d.orders.late > 0 && <span className="text-red-600 font-medium">{d.orders.late} late</span>}
+            </Link>
           )}
 
           <div className="grid lg:grid-cols-5 gap-5 items-start">

@@ -99,6 +99,9 @@ async function inventorySection(u: PublicUser, attention: Attention[]) {
   const { overview } = await import("@/lib/inventory-db");
   const o = overview();
   const role = inventoryRole(u);
+  const { purchases } = await import("@/lib/inventory-purchase");
+  const pc = purchases.counts();
+  if (pc.late) attention.push({ app: "Inventory", title: `${pc.late} purchase order${pc.late === 1 ? " is" : "s are"} late`, detail: "Expected date has passed", href: "/inventory/purchases?status=open", tone: "amber" });
   if (o.lowCount) attention.push({ app: "Inventory", title: `${o.lowCount} item${o.lowCount === 1 ? " is" : "s are"} low on stock`, detail: o.low.slice(0, 3).map((i) => `${i.name} (${i.qty})`).join(", "), href: "/inventory/items?low=1", tone: o.low.some((i) => i.qty <= 0) ? "red" : "amber" });
   return { tracked: o.tracked, outOfStock: o.outOfStock, lowCount: o.lowCount, value: seesCost(role) ? o.value : null, locations: o.locations.length };
 }

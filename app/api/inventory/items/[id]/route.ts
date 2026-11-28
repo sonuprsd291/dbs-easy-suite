@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import { audit } from "@/lib/audit";
 import { cleanItem, items, listMoves } from "@/lib/inventory-db";
-import { bad, requireInventory, seesCost, shapeItem } from "@/lib/inventory-api";
+import { bad, requireInventory, seesCost, shapeItem, shapePO } from "@/lib/inventory-api";
+import { purchases } from "@/lib/inventory-purchase";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -12,7 +13,8 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   const it = items.get((await params).id);
   if (!it || !it.active) return bad("Item not found", 404);
   const moves = listMoves({ itemId: it.id, limit: 300 }).map((m) => (seesCost(auth.role) ? m : { ...m, costRate: 0 }));
-  return NextResponse.json({ item: shapeItem(it, auth.role), moves });
+  const orders = purchases.list({ itemId: it.id, status: "open" }).map((p) => shapePO(p, auth.role)).map((p) => ({ id: p.id, ref: p.ref, vendorName: p.vendorName, status: p.status, expectedDate: p.expectedDate, line: p.lines.find((l) => l.itemId === it.id) }));
+  return NextResponse.json({ item: shapeItem(it, auth.role), moves, onOrder: purchases.onOrder()[it.id] ?? 0, orders });
 }
 
 export async function PATCH(req: NextRequest, { params }: Ctx) {

@@ -3,7 +3,7 @@ import db from "@/lib/db";
 import { featureOn } from "@/lib/features";
 import { listBranches } from "@/lib/branches";
 import { items, locations } from "@/lib/inventory-db";
-import { lowAlertsOn, requireInventory, seesCost } from "@/lib/inventory-api";
+import { canBill, lowAlertsOn, requireInventory, seesCost } from "@/lib/inventory-api";
 
 /** What every Inventory screen needs: role, locations, categories and settings. */
 export async function GET(req: NextRequest) {
@@ -12,9 +12,9 @@ export async function GET(req: NextRequest) {
   if ("error" in auth) return auth.error;
   const branchesOn = featureOn("branches");
   return NextResponse.json({
-    role: auth.role, seesCost: seesCost(auth.role),
+    role: auth.role, seesCost: seesCost(auth.role), canBill: canBill(auth.user),
     locations: locations.list(), categories: items.categories(),
-    settings: { allowNegative: db.settings.get("inventory.allowNegative") === "1", lowAlerts: lowAlertsOn() },
+    settings: { allowNegative: db.settings.get("inventory.allowNegative") === "1", lowAlerts: lowAlertsOn(), poTerms: db.settings.get("inventory.poTerms") || "" },
     branches: branchesOn ? listBranches().map((b) => ({ id: b.id, name: b.name })) : null,
   }, { headers: { "Cache-Control": "private, no-store" } });
 }

@@ -37,7 +37,7 @@ function d() {
   const cols = (g.prepare("PRAGMA table_info(InvoiceProduct)").all() as { name: string }[]).map((c) => c.name);
   const add = (c: string, def: string) => { if (!cols.includes(c)) g.exec(`ALTER TABLE InvoiceProduct ADD COLUMN ${c} ${def}`); };
   add("sku", "TEXT"); add("category", "TEXT"); add("barcode", "TEXT");
-  add("trackStock", "INTEGER NOT NULL DEFAULT 0"); add("costRate", "INTEGER NOT NULL DEFAULT 0"); add("reorderLevel", "REAL NOT NULL DEFAULT 0");
+  add("trackStock", "INTEGER NOT NULL DEFAULT 0"); add("supplierId", "TEXT"); add("costRate", "INTEGER NOT NULL DEFAULT 0"); add("reorderLevel", "REAL NOT NULL DEFAULT 0");
   ready = true;
   return g;
 }
@@ -94,10 +94,12 @@ export const locations = {
 export type Item = {
   id: string; name: string; description: string | null; sku: string | null; hsn: string | null; unit: string | null; category: string | null; barcode: string | null;
   rate: number; costRate: number; gstRate: number; reorderLevel: number; trackStock: boolean; active: boolean;
+  /** Usual supplier (an Accounts vendor), used when reordering */
+  supplierId: string | null;
 };
 export type ItemWithStock = Item & { qty: number; value: number; byLocation: Record<string, number>; low: boolean };
 type ItemRow = Omit<Item, "trackStock" | "active"> & { trackStock: number; active: number };
-const ICOLS = "id, name, description, sku, hsn, unit, category, barcode, rate, costRate, gstRate, reorderLevel, trackStock, active";
+const ICOLS = "id, name, description, sku, hsn, unit, category, barcode, rate, costRate, gstRate, reorderLevel, trackStock, active, supplierId";
 const toItem = (r: ItemRow): Item => ({ ...r, trackStock: !!r.trackStock, active: !!r.active });
 
 /** Stock totals: qty <= reorder level (with a level set) is low; nothing left is out. */
@@ -140,13 +142,13 @@ export const items = {
   },
   create(v: ItemInput): Item {
     const id = createId(), now = new Date().toISOString();
-    d().prepare(`INSERT INTO InvoiceProduct (id, name, description, sku, hsn, unit, category, barcode, rate, costRate, gstRate, reorderLevel, trackStock, createdAt, updatedAt)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, v.name, v.description, v.sku, v.hsn, v.unit, v.category, v.barcode, v.rate, v.costRate, v.gstRate, v.reorderLevel, v.trackStock ? 1 : 0, now, now);
+    d().prepare(`INSERT INTO InvoiceProduct (id, name, description, sku, hsn, unit, category, barcode, rate, costRate, gstRate, reorderLevel, trackStock, supplierId, createdAt, updatedAt)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, v.name, v.description, v.sku, v.hsn, v.unit, v.category, v.barcode, v.rate, v.costRate, v.gstRate, v.reorderLevel, v.trackStock ? 1 : 0, v.supplierId, now, now);
     return items.get(id)!;
   },
   update(id: string, v: ItemInput) {
-    d().prepare(`UPDATE InvoiceProduct SET name=?, description=?, sku=?, hsn=?, unit=?, category=?, barcode=?, rate=?, costRate=?, gstRate=?, reorderLevel=?, trackStock=?, updatedAt=? WHERE id = ?`)
-      .run(v.name, v.description, v.sku, v.hsn, v.unit, v.category, v.barcode, v.rate, v.costRate, v.gstRate, v.reorderLevel, v.trackStock ? 1 : 0, new Date().toISOString(), id);
+    d().prepare(`UPDATE InvoiceProduct SET name=?, description=?, sku=?, hsn=?, unit=?, category=?, barcode=?, rate=?, costRate=?, gstRate=?, reorderLevel=?, trackStock=?, supplierId=?, updatedAt=? WHERE id = ?`)
+      .run(v.name, v.description, v.sku, v.hsn, v.unit, v.category, v.barcode, v.rate, v.costRate, v.gstRate, v.reorderLevel, v.trackStock ? 1 : 0, v.supplierId, new Date().toISOString(), id);
     return items.get(id);
   },
   track(ids: string[]) {
@@ -189,15 +191,16 @@ export function cleanItem(b: Record<string, unknown>, prev?: Item): { error: str
     name, description: str(pick("description"), 500) || null, sku, hsn: str(pick("hsn"), 20) || null, unit: cleanUnit(str(pick("unit"), 20)),
     category: str(pick("category"), 60) || null, barcode: str(pick("barcode"), 60) || null, rate, costRate, gstRate, reorderLevel,
     trackStock: pick("trackStock") === undefined ? true : !!pick("trackStock"),
+    supplierId: typeof pick("supplierId") === "string" && pick("supplierId") ? String(pick("supplierId")).slice(0, 40) : null,
   } };
 }
 
 // ── Stock movements ──────────────────────────────────────────────────────────
 
-export type MoveKind = "opening" | "in" | "out" | "adjust" | "transfer" | "reversal";
-export const KIND_LABEL: Record<string, string> = { opening: "Opening stock", in: "Stock in", out: "Stock out", adjust: "Adjustment", transfer: "Transfer", reversal: "Reversal" };
+export type MoveKind = "opening" | "in" | "out" | "adjust" | "transfer" | "reversal" | "purchase";
+export const KIND_LABEL: Record<string, string> = { opening: "Opening stock", in: "Stock in", purchase: "Goods received", out: "Stock out", adjust: "Adjustment", transfer: "Transfer", reversal: "Reversal" };
 export type MoveLine = { itemId: string; qty: number; costRate?: number };
-export type MoveInput = { kind: Exclude<MoveKind, "reversal">; date: string; locationId: string; toLocationId?: string | null; note?: string | null; lines: MoveLine[]; refType?: string | null; refId?: string | null };
+export type MoveInput = { kind: Exclude<MoveKind, "reversal"> | "purchase"; date: string; locationId: string; toLocationId?: string | null; note?: string | null; lines: MoveLine[]; refType?: string | null; refId?: string | null };
 export type MoveRow = {
   id: string; groupId: string; number: number; date: string; kind: string; itemId: string; itemName: string; unit: string | null; locationId: string; locationName: string;
   qty: number; balance: number; costRate: number; refType: string | null; refId: string | null; note: string | null; userId: string | null; userName: string | null; reversedBy: string | null; createdAt: string;
@@ -246,11 +249,11 @@ export function recordMove(v: MoveInput, userId: string | null): { groupId: stri
         if (!it.trackStock) throw new Error(`${it.name} isn't tracked in stock`);
         if (!Number.isFinite(ln.qty) || ln.qty < 0 || (v.kind !== "adjust" && ln.qty === 0)) throw new Error(`Enter a quantity for ${it.name}`);
         // Stock in at a new cost: the item's cost becomes the latest purchase cost
-        if ((v.kind === "in" || v.kind === "opening") && ln.costRate !== undefined && ln.costRate >= 0 && ln.costRate !== it.costRate) {
+        if ((v.kind === "in" || v.kind === "opening" || v.kind === "purchase") && ln.costRate !== undefined && ln.costRate >= 0 && ln.costRate !== it.costRate) {
           g.prepare("UPDATE InvoiceProduct SET costRate = ?, updatedAt = ? WHERE id = ?").run(Math.round(ln.costRate), now, it.id);
           it.costRate = Math.round(ln.costRate);
         }
-        if (v.kind === "in" || v.kind === "opening") book(it, loc.id, ln.qty, v.kind);
+        if (v.kind === "in" || v.kind === "opening" || v.kind === "purchase") book(it, loc.id, ln.qty, v.kind);
         else if (v.kind === "out") book(it, loc.id, -ln.qty, "out");
         else if (v.kind === "adjust") {
           const cur = it.byLocation[loc.id] ?? 0;
@@ -313,7 +316,7 @@ export function reverseMove(groupId: string, userId: string | null): { groupId: 
 const MOVE_SELECT = `SELECT m.*, p.name itemName, p.unit unit, l.name locationName, u.name userName
   FROM InvMove m JOIN InvoiceProduct p ON p.id = m.itemId JOIN InvLocation l ON l.id = m.locationId LEFT JOIN User u ON u.id = m.userId`;
 
-export function listMoves(f: { itemId?: string; locationId?: string; kind?: string; from?: string; to?: string; groupId?: string; limit?: number } = {}): MoveRow[] {
+export function listMoves(f: { itemId?: string; locationId?: string; kind?: string; from?: string; to?: string; groupId?: string; refType?: string; refId?: string; limit?: number } = {}): MoveRow[] {
   const where: string[] = [], args: (string | number)[] = [];
   if (f.itemId) { where.push("m.itemId = ?"); args.push(f.itemId); }
   if (f.locationId) { where.push("m.locationId = ?"); args.push(f.locationId); }
@@ -321,6 +324,8 @@ export function listMoves(f: { itemId?: string; locationId?: string; kind?: stri
   if (f.from) { where.push("m.date >= ?"); args.push(f.from); }
   if (f.to) { where.push("m.date <= ?"); args.push(f.to); }
   if (f.groupId) { where.push("m.groupId = ?"); args.push(f.groupId); }
+  if (f.refType) { where.push("m.refType = ?"); args.push(f.refType); }
+  if (f.refId) { where.push("m.refId = ?"); args.push(f.refId); }
   args.push(Math.min(f.limit ?? 500, 5000));
   return d().prepare(`${MOVE_SELECT} ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY m.createdAt DESC, m.number DESC, m.qty ASC LIMIT ?`).all(...args) as MoveRow[];
 }
@@ -334,12 +339,12 @@ export function overview() {
   const byLocation = locs.map((l) => ({ id: l.id, name: l.name, value: list.reduce((s, i) => s + Math.max(0, Math.round((i.byLocation[l.id] ?? 0) * i.costRate)), 0), items: list.filter((i) => (i.byLocation[l.id] ?? 0) > 0).length }));
   const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
   const flow = d().prepare(`SELECT kind, sum(CASE WHEN qty > 0 THEN qty * costRate ELSE 0 END) inV, sum(CASE WHEN qty < 0 THEN -qty * costRate ELSE 0 END) outV FROM InvMove WHERE date >= ? GROUP BY kind`).all(since) as { kind: string; inV: number; outV: number }[];
-  const sum = (k: string[], f: "inV" | "outV") => Math.round(flow.filter((x) => k.includes(x.kind)).reduce((s, x) => s + (x[f] ?? 0), 0));
+  const sum = (k: string[], f: "inV" | "outV"): number => Math.round(flow.filter((x) => k.includes(x.kind)).reduce((s, x) => s + (x[f] ?? 0), 0));
   return {
     tracked: list.length, value, outOfStock: list.filter((i) => i.qty <= 1e-9).length, lowCount: low.length,
     low: low.slice(0, 12).map((i) => ({ id: i.id, name: i.name, sku: i.sku, qty: i.qty, reorderLevel: i.reorderLevel, unit: i.unit })),
     locations: byLocation, untracked: items.untrackedCount(),
-    month: { inValue: sum(["in", "opening"], "inV"), outValue: sum(["out"], "outV"), adjustValue: sum(["adjust"], "inV") - sum(["adjust"], "outV") },
+    month: { inValue: sum(["in", "opening", "purchase"], "inV"), outValue: sum(["out"], "outV"), adjustValue: sum(["adjust"], "inV") - sum(["adjust"], "outV") },
     recent: listMoves({ limit: 40 }),
   };
 }

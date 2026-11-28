@@ -62,3 +62,14 @@ export function cleanLocation(b: Record<string, unknown>): { error: string } | {
   if (branchId && !(featureOn("branches") && listBranches().some((x) => x.id === branchId))) branchId = null;
   return { value: { name, address, branchId } };
 }
+
+/** Store staff see what was ordered and what arrived, not the prices. */
+export function shapePO<T extends { lines: { rate: number }[]; subtotal: number; tax: number; total: number; receivedValue: number; toBill: number }>(po: T, role: InventoryRole): T {
+  return seesCost(role) ? po : { ...po, lines: po.lines.map((l) => ({ ...l, rate: 0 })), subtotal: 0, tax: 0, total: 0, receivedValue: 0, toBill: 0 };
+}
+
+/** Can this person turn received goods into a bill in Accounts? (Accounts on, and they're an accountant there) */
+export function canBill(user: PublicUser): boolean {
+  if (!enabledModules().includes("accounts") || !userHasApp(user, "accounts")) return false;
+  return user.role === "admin" || user.appRoles?.accounts === "accountant";
+}

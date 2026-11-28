@@ -25,8 +25,27 @@ export function InventorySettings() {
         <Switch id="inv-low" label="Low-stock alerts" hint="Tell inventory managers (bell and phone) when an item falls to its reorder level." checked={meta.settings.lowAlerts} onChange={(v) => toggle("lowAlerts", v)} />
         <Switch id="inv-neg" label="Allow stock below zero" hint="Off: you can't take out more than you have, which catches typing mistakes. Turn on only if goods sometimes go out before they're booked in." checked={meta.settings.allowNegative} onChange={(v) => toggle("allowNegative", v)} />
       </section>
+      <TermsCard initial={meta.settings.poTerms} onMsg={say} />
       <Toast msg={msg} onClose={() => setMsg(null)} />
     </Page>
+  );
+}
+
+function TermsCard({ initial, onMsg }: { initial: string; onMsg: (m: Msg) => void }) {
+  const [v, setV] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    setBusy(true);
+    const r = await api("/api/inventory/settings", { method: "POST", body: JSON.stringify({ poTerms: v }) });
+    setBusy(false);
+    onMsg(r.ok ? { ok: true, text: "Saved" } : { ok: false, text: r.data.error ?? "Couldn't save" });
+  }
+  return (
+    <section className={`${card} p-5 space-y-3`}>
+      <div><h2 className="font-semibold">Purchase order terms</h2><p className="text-sm text-muted-foreground">Printed at the bottom of every purchase order.</p></div>
+      <textarea className={field} rows={4} maxLength={2000} value={v} onChange={(e) => setV(e.target.value)} placeholder={"e.g. Deliver between 10am and 6pm.\nGoods not matching the order will be returned.\nPayment 30 days from the bill date."} />
+      <button className={btnPrimary} disabled={busy || v === initial} onClick={save}>{busy ? "Saving…" : "Save terms"}</button>
+    </section>
   );
 }
 

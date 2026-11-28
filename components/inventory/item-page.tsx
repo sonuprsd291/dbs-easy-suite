@@ -3,19 +3,20 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowDownToLine, ArrowLeft, ArrowLeftRight, ArrowUpFromLine, Archive, ClipboardCheck, Pencil } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, ArrowLeftRight, ArrowUpFromLine, Archive, ClipboardCheck, Pencil, ShoppingCart } from "lucide-react";
 import { ItemForm } from "./items";
 import { KindChip, MoveRef, Page, StockChip, Toast, api, btnGhost, card, fmtDate, inr, qtyText, useConfirm, useInvMeta, withUnit, type Item, type Move, type Msg } from "./shared";
 
 export function ItemPage({ id }: { id: string }) {
   const router = useRouter();
   const { meta } = useInvMeta();
-  const [d, setD] = useState<{ item: Item; moves: Move[] } | null>(null);
+  type Ord = { id: string; ref: string; vendorName: string; status: string; expectedDate: string | null; line?: { qty: number; received: number } };
+  const [d, setD] = useState<{ item: Item; moves: Move[]; onOrder: number; orders: Ord[] } | null>(null);
   const [err, setErr] = useState("");
   const [editing, setEditing] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
   const { confirm, dialog } = useConfirm();
-  const load = useCallback(() => api<{ item: Item; moves: Move[] }>(`/api/inventory/items/${id}`).then((r) => (r.ok ? setD(r.data) : setErr(r.data.error ?? "Couldn't load"))), [id]);
+  const load = useCallback(() => api<{ item: Item; moves: Move[]; onOrder: number; orders: Ord[] }>(`/api/inventory/items/${id}`).then((r) => (r.ok ? setD(r.data) : setErr(r.data.error ?? "Couldn't load"))), [id]);
   useEffect(() => { void load(); }, [load]);
   const manager = meta?.role === "manager";
   const canRecord = meta && meta.role !== "viewer";
@@ -51,6 +52,7 @@ export function ItemPage({ id }: { id: string }) {
           <Link className={btnGhost} href={`/inventory/stock?type=out&${q}`}><ArrowUpFromLine className="w-4 h-4 text-orange-600" /> Stock out</Link>
           {meta.locations.length > 1 && <Link className={btnGhost} href={`/inventory/stock?type=transfer&${q}`}><ArrowLeftRight className="w-4 h-4 text-blue-600" /> Transfer</Link>}
           {manager && <Link className={btnGhost} href={`/inventory/stock?type=adjust&${q}`}><ClipboardCheck className="w-4 h-4 text-violet-600" /> Count</Link>}
+          {manager && <Link className={btnGhost} href={`/inventory/purchases/new?${it.supplierId ? `supplier=${it.supplierId}&` : ""}lines=${it.id}:${Math.max(1, it.reorderLevel * 2 - it.qty - d.onOrder)}`}><ShoppingCart className="w-4 h-4 text-indigo-600" /> Order</Link>}
           {manager && <span className="sm:ml-auto flex gap-2">
             <button className={btnGhost} onClick={() => setEditing((e) => !e)}><Pencil className="w-4 h-4" /> {editing ? "Close" : "Edit"}</button>
             <button className={btnGhost} onClick={archive} aria-label="Remove item"><Archive className="w-4 h-4" /></button>
@@ -72,7 +74,13 @@ export function ItemPage({ id }: { id: string }) {
             {fact("Unit", it.unit)}
             {fact("Reorder level", it.reorderLevel ? withUnit(it.reorderLevel, it.unit) : null)}
             {fact("Barcode", it.barcode)}
+            {fact("On order", d.onOrder ? withUnit(d.onOrder, it.unit) : null)}
           </dl>
+          {d.orders.length > 0 && (
+            <ul className="mt-3 pt-3 border-t space-y-1 text-sm">
+              {d.orders.map((o) => <li key={o.id}><Link href={`/inventory/purchases/${o.id}`} className="text-indigo-600 hover:underline">{o.ref}</Link> <span className="text-muted-foreground">· {o.vendorName}{o.line ? ` · ${qtyText(o.line.qty - o.line.received)} due` : ""}{o.expectedDate ? ` by ${fmtDate(o.expectedDate)}` : ""}</span></li>)}
+            </ul>
+          )}
           {it.description && <p className="text-sm text-muted-foreground mt-3 whitespace-pre-wrap">{it.description}</p>}
         </section>
         <section className={`${card} lg:col-span-2`}>
