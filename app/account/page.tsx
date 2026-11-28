@@ -51,7 +51,7 @@ function EmailAlerts({ isAdmin }: { isAdmin: boolean }) {
 
   return (
     <div className="rounded-xl border bg-card p-6 space-y-3 mb-6">
-      <div>
+      <div id="email-alerts" className="scroll-mt-6">
         <h2 className="text-base font-semibold">Email alerts</h2>
         <p className="text-xs text-muted-foreground">Sent to {prefs?.email ?? "your email"}.</p>
       </div>
@@ -96,7 +96,7 @@ function CalendarFeed() {
   }
   return (
     <div className="rounded-xl border bg-card p-6 space-y-3 mb-6">
-      <div>
+      <div id="calendar" className="scroll-mt-6">
         <h2 className="text-base font-semibold">Calendar</h2>
         <p className="text-xs text-muted-foreground">Your open tasks with a due date show up as all-day events in Google, Apple or Outlook Calendar.</p>
       </div>
@@ -138,7 +138,7 @@ function TwoStep() {
   async function disable() { if (await call({ action: "disable", password: pw })) { setEnabled(false); setAsking(false); setPw(""); setMsg("Two-step sign-in is off."); } }
   return (
     <div className="rounded-xl border bg-card p-6 mb-6 space-y-3">
-      <div>
+      <div id="two-step" className="scroll-mt-6">
         <h2 className="text-base font-semibold">Two-step sign-in</h2>
         <p className="text-xs text-muted-foreground">Ask for a 6-digit code from an authenticator app (Google Authenticator, Authy, 1Password) after your password. Recommended for admins.</p>
       </div>
@@ -208,7 +208,7 @@ export default function AccountPage() {
           <EmailAlerts isAdmin={isAdmin} />
           <CalendarFeed />
           <TwoStep />
-          <form onSubmit={submit} className="rounded-xl border bg-card p-6 space-y-4">
+          <form id="password" onSubmit={submit} className="scroll-mt-6 rounded-xl border bg-card p-6 space-y-4">
             <h2 className="text-base font-semibold">Change password</h2>
             <input className={input} type="password" placeholder="Current password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
             <input className={input} type="password" placeholder="New password (min 8)" autoComplete="new-password" minLength={8} required value={next} onChange={(e) => setNext(e.target.value)} />

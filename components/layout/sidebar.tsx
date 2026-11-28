@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff } from "lucide-react";
+import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff, UserRound } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -183,6 +183,12 @@ export function Sidebar() {
   const { brandName, brandColor, logoUrl, vapidPublicKey, whatsappEnabled, modules, loaded, easy, features } = usePublicConfig();
   const { user, isAdmin } = useCurrentUser();
   const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false); };
+    document.addEventListener("keydown", k);
+    return () => document.removeEventListener("keydown", k);
+  }, [menuOpen]);
   const notifs = useNotifications();
   const [bellOpen, setBellOpen] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
@@ -300,36 +306,46 @@ export function Sidebar() {
 
       <div className="p-3 border-t relative">
         {menuOpen && (
-          <div className={`pop-in origin-bottom absolute bottom-full left-3 mb-2 ${collapsed ? "w-56" : "right-3"} rounded-lg border bg-popover shadow-lg p-1 text-sm z-20`}>
-            <div className="px-2 pt-1.5 pb-2">
-              <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1.5">Theme</div>
-              <ThemeToggle />
+          <>
+          <div className="fixed inset-0 z-10" aria-hidden onClick={() => setMenuOpen(false)} />
+          <div role="menu" aria-label="Your account"
+            className={`pop-in origin-bottom absolute bottom-full left-3 mb-2 ${collapsed ? "w-64" : "right-3"} rounded-xl border bg-popover text-popover-foreground shadow-xl text-sm z-20 overflow-hidden`}>
+            {/* Who's signed in */}
+            <div className="flex items-center gap-3 px-3 py-3 border-b">
+              <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 text-white text-sm font-semibold" style={{ backgroundColor: brandColor }}>{(user?.name?.[0] || "?").toUpperCase()}</div>
+              <div className="min-w-0">
+                <p className="font-medium truncate">{user?.name}</p>
+                <p className="text-xs text-muted-foreground truncate">{(user as { email?: string } | null)?.email}</p>
+              </div>
+              <span className="ml-auto shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium capitalize text-muted-foreground">{user?.role}</span>
             </div>
-            <div className="my-1 border-t" />
-            {notifState !== "unsupported" && (notifState === "default"
-              ? <button onClick={() => { setMenuOpen(false); void enableNotifications(); }} className="w-full flex items-center gap-2 px-3 py-2 rounded-md hover:bg-accent"><BellPlus className="w-4 h-4" /> Turn on notifications<span className="ml-auto w-2 h-2 rounded-full bg-amber-500" /></button>
-              : <div className={`flex items-center gap-2 px-3 py-2 ${notifState === "granted" ? "text-green-600 dark:text-green-400" : "text-muted-foreground"}`} title={notifState === "denied" ? "Allow notifications in your browser settings" : undefined}>{notifState === "granted" ? <BellRing className="w-4 h-4" /> : <BellOff className="w-4 h-4" />} {notifState === "granted" ? "Notifications on" : "Notifications blocked"}</div>)}
-            <Link
-              href="/account"
-              className="flex items-center gap-2 px-3 py-2 rounded-md hover:bg-accent"
-              onClick={() => setMenuOpen(false)}
-            >
-              <KeyRound className="w-4 h-4" /> Change password
-            </Link>
-            <Link
-              href="/account"
-              className="flex items-center gap-2 px-3 py-2 rounded-md hover:bg-accent"
-              onClick={() => setMenuOpen(false)}
-            >
-              <Mail className="w-4 h-4" /> Email alerts
-            </Link>
-            <button
-              onClick={logout}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-md hover:bg-accent text-red-600 dark:text-red-400"
-            >
-              <LogOut className="w-4 h-4" /> Sign out
-            </button>
+            <div className="p-1">
+              <MenuLink href="/account" icon={UserRound} label="My account" onClick={() => setMenuOpen(false)} />
+              <MenuLink href="/account#email-alerts" icon={Mail} label="Email alerts" onClick={() => setMenuOpen(false)} />
+              <MenuLink href="/account#password" icon={KeyRound} label="Password & sign-in" onClick={() => setMenuOpen(false)} />
+              {isAdmin && <MenuLink href="/settings" icon={Settings} label="Core settings" onClick={() => setMenuOpen(false)} />}
+            </div>
+            <div className="border-t p-1">
+              {notifState !== "unsupported" && (
+                <button role="menuitem" disabled={notifState !== "default"} onClick={() => { setMenuOpen(false); void enableNotifications(); }}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md hover:bg-accent disabled:hover:bg-transparent disabled:cursor-default text-left">
+                  {notifState === "granted" ? <BellRing className="w-4 h-4 text-green-600 dark:text-green-400" /> : notifState === "denied" ? <BellOff className="w-4 h-4 text-muted-foreground" /> : <BellPlus className="w-4 h-4" />}
+                  <span className="flex-1">Notifications<span className="block text-[11px] text-muted-foreground">{notifState === "granted" ? "On for this device" : notifState === "denied" ? "Blocked: allow them in browser settings" : "Off on this device: tap to turn on"}</span></span>
+                  {notifState === "default" && <span className="w-2 h-2 rounded-full bg-amber-500" />}
+                </button>
+              )}
+              <div className="flex items-center gap-2.5 px-2.5 py-1.5">
+                <span className="text-muted-foreground text-xs mr-auto">Appearance</span>
+                <ThemeToggle compact />
+              </div>
+            </div>
+            <div className="border-t p-1">
+              <button role="menuitem" onClick={logout} className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md hover:bg-red-500/10 text-red-600 dark:text-red-400">
+                <LogOut className="w-4 h-4" /> Sign out
+              </button>
+            </div>
           </div>
+          </>
         )}
         <div className={`flex ${collapsed ? "flex-col" : ""} items-center gap-1`}>
         <button
@@ -367,6 +383,10 @@ export function Sidebar() {
 }
 
 type NotifState = "default" | "granted" | "denied" | "unsupported";
+
+function MenuLink({ href, icon: Icon, label, onClick }: { href: string; icon: typeof Mail; label: string; onClick: () => void }) {
+  return <Link role="menuitem" href={href} onClick={onClick} className="flex items-center gap-2.5 px-2.5 py-2 rounded-md hover:bg-accent"><Icon className="w-4 h-4 text-muted-foreground" /> {label}</Link>;
+}
 
 /** Phone navigation: bottom tab bar + a "More" sheet. Hidden from md up, where the sidebar takes over. */
 function MobileNav({
