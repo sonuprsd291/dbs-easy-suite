@@ -9,7 +9,7 @@ import db, { getDb, type FullLead } from "@/lib/db";
 import { getBrand, getSetting } from "@/lib/config";
 import { sendWhatsAppText, waNumber } from "@/lib/whatsapp";
 import { fitParams } from "@/lib/wa-templates";
-import { branchForPin, getBranch, leadValue, listBranches, routeBranch } from "@/lib/branches";
+import { branchForPin, getBranch, leadValue, listBranches, pinRoutingOn, routeBranch } from "@/lib/branches";
 import { notify, leadAudience } from "@/lib/notifications";
 import { askText, checkAnswer, fillFlow, inviteValue, loosePin, parseFlow, type FlowConfig, type FlowStep } from "@/lib/wa-flow-rules";
 
@@ -135,7 +135,7 @@ async function answer(cfg: FlowConfig, row: FlowRow, lead: FullLead, text: strin
   if (!step) { put({ ...row, status: "done" }); return false; }
   let r = checkAnswer(step, o.text);
   // A PIN outside every branch: ask again
-  if (r.ok && r.value && step.kind === "pin" && step.inArea && listBranches().length && !branchForPin(r.value, lead as unknown as Record<string, unknown>)) r = { ok: false, error: cfg.notServed };
+  if (r.ok && r.value && step.kind === "pin" && step.inArea && pinRoutingOn() && listBranches().length && !branchForPin(r.value, lead as unknown as Record<string, unknown>)) r = { ok: false, error: cfg.notServed };
   const vars = { name: lead.name, business: getBrand().name || "us" };
   if (!r.ok) {
     if (row.tries >= 2) {

@@ -3,6 +3,7 @@
  * and Branch managers see every lead in their branches. With no branches set up nothing changes.
  */
 import { featureOn } from "@/lib/features";
+import { enabledModules } from "@/lib/licence";
 import { createId } from "@paralleldrive/cuid2";
 import db, { getDb, type FullLead } from "@/lib/db";
 import { notify } from "@/lib/notifications";
@@ -139,7 +140,11 @@ export function saveBranchSettings(v: Partial<BranchSettings>) {
  * The branch for a PIN code: the most specific rule wins (a full PIN beats a range, "1100" beats "110").
  * A branch that is only for some leads (device = Printer) wins over a general one when the lead fits, and is skipped when it doesn't.
  */
+/** PIN-code routing is a lead assignment rule that comes with the Repair Service pack */
+export const pinRoutingOn = () => (enabledModules() as string[]).includes("repair");
+
 export function branchForPin(pin: string | null | undefined, lead?: Record<string, unknown> | null): Branch | null {
+  if (!pinRoutingOn()) return null;
   const digits = String(pin ?? "").replace(/\D/g, "");
   if (digits.length < 3) return null;
   let best: Branch | null = null, top = 0;

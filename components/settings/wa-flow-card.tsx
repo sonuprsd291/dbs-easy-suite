@@ -1,5 +1,6 @@
 "use client";
 
+import { usePublicConfig } from "@/components/auth/use-public-config";
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, ListChecks, Loader2, Plus, Trash2 } from "lucide-react";
 import { WaTemplateSelect } from "./wa-template-select";
@@ -13,6 +14,8 @@ const kindFor = (save: string): FlowKind => (save === "zip" ? "pin" : save === "
 
 /** Settings → WhatsApp: ask new contacts a few questions, one at a time, and fill in the lead. */
 export function WhatsAppFlowCard() {
+  // Checking a PIN against the branches' areas comes with PIN routing (Repair Service pack)
+  const pinAreas = usePublicConfig().modules.includes("repair");
   const [cfg, setCfg] = useState<FlowConfig>(DEFAULT_FLOW);
   const [custom, setCustom] = useState<{ key: string; label: string; type: string; options?: string[] }[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -92,7 +95,7 @@ export function WhatsAppFlowCard() {
                   </select>
                 </label>
                 <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-indigo-600" checked={s.optional} onChange={(e) => setStep(s.id, { optional: e.target.checked })} /> They can reply SKIP</label>
-                {s.kind === "pin" && <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-indigo-600" checked={!!s.inArea} onChange={(e) => setStep(s.id, { inArea: e.target.checked })} /> Must be in one of your branches&apos; areas</label>}
+                {s.kind === "pin" && pinAreas && <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-indigo-600" checked={!!s.inArea} onChange={(e) => setStep(s.id, { inArea: e.target.checked })} /> Must be in one of your branches&apos; areas</label>}
               </div>
               {s.kind === "choice" && (
                 <div className="pl-7 space-y-1">
@@ -104,7 +107,7 @@ export function WhatsAppFlowCard() {
             </li>
           ))}
         </ol>
-        {cfg.steps.some((s) => s.kind === "pin" && s.inArea) && (
+        {pinAreas && cfg.steps.some((s) => s.kind === "pin" && s.inArea) && (
           <div className="space-y-1"><p className="text-sm">When the PIN isn&apos;t in any branch&apos;s area</p>
             <textarea rows={2} maxLength={400} aria-label="PIN not served message" className={field + " w-full resize-y"} value={cfg.notServed} onChange={(e) => set({ notServed: e.target.value })} /></div>
         )}

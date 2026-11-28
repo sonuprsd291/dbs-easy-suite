@@ -47,7 +47,7 @@ interface FieldDef {
   hint?: string;
 }
 
-type TabId = `pack:${string}` | "features" | "mobilemenu" | "branches" | "routing" | "team" | "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "metaforms" | "connections" | "automations" | "gst" | "crmimport";
+type TabId = `pack:${string}` | "features" | "mobilemenu" | "branches" | "team" | "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "metaforms" | "connections" | "automations" | "gst" | "crmimport";
 
 export type Scope = "core" | "crm" | "invoice";
 type Group = { id: string; label: string; blurb: string; items: { id: TabId; label: string }[] };
@@ -74,7 +74,6 @@ const SCOPES: Record<Scope, { base: string; title: string; intro: string; groups
       { id: "crm", label: "CRM", blurb: "Leads, pipeline and follow-ups", items: [
         { id: "fields", label: "Fields & rules" },
         { id: "assignment", label: "Lead assignment" },
-        { id: "routing", label: "Branch routing" },
         { id: "goals", label: "Goals & rewards" },
         { id: "tracking", label: "Website & tracking" },
         { id: "metaforms", label: "Meta lead forms" },
@@ -203,8 +202,8 @@ export function SettingsView({ scope }: { scope: Scope }) {
   const packs = usePacks();
   const packItems = packs.filter((p) => p.settings?.scope === scope).map((p) => ({ group: p.settings!, items: p.settings!.items.map((i) => ({ ...i, id: `pack:${i.id}` as TabId })) }));
   // Optional features that are off leave no trace in the settings
-  const { features } = usePublicConfig();
-  const FEATURE_TABS: Partial<Record<TabId, string>> = { branches: "branches", routing: "branches" };
+  const { features, modules } = usePublicConfig();
+  const FEATURE_TABS: Partial<Record<TabId, string>> = { branches: "branches" };
   const shown = S.groups.map((g) => ({ ...g, items: g.items.filter((i) => !FEATURE_TABS[i.id] || features?.[FEATURE_TABS[i.id]!]) }));
   const GROUPS: Group[] = [...shown, ...packItems.map(({ group, items }) => ({ id: `pack-${group.group}`, label: group.group, blurb: group.blurb, items: items.map(({ id, label }) => ({ id, label })) }))];
   const TABS = GROUPS.flatMap((g) => g.items);
@@ -331,11 +330,10 @@ export function SettingsView({ scope }: { scope: Scope }) {
       </div>
 
       <div key={tab} className="space-y-8 fade-in-fast">
-        {tab === "assignment" && <><SetupGuide id="assignment" /><LeadAssignment /></>}
+        {tab === "assignment" && <><SetupGuide id="assignment" /><LeadAssignment />{features?.branches && modules.includes("repair") && <BranchesCard part="crm" />}</>}
         {tab === "features" && <FeaturesCard />}
         {tab === "mobilemenu" && <MobileMenuCard />}
         {tab === "branches" && <BranchesCard part="core" />}
-        {tab === "routing" && <BranchesCard part="crm" />}
         {packItems.flatMap((p) => p.items).filter((i) => i.id === tab).map((i) => <i.Component key={i.id} />)}
         {SECTIONS.filter((s) => TAB_OF[s.id] === tab).map((section) => (
           <div key={section.id} className="rounded-xl border bg-card p-6 space-y-5">
