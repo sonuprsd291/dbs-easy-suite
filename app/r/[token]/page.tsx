@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { connection } from "next/server";
 import { getBrand } from "@/lib/config";
 import db from "@/lib/db";
 import { getBranch } from "@/lib/branches";
@@ -20,6 +21,7 @@ const rupees = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionD
 
 async function Inner({ params }: { params: Promise<{ token: string }> }) {
   const token = (await params).token;
+  await connection(); // live status: always read at request time
   // A job's own link, or the customer's link (all their items: still with us first, then the last 60 days)
   const one = repairDb.byToken(token);
   const leadId = one?.leadId ?? repairDb.leadByToken(token);
