@@ -30,11 +30,27 @@ function d() {
       id TEXT PRIMARY KEY, jobId TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued',
       tries INTEGER NOT NULL DEFAULT 0, error TEXT, sentAt TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL)`);
     g.exec("CREATE INDEX IF NOT EXISTS idx_repairdoc_job ON RepairDoc(jobId, kind)");
+    const cols = (g.prepare("PRAGMA table_info(RepairDoc)").all() as { name: string }[]).map((c) => c.name);
+    // Several items booked in together share one receipt: their rows share a batch
+    if (!cols.includes("batch")) g.exec("ALTER TABLE RepairDoc ADD COLUMN batch TEXT");
     ready = true;
   }
   return g;
 }
-type DocRow = { id: string; jobId: string; kind: DocKind; status: "queued" | "sent" | "failed"; tries: number; error: string | null; sentAt: string | null; updatedAt: string };
+type DocRow = { id: string; jobId: string; kind: DocKind; status: "queued" | "sent" | "failed"; tries: number; error: string | null; sentAt: string | null; updatedAt: string; batch: string | null };
+
+/** One receipt PDF for several of a customer's items booked in together (each job still shows it as its own). */
+export async function queueReceipt(jobs: RepairJob[]) {
+  const cfg = repairSettings().docs.receipt;
+  const g = d();
+  const fresh = jobs.filter((j) => !g.prepare("SELECT 1 FROM RepairDoc WHERE jobId = ? AND kind = 'receipt' AND status != 'failed'").get(j.id));
+  if (!cfg.template || !fresh.length) return;
+  const batch = createId(), now = new Date().toISOString();
+  const ins = g.prepare("INSERT INTO RepairDoc (id, jobId, kind, status, tries, batch, createdAt, updatedAt) VALUES (?, ?, 'receipt', 'queued', 0, ?, ?, ?)");
+  let first: string | null = null;
+  for (const j of fresh) { const id = createId(); first ??= id; ins.run(id, j.id, batch, now, now); }
+  await attempt(g.prepare("SELECT * FROM RepairDoc WHERE id = ?").get(first) as DocRow);
+}
 
 /** Latest state of each document for a job (for the job page). */
 export function docStates(jobId: string): Partial<Record<DocKind, { status: string; error: string | null; at: string }>> {
@@ -81,10 +97,15 @@ async function attempt(r: DocRow) {
   const g = d();
   const job = repairDb.get(r.jobId);
   const lead = job ? db.lead.findById(job.leadId) : null;
+  // The rows sent together with this one (several items on one receipt)
+  const rowIds = r.batch ? (g.prepare("SELECT id FROM RepairDoc WHERE batch = ? AND status = 'queued'").all(r.batch) as { id: string }[]).map((x) => x.id) : [r.id];
+  if (!rowIds.includes(r.id)) rowIds.push(r.id);
+  const jobs = r.batch ? (g.prepare("SELECT jobId FROM RepairDoc WHERE batch = ?").all(r.batch) as { jobId: string }[]).map((x) => repairDb.get(x.jobId)).filter((j): j is RepairJob => !!j) : job ? [job] : [];
+  const setRows = (sql: string, ...args: unknown[]) => { for (const id of rowIds) g.prepare(sql).run(...args, id); };
   const fail = (error: string) => {
     const tries = r.tries + 1;
     const final = tries >= MAX_TRIES;
-    g.prepare("UPDATE RepairDoc SET status = ?, tries = ?, error = ?, updatedAt = ? WHERE id = ?").run(final ? "failed" : "queued", tries, error.slice(0, 300), new Date().toISOString(), r.id);
+    setRows("UPDATE RepairDoc SET status = ?, tries = ?, error = ?, updatedAt = ? WHERE id = ?", final ? "failed" : "queued", tries, error.slice(0, 300), new Date().toISOString());
     if (final && lead && job) {
       db.leadNote.add(lead.id, null, `${DOC_LABEL[r.kind]} PDF for ${job.code} couldn't be sent on WhatsApp after ${MAX_TRIES} tries: ${error.slice(0, 160)}. Use Resend, or send it by hand.`, "system");
       void notify(leadAudience(lead), { kind: "task", title: `${DOC_LABEL[r.kind]} not delivered: ${job.code}`, body: lead.name, url: `/crm/repair/${job.id}` });
@@ -97,16 +118,16 @@ async function attempt(r: DocRow) {
     if (!cfg.template) return fail("No WhatsApp template picked");
     const inv = r.kind === "receipt" ? null : job.invoiceId ? getInvoice(job.invoiceId) : null;
     if (r.kind !== "receipt" && !inv) return fail("Make the invoice first");
-    const pdf = r.kind === "receipt" ? await renderReceiptPdf(job) : await renderInvoicePdf(inv!);
-    const ref = r.kind === "receipt" ? job.code : inv!.number;
-    const file = `${r.kind === "receipt" ? "Device-Receipt" : r.kind === "paid" ? "Paid-Invoice" : "Invoice"}-${ref.replace(/[^\w-]+/g, "-")}.pdf`;
+    const pdf = r.kind === "receipt" ? await renderReceiptPdf(jobs.length ? jobs : [job]) : await renderInvoicePdf(inv!);
+    const ref = r.kind === "receipt" ? (jobs.length ? jobs : [job]).map((j) => j.code).join(", ") : inv!.number;
+    const file = `${r.kind === "receipt" ? "Receipt" : r.kind === "paid" ? "Paid-Invoice" : "Invoice"}-${(r.kind === "receipt" ? job.code : ref).replace(/[^\w-]+/g, "-")}.pdf`;
     const first = (lead.name ?? "").trim().split(/\s+/)[0] || "there";
     const amount = inv ? `₹${(inv.total / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : "";
     // {{1}} the document number, {{2}} first name, {{3}} amount (trimmed to what the template has)
     const params = await fitParams(cfg.template, cfg.lang, [ref, first, amount]);
     const res = await sendWhatsAppText(lead.phone, `${DOC_LABEL[r.kind]} ${ref}`, { name: cfg.template, language: cfg.lang, params, document: { buf: pdf, name: file } }, lead.id, "auto");
     if (!res.ok) return fail(res.error);
-    g.prepare("UPDATE RepairDoc SET status = 'sent', tries = ?, error = NULL, sentAt = ?, updatedAt = ? WHERE id = ?").run(r.tries + 1, new Date().toISOString(), new Date().toISOString(), r.id);
+    setRows("UPDATE RepairDoc SET status = 'sent', tries = ?, error = NULL, sentAt = ?, updatedAt = ? WHERE id = ?", r.tries + 1, new Date().toISOString(), new Date().toISOString());
     db.leadNote.add(lead.id, null, `${DOC_LABEL[r.kind]} PDF sent on WhatsApp (${ref})`, "system");
   } catch (e) {
     fail(e instanceof Error ? e.message : "Could not send");
@@ -119,7 +140,9 @@ const dataImage = (u?: string) => { const m = u?.match(/^data:image\/(png|jpeg);
 const rupees = (n: number) => `₹${(Number(n) || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
 /** The device receipt (job sheet) as a PDF, with the branch's own details when it has them. */
-export function renderReceiptPdf(job: RepairJob): Promise<Buffer> {
+export function renderReceiptPdf(input: RepairJob | RepairJob[]): Promise<Buffer> {
+  const jobs = Array.isArray(input) ? input : [input];
+  const job = jobs[0];
   const lead = db.lead.findById(job.leadId);
   const seller = sellerFor(lead?.branchId);
   const branch = getBranch(lead?.branchId);
@@ -143,7 +166,7 @@ export function renderReceiptPdf(job: RepairJob): Promise<Buffer> {
   t(seller.name || getBrand().name, x, y, { size: 13, bold: true, color: "#0f172a", w: W * 0.6 - (x - L) });
   t([seller.address, [seller.phone, seller.email].filter(Boolean).join("  ·  "), seller.gstin && `GSTIN ${seller.gstin}`].filter(Boolean).join("\n"), x, y + 18, { size: 8, w: W * 0.6 - (x - L) });
   t(`${repairSettings().itemLabel.toUpperCase()} RECEIPT`, R - 200, y, { size: 16, color: accent, w: 200, align: "right" });
-  t(job.code, R - 200, y + 22, { size: 11, bold: true, color: "#0f172a", w: 200, align: "right" });
+  t(jobs.map((j) => j.code).join(", "), R - 200, y + 22, { size: 11, bold: true, color: "#0f172a", w: 200, align: "right" });
   t(new Date(job.receivedAt).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }), R - 200, y + 38, { size: 8, w: 200, align: "right" });
   y = Math.max(doc.y, y + 60) + 14;
   doc.moveTo(L, y).lineTo(R, y).strokeColor("#e2e8f0").lineWidth(0.7).stroke(); y += 12;
@@ -153,19 +176,22 @@ export function renderReceiptPdf(job: RepairJob): Promise<Buffer> {
     for (const [k, v] of rows) { if (!v) continue; t(k, bx, by, { size: 8.5, color: "#64748b", w: 90 }); t(v, bx + 92, by, { size: 8.5, w: bw - 92 }); by = Math.max(doc.y, by + 12) + 2; }
     return by;
   };
-  const half = W / 2 - 10;
-  const y1 = block("Customer", [["Name", lead?.name], ["Phone", lead?.phone], ["Email", lead?.email], ["Address", [lead?.address, lead?.city, lead?.zip].filter(Boolean).join(", ")]], L, half, y);
   const item = repairSettings().itemLabel;
-  const y2 = block(item, [[item, `${job.deviceType}: ${deviceName(job)}`], ["Serial", job.serial], ["Received with", job.accessories],
-    ["Condition", [job.condition, job.liquid && "Liquid damage", job.physical && "Physical damage"].filter(Boolean).join(", ")],
-    ["Power", POWER.find((p) => p.id && p.id === job.power)?.label], ["Service", job.serviceType !== "store" ? SERVICE_TYPES.find((s) => s.id === job.serviceType)?.label : null]], L + W / 2 + 10, half, y);
-  y = Math.max(y1, y2) + 8;
-  doc.moveTo(L, y).lineTo(R, y).strokeColor("#e2e8f0").stroke(); y += 12;
-  t("PROBLEM REPORTED", L, y, { size: 7, bold: true, color: "#64748b" }); y += 12;
-  t([job.issue, job.errorMsg && `Error shown: ${job.errorMsg}`].filter(Boolean).join("\n"), L, y, { size: 9.5, w: W }); y = doc.y + 12;
-  const money = [job.estimate ? `Estimate: ${rupees(job.estimate)} (final amount after diagnosis)` : "", job.diagCharge ? `Diagnostic charges: ${rupees(job.diagCharge)}` : "", job.onsiteAgreed ? "Customer agreed to onsite checking charges." : ""].filter(Boolean);
-  if (money.length) { t(money.join("\n"), L, y, { size: 9, w: W }); y = doc.y + 12; }
-  if (job.promisedAt) { t(`Expected ready by ${new Date(job.promisedAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}`, L, y, { size: 9, bold: true }); y = doc.y + 12; }
+  y = block("Customer", [["Name", lead?.name], ["Phone", lead?.phone], ["Email", lead?.email], ["Address", [lead?.address, lead?.city, lead?.zip].filter(Boolean).join(", ")]], L, W, y) + 6;
+  // One section per item handed over
+  jobs.forEach((j, i) => {
+    if (y > doc.page.height - 200) { doc.addPage(); y = 50; }
+    doc.moveTo(L, y).lineTo(R, y).strokeColor("#e2e8f0").lineWidth(0.7).stroke(); y += 10;
+    const title = `${jobs.length > 1 ? `${i + 1}. ` : ""}${j.deviceType}: ${deviceName(j)} (${j.code})`;
+    t(title, L, y, { size: 10, bold: true, color: "#0f172a", w: W }); y = doc.y + 6;
+    y = block(item, [["Serial", j.serial], ["Problem", j.issue], ["Error shown", j.errorMsg], ["Received with", j.accessories],
+      ["Condition", [j.condition, j.liquid && "Liquid damage", j.physical && "Physical damage"].filter(Boolean).join(", ")],
+      ["Power", POWER.find((p) => p.id && p.id === j.power)?.label], ["Service", j.serviceType !== "store" ? SERVICE_TYPES.find((x) => x.id === j.serviceType)?.label : null],
+      ["Estimate", j.estimate ? `${rupees(j.estimate)} (final amount after diagnosis)` : null], ["Diagnostic charges", j.diagCharge ? rupees(j.diagCharge) : null],
+      ["Ready by", j.promisedAt ? new Date(j.promisedAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" }) : null]], L, W, y) + 4;
+    if (j.onsiteAgreed) { t("Customer agreed to onsite checking charges.", L, y, { size: 8.5, w: W }); y = doc.y + 6; }
+  });
+  y += 6;
   if (terms) { t("TERMS", L, y, { size: 7, bold: true, color: "#64748b" }); y += 11; t(terms, L, y, { size: 7.5, color: "#64748b", w: W }); y = doc.y + 18; }
   if (stamp) { try { doc.image(stamp, R - 140, y, { fit: [140, 50] }); } catch { /* unreadable */ } }
   y += 56;

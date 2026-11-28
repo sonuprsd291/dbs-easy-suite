@@ -73,6 +73,9 @@ export async function register() {
   // Repair pack: retry WhatsApp PDFs and send paid invoices
   const docs = () => Promise.resolve().then(async () => { if (enabledModules().includes("repair")) return (await import("@/lib/packs/repair/docs")).runDocQueue(); }).catch((e) => console.warn("[repair-docs] failed:", e));
   setInterval(docs, 60_000).unref();
+  // Repair pack: customer messages wait ~45 s so a customer's items changing together get one message
+  const outbox = () => Promise.resolve().then(async () => { if (enabledModules().includes("repair")) return (await import("@/lib/packs/repair/service")).flushOutbox(); }).catch((e) => console.warn("[repair-outbox] failed:", e));
+  setInterval(outbox, 15_000).unref();
 
   // Invoicing and Core (cross-app) automations: their own engine, same 30-second rhythm
   const { runSuiteAutomations } = await import("@/lib/suite-automations");

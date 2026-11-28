@@ -27,6 +27,9 @@ function d() {
     const cols = (g.prepare("PRAGMA table_info(RepairJob)").all() as { name: string }[]).map((c) => c.name);
     for (const [c, t] of EXTRA_COLS) if (!cols.includes(c)) g.exec(`ALTER TABLE RepairJob ADD COLUMN ${c} ${t}`);
     g.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_repairjob_token ON RepairJob(publicToken)");
+    g.exec(`CREATE TABLE IF NOT EXISTS RepairOutbox (id TEXT PRIMARY KEY, leadId TEXT NOT NULL, jobId TEXT NOT NULL, status TEXT NOT NULL, createdAt TEXT NOT NULL, sentAt TEXT);
+      CREATE INDEX IF NOT EXISTS idx_repairoutbox_due ON RepairOutbox(sentAt, createdAt);
+      CREATE TABLE IF NOT EXISTS RepairCustomer (leadId TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE)`);
     // Jobs from before public links: give them one
     for (const r of g.prepare("SELECT id FROM RepairJob WHERE publicToken IS NULL OR publicToken = ''").all() as { id: string }[])
       g.prepare("UPDATE RepairJob SET publicToken = ? WHERE id = ?").run(token(), r.id);
@@ -117,6 +120,32 @@ export const repairDb = {
   openForLeads(leadIds: string[]): RepairJob[] {
     if (!leadIds.length) return [];
     return (d().prepare(`SELECT * FROM RepairJob WHERE leadId IN (${leadIds.map(() => "?").join(",")}) AND status NOT IN ('delivered', 'cancelled') ORDER BY receivedAt`).all(...leadIds) as Row[]).map((r) => toJob(r));
+  },
+  /** One link per customer, for the page with all their items */
+  customerToken(leadId: string): string {
+    const g = d();
+    const r = g.prepare("SELECT token FROM RepairCustomer WHERE leadId = ?").get(leadId) as { token: string } | undefined;
+    if (r) return r.token;
+    const t = token();
+    g.prepare("INSERT OR IGNORE INTO RepairCustomer (leadId, token) VALUES (?, ?)").run(leadId, t);
+    return (g.prepare("SELECT token FROM RepairCustomer WHERE leadId = ?").get(leadId) as { token: string }).token;
+  },
+  leadByToken(t: string): string | null {
+    if (!t || t.length < 16) return null;
+    return (d().prepare("SELECT leadId FROM RepairCustomer WHERE token = ?").get(t) as { leadId: string } | undefined)?.leadId ?? null;
+  },
+  outboxAdd(leadId: string, jobId: string, status: string) {
+    d().prepare("INSERT INTO RepairOutbox (id, leadId, jobId, status, createdAt) VALUES (?, ?, ?, ?, ?)").run(createId(), leadId, jobId, status, new Date().toISOString());
+  },
+  /** Unsent rows whose customer has been quiet since `before` (a newer change keeps the whole group waiting) */
+  outboxDue(before: number): { id: string; leadId: string; jobId: string; status: string }[] {
+    const cut = new Date(before).toISOString();
+    return d().prepare(`SELECT o.id, o.leadId, o.jobId, o.status FROM RepairOutbox o WHERE o.sentAt IS NULL
+      AND (SELECT MAX(createdAt) FROM RepairOutbox x WHERE x.leadId = o.leadId AND x.status = o.status AND x.sentAt IS NULL) < ? ORDER BY o.createdAt LIMIT 200`).all(cut) as { id: string; leadId: string; jobId: string; status: string }[];
+  },
+  outboxDone(ids: string[]) {
+    if (!ids.length) return;
+    d().prepare(`UPDATE RepairOutbox SET sentAt = ? WHERE id IN (${ids.map(() => "?").join(",")})`).run(new Date().toISOString(), ...ids);
   },
   remove(id: string) { d().prepare("DELETE FROM RepairJob WHERE id = ?").run(id); },
   statusCounts(technicianId?: string): Record<string, number> {

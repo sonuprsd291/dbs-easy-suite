@@ -98,8 +98,8 @@ const fmtStatus = (s: string) => statusOf(s).label;
 export function afterChange(before: RepairJob | null, after: RepairJob, who: PublicUser) {
   const name = `${deviceName(after)} (${after.code})`;
   if (!before) {
-    db.leadNote.add(after.leadId, who.id, `Device received: ${name}${after.issue ? `. Problem: ${after.issue.slice(0, 160)}` : ""}`, "system");
-    void tellCustomer(after, db.lead.findById(after.leadId));
+    db.leadNote.add(after.leadId, who.id, `${repairSettings().itemLabel} booked in: ${name}${after.issue ? `. Problem: ${after.issue.slice(0, 160)}` : ""}`, "system");
+    outbox(after);
   } else if (before.status !== after.status) {
     const now = new Date().toISOString();
     const stamps: Partial<RepairJob> = {};
@@ -111,13 +111,13 @@ export function afterChange(before: RepairJob | null, after: RepairJob, who: Pub
     // Everyone involved hears about it: the lead's owner, the technician and the branch team
     const to = [...new Set([lead?.assignedTo, after.technicianId, ...(getBranch(lead?.branchId)?.members ?? [])].filter((x): x is string => !!x))];
     if (to.length) void notify(to, { kind: "task", title: `${name}: ${fmtStatus(after.status)}`, body: lead?.name ?? "", url: `/crm/repair/${after.id}` }, who.id);
-    // Delivered: move the lead on (a won stage sends the sale to Meta / Google)
+    // Delivered, and nothing else of theirs is still with us: move the lead on (a won stage sends the sale to Meta / Google)
     const cfg = repairSettings();
-    if (after.status === "delivered" && lead && cfg.deliveredStage && lead.stageId !== cfg.deliveredStage && db.stage.findById(cfg.deliveredStage)) {
+    if (after.status === "delivered" && lead && !repairDb.openForLeads([lead.id]).length && cfg.deliveredStage && lead.stageId !== cfg.deliveredStage && db.stage.findById(cfg.deliveredStage)) {
       const moved = db.lead.update(lead.id, { stageId: cfg.deliveredStage });
-      if (moved) { db.leadNote.add(lead.id, null, `Moved to ${db.stage.findById(cfg.deliveredStage)?.name} (device delivered)`, "system"); void fireStageConversions(moved).catch(() => {}); }
+      if (moved) { db.leadNote.add(lead.id, null, `Moved to ${db.stage.findById(cfg.deliveredStage)?.name} (everything delivered)`, "system"); void fireStageConversions(moved).catch(() => {}); }
     }
-    void tellCustomer(after, lead);
+    outbox(after);
   }
   if (after.technicianId && after.technicianId !== before?.technicianId) {
     const lead = db.lead.findById(after.leadId);
@@ -126,24 +126,35 @@ export function afterChange(before: RepairJob | null, after: RepairJob, who: Pub
   }
 }
 
-/** Public page for the customer: their job receipt and status */
+/** Public page for the customer: one job's receipt and status */
 export const jobLink = (job: RepairJob) => `${appBase()}/r/${job.publicToken}`;
+/** Public page for the customer: all their items, one link for every message */
+export const customerLink = (leadId: string) => `${appBase()}/r/${repairDb.customerToken(leadId)}`;
 
-/** The value for one {{n}} of a status message (see MESSAGE_VALUES). */
-function messageValue(key: string, job: RepairJob, lead: NonNullable<ReturnType<typeof db.lead.findById>>): string {
-  const inv = job.invoiceId ? getInvoice(job.invoiceId) : null;
-  const tech = job.technicianId ? db.user.findById(job.technicianId) : null;
+/**
+ * The value for one {{n}} of a status message, for one job or for several of one customer's jobs sent together
+ * ("2 devices: HP printer, Dell laptop", "JOB-0012, JOB-0013").
+ */
+export function messageValue(key: string, jobs: RepairJob[], lead: NonNullable<ReturnType<typeof db.lead.findById>>): string {
+  const job = jobs[0];
+  const many = jobs.length > 1;
+  const uniq = <T,>(a: T[]) => [...new Set(a)];
+  const invIds = uniq(jobs.map((j) => j.invoiceId).filter((x): x is string => !!x));
+  const invs = invIds.map((id) => getInvoice(id)).filter((x): x is NonNullable<typeof x> => !!x);
+  const techs = uniq(jobs.map((j) => j.technicianId).filter((x): x is string => !!x)).map((id) => db.user.findById(id)).filter(Boolean);
   const branch = getBranch(lead.branchId);
+  const item = repairSettings().itemLabel.toLowerCase();
   switch (key) {
     case "name": return (lead.name ?? "").trim().split(/\s+/)[0] || "there";
-    case "code": return job.code;
-    case "device": return deviceName(job);
-    case "link": return inv && ["ready", "out", "delivered"].includes(job.status) ? publicLink(inv) : jobLink(job);
-    case "tech": return tech?.name ?? "our technician";
-    case "techPhone": return tech?.phone ?? branch?.supportPhone ?? "";
+    case "code": return jobs.map((j) => j.code).join(", ");
+    case "device": return many ? `${jobs.length} ${item}s: ${jobs.map((j) => deviceName(j)).join(", ")}` : deviceName(job);
+    // One invoice for everything, once it's ready: the invoice; otherwise the customer's page with all their items
+    case "link": return invs.length === 1 && jobs.every((j) => j.invoiceId === invs[0].id) && ["ready", "out", "delivered"].includes(job.status) ? publicLink(invs[0]) : customerLink(lead.id);
+    case "tech": return techs.map((t) => t!.name).join(" and ") || "our technician";
+    case "techPhone": return techs[0]?.phone ?? branch?.supportPhone ?? "";
     case "visit": return [job.slotDate ? new Date(`${job.slotDate}T12:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "soon", job.slot].filter(Boolean).join(", ");
-    case "charge": return `₹${(job.diagCharge || 0).toLocaleString("en-IN")}`;
-    case "total": return inv ? `₹${(inv.total / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : "";
+    case "charge": return `₹${jobs.reduce((t, j) => t + (j.diagCharge || 0), 0).toLocaleString("en-IN")}`;
+    case "total": return invs.length ? `₹${(invs.reduce((t, i) => t + i.total, 0) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : "";
     case "branch": return branch?.name ?? "";
     case "review": return branch?.details.reviewUrl || repairSettings().reviewUrl;
     default: return "";
@@ -151,37 +162,38 @@ function messageValue(key: string, job: RepairJob, lead: NonNullable<ReturnType<
 }
 
 /**
- * WhatsApp the customer when a job reaches a status that has a message (CRM settings → Repair jobs):
- * an approved template with the values chosen for each {{n}}, or else the plain message (delivered only within 24 hours of their last message).
- * Delivered can also send the Google review request; Received can send the receipt PDF.
+ * WhatsApp the customer about one or more of their jobs that reached the same status (sent together by the outbox,
+ * so two devices ready at once get one message). A template with the values chosen per {{n}}, or the plain message.
+ * Received can also send the receipt PDF; the review request waits until the customer's last open job is delivered.
  */
-async function tellCustomer(job: RepairJob, lead: ReturnType<typeof db.lead.findById>) {
+export async function tellCustomer(jobs: RepairJob[], lead: ReturnType<typeof db.lead.findById>) {
+  const job = jobs[0];
   try {
-    if (!lead?.phone) return;
+    if (!lead?.phone || !job) return;
     const cfg = repairSettings();
     const m = cfg.messages[job.status];
+    const codes = jobs.map((j) => j.code).join(", ");
     if (m?.template) {
       const keys = m.params?.length ? m.params : DEFAULT_VALUES;
-      const params = await fitParams(m.template, m.lang, keys.map((k) => messageValue(k, job, lead)));
+      const params = await fitParams(m.template, m.lang, keys.map((k) => messageValue(k, jobs, lead)));
       const r = await sendWhatsAppText(lead.phone, "", { name: m.template, language: m.lang, params }, lead.id, "auto");
-      db.leadNote.add(lead.id, null, r.ok ? `WhatsApp sent: ${job.code} ${statusOf(job.status).label}` : `WhatsApp for ${job.code} failed: ${r.error}`, "system");
+      db.leadNote.add(lead.id, null, r.ok ? `WhatsApp sent: ${codes} ${statusOf(job.status).label}` : `WhatsApp for ${codes} failed: ${r.error}`, "system");
     } else if (m?.text) {
-      const body = m.text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_x, k: string) => messageValue(k, job, lead));
+      const body = m.text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_x, k: string) => messageValue(k, jobs, lead));
       const r = await sendWhatsAppText(lead.phone, body, undefined, lead.id, "auto");
-      if (!r.ok) db.leadNote.add(lead.id, null, `WhatsApp for ${job.code} failed: ${r.error}`, "system");
+      if (!r.ok) db.leadNote.add(lead.id, null, `WhatsApp for ${codes} failed: ${r.error}`, "system");
     }
-    // The device is with us: its receipt as a PDF
-    if (job.status === "received" && cfg.docs.receipt.auto && cfg.docs.receipt.template) void import("./docs").then((d) => d.queueDoc(job, "receipt")).catch(() => {});
-    // Delivered: ask for a review (once per customer visit)
-    const reviewUrl = messageValue("review", job, lead);
-    if (job.status === "delivered" && cfg.review.template && reviewUrl && !reviewedRecently(lead.id)) {
-      const params = await fitParams(cfg.review.template, cfg.review.lang, [messageValue("name", job, lead), reviewUrl]);
+    // In with us: one receipt PDF for everything received together
+    if (job.status === "received" && cfg.docs.receipt.auto && cfg.docs.receipt.template) await (await import("./docs")).queueReceipt(jobs);
+    // Delivered: ask for a review once everything is back with the customer
+    const reviewUrl = messageValue("review", jobs, lead);
+    if (job.status === "delivered" && cfg.review.template && reviewUrl && !repairDb.openForLeads([lead.id]).length && !reviewedRecently(lead.id)) {
+      const params = await fitParams(cfg.review.template, cfg.review.lang, [messageValue("name", jobs, lead), reviewUrl]);
       const r = await sendWhatsAppText(lead.phone, "", { name: cfg.review.template, language: cfg.review.lang, params }, lead.id, "auto");
       db.leadNote.add(lead.id, null, r.ok ? "Asked for a Google review on WhatsApp" : `Review request failed: ${r.error}`, "system");
     }
   } catch (e) { console.warn("[repair] tellCustomer", e); }
 }
-/** Several devices delivered together: one review request is enough */
 const reviewedRecently = (leadId: string) => !!db.query<{ x: number }>("SELECT 1 AS x FROM LeadNote WHERE leadId = ? AND body = 'Asked for a Google review on WhatsApp' AND createdAt > ? LIMIT 1", leadId, new Date(Date.now() - 6 * 3600e3).toISOString())[0];
 
 /** Can this job be marked delivered? With "paid before delivery" on, it needs a paid invoice or a payment mode. */
@@ -191,4 +203,30 @@ export function deliveryBlock(job: RepairJob): string | null {
   if (inv && inv.paid >= inv.total && inv.total > 0) return null;
   if (job.paymentMode) return null;
   return "Record the payment first: a paid invoice, or the payment mode on the job.";
+}
+
+/**
+ * Customer messages wait a moment in an outbox, so a customer's jobs that reach the same status together
+ * (two devices ready, three booked in at the counter) get one message instead of several.
+ */
+const HOLD_MS = 45_000;
+function outbox(job: RepairJob) {
+  repairDb.outboxAdd(job.leadId, job.id, job.status);
+}
+/** Every few seconds (and in tests on demand): send what has waited long enough, grouped by customer and status. */
+export async function flushOutbox(all = false) {
+  const due = repairDb.outboxDue(all ? Date.now() + 1 : Date.now() - HOLD_MS);
+  const groups = new Map<string, { leadId: string; status: string; ids: string[] }>();
+  for (const r of due) {
+    const k = `${r.leadId}|${r.status}`;
+    const g = groups.get(k) ?? { leadId: r.leadId, status: r.status, ids: [] };
+    if (!g.ids.includes(r.jobId)) g.ids.push(r.jobId);
+    groups.set(k, g);
+  }
+  repairDb.outboxDone(due.map((r) => r.id));
+  for (const g of groups.values()) {
+    // Only jobs still at that status (one moved on quickly: its later status speaks for it)
+    const jobs = g.ids.map((id) => repairDb.get(id)).filter((j): j is RepairJob => !!j && j.status === g.status);
+    if (jobs.length) await tellCustomer(jobs, db.lead.findById(g.leadId));
+  }
 }

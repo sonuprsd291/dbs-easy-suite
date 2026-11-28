@@ -70,6 +70,9 @@ function StatusMessage({ id, label, m, set }: { id: string; label: string; m: Ms
             ))}
           </div>
         )}
+        {cur.template && (vars === 0 || !params.slice(0, vars).some((x) => x === "code" || x === "device")) && (
+          <p className="text-xs text-amber-700 dark:text-amber-400">With two jobs for one customer, this message won&apos;t say which item it&apos;s about. Pick a template with Job number or Device in one of its values.</p>
+        )}
         {!cur.template && (
           <input aria-label={`Plain message for ${label}`} value={cur.text ?? ""} onChange={(e) => set({ ...cur, text: e.target.value })} maxLength={1000}
             placeholder="Or a plain message, e.g. Hi {{name}}, your {{device}} is ready ({{code}})" className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-sm" />
@@ -124,7 +127,7 @@ export function RepairSettingsCard() {
 
       <section className="space-y-3">
         <div><h3 className="text-sm font-semibold">WhatsApp the customer</h3>
-          <p className="text-xs text-muted-foreground mt-0.5">For each status: an approved template (then pick what goes in each {"{{n}}"}), or a plain message, which WhatsApp only delivers within 24 hours of the customer&apos;s last message. Every status change also notifies the lead owner, the technician and the branch team in the app. Pickup and onsite jobs start at Technician assigned; store jobs start at Received.</p></div>
+          <p className="text-xs text-muted-foreground mt-0.5">Several of one customer&apos;s items reaching the same status within a minute get one message (&quot;2 laptops: HP, Dell&quot;) and one receipt. For each status: an approved template (then pick what goes in each {"{{n}}"}), or a plain message, which WhatsApp only delivers within 24 hours of the customer&apos;s last message. Every status change also notifies the lead owner, the technician and the branch team in the app. Pickup and onsite jobs start at Technician assigned; store jobs start at Received.</p></div>
         <div className="space-y-3">
           {JOB_STATUSES.map((st) => <StatusMessage key={st.id} id={st.id} label={st.label} m={v.messages[st.id]} set={(m) => setV({ ...v, messages: { ...v.messages, [st.id]: m } })} />)}
         </div>
@@ -146,7 +149,7 @@ export function RepairSettingsCard() {
 
       <section className="space-y-3">
         <div><h3 className="text-sm font-semibold">Ask for a Google review</h3>
-          <p className="text-xs text-muted-foreground mt-0.5">Sent once when a device is delivered: {"{{1}}"} first name, {"{{2}}"} the review link of the lead&apos;s branch (Core settings → Branches), or this one.</p></div>
+          <p className="text-xs text-muted-foreground mt-0.5">Sent once when a device is delivered: {"{{1}}"} first name, {"{{2}}"} the review link of the lead&apos;s branch (Core settings → Branches), or this one. It waits until all the customer&apos;s items are delivered.</p></div>
         <WaTemplateSelect label="Review request template" name={v.review.template} language={v.review.lang} onChange={(n, l) => setV({ ...v, review: { template: n, lang: l } })} />
         <input aria-label="Default review link" value={v.reviewUrl} onChange={(e) => setV({ ...v, reviewUrl: e.target.value })} placeholder="https://g.page/r/…/review" className={inp} />
       </section>

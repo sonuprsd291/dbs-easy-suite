@@ -11,7 +11,7 @@ import { useEasyMode } from "@/components/packs/registry";
 import { useRepairConfig, DeviceFields, IntakeFields, StatusChip, api, bodyOf, btn, btnPrimary, draftOf, inp, lbl, rupees, shortDate, type JobDraft, type JobPart, type JobView, type Tech } from "./common";
 
 type DocStates = Partial<Record<"receipt" | "invoice" | "paid", { status: string; error: string | null; at: string }>>;
-type Resp = { job: JobView; role: "manager" | "technician" | "sales"; technicians: Tech[] };
+type Resp = { job: JobView; role: "manager" | "technician" | "sales"; technicians: Tech[]; customerToken?: string | null };
 const newPart = (kind: JobPart["kind"] = "part"): JobPart => ({ id: Math.random().toString(36).slice(2, 10), kind, name: "", qty: 1, rate: 0 });
 
 /** One repair job: what came in, who's on it, the work and parts, and moving it along. */
@@ -31,7 +31,8 @@ export function RepairJobPage({ id }: { id: string }) {
   const [copied, setCopied] = useState(false);
   const [origin, setOrigin] = useState("");
   useEffect(() => { setOrigin(window.location.origin); }, []);
-  const statusUrl = data ? `${origin}/r/${data.job.publicToken}` : "";
+  // The customer's page shows all their items, so it's the one link they need
+  const statusUrl = data ? `${origin}/r/${data.customerToken ?? data.job.publicToken}` : "";
   /** Copy the customer's link; where the clipboard is blocked, select it in the box so it can be copied by hand */
   async function copyStatus() {
     try { await navigator.clipboard.writeText(statusUrl); setCopied(true); setTimeout(() => setCopied(false), 2000); }
@@ -228,10 +229,10 @@ export function RepairJobPage({ id }: { id: string }) {
           {!tech && !easy && (
             <section className="rounded-2xl border bg-card p-4 text-sm space-y-2">
               <h2 className="text-sm font-semibold">Customer&apos;s status page</h2>
-              <p className="text-xs text-muted-foreground">The receipt and live status, for the customer. Goes in your WhatsApp messages as {"{{4}}"}.</p>
+              <p className="text-xs text-muted-foreground">Live status of all this customer&apos;s {itemLabel.toLowerCase()}s, with receipts and invoices. It&apos;s the link in your WhatsApp messages.</p>
               <input readOnly aria-label="Status page link" value={statusUrl} onFocus={(e) => e.currentTarget.select()} className="w-full h-9 rounded-lg border bg-muted/40 px-2.5 text-xs font-mono" />
               <div className="flex gap-2">
-                <a href={`/r/${job.publicToken}`} className={btn}><ExternalLink className="w-4 h-4" /> View</a>
+                <a href={`/r/${data!.customerToken ?? job.publicToken}`} className={btn}><ExternalLink className="w-4 h-4" /> View</a>
                 <button className={btn} onClick={() => void copyStatus()}>{copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />} {copied ? "Copied" : "Copy link"}</button>
               </div>
             </section>
