@@ -11,6 +11,7 @@
  *   homeCards    cards on the Home dashboard
  *   settings     sections in an app's settings page
  *   roleHome     where a pack-only role lands (e.g. Technician → Repair jobs)
+ *   billing      what to put on a new invoice / quote made from a lead (e.g. its unbilled repairs), and where to link it
  *   easy         Easy mode: the sidebar items kept for people on the simple screens (the pack's own pages always stay)
  */
 import { useMemo, type ComponentType } from "react";
@@ -35,6 +36,7 @@ export type PackClient = {
   /** A role that only exists because of this pack, and the page it starts on */
   roleHome?: { app: AppId; role: string; home: string; paths: string[] };
   easy?: { nav: string[] };
+  billing?: (leadId: string) => Promise<{ lines: { description: string; qty: number; rate: number }[]; notes?: string; linkUrl?: string } | null>;
 };
 
 export const PACKS: PackClient[] = [repairPack];

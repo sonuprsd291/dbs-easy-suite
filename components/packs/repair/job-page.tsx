@@ -8,8 +8,9 @@ import { Sidebar } from "@/components/layout/sidebar";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { flowFor, JOB_STATUSES, OPEN_STATUSES, PAYMENT_MODES, POWER, SERVICE_TYPES, WARRANTY_DAYS, deviceName, partsTotal, statusOf, WARRANTY } from "@/lib/packs/repair/shared";
 import { useEasyMode } from "@/components/packs/registry";
-import { InvoicePreview } from "./invoice-preview";
-import { useRepairConfig, DeviceFields, IntakeFields, StatusChip, api, bodyOf, btn, btnPrimary, draftOf, inp, lbl, rupees, shortDate, type JobDraft, type JobPart, type JobView, type Tech } from "./common";
+import { InvoicePreview } from "@/components/invoices/invoice-preview";
+import { createDraft, type QuickLead } from "@/components/invoices/quick-invoice";
+import { billableLines, useRepairConfig, DeviceFields, IntakeFields, StatusChip, api, bodyOf, btn, btnPrimary, draftOf, inp, lbl, rupees, shortDate, type JobDraft, type JobPart, type JobView, type Tech } from "./common";
 
 type DocStates = Partial<Record<"receipt" | "invoice" | "paid", { status: string; error: string | null; at: string }>>;
 type Resp = { job: JobView; role: "manager" | "technician" | "sales"; technicians: Tech[]; customerToken?: string | null };
@@ -85,31 +86,16 @@ export function RepairJobPage({ id }: { id: string }) {
     setSaving("invoice"); setErr("");
     const [others, lead] = await Promise.all([
       api<{ jobs: JobView[] }>(`/api/repair/jobs?leadId=${job.leadId}&status=all`),
-      api<{ name: string; company: string | null; phone: string | null; email: string | null; branchId?: string | null; contactId?: string | null }>(`/api/leads/${job.leadId}`),
+      api<QuickLead>(`/api/leads/${job.leadId}`),
     ]);
     const all = [job, ...(others.ok ? others.data.jobs.filter((j) => j.id !== job.id && !j.invoice && j.status !== "cancelled") : [])];
-    const items: { description: string; qty: number; rate: number; gstRate: number; discountPct: number }[] = [];
-    const line = (description: string, qty: number, rupeesRate: number) => items.push({ description: description.slice(0, 500), qty: qty || 1, rate: Math.round((rupeesRate || 0) * 100), gstRate: 0, discountPct: 0 });
-    for (const j of all) {
-      const ps = (j.id === job.id ? parts : j.parts).filter((x) => x.name.trim());
-      const tag = all.length > 1 ? ` (${j.code})` : "";
-      for (const p of ps) line(`${p.name}${tag}`, p.qty, p.rate);
-      if (!ps.length && j.estimate) line(`Repair: ${deviceName(j)} (${j.code})`, 1, j.estimate);
-      if (j.diagCharge && !ps.length && !j.estimate) line(`Diagnostic charges: ${deviceName(j)}${tag}`, 1, j.diagCharge);
-    }
-    if (!items.length) { setSaving(""); setErr("Add parts or services (or an estimate) to bill first."); return; }
-    const notes = all.map((j) => `Repair job ${j.code}: ${deviceName(j)}${j.serial ? `, S/N ${j.serial}` : ""}`).join("\n");
-    const l = lead.ok ? lead.data : null;
-    const r = await api<{ id: string; number: string; status: string; publicToken: string }>("/api/invoices", { method: "POST", body: JSON.stringify({
-      type: "invoice", leadId: job.leadId, branchId: l?.branchId ?? null, contactId: l?.contactId ?? null,
-      customerName: l?.company || l?.name || job.customer?.name || "Customer", customerPhone: l?.phone ?? null, customerEmail: l?.email ?? null,
-      items, notes,
-    }) });
-    if (!r.ok) { setSaving(""); setErr(r.error); return; }
-    await api(`/api/repair/jobs/link?ids=${all.map((j) => j.id).join(",")}`, { method: "POST", body: JSON.stringify({ invoiceId: r.data.id }) });
+    const bill = billableLines(all, (j) => (j.id === job.id ? parts : j.parts));
+    if (!bill.lines.length) { setSaving(""); setErr("Add parts or services (or an estimate) to bill first."); return; }
+    const r = await createDraft("invoice", lead.ok ? { ...lead.data, id: job.leadId } : { id: job.leadId, name: job.customer?.name ?? "Customer" }, bill.lines, { notes: bill.notes, linkUrl: bill.linkUrl });
     setSaving("");
+    if (!r.ok) { setErr(r.error); return; }
     await load();
-    setPreview({ id: r.data.id, number: r.data.number, status: r.data.status, token: r.data.publicToken });
+    setPreview(r.invoice);
   }
   const [preview, setPreview] = useState<{ id: string; number: string; status: string; token?: string } | null>(null);
   async function sendInvoice() {

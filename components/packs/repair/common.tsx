@@ -62,6 +62,29 @@ export function useRepairConfig(): RepairConfig {
   return c;
 }
 
+/**
+ * What to bill for some of a customer's items (rupees): each item's parts and services; with none, its estimate;
+ * with neither, its diagnostic charges. Tagged with the job number when there are several.
+ */
+export function billableLines(jobs: JobView[], partsOf: (j: JobView) => JobPart[] = (j) => j.parts) {
+  const lines: { description: string; qty: number; rate: number }[] = [];
+  for (const j of jobs) {
+    const ps = partsOf(j).filter((x) => x.name.trim());
+    const tag = jobs.length > 1 ? ` (${j.code})` : "";
+    for (const p of ps) lines.push({ description: `${p.name}${tag}`, qty: p.qty || 1, rate: p.rate });
+    if (!ps.length && j.estimate) lines.push({ description: `Repair: ${[j.brand, j.model].filter(Boolean).join(" ") || j.deviceType} (${j.code})`, qty: 1, rate: j.estimate });
+    if (j.diagCharge && !ps.length && !j.estimate) lines.push({ description: `Diagnostic charges: ${[j.brand, j.model].filter(Boolean).join(" ") || j.deviceType}${tag}`, qty: 1, rate: j.diagCharge });
+  }
+  const notes = jobs.map((j) => `Repair job ${j.code}: ${[j.brand, j.model].filter(Boolean).join(" ") || j.deviceType}${j.serial ? `, S/N ${j.serial}` : ""}`).join("\n");
+  return { lines, notes, linkUrl: `/api/repair/jobs/link?ids=${jobs.map((j) => j.id).join(",")}` };
+}
+/** For the lead page's Quote / Invoice buttons: this customer's items not billed yet */
+export async function unbilledFor(leadId: string) {
+  const r = await api<JobsResponse>(`/api/repair/jobs?leadId=${leadId}&status=all`);
+  const jobs = r.ok ? r.data.jobs.filter((j) => !j.invoice && j.status !== "cancelled") : [];
+  return jobs.length ? billableLines(jobs) : null;
+}
+
 export const announceChange = () => window.dispatchEvent(new Event("repair:changed"));
 
 export type JobDraft = {

@@ -20,6 +20,7 @@ import { LeadTracking } from "@/components/pipeline/lead-tracking";
 import { LeadCustomFields } from "@/components/pipeline/lead-custom-fields";
 import { useCustomFields } from "@/components/custom-fields/custom-field-input";
 import { usePacks } from "@/components/packs/registry";
+import { QuickInvoice } from "@/components/invoices/quick-invoice";
 import { SOURCE_COLORS, SOURCE_LABELS } from "@/components/pipeline/lead-card";
 import { LeadPageSkeleton } from "@/components/ui/skeletons";
 import { LeadActivity } from "./lead-activity";
@@ -110,6 +111,8 @@ export function LeadPage({ id }: { id: string }) {
 
   const team = useTeam();
   const packs = usePacks();
+  // Quote / Invoice: a draft right here, previewed in a popup (lines from a pack, e.g. unbilled repairs, when it has some)
+  const [quick, setQuick] = useState<"invoice" | "quote" | null>(null);
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => { fetch("/api/branches").then((r) => (r.ok ? r.json() : { branches: [] })).then((d) => setBranches(d.branches ?? [])).catch(() => {}); }, []);
   const customFields = useCustomFields();
@@ -273,9 +276,14 @@ export function LeadPage({ id }: { id: string }) {
               {lead.email && <button type="button" onClick={() => { setMailTo(null); setTab("email"); }} className={btn}><Mail className="w-4 h-4 text-indigo-600" /> <span className="sr-only sm:not-sr-only">Email</span></button>}
               {moduleOn(modules, "invoice") && (
                 <>
-                  <Link href={`/invoicing/invoices/new?type=quote&leadId=${lead.id}`} className={btn}><FileText className="w-4 h-4 text-muted-foreground" /> <span className="sr-only sm:not-sr-only">Quote</span></Link>
-                  <Link href={`/invoicing/invoices/new?type=invoice&leadId=${lead.id}`} className={btn}><ReceiptText className="w-4 h-4 text-muted-foreground" /> <span className="sr-only sm:not-sr-only">Invoice</span></Link>
+                  <button type="button" onClick={() => setQuick("quote")} className={btn}><FileText className="w-4 h-4 text-muted-foreground" /> <span className="sr-only sm:not-sr-only">Quote</span></button>
+                  <button type="button" onClick={() => setQuick("invoice")} className={btn}><ReceiptText className="w-4 h-4 text-muted-foreground" /> <span className="sr-only sm:not-sr-only">Invoice</span></button>
                 </>
+              )}
+              {quick && (
+                <QuickInvoice type={quick} lead={{ id: lead.id, name: lead.name, company: lead.company, phone: lead.phone, email: lead.email, branchId: (lead.branchId as string | null | undefined) ?? null, contactId: (lead as { contactId?: string | null }).contactId ?? null }}
+                  onClose={() => setQuick(null)} onChanged={() => { setActivityKey((k) => k + 1); window.dispatchEvent(new Event("repair:changed")); }}
+                  prefill={async () => { for (const p of packs) { const b = await p.billing?.(lead.id); if (b?.lines.length) return b; } return null; }} />
               )}
               <ShareInChat kind="lead" id={lead.id} />
               {isAdmin && (

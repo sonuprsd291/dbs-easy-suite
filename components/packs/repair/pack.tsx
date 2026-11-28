@@ -5,6 +5,7 @@ import { Wrench } from "lucide-react";
 import type { PackClient } from "@/components/packs/registry";
 import { LeadDevicesTab, LeadRepairBadge } from "./lead-devices";
 import { RepairHomeCard, RepairSettingsCard } from "./cards";
+import { unbilledFor } from "./common";
 
 export const repairPack: PackClient = {
   id: "repair",
@@ -17,5 +18,6 @@ export const repairPack: PackClient = {
   settings: { scope: "crm", group: "Repair Service pack", blurb: "Repair jobs, technicians and job sheets", items: [{ id: "repair", label: "Repair jobs", Component: RepairSettingsCard }] },
   roleHome: { app: "crm", role: "technician", home: "/crm/repair", paths: ["/crm/repair"] },
   // Easy mode keeps: Today, Pipeline, Tasks, WhatsApp and Team Chat (plus Repair jobs)
+  billing: unbilledFor,
   easy: { nav: ["/crm/today", "/crm/pipeline", "/crm/tasks", "/crm/inbox", "/team-chat"] },
 };
