@@ -1,0 +1,54 @@
+import { NextRequest, NextResponse } from "next/server";
+import db from "@/lib/db";
+import { audit } from "@/lib/audit";
+import { items } from "@/lib/inventory-db";
+import { brands, materials, packs, plants, plantSettings, products } from "@/lib/packs/bottling/db";
+import { bad, requirePlant } from "@/lib/packs/bottling/access";
+
+const s = (v: unknown, max = 120) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+
+/** Plant setup: { action, ...fields }. Owner and Plant Head. */
+export async function POST(req: NextRequest) {
+  const a = requirePlant(req, "setup");
+  if ("error" in a) return a.error;
+  const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const done = (r: unknown, what: string) => { if (typeof r === "string") return bad(r); audit(a.user.id, `bottling.${b.action}`, what); return NextResponse.json(r ?? { ok: true }); };
+  switch (b.action) {
+    case "brand": return done(brands.save({ id: s(b.id, 40) || undefined, name: s(b.name, 80), party: s(b.party, 160) || null, kind: s(b.kind, 20), active: b.active !== false }), s(b.name));
+    case "material": return done(materials.create({ kind: (["sleeve", "cap", "box", "other"].includes(String(b.kind)) ? b.kind : "other") as "sleeve", brandId: s(b.brandId, 40) || null, sizeMl: Number(b.sizeMl) || null,
+      capType: s(b.capType, 60) || null, name: s(b.name, 200) || undefined, clientSupplied: !!b.clientSupplied, reorderLevel: Number(b.reorderLevel) || 0, costRate: Math.round(Number(b.costRate) || 0) }), s(b.name) || String(b.kind));
+    case "pack": return done(packs.create({ name: s(b.name, 80), perBox: Number(b.perBox), boxItemId: s(b.boxItemId, 40) || null, boxName: s(b.boxName, 200) || undefined }), s(b.name));
+    case "product": return done(products.create({ brandId: s(b.brandId, 40), sizeMl: Number(b.sizeMl), packId: s(b.packId, 40), sleeveItemId: s(b.sleeveItemId, 40) || null, capItemId: s(b.capItemId, 40) || null,
+      mrp: Math.round(Number(b.mrp) || 0), wastePct: b.wastePct === "" || b.wastePct === null || b.wastePct === undefined ? null : Number(b.wastePct), name: s(b.name, 200) || undefined }), "product");
+    case "productUpdate": return done(products.update(s(b.id, 40), { sleeveItemId: b.sleeveItemId === undefined ? undefined : s(b.sleeveItemId, 40) || null, capItemId: b.capItemId === undefined ? undefined : s(b.capItemId, 40) || null,
+      mrp: b.mrp === undefined ? undefined : Math.round(Number(b.mrp) || 0), wastePct: b.wastePct === undefined ? undefined : b.wastePct === "" || b.wastePct === null ? null : Number(b.wastePct) }), "product");
+    case "reorder": { const it = items.get(s(b.itemId, 40)); if (!it) return bad("Not found"); items.update(it.id, { ...it, reorderLevel: Math.max(0, Number(b.reorderLevel) || 0), supplierId: s(b.supplierId, 40) || it.supplierId }); return done(null, it.name); }
+    case "plantCode": plants.setCode(s(b.locationId, 40), s(b.code, 6)); return done(null, s(b.code));
+    case "userPlants": if (a.role !== "owner") return bad("Only the owner sets who works where", 403); plants.setForUser(s(b.userId, 40), Array.isArray(b.plants) ? b.plants.map(String).slice(0, 50) : []); return done(null, s(b.userId));
+    case "settings": {
+      if (a.role !== "owner") return bad("Only the owner changes the plant rules", 403);
+      const cur = plantSettings(); const set: Record<string, string> = {};
+      const n = (k: string, v: unknown, lo: number, hi: number) => { const x = Number(v); if (v !== undefined && Number.isFinite(x) && x >= lo && x <= hi) set[k] = String(x); };
+      n("bottling.wasteAlertPct", b.wasteAlertPct, 0, 100); n("bottling.wasteAllowPct", b.wasteAllowPct, 0, 50); n("bottling.backdateDays", b.backdateDays, 0, 365); n("bottling.editHours", b.editHours, 0, 720);
+      if (Array.isArray(b.sizes)) set["bottling.sizes"] = JSON.stringify([...new Set(b.sizes.map(Number).filter((x) => Number.isInteger(x) && x > 0 && x < 100000))].sort((x, y) => x - y));
+      if (Array.isArray(b.capTypes)) set["bottling.capTypes"] = JSON.stringify([...new Set(b.capTypes.map((x) => s(x, 60)).filter(Boolean))]);
+      if (typeof b.batchPrefix === "string") set["bottling.batchPrefix"] = s(b.batchPrefix, 6).toUpperCase() || cur.batchPrefix;
+      if (typeof b.lots === "boolean") set["bottling.lots"] = b.lots ? "1" : "0";
+      db.settings.setMany(set);
+      return done(plantSettings(), Object.keys(set).join(", "));
+    }
+    case "generate": {
+      // Quick start: a sleeve SKU for every brand × size, and a cap SKU for every cap type, that don't exist yet
+      const st = plantSettings(); const have = materials.list(); const made: string[] = [];
+      const sizes = Array.isArray(b.sizes) ? b.sizes.map(Number) : st.sizes;
+      for (const br of brands.list().filter((x) => x.kind !== "generic")) for (const ml of sizes) {
+        if (have.some((m) => m.kind === "sleeve" && m.brandId === br.id && m.sizeMl === ml)) continue;
+        if (Array.isArray(b.brandIds) && !b.brandIds.includes(br.id)) continue;
+        const r = materials.create({ kind: "sleeve", brandId: br.id, sizeMl: ml }); if (typeof r !== "string") made.push(r.name);
+      }
+      for (const c of st.capTypes) { if (have.some((m) => m.kind === "cap" && m.capType === c)) continue; const r = materials.create({ kind: "cap", capType: c }); if (typeof r !== "string") made.push(r.name); }
+      return done({ made }, `${made.length} materials`);
+    }
+  }
+  return bad("Unknown action");
+}

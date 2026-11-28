@@ -67,6 +67,11 @@ export async function register() {
   setTimeout(links, 25_000);
   setInterval(links, 60_000).unref();
 
+  // Bottling Plant pack: stock badges, pending approvals, orders due, the owner's 8 pm summary
+  const plant = () => Promise.resolve().then(async () => { if (enabledModules().includes("bottling")) return (await import("@/lib/packs/bottling/alerts")).runPlantAlerts(); }).catch((e) => console.warn("[bottling] alerts failed:", e));
+  setTimeout(plant, 90_000);
+  setInterval(plant, 10 * 60_000).unref();
+
   // Inventory: tell managers about batches about to expire (each batch once)
   const expiry = () => Promise.resolve().then(async () => { if (enabledModules().includes("inventory")) return (await import("@/lib/inventory-api")).runExpiryAlerts(); }).catch((e) => console.warn("[inventory] expiry alerts failed:", e));
   setTimeout(expiry, 60_000);

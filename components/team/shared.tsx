@@ -1,7 +1,7 @@
 "use client";
 
 /** Team screens: shared types, labels and small pieces. */
-export type AppRoles = { crm?: "manager" | "branch" | "sales" | "technician"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member"; accounts?: "accountant" | "staff" | "viewer"; inventory?: "manager" | "staff" | "viewer" };
+export type AppRoles = { crm?: "manager" | "branch" | "sales" | "technician"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member"; accounts?: "accountant" | "staff" | "viewer"; inventory?: "manager" | "staff" | "viewer" | "head" | "supervisor" | "store" | "dispatch" | "sales" | "procurement" | "accounts" | "auditor" };
 export type Person = {
   id: string; name: string; email: string; role: "admin" | "user"; owner: boolean; active: boolean; totpEnabled: boolean;
   apps: string[] | null; appRoles: AppRoles; phone: string | null; title: string | null; department: string | null;
@@ -31,6 +31,14 @@ export const APP_ROLES: Record<string, { key: keyof AppRoles; options: { value: 
     { value: "manager", label: "Manager", hint: "Items, costs, locations, adjustments and settings" },
     { value: "staff", label: "Store staff", hint: "Records stock in, out and transfers; no costs or adjustments" },
     { value: "viewer", label: "Viewer", hint: "Sees stock, can't change anything" },
+    { value: "head", label: "Plant head", hint: "Approves production, inward and dispatch; counts and adjustments", pack: "bottling" },
+    { value: "supervisor", label: "Production supervisor", hint: "Enters production runs; no prices", pack: "bottling" },
+    { value: "store", label: "Store keeper", hint: "Goods receipts (inward) and counts; no prices", pack: "bottling" },
+    { value: "dispatch", label: "Dispatch", hint: "Dispatches against orders; no prices", pack: "bottling" },
+    { value: "sales", label: "Sales / order desk", hint: "Sales orders and parties", pack: "bottling" },
+    { value: "procurement", label: "Procurement", hint: "Suppliers and purchase orders", pack: "bottling" },
+    { value: "accounts", label: "Accounts", hint: "Sees everything with prices; invoices dispatches", pack: "bottling" },
+    { value: "auditor", label: "Auditor / CA", hint: "Sees everything, changes nothing", pack: "bottling" },
   ] },
   invoice: { key: "invoice", options: [
     { value: "accountant", label: "Accountant", hint: "Quotes, invoices, payments and reports" },

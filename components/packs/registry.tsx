@@ -22,6 +22,7 @@ import { usePublicConfig } from "@/components/auth/use-public-config";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import type { AppId } from "@/lib/apps";
 import { repairPack } from "./repair/pack";
+import { bottlingPack } from "./bottling/pack";
 import { setWords } from "@/lib/words";
 
 export type SlotLead = { id: string; name: string; phone?: string | null; email?: string | null; company?: string | null; assignedTo?: string | null };
@@ -47,7 +48,7 @@ export type PackClient = {
 /** Base word → this business's word (both "Lead" and "lead", "Leads" and "leads") */
 export type Words = Partial<Record<"Lead" | "Leads", string>>;
 
-export const PACKS: PackClient[] = [repairPack];
+export const PACKS: PackClient[] = [repairPack, bottlingPack];
 
 /** The phone bar a switched-on pack sets for an app (used until the business saves its own arrangement) */
 export function packMobileBar(modules: readonly string[], app: AppId): string[] | null {

@@ -1,6 +1,7 @@
 "use client";
 
 import { w } from "@/lib/words";
+import { baseInvRole } from "@/lib/inventory-roles";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -99,7 +100,7 @@ export function HomeDashboard() {
     { label: "New invoice", href: "/invoicing/invoices/new", icon: FileText, show: has("invoice") && invoiceRole !== "viewer" },
     { label: "New project", href: "/projects/all", icon: FolderKanban, show: has("projects") },
     { label: "Record expense", href: "/accounts/expenses/new", icon: ReceiptText, show: has("accounts") && accountsRole !== "viewer" },
-    { label: "Record stock", href: "/inventory/stock", icon: ArrowLeftRight, show: has("inventory") && (isAdmin || user?.appRoles?.inventory !== "viewer") },
+    { label: "Record stock", href: "/inventory/stock", icon: ArrowLeftRight, show: has("inventory") && baseInvRole(user?.appRoles?.inventory, isAdmin) !== "viewer" },
     { label: "Contacts", href: "/contacts", icon: BookUser, show: apps.length > 0 },
     { label: "Team Chat", href: "/team-chat", icon: MessagesSquare, show: apps.length > 0 },
   ];

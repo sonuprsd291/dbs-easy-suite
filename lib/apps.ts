@@ -39,6 +39,7 @@ export const appsForUser = (modules: readonly string[], user: { role: string; ap
 /** API areas that belong to one app. Anything not listed is shared (contacts, settings, team, notifications…). */
 const API_APP: [string, string][] = [
   ["/api/repair", "repair"],
+  ["/api/bottling", "bottling"],
   ["/api/invoices", "invoice"],
   ["/api/projects", "projects"],
   ["/api/accounts", "accounts"],

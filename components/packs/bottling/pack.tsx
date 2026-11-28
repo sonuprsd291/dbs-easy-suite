@@ -1,0 +1,44 @@
+"use client";
+
+/** Bottling Plant pack: everything it adds to the base, slot by slot (inside Inventory). */
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { BarChart3, ClipboardList, Factory, Gauge, PackageCheck, Settings2, Truck } from "lucide-react";
+import type { PackClient } from "@/components/packs/registry";
+
+function PlantHomeCard() {
+  const [d, setD] = useState<{ kpi: { filled: number; boxes: number; sleevePct: number; fgBoxes: number; openOrders: number }; pending: number; blocks: Record<string, { badge: string }[]> } | null>(null);
+  const t = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+  useEffect(() => { void fetch(`/api/bottling/dashboard?from=${t}&to=${t}`).then((r) => (r.ok ? r.json() : null)).then(setD).catch(() => {}); }, [t]);
+  if (!d) return null;
+  const alerts = Object.values(d.blocks).flat().filter((x) => x.badge !== "ok").length;
+  return (
+    <Link href="/inventory/plant" className="block rounded-xl border bg-card p-4 hover:bg-muted/30">
+      <p className="text-sm font-semibold flex items-center gap-2"><Factory className="w-4 h-4 text-indigo-500" /> Plant today</p>
+      <div className="mt-2 grid grid-cols-2 sm:grid-cols-5 gap-3 text-sm">
+        <div><p className="text-xs text-muted-foreground">Bottles filled</p><p className="font-bold tabular-nums">{d.kpi.filled.toLocaleString("en-IN")}</p></div>
+        <div><p className="text-xs text-muted-foreground">Boxes packed</p><p className="font-bold tabular-nums">{d.kpi.boxes}</p></div>
+        <div><p className="text-xs text-muted-foreground">FG boxes</p><p className="font-bold tabular-nums">{d.kpi.fgBoxes}</p></div>
+        <div><p className="text-xs text-muted-foreground">Open orders</p><p className="font-bold tabular-nums">{d.kpi.openOrders}</p></div>
+        <div><p className="text-xs text-muted-foreground">Needs attention</p><p className={`font-bold tabular-nums ${alerts || d.pending ? "text-amber-600" : ""}`}>{alerts} stock · {d.pending} to approve</p></div>
+      </div>
+    </Link>
+  );
+}
+
+export const bottlingPack: PackClient = {
+  id: "bottling",
+  app: "inventory",
+  paths: ["/inventory/plant"],
+  nav: [
+    { icon: Gauge, label: "Plant", href: "/inventory/plant" },
+    { icon: ClipboardList, label: "Sales orders", href: "/inventory/plant/orders" },
+    { icon: PackageCheck, label: "Goods inward", href: "/inventory/plant/inward" },
+    { icon: Factory, label: "Production entry", href: "/inventory/plant/production" },
+    { icon: Truck, label: "Dispatch", href: "/inventory/plant/dispatch" },
+    { icon: BarChart3, label: "Plant reports", href: "/inventory/plant/reports" },
+    { icon: Settings2, label: "Plant setup", href: "/inventory/plant/setup" },
+  ],
+  homeCards: [PlantHomeCard],
+  mobileMenu: { inventory: ["/inventory/plant", "/inventory/plant/inward", "/inventory/plant/production", "/inventory/plant/dispatch"] },
+};

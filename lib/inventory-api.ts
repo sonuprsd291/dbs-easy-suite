@@ -1,3 +1,4 @@
+import { baseInvRole } from "@/lib/inventory-roles";
 /** DBS Easy Inventory: guards and shared bits for the API routes. */
 import { NextRequest, NextResponse } from "next/server";
 import db, { toPublicUser, type PublicUser } from "@/lib/db";
@@ -13,7 +14,7 @@ export type InventoryRole = "manager" | "staff" | "viewer";
 
 /** Admins are Managers; anyone else without a role is Store staff. */
 export function inventoryRole(user: Pick<PublicUser, "role" | "appRoles">): InventoryRole {
-  return user.role === "admin" ? "manager" : user.appRoles?.inventory ?? "staff";
+  return baseInvRole(user.appRoles?.inventory, user.role === "admin");
 }
 
 /**

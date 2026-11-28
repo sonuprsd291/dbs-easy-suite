@@ -434,13 +434,13 @@ function newCtx(groupId: string, number: number, date: string, refType: string |
 }
 
 /** Undo a movement by booking the opposite of each line (the history keeps both). */
-export function reverseMove(groupId: string, userId: string | null): { groupId: string; number: number; low: LowHit[] } | { error: string } {
+export function reverseMove(groupId: string, userId: string | null, opts: { allowRef?: boolean } = {}): { groupId: string; number: number; low: LowHit[] } | { error: string } {
   const g = d();
   const rows = g.prepare("SELECT * FROM InvMove WHERE groupId = ?").all(groupId) as (Omit<MoveRow, "serials"> & { serials: string | null })[];
   if (!rows.length) return { error: "Not found" };
   if (rows[0].kind === "reversal") return { error: "This is already a reversal" };
   if (rows[0].reversedBy) return { error: "Already reversed" };
-  if (rows[0].refType) return { error: "This came from another document: change it there" };
+  if (rows[0].refType && !opts.allowRef) return { error: "This came from another document: change it there" };
   try {
     return g.transaction(() => {
       const gid = createId();
