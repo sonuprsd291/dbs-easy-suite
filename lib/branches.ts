@@ -12,7 +12,8 @@ export type Branch = {
   id: string; name: string; pins: string[]; members: string[];
   supportName: string | null; supportPhone: string | null; position: number;
 };
-export type BranchSettings = { stageId: string | null; task: boolean; email: boolean; reassign: boolean };
+/** owner "turns": the branch's team take turns to own new leads; "branch": nobody owns them, the whole branch team gets them (branch managers see them) */
+export type BranchSettings = { stageId: string | null; task: boolean; email: boolean; reassign: boolean; owner: "turns" | "branch" };
 
 let ready = false;
 function d() {
@@ -69,12 +70,13 @@ export function deleteBranch(id: string) {
 
 export function branchSettings(): BranchSettings {
   const s = db.settings.getAll();
-  return { stageId: s["branchcfg.stage"] || null, task: s["branchcfg.task"] !== "0", email: s["branchcfg.email"] !== "0", reassign: s["branchcfg.reassign"] !== "0" };
+  return { stageId: s["branchcfg.stage"] || null, task: s["branchcfg.task"] !== "0", email: s["branchcfg.email"] !== "0", reassign: s["branchcfg.reassign"] !== "0", owner: s["branchcfg.owner"] === "branch" ? "branch" : "turns" };
 }
 export function saveBranchSettings(v: Partial<BranchSettings>) {
   const out: Record<string, string> = {};
   if (v.stageId !== undefined) out["branchcfg.stage"] = v.stageId && db.stage.findById(v.stageId) ? v.stageId : "";
   for (const k of ["task", "email", "reassign"] as const) if (v[k] !== undefined) out[`branchcfg.${k}`] = v[k] ? "1" : "0";
+  if (v.owner !== undefined) out["branchcfg.owner"] = v.owner === "branch" ? "branch" : "turns";
   db.settings.setMany(out);
 }
 
@@ -125,6 +127,16 @@ export function routeBranch(lead: FullLead, opts: { branchId?: string | null; by
 
   const cfg = branchSettings();
   const ownerInBranch = !!cur.assignedTo && target.members.includes(cur.assignedTo);
+  // Whole-branch mode: no single owner; everyone in the branch hears about it
+  if (cfg.owner === "branch") {
+    if (cur.branchId !== lead.branchId || opts.branchId === undefined) {
+      if (cur.assignedTo && !ownerInBranch && cfg.reassign) cur = db.lead.update(cur.id, { assignedTo: null });
+      const first = db.stage.first();
+      if (cfg.stageId && first && cur.stageId === first.id) cur = db.lead.update(cur.id, { stageId: cfg.stageId });
+      if (cur.branchId !== lead.branchId) void tellBranch(target, cur, null);
+    }
+    return cur;
+  }
   if (!ownerInBranch && (!cur.assignedTo || cfg.reassign)) {
     const to = nextInBranch(target);
     if (to) {
@@ -140,9 +152,11 @@ export function routeBranch(lead: FullLead, opts: { branchId?: string | null; by
   return cur;
 }
 
-async function tellBranch(b: Branch, lead: FullLead, owner: string) {
-  const ownerName = db.user.findById(owner)?.name ?? "a teammate";
+async function tellBranch(b: Branch, lead: FullLead, owner: string | null) {
+  const ownerName = owner ? db.user.findById(owner)?.name ?? "a teammate" : `the ${b.name} team`;
   await notify(b.members, { kind: "assigned", title: `New lead for ${b.name}: ${lead.name}`, body: `Given to ${ownerName}${lead.phone ? ` · ${lead.phone}` : ""}`, url: `/crm/leads/${lead.id}` });
+  // No single owner: every branch member gets the WhatsApp alert
+  if (!owner) void import("@/lib/team-alerts").then((m) => m.alertUsers(b.members, lead.id)).catch(() => {});
   if (!branchSettings().email || !isMailConfigured()) return;
   const base = (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/$/, "");
   const to = b.members.map((id) => db.user.findById(id)).filter((u) => u?.active && u.email && getEmailPrefs(u.id).lead).map((u) => u!.email);

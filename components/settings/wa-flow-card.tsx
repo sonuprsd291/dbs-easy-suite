@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, ListChecks, Loader2, Plus, Trash2 } from "lucide-react";
+import { WaTemplateSelect } from "./wa-template-select";
 import { DEFAULT_FLOW, SAVE_LABELS, askText, parseFlow, sid, type FlowConfig, type FlowKind, type FlowStep } from "@/lib/wa-flow-rules";
 
 const field = "rounded-lg border bg-background px-2.5 py-1.5 text-sm";
@@ -112,6 +113,17 @@ export function WhatsAppFlowCard() {
           <textarea rows={2} maxLength={600} aria-label="Last message, no branch" className={field + " w-full resize-y"} value={cfg.doneNoBranch} onChange={(e) => set({ doneNoBranch: e.target.value })} />
           <p className="text-xs text-muted-foreground -mt-1">Otherwise. {"{{name}}"} is their first name, {"{{business}}"} your business name.</p>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-indigo-600 w-4 h-4" checked={cfg.pinFix} onChange={(e) => set({ pinFix: e.target.checked })} /> Afterwards, a message that is just a new PIN code updates the lead and moves it to that branch</label>
+        </section>
+
+        <section className="space-y-2">
+          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className="accent-indigo-600 w-4 h-4" checked={cfg.invite.on} onChange={(e) => set({ invite: { ...cfg.invite, on: e.target.checked } })} /> Start the questions for website and Meta form leads too</label>
+          {cfg.invite.on && (
+            <div className="pl-6 space-y-3">
+              <p className="text-xs text-muted-foreground">These people haven&apos;t messaged you, so WhatsApp needs an approved template first. When they reply, the questions carry on.</p>
+              <div><p className="text-sm mb-1">Welcome template</p><WaTemplateSelect label="Welcome template" name={cfg.invite.template} language={cfg.invite.lang} onChange={(n, l) => set({ invite: { ...cfg.invite, template: n, lang: l } })} hint="{{1}} is their first name." /></div>
+              <div><p className="text-sm mb-1">When their PIN code is missing or wrong</p><WaTemplateSelect label="PIN request template" name={cfg.invite.pinTemplate} language={cfg.invite.lang} onChange={(n, l) => set({ invite: { ...cfg.invite, pinTemplate: n, lang: l } })} hint="Should ask for their 6-digit PIN: their reply is taken as the PIN." /></div>
+            </div>
+          )}
         </section>
 
         <section className="space-y-2">

@@ -3,6 +3,7 @@
  * Tables are created the first time the pack is used.
  */
 import { createId } from "@paralleldrive/cuid2";
+import { randomBytes } from "crypto";
 import db, { getDb } from "@/lib/db";
 import { jobCode, type JobPart, type JobStatus, type RepairJob } from "./shared";
 
@@ -23,19 +24,43 @@ function d() {
       CREATE INDEX IF NOT EXISTS idx_repairjob_status ON RepairJob(status);
       CREATE INDEX IF NOT EXISTS idx_repairjob_tech ON RepairJob(technicianId);
     `);
+    const cols = (g.prepare("PRAGMA table_info(RepairJob)").all() as { name: string }[]).map((c) => c.name);
+    for (const [c, t] of EXTRA_COLS) if (!cols.includes(c)) g.exec(`ALTER TABLE RepairJob ADD COLUMN ${c} ${t}`);
+    g.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_repairjob_token ON RepairJob(publicToken)");
+    // Jobs from before public links: give them one
+    for (const r of g.prepare("SELECT id FROM RepairJob WHERE publicToken IS NULL OR publicToken = ''").all() as { id: string }[])
+      g.prepare("UPDATE RepairJob SET publicToken = ? WHERE id = ?").run(token(), r.id);
     ready = true;
   }
   return g;
 }
 
-type Row = Omit<RepairJob, "parts" | "code"> & { parts: string };
+const EXTRA_COLS: [string, string][] = [
+  ["serviceType", "TEXT NOT NULL DEFAULT 'store'"], ["slotDate", "TEXT"], ["slot", "TEXT"], ["urgent", "INTEGER NOT NULL DEFAULT 0"],
+  ["power", "TEXT NOT NULL DEFAULT ''"], ["liquid", "INTEGER NOT NULL DEFAULT 0"], ["physical", "INTEGER NOT NULL DEFAULT 0"], ["photoId", "TEXT"],
+  ["diagCharge", "REAL NOT NULL DEFAULT 0"], ["onsiteAgreed", "INTEGER NOT NULL DEFAULT 0"], ["work", "TEXT"], ["warrantyDays", "INTEGER NOT NULL DEFAULT 0"],
+  ["paymentMode", "TEXT"], ["paymentProofId", "TEXT"], ["publicToken", "TEXT"],
+];
+const BOOL = ["urgent", "liquid", "physical", "onsiteAgreed"] as const;
+const token = () => randomBytes(18).toString("base64url");
+
+type Row = Omit<RepairJob, "parts" | "code" | (typeof BOOL)[number]> & { parts: string } & Record<(typeof BOOL)[number], number>;
 const prefix = () => (db.settings.get("repair.prefix") || "JOB").replace(/[^A-Za-z0-9-]/g, "").slice(0, 8) || "JOB";
 function parseParts(raw: string): JobPart[] {
   try { const v = JSON.parse(raw); return Array.isArray(v) ? v : []; } catch { return []; }
 }
-const toJob = (r: Row, p = prefix()): RepairJob => ({ ...r, estimate: Number(r.estimate) || 0, parts: parseParts(r.parts), code: jobCode(p, r.number) });
+const toJob = (r: Row, p = prefix()): RepairJob => ({
+  ...r, estimate: Number(r.estimate) || 0, diagCharge: Number(r.diagCharge) || 0, warrantyDays: Number(r.warrantyDays) || 0,
+  urgent: !!r.urgent, liquid: !!r.liquid, physical: !!r.physical, onsiteAgreed: !!r.onsiteAgreed,
+  parts: parseParts(r.parts), code: jobCode(p, r.number),
+});
 
 export const repairDb = {
+  byToken(t: string): RepairJob | null {
+    if (!t || t.length < 16) return null;
+    const r = d().prepare("SELECT * FROM RepairJob WHERE publicToken = ?").get(t) as Row | undefined;
+    return r ? toJob(r) : null;
+  },
   get(id: string): RepairJob | null {
     const r = d().prepare("SELECT * FROM RepairJob WHERE id = ?").get(id) as Row | undefined;
     return r ? toJob(r) : null;
@@ -63,27 +88,35 @@ export const repairDb = {
     g.transaction(() => {
       const n = ((g.prepare("SELECT MAX(number) AS n FROM RepairJob").get() as { n: number | null }).n ?? 0) + 1;
       g.prepare(`INSERT INTO RepairJob (id, number, leadId, deviceType, brand, model, serial, issue, accessories, condition, warranty, status,
-        technicianId, estimate, diagnosis, parts, promisedAt, receivedAt, createdBy, createdAt, updatedAt)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'received', ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        technicianId, estimate, diagnosis, parts, promisedAt, receivedAt, createdBy, createdAt, updatedAt, publicToken)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'received', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(id, n, data.leadId, data.deviceType ?? "Laptop", data.brand ?? null, data.model ?? null, data.serial ?? null, data.issue ?? "",
           data.accessories ?? null, data.condition ?? null, data.warranty ?? "none", data.technicianId ?? null, data.estimate ?? 0,
-          data.diagnosis ?? null, JSON.stringify(data.parts ?? []), data.promisedAt ?? null, now, data.createdBy, now, now);
+          data.diagnosis ?? null, JSON.stringify(data.parts ?? []), data.promisedAt ?? null, now, data.createdBy, now, now, token());
     }).immediate();
-    return this.get(id)!;
+    const extra = Object.fromEntries(EXTRA_COLS.map(([c]) => c).filter((c) => c !== "publicToken" && c in data).map((c) => [c, (data as Record<string, unknown>)[c]]));
+    return Object.keys(extra).length ? this.update(id, extra as Partial<RepairJob>)! : this.get(id)!;
   },
   update(id: string, patch: Partial<Omit<RepairJob, "id" | "number" | "code" | "leadId" | "createdAt">>): RepairJob | null {
     const cols = ["deviceType", "brand", "model", "serial", "issue", "accessories", "condition", "warranty", "status", "technicianId",
-      "estimate", "diagnosis", "parts", "promisedAt", "readyAt", "deliveredAt", "invoiceId"] as const;
+      "estimate", "diagnosis", "parts", "promisedAt", "readyAt", "deliveredAt", "invoiceId",
+      "serviceType", "slotDate", "slot", "urgent", "power", "liquid", "physical", "photoId", "diagCharge", "onsiteAgreed", "work", "warrantyDays",
+      "paymentMode", "paymentProofId"] as const;
     const sets: string[] = [], args: unknown[] = [];
     for (const c of cols) {
       if (!(c in patch)) continue;
       sets.push(`${c} = ?`);
       const v = (patch as Record<string, unknown>)[c];
-      args.push(c === "parts" ? JSON.stringify(v ?? []) : v ?? null);
+      args.push(c === "parts" ? JSON.stringify(v ?? []) : (BOOL as readonly string[]).includes(c) ? (v ? 1 : 0) : v ?? null);
     }
     if (!sets.length) return this.get(id);
     d().prepare(`UPDATE RepairJob SET ${sets.join(", ")}, updatedAt = ? WHERE id = ?`).run(...args, new Date().toISOString(), id);
     return this.get(id);
+  },
+  /** Open jobs (not delivered or returned) on leads with these ids */
+  openForLeads(leadIds: string[]): RepairJob[] {
+    if (!leadIds.length) return [];
+    return (d().prepare(`SELECT * FROM RepairJob WHERE leadId IN (${leadIds.map(() => "?").join(",")}) AND status NOT IN ('delivered', 'cancelled') ORDER BY receivedAt`).all(...leadIds) as Row[]).map((r) => toJob(r));
   },
   remove(id: string) { d().prepare("DELETE FROM RepairJob WHERE id = ?").run(id); },
   statusCounts(technicianId?: string): Record<string, number> {

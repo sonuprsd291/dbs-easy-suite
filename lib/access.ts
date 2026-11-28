@@ -1,5 +1,5 @@
 import db, { parseAppRoles, type AppRoles, type FullLead } from "@/lib/db";
-import { userBranchIds } from "@/lib/branches";
+import { branchSettings, userBranchIds } from "@/lib/branches";
 
 /** Admins and CRM Managers see every lead; CRM Sales see only the leads assigned to them. */
 type Who = { id: string; role: string; appRoles?: AppRoles | string | null };
@@ -18,7 +18,9 @@ export const isBranchManager = (user: Who) => user.role !== "admin" && crmRole(u
 export function canSeeLead(user: Who, lead: { assignedTo: string | null; branchId?: string | null } | null | undefined): boolean {
   if (!lead) return false;
   if (seesAllLeads(user) || lead.assignedTo === user.id) return true;
-  return !!lead.branchId && isBranchManager(user) && userBranchIds(user.id).includes(lead.branchId);
+  if (!lead.branchId || !userBranchIds(user.id).includes(lead.branchId)) return false;
+  // Branch managers see all their branches' leads; in whole-branch mode everyone in the branch sees its unowned leads
+  return isBranchManager(user) || (!lead.assignedTo && branchSettings().owner === "branch");
 }
 
 /** Chats: admins see every chat (including ones not linked to a lead yet); members only chats on leads assigned to them. */

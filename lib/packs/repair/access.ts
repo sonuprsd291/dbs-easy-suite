@@ -25,7 +25,7 @@ export function canSeeJob(u: Who, job: Pick<RepairJob, "technicianId" | "leadId"
 }
 
 /** Fields a technician may change on their own jobs */
-export const TECH_FIELDS = ["status", "diagnosis", "parts", "accessories", "condition", "serial"] as const;
+export const TECH_FIELDS = ["status", "diagnosis", "parts", "accessories", "condition", "serial", "work", "power", "liquid", "physical", "photoId"] as const;
 
 /** People who can be given repair work: active users in the CRM marked Technician, plus managers/admins who fix things too. */
 export function technicians() {

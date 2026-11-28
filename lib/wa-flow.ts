@@ -6,12 +6,13 @@
  */
 import db, { getDb, type FullLead } from "@/lib/db";
 import { getBrand, getSetting } from "@/lib/config";
-import { sendWhatsAppText } from "@/lib/whatsapp";
+import { sendWhatsAppText, waNumber } from "@/lib/whatsapp";
+import { fitParams } from "@/lib/wa-templates";
 import { getBranch, routeBranch } from "@/lib/branches";
 import { notify, leadAudience } from "@/lib/notifications";
 import { askText, checkAnswer, fillFlow, loosePin, parseFlow, type FlowConfig, type FlowStep } from "@/lib/wa-flow-rules";
 
-type FlowRow = { conversationId: string; leadId: string; step: number; tries: number; status: "active" | "done" | "stalled" | "human"; askedAt: string; nudges: number; startedAt: string };
+type FlowRow = { conversationId: string; leadId: string; step: number; tries: number; status: "active" | "invited" | "done" | "stalled" | "human"; askedAt: string; nudges: number; startedAt: string };
 
 let ready = false;
 function d() {
@@ -92,6 +93,17 @@ export async function handleFlow(conv: { id: string; phone: string }, o: { text:
     return true;
   }
 
+  // A website / Meta lead answering our welcome template: now ask the first open question
+  if (row.status === "invited") {
+    if (!cfg.on) return false;
+    const i = nextStep(cfg, lead, 0);
+    if (i < 0) { put({ ...row, status: "done" }); return false; }
+    put({ ...row, step: i, tries: 0, status: "active", askedAt: now(), nudges: 0 });
+    db.leadNote.add(lead.id, null, "Started the WhatsApp questions", "system");
+    await send(fillFlow(askText(cfg.steps[i]), { name: lead.name, business: getBrand().name || "us" }));
+    return true;
+  }
+
   // They went quiet and came back: carry on where they stopped
   if (row.status === "stalled" && o.text && cfg.on) row = { ...row, status: "active", tries: 0 };
   if (row.status !== "active") return pinFix(cfg, conv, lead, o.text, row, send);
@@ -122,6 +134,35 @@ export async function handleFlow(conv: { id: string; phone: string }, o: { text:
   put({ ...row, step: i, tries: 0, askedAt: now(), nudges: 0 });
   await send(fillFlow(askText(cfg.steps[i]), { ...vars, name: lead.name }));
   return true;
+}
+
+/**
+ * A new lead from your website or a Meta form (not WhatsApp): send the welcome template, or the
+ * "please send your PIN" template when the PIN is missing or wrong. Their reply carries on with the questions.
+ */
+export async function inviteToFlow(lead: FullLead) {
+  const cfg = flowConfig();
+  const inv = cfg.invite;
+  if (!cfg.on || !inv.on || !lead.phone || lead.source === "whatsapp") return;
+  const waId = waNumber(lead.phone);
+  if (waId.length < 10) return;
+  const known = db.conversation.findByWaId(waId);
+  if (known && get(known.id)) return; // already asked
+  const pinStep = cfg.steps.findIndex((s) => s.save === "zip");
+  const badPin = pinStep >= 0 && !/^\d{6}$/.test(String(lead.zip ?? "").trim());
+  const template = badPin && inv.pinTemplate ? inv.pinTemplate : inv.template;
+  if (!template) return;
+  const first = (lead.name ?? "").trim().split(/\s+/)[0] || "there";
+  const r = await sendWhatsAppText(lead.phone, "", { name: template, language: inv.lang || "en", params: await fitParams(template, inv.lang || "en", [first]) }, lead.id, "auto");
+  if (!r.ok) { db.leadNote.add(lead.id, null, `Could not send the WhatsApp welcome: ${r.error}`, "system"); return; }
+  const conv = db.conversation.findByWaId(waId);
+  if (!conv) return;
+  const at = new Date().toISOString();
+  // The PIN template asks the question itself, so their reply is the answer; the welcome waits for any reply
+  put(badPin && inv.pinTemplate
+    ? { conversationId: conv.id, leadId: lead.id, step: pinStep, tries: 0, status: "active", askedAt: at, nudges: 0, startedAt: at }
+    : { conversationId: conv.id, leadId: lead.id, step: 0, tries: 0, status: "invited", askedAt: at, nudges: 0, startedAt: at });
+  db.leadNote.add(lead.id, null, badPin && inv.pinTemplate ? "Sent the WhatsApp PIN request" : "Sent the WhatsApp welcome", "system");
 }
 
 /** After the flow (or with none), a message that is just a PIN moves the lead to that PIN's branch. */

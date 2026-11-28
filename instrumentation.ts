@@ -66,6 +66,10 @@ export async function register() {
   const { runFlowNudges } = await import("@/lib/wa-flow");
   const nudge = () => Promise.resolve().then(() => { if (enabledModules().includes("crm")) return runFlowNudges(); }).catch((e) => console.warn("[wa-flow] nudges failed:", e));
   setInterval(nudge, 60_000).unref();
+  // Team WhatsApp alerts: customers waiting for a reply
+  const { runWaitingAlerts } = await import("@/lib/team-alerts");
+  const waiting = () => Promise.resolve().then(() => { if (enabledModules().includes("crm")) return runWaitingAlerts(); }).catch((e) => console.warn("[team-alerts] failed:", e));
+  setInterval(waiting, 60_000).unref();
 
   // Invoicing and Core (cross-app) automations: their own engine, same 30-second rhythm
   const { runSuiteAutomations } = await import("@/lib/suite-automations");

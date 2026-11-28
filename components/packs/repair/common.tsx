@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { DEVICE_TYPES, WARRANTY, statusOf, type JobPart, type JobView } from "@/lib/packs/repair/shared";
+import { DEVICE_TYPES, POWER, SERVICE_TYPES, TIME_SLOTS, WARRANTY, statusOf, type JobPart, type JobView } from "@/lib/packs/repair/shared";
 
 export type Tech = { id: string; name: string; technician: boolean };
 export type JobsResponse = { jobs: JobView[]; role: "manager" | "technician" | "sales"; technicians: Tech[] };
@@ -50,8 +50,45 @@ export const announceChange = () => window.dispatchEvent(new Event("repair:chang
 export type JobDraft = {
   deviceType: string; brand: string; model: string; serial: string; issue: string; accessories: string; condition: string;
   warranty: string; technicianId: string; estimate: string; promisedAt: string;
+  // Booking and intake ("1" = yes for the tick boxes)
+  serviceType: string; slotDate: string; slot: string; urgent: string; power: string; liquid: string; physical: string; diagCharge: string; onsiteAgreed: string;
 };
-export const EMPTY_DRAFT: JobDraft = { deviceType: "Laptop", brand: "", model: "", serial: "", issue: "", accessories: "", condition: "", warranty: "none", technicianId: "", estimate: "", promisedAt: "" };
+export const EMPTY_DRAFT: JobDraft = { deviceType: "Laptop", brand: "", model: "", serial: "", issue: "", accessories: "", condition: "", warranty: "none", technicianId: "", estimate: "", promisedAt: "",
+  serviceType: "store", slotDate: "", slot: "", urgent: "", power: "", liquid: "", physical: "", diagCharge: "", onsiteAgreed: "" };
+
+/** How the device reaches us, when, and what state it's in. Shared by "Book in a device" and the job page. */
+export function IntakeFields({ v, set, disabled, idPrefix = "j" }: { v: JobDraft; set: (k: keyof JobDraft, val: string) => void; disabled?: boolean; idPrefix?: string }) {
+  const f = (k: keyof JobDraft) => `${idPrefix}-${k}`;
+  const tick = (k: keyof JobDraft, label: string) => (
+    <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={disabled} className="w-4 h-4 accent-indigo-600" checked={v[k] === "1"} onChange={(e) => set(k, e.target.checked ? "1" : "")} /> {label}</label>
+  );
+  return (
+    <div className="grid gap-4 sm:grid-cols-6">
+      <div className="sm:col-span-2"><label htmlFor={f("serviceType")} className={lbl}>Service</label>
+        <select id={f("serviceType")} disabled={disabled} value={v.serviceType} onChange={(e) => set("serviceType", e.target.value)} className={inp}>
+          {SERVICE_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+        </select></div>
+      {v.serviceType !== "store" && (<>
+        <div className="sm:col-span-2"><label htmlFor={f("slotDate")} className={lbl}>{v.serviceType === "pickup" ? "Pickup date" : "Visit date"}</label>
+          <input id={f("slotDate")} type="date" disabled={disabled} value={v.slotDate} onChange={(e) => set("slotDate", e.target.value)} className={inp} /></div>
+        <div className="sm:col-span-2"><label htmlFor={f("slot")} className={lbl}>Time slot</label>
+          <select id={f("slot")} disabled={disabled} value={v.slot} onChange={(e) => set("slot", e.target.value)} className={inp}>
+            <option value="">Any time</option>{TIME_SLOTS.map((t) => <option key={t}>{t}</option>)}
+          </select></div>
+      </>)}
+      <div className="sm:col-span-2"><label htmlFor={f("power")} className={lbl}>Power</label>
+        <select id={f("power")} disabled={disabled} value={v.power} onChange={(e) => set("power", e.target.value)} className={inp}>
+          {POWER.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+        </select></div>
+      <div className="sm:col-span-2"><label htmlFor={f("diagCharge")} className={lbl}>Diagnostic charges (₹)</label>
+        <input id={f("diagCharge")} disabled={disabled} inputMode="decimal" value={v.diagCharge} onChange={(e) => set("diagCharge", e.target.value.replace(/[^\d.]/g, ""))} placeholder="0" className={`${inp} tabular-nums`} /></div>
+      <div className="sm:col-span-6 flex flex-wrap gap-x-6 gap-y-2">
+        {tick("urgent", "Urgent")}{tick("liquid", "Liquid damage")}{tick("physical", "Physical damage")}
+        {v.serviceType === "onsite" && tick("onsiteAgreed", "Customer agreed to onsite checking charges")}
+      </div>
+    </div>
+  );
+}
 
 /** The device + problem fields, shared by "Book in a device" and the job page. */
 export function DeviceFields({ v, set, techs, disabled, idPrefix = "j" }: { v: JobDraft; set: (k: keyof JobDraft, val: string) => void; techs: Tech[]; disabled?: boolean; idPrefix?: string }) {
@@ -97,9 +134,13 @@ export const draftOf = (j: JobView): JobDraft => ({
   deviceType: j.deviceType, brand: j.brand ?? "", model: j.model ?? "", serial: j.serial ?? "", issue: j.issue, accessories: j.accessories ?? "",
   condition: j.condition ?? "", warranty: j.warranty, technicianId: j.technicianId ?? "", estimate: j.estimate ? String(j.estimate) : "",
   promisedAt: j.promisedAt ? j.promisedAt.slice(0, 10) : "",
+  serviceType: j.serviceType || "store", slotDate: j.slotDate ?? "", slot: j.slot ?? "", urgent: j.urgent ? "1" : "", power: j.power ?? "",
+  liquid: j.liquid ? "1" : "", physical: j.physical ? "1" : "", diagCharge: j.diagCharge ? String(j.diagCharge) : "", onsiteAgreed: j.onsiteAgreed ? "1" : "",
 });
 export const bodyOf = (v: JobDraft) => ({
   ...v, estimate: Number(v.estimate) || 0, technicianId: v.technicianId || null,
   promisedAt: v.promisedAt ? new Date(`${v.promisedAt}T18:00:00`).toISOString() : null,
+  urgent: v.urgent === "1", liquid: v.liquid === "1", physical: v.physical === "1", onsiteAgreed: v.onsiteAgreed === "1",
+  diagCharge: Number(v.diagCharge) || 0, slotDate: v.slotDate || null, slot: v.slot || null,
 });
 export type { JobPart, JobView };

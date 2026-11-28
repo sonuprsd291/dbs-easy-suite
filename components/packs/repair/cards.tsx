@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Loader2, Wrench } from "lucide-react";
 import { JOB_STATUSES, OPEN_STATUSES } from "@/lib/packs/repair/shared";
-import { api, btnPrimary, inp, lbl } from "./common";
+import { WaTemplateSelect } from "@/components/settings/wa-template-select";
+import { StatusChip, api, btnPrimary, inp, lbl } from "./common";
 
 type Summary = { role: string; open: number; byStatus: Record<string, number>; overdue: number; unassigned: number; mine: number };
 
@@ -38,12 +39,16 @@ export function RepairHomeCard() {
   );
 }
 
-/** CRM settings → Repair jobs: numbering, warranty and the job sheet's terms. */
+type RS = { prefix: string; terms: string; warrantyDays: number; messages: Record<string, { template: string; lang: string }>; deliveredStage: string; requirePayment: boolean };
+
+/** CRM settings → Repair jobs: numbering, warranty, the job sheet's terms, WhatsApp per status, and what delivery does. */
 export function RepairSettingsCard() {
-  const [v, setV] = useState<{ prefix: string; terms: string; warrantyDays: number } | null>(null);
+  const [v, setV] = useState<RS | null>(null);
+  const [stages, setStages] = useState<{ id: string; name: string; type: string }[]>([]);
+  useEffect(() => { fetch("/api/stages").then((r) => (r.ok ? r.json() : [])).then((s) => setStages(Array.isArray(s) ? s : [])).catch(() => {}); }, []);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
-  useEffect(() => { void api<{ prefix: string; terms: string; warrantyDays: number }>("/api/repair/settings").then((r) => r.ok && setV(r.data)); }, []);
+  useEffect(() => { void api<RS>("/api/repair/settings").then((r) => r.ok && setV({ ...r.data, messages: r.data.messages ?? {}, deliveredStage: r.data.deliveredStage ?? "", requirePayment: !!r.data.requirePayment })); }, []);
   if (!v) return <div className="skeleton h-48 rounded-xl" />;
   async function save() {
     setBusy(true); setMsg("");
@@ -60,6 +65,31 @@ export function RepairSettingsCard() {
         <div className="sm:col-span-2"><label htmlFor="r-terms" className={lbl}>Job sheet terms</label>
           <textarea id="r-terms" value={v.terms} onChange={(e) => setV({ ...v, terms: e.target.value })} rows={4} maxLength={2000} className={`${inp} h-auto py-2`} /></div>
       </div>
+
+      <section className="space-y-3">
+        <div><h3 className="text-sm font-semibold">WhatsApp the customer</h3>
+          <p className="text-xs text-muted-foreground mt-0.5">Pick an approved template for each status you want to message about. Values: {"{{1}}"} first name, {"{{2}}"} job number, {"{{3}}"} device, {"{{4}}"} link (the job receipt; the invoice once there is one, at Ready and Delivered). Every job status change also notifies the lead owner, the technician and the branch team in the app.</p></div>
+        <div className="space-y-3">
+          {JOB_STATUSES.map((st) => (
+            <div key={st.id} className="grid sm:grid-cols-[12rem_minmax(0,1fr)] gap-2 items-start">
+              <span className="text-sm pt-1.5"><StatusChip status={st.id} /></span>
+              <WaTemplateSelect label={`Template for ${st.label}`} name={v.messages[st.id]?.template ?? ""} language={v.messages[st.id]?.lang ?? "en"}
+                onChange={(n, l) => setV({ ...v, messages: { ...v.messages, [st.id]: { template: n, lang: l } } })} />
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <h3 className="text-sm font-semibold">Delivery</h3>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="w-4 h-4 accent-indigo-600" checked={v.requirePayment} onChange={(e) => setV({ ...v, requirePayment: e.target.checked })} /> A job can&apos;t be marked delivered until it&apos;s paid (a paid invoice, or the payment mode on the job)</label>
+        <div className="max-w-sm"><label htmlFor="r-stage" className={lbl}>When a device is delivered, move the lead to</label>
+          <select id="r-stage" value={v.deliveredStage} onChange={(e) => setV({ ...v, deliveredStage: e.target.value })} className={inp}>
+            <option value="">Leave the lead as it is</option>
+            {stages.map((s) => <option key={s.id} value={s.id}>{s.name}{s.type === "won" ? " (won)" : ""}</option>)}
+          </select>
+          <p className="text-xs text-muted-foreground mt-1">A won stage also sends the sale to Meta and Google, if they&apos;re connected.</p></div>
+      </section>
       <div className="flex items-center gap-3"><button className={btnPrimary} onClick={save} disabled={busy}>{busy && <Loader2 className="w-4 h-4 animate-spin" />} Save</button>{msg && <span className="text-sm text-muted-foreground">{msg}</span>}</div>
     </div>
   );

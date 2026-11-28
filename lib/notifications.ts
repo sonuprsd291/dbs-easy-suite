@@ -20,6 +20,9 @@ export async function notify(to: string[] | "all", n: NotifyInput, exceptUserId?
     const ids = (to === "all" ? active : to.filter((id) => active.includes(id))).filter((id) => id !== exceptUserId);
     if (ids.length === 0) return;
     for (const id of ids) db.notification.add(id, n);
+    // A lead for its owner: also a WhatsApp alert on their phone, if set up (lib/team-alerts.ts)
+    const leadId = (n.kind === "lead" || n.kind === "assigned") ? n.url?.match(/^\/crm\/leads\/([\w-]+)$/)?.[1] : undefined;
+    if (leadId) void import("@/lib/team-alerts").then((m) => m.alertAssigned(leadId, ids)).catch(() => {});
 
     await pushToUsers(ids, { title: n.title, body: n.body ?? "", url: n.url ?? "/", kind: n.kind });
   } catch (err) {

@@ -3,7 +3,7 @@ import path from "path";
 import { autoAssign } from "./assign";
 import { applyFieldRules } from "./field-rules";
 import db, { UPLOAD_DIR, type Conversation, type FullLead } from "./db";
-import { getWAConfig, META_GRAPH_VERSION } from "./config";
+import { DEFAULT_COUNTRY_CODE, getWAConfig, META_GRAPH_VERSION } from "./config";
 import { buildTemplateSend } from "./wa-templates";
 
 const GRAPH = `${process.env.META_GRAPH_BASE || "https://graph.facebook.com"}/${META_GRAPH_VERSION}`;
@@ -113,6 +113,13 @@ export function ensureLeadForConversation(
   return { lead, created: true };
 }
 
+/** A phone number as WhatsApp wants it: digits only, with the country code (a 10-digit local number gets the default one, 91). */
+export function waNumber(phone: string): string {
+  let d = phone.replace(/\D/g, "");
+  if (!phone.trim().startsWith("+")) d = d.replace(/^0+/, "");
+  return d.length === 10 ? DEFAULT_COUNTRY_CODE + d : d;
+}
+
 /**
  * Send a plain WhatsApp text to a phone number (used by automations).
  * Meta only delivers free-form text within 24 hours of the person's last message to you;
@@ -121,7 +128,7 @@ export function ensureLeadForConversation(
 export async function sendWhatsAppText(phone: string, text: string, template?: { name: string; language: string; params: string[] }, leadId?: string, sentBy?: string): Promise<{ ok: true; waMessageId: string | null } | { ok: false; error: string; beforeMessageRequest: boolean }> {
   const { phoneNumberId, accessToken } = getWAConfig();
   if (!phoneNumberId || !accessToken) return { ok: false, error: "WhatsApp isn't connected yet. An admin can add it in Core settings → WhatsApp.", beforeMessageRequest: true };
-  const waId = phone.replace(/\D/g, "");
+  const waId = waNumber(phone);
   if (waId.length < 8) return { ok: false, error: "No valid phone number", beforeMessageRequest: true };
   const conv = db.conversation.upsertByWaId({ waId, phone: waId });
   // Keep the chat attached to the lead it was sent for (or the lead with this number)

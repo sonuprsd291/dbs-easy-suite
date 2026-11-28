@@ -100,6 +100,14 @@ async function findTemplate(name: string, language: string): Promise<WaTemplate 
   return fresh.find((x) => x.name === name && x.language === language) ?? null;
 }
 
+/** Trim (or pad) values to the number of {{n}} variables the template's body has. Unknown template: all values. */
+export async function fitParams(name: string, language: string, values: string[]): Promise<string[]> {
+  const tpl = await findTemplate(name, language).catch(() => null);
+  if (!tpl) return values;
+  const n = Math.max(0, ...Array.from(tpl.body.matchAll(/\{\{\s*(\d+)\s*\}\}/g), (m) => Number(m[1])));
+  return Array.from({ length: n }, (_, i) => values[i] ?? "-");
+}
+
 export const MAX_HEADER_BYTES: Record<string, number> = { IMAGE: 5 * 1024 * 1024, VIDEO: 16 * 1024 * 1024, DOCUMENT: 16 * 1024 * 1024 };
 
 /** Everything needed to send a template: Graph components, the text to show in the chat, and any header file to keep with the message. */

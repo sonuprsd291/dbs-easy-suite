@@ -24,6 +24,15 @@ export const WARRANTY = [
   { id: "ours", label: "Under our repair warranty" },
 ] as const;
 
+/** How the device reaches us */
+export const SERVICE_TYPES = [{ id: "store", label: "Store visit" }, { id: "pickup", label: "Pickup" }, { id: "onsite", label: "Onsite" }] as const;
+export const TIME_SLOTS = ["09:00–12:00", "12:00–15:00", "15:00–18:00", "18:00–21:00"] as const;
+export const POWER = [{ id: "", label: "Not checked" }, { id: "on", label: "Powers on" }, { id: "none", label: "No power" }, { id: "intermittent", label: "Intermittent" }] as const;
+export const PAYMENT_MODES = ["Cash", "UPI", "Card", "Bank transfer", "Other"] as const;
+/** Repair warranty given on delivery, in days (0 = none) */
+export const WARRANTY_DAYS = [{ d: 0, label: "No warranty" }, { d: 7, label: "7 days" }, { d: 15, label: "15 days" }, { d: 30, label: "1 month" }, { d: 90, label: "3 months" }, { d: 180, label: "6 months" }, { d: 365, label: "1 year" }] as const;
+export const warrantyLabel = (d: number) => WARRANTY_DAYS.find((w) => w.d === d)?.label ?? `${d} days`;
+
 export type JobPart = { id: string; kind: "part" | "service"; name: string; qty: number; rate: number };
 
 export type RepairJob = {
@@ -33,6 +42,12 @@ export type RepairJob = {
   status: JobStatus; technicianId: string | null; estimate: number; diagnosis: string | null;
   parts: JobPart[]; promisedAt: string | null; receivedAt: string; readyAt: string | null; deliveredAt: string | null;
   invoiceId: string | null; createdBy: string | null; createdAt: string; updatedAt: string;
+  // Booking and intake
+  serviceType: string; slotDate: string | null; slot: string | null; urgent: boolean;
+  power: string; liquid: boolean; physical: boolean; photoId: string | null;
+  // Money and hand-over
+  diagCharge: number; onsiteAgreed: boolean; work: string | null; warrantyDays: number;
+  paymentMode: string | null; paymentProofId: string | null; publicToken: string;
 };
 
 /** A job with what the screens show next to it: the customer and the technician's name. */
@@ -40,6 +55,8 @@ export type JobView = RepairJob & {
   customer: { name: string; company: string | null; phone: string | null; email: string | null; city: string | null } | null;
   technicianName: string | null;
   canOpenLead: boolean;
+  invoice: { id: string; number: string; status: string; total: number; paid: number } | null;
+  branch: string | null;
 };
 
 export const partsTotal = (parts: JobPart[]) => parts.reduce((s, p) => s + (Number(p.qty) || 0) * (Number(p.rate) || 0), 0);

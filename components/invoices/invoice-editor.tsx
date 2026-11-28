@@ -68,6 +68,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
   const [companyId, setCompanyId] = useState<string | null>(null);
   const [kind, setKind] = useState<"person" | "business">("person");
   const [leadId, setLeadId] = useState<string | null>(sp.get("leadId"));
+  const linkUrl = useRef<string | null>(null);
   const [placeOfSupply, setPlace] = useState("");
   const [issueDate, setIssueDate] = useState(today());
   const [dueDate, setDueDate] = useState("");
@@ -150,7 +151,9 @@ export function InvoiceEditor({ id }: { id?: string }) {
           try {
             const raw = sessionStorage.getItem("invoice.prefill");
             sessionStorage.removeItem("invoice.prefill");
-            const pre = raw ? JSON.parse(raw) as { lines?: { description: string; qty: number; rate: number; hsn?: string }[]; notes?: string } : null;
+            const pre = raw ? JSON.parse(raw) as { lines?: { description: string; qty: number; rate: number; hsn?: string }[]; notes?: string; linkUrl?: string } : null;
+            // The screen that sent these lines wants to know the new invoice's id once it's saved
+            linkUrl.current = typeof pre?.linkUrl === "string" && pre.linkUrl.startsWith("/api/") ? pre.linkUrl : null;
             if (pre?.lines?.length) setItems(pre.lines.slice(0, 100).map((l) => ({ ...blankItem(), description: String(l.description).slice(0, 500), qty: String(Number(l.qty) || 1), rate: l.rate ? String(l.rate) : "", hsn: l.hsn ?? "" })));
             if (pre?.notes) setNotes(String(pre.notes).slice(0, 1000));
           } catch { /* nothing to pre-fill */ }
@@ -222,7 +225,10 @@ export function InvoiceEditor({ id }: { id?: string }) {
     const r = await api<Doc>(id ? `/api/invoices/${id}` : "/api/invoices", { method: id ? "PATCH" : "POST", body: JSON.stringify(id ? body() : { ...body(), projectId: sp.get("project") || undefined }) });
     setBusy(false);
     if (!r.ok) { flash({ ok: false, text: r.data.error ?? "Could not save" }); return null; }
-    if (!id) { setSaved(snapshot); router.replace(`/invoicing/invoices/${r.data.id}`); return r.data; }
+    if (!id) {
+      if (linkUrl.current) { await fetch(linkUrl.current, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ invoiceId: r.data.id }) }).catch(() => {}); linkUrl.current = null; }
+      setSaved(snapshot); router.replace(`/invoicing/invoices/${r.data.id}`); return r.data;
+    }
     setDoc(r.data); fill(r.data); setSaved(""); flash({ ok: true, text: "Saved" });
     return r.data;
   }

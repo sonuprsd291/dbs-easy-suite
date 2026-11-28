@@ -26,7 +26,9 @@ import { FieldRules } from "@/components/settings/field-rules";
 import { CustomFieldsManager } from "@/components/settings/custom-fields";
 import { WhatsAppTemplatesCard } from "@/components/settings/wa-templates";
 import { WhatsAppAutoRepliesCard } from "@/components/settings/wa-auto-replies";
+import { OneOpenLeadCard } from "@/components/settings/one-open-lead-card";
 import { WhatsAppFlowCard } from "@/components/settings/wa-flow-card";
+import { WhatsAppTeamAlertsCard } from "@/components/settings/wa-team-alerts";
 import { WhatsAppProfileCard } from "@/components/settings/wa-profile";
 import { WhatsAppOfficeHoursCard } from "@/components/settings/wa-office-hours";
 import { EmailLogCard } from "@/components/settings/email-log";
@@ -373,7 +375,7 @@ export function SettingsView({ scope }: { scope: Scope }) {
           </div>
         ))}
         {tab === "general" && <SetupChecklist values={values} onGo={(t) => pickTab(t as TabId)} />}
-        {tab === "fields" && <><CustomFieldsManager /><FieldRules /></>}
+        {tab === "fields" && <><OneOpenLeadCard /><CustomFieldsManager /><FieldRules /></>}
         {tab === "account" && <AccountPane />}
         {tab === "goals" && <GoalsCard />}
         {tab === "invoice" && <InvoiceSettings />}
@@ -382,7 +384,7 @@ export function SettingsView({ scope }: { scope: Scope }) {
         {tab === "automations" && <RulesPage app="core" embedded />}
         {tab === "gst" && <GstLookupCard />}
         {tab === "crmimport" && <CrmImportCard />}
-        {tab === "whatsapp" && <><WhatsAppProfileCard /><WhatsAppAutoRepliesCard /><WhatsAppFlowCard /><WhatsAppOfficeHoursCard /><WhatsAppHistoryCard /><WhatsAppTemplatesCard /></>}
+        {tab === "whatsapp" && <><WhatsAppProfileCard /><WhatsAppAutoRepliesCard /><WhatsAppFlowCard /><WhatsAppTeamAlertsCard /><WhatsAppOfficeHoursCard /><WhatsAppHistoryCard /><WhatsAppTemplatesCard /></>}
         {tab === "data" && (<><BackupCard /><ImportExportCard /><TemplatesCard /><DemoCard /><AuditCard /></>)}
         {tab === "notifications" && <EmailLogCard />}
         {tab === "tracking" && (<><WebsiteTracking /><ConversionTools /></>)}

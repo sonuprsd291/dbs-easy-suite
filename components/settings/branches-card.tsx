@@ -5,7 +5,7 @@ import { Loader2, MapPin, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { useTeam } from "@/components/auth/use-team";
 
 type Branch = { id: string; name: string; pins: string[]; members: string[]; supportName: string | null; supportPhone: string | null; leads: number };
-type Settings = { stageId: string | null; task: boolean; email: boolean; reassign: boolean };
+type Settings = { stageId: string | null; task: boolean; email: boolean; reassign: boolean; owner: "turns" | "branch" };
 type Stage = { id: string; name: string; type?: string };
 const inp = "w-full h-10 rounded-lg border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500";
 const btn = "inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border text-sm font-medium hover:bg-muted disabled:opacity-60";
@@ -103,6 +103,12 @@ export function BranchesCard({ part = "core" }: { part?: "core" | "crm" }) {
       {part === "crm" && cfg && (
         <div className="rounded-xl border bg-card p-6 space-y-4">
           <div><h2 className="text-base font-semibold">When a branch gets a lead</h2><p className="text-sm text-muted-foreground mt-0.5">Happens for new leads with a known PIN, and when a lead moves to another branch.</p></div>
+          <label className="flex items-center justify-between gap-3 text-sm"><span>Who owns the lead</span>
+            <select aria-label="Who owns the lead" className={`${inp} w-56`} value={cfg.owner} onChange={(e) => saveCfg({ owner: e.target.value as Settings["owner"] })}>
+              <option value="turns">The branch team take turns</option>
+              <option value="branch">The whole branch (no single owner)</option>
+            </select></label>
+          {cfg.owner === "branch" && <p className="text-xs text-muted-foreground -mt-2">Everyone in the branch sees the lead and gets the alert until someone takes it.</p>}
           <label className="flex items-center justify-between gap-3 text-sm"><span>Move new leads to stage</span>
             <select className={`${inp} w-56`} value={cfg.stageId ?? ""} onChange={(e) => saveCfg({ stageId: e.target.value || null })}>
               <option value="">Leave the stage as it is</option>

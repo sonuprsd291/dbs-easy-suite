@@ -1,0 +1,26 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+type Tpl = { name: string; language: string; status: string; body: string };
+let cache: Promise<Tpl[]> | null = null;
+const load = () => (cache ??= fetch("/api/whatsapp/templates", { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])).then((j) => (Array.isArray(j) ? j : [])).catch(() => { cache = null; return []; }));
+
+/** Pick one approved WhatsApp template (name + language). Empty = none. */
+export function WaTemplateSelect({ name, language, onChange, label, hint }: { name: string; language: string; onChange: (name: string, language: string) => void; label: string; hint?: string }) {
+  const [list, setList] = useState<Tpl[] | null>(null);
+  useEffect(() => { let on = true; void load().then((l) => { if (on) setList(l.filter((t) => t.status === "APPROVED")); }); return () => { on = false; }; }, []);
+  const cur = list?.find((t) => t.name === name && t.language === language);
+  return (
+    <div className="space-y-1">
+      <select aria-label={label} className="rounded-lg border bg-background px-2.5 py-1.5 text-sm w-full max-w-md" value={name ? `${name}|${language}` : ""}
+        onChange={(e) => { const [n, l] = e.target.value.split("|"); onChange(n ?? "", l ?? "en"); }}>
+        <option value="">{list === null ? "Loading templates…" : "None"}</option>
+        {name && !cur && <option value={`${name}|${language}`}>{name} ({language})</option>}
+        {(list ?? []).map((t) => <option key={`${t.name}|${t.language}`} value={`${t.name}|${t.language}`}>{t.name} ({t.language})</option>)}
+      </select>
+      {cur && <p className="text-xs text-muted-foreground whitespace-pre-wrap rounded-lg bg-muted/50 px-2.5 py-1.5 max-w-md">{cur.body}</p>}
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}

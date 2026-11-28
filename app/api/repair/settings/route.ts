@@ -2,17 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { requireAdmin, requireUser } from "@/lib/auth";
 
-const KEYS = { prefix: "repair.prefix", terms: "repair.terms", warrantyDays: "repair.warrantyDays" } as const;
+import { JOB_STATUSES } from "@/lib/packs/repair/shared";
+import { repairSettings } from "@/lib/packs/repair/settings";
+
+const KEYS = { prefix: "repair.prefix", terms: "repair.terms", warrantyDays: "repair.warrantyDays", messages: "repair.messages", deliveredStage: "repair.deliveredStage", requirePayment: "repair.requirePayment" } as const;
 
 /** Repair pack settings: job number prefix, job sheet terms, repair warranty days. Anyone in the CRM can read (for the job sheet). */
 export async function GET(req: NextRequest) {
   const auth = requireUser(req);
   if ("error" in auth) return auth.error;
-  return NextResponse.json({
-    prefix: db.settings.get(KEYS.prefix) || "JOB",
-    terms: db.settings.get(KEYS.terms) || "Please collect your device within 30 days of being told it is ready. We are not responsible for data on the device; keep a backup. Repairs carry a 90-day warranty on the work done.",
-    warrantyDays: Number(db.settings.get(KEYS.warrantyDays)) || 90,
-  });
+  const s = repairSettings();
+  return NextResponse.json(auth.user.role === "admin" ? s : { prefix: s.prefix, terms: s.terms, warrantyDays: s.warrantyDays, requirePayment: s.requirePayment });
 }
 
 export async function POST(req: NextRequest) {
@@ -23,6 +23,16 @@ export async function POST(req: NextRequest) {
   if (typeof b.prefix === "string") out[KEYS.prefix] = b.prefix.replace(/[^A-Za-z0-9-]/g, "").slice(0, 8).toUpperCase() || "JOB";
   if (typeof b.terms === "string") out[KEYS.terms] = b.terms.slice(0, 2000);
   if (b.warrantyDays !== undefined) out[KEYS.warrantyDays] = String(Math.min(3650, Math.max(0, Math.round(Number(b.warrantyDays) || 0))));
+  if (b.messages && typeof b.messages === "object") {
+    const m: Record<string, { template: string; lang: string }> = {};
+    for (const st of JOB_STATUSES) {
+      const v = (b.messages as Record<string, { template?: unknown; lang?: unknown }>)[st.id];
+      if (v && typeof v.template === "string" && v.template) m[st.id] = { template: v.template.slice(0, 120), lang: typeof v.lang === "string" ? v.lang.slice(0, 10) : "en" };
+    }
+    out[KEYS.messages] = JSON.stringify(m);
+  }
+  if (b.deliveredStage !== undefined) out[KEYS.deliveredStage] = typeof b.deliveredStage === "string" && db.stage.findById(b.deliveredStage) ? b.deliveredStage : "";
+  if (b.requirePayment !== undefined) out[KEYS.requirePayment] = b.requirePayment ? "1" : "0";
   db.settings.setMany(out);
   return NextResponse.json({ ok: true });
 }

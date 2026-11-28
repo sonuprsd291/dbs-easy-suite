@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, Loader2, Plus, Search, Wrench, X } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { JOB_STATUSES, OPEN_STATUSES, deviceName } from "@/lib/packs/repair/shared";
-import { DeviceFields, EMPTY_DRAFT, StatusChip, api, bodyOf, btn, btnPrimary, inp, lbl, rupees, shortDate, useJobs, type JobDraft, type JobView, type Tech } from "./common";
+import { DeviceFields, IntakeFields, EMPTY_DRAFT, StatusChip, api, bodyOf, btn, btnPrimary, inp, lbl, rupees, shortDate, useJobs, type JobDraft, type JobView, type Tech } from "./common";
 
 type Filter = "open" | "all" | (typeof JOB_STATUSES)[number]["id"];
 
@@ -97,7 +97,7 @@ export function RepairJobsPage() {
                           <span className="block truncate">{j.customer?.name ?? "–"}</span>
                           <span className="block text-xs text-muted-foreground truncate">{j.technicianName ?? "No technician yet"}{j.estimate ? ` · ${rupees(j.estimate)}` : ""}</span>
                         </span>
-                        <span className="order-2 md:order-none justify-self-end md:justify-self-start"><StatusChip status={j.status} /></span>
+                        <span className="order-2 md:order-none justify-self-end md:justify-self-start"><StatusChip status={j.status} />{j.urgent && <span className="ml-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-red-600 text-white">Urgent</span>}</span>
                         <span className={`hidden md:flex items-center gap-1 text-xs ${late ? "text-red-600 font-medium" : "text-muted-foreground"}`}>
                           {late && <AlertTriangle className="w-3.5 h-3.5" />}{j.promisedAt ? `Promised ${shortDate(j.promisedAt)}` : `In ${shortDate(j.receivedAt)}`}
                         </span>
@@ -181,6 +181,7 @@ function BookInDialog({ techs, onClose, onDone }: { techs: Tech[]; onClose: () =
           </fieldset>
           <fieldset><legend className="text-sm font-semibold mb-2">Device</legend>
             <DeviceFields v={draft} set={(k, val) => setDraft((d) => ({ ...d, [k]: val }))} techs={techs} idPrefix="b" />
+            <details className="rounded-lg border px-3 py-2"><summary className="text-sm font-medium cursor-pointer">Booking and condition</summary><div className="pt-3"><IntakeFields v={draft} set={(k, val) => setDraft((d) => ({ ...d, [k]: val }))} idPrefix="bi" /></div></details>
           </fieldset>
           {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
           <div className="flex justify-end gap-2">

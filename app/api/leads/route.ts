@@ -11,6 +11,7 @@ import { applyFieldRules } from "@/lib/field-rules";
 import { cleanExtras, cleanLabel } from "@/lib/lead-contacts";
 import { cleanTags } from "@/lib/tags";
 import { routeBranch } from "@/lib/branches";
+import { oneOpenLeadOn, openLeadForPhone } from "@/lib/one-open-lead";
 
 const str = (v: unknown, max = 200) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
 const TRACKING = ["utmSource", "utmMedium", "utmCampaign", "utmContent", "utmTerm", "formName", "landingPage", "referrer"] as const;
@@ -21,6 +22,15 @@ export async function POST(req: NextRequest) {
   const body = await req.json();
   if (typeof body.name !== "string" || !body.name.trim()) {
     return NextResponse.json({ error: "Name is required" }, { status: 400 });
+  }
+  // One open lead per phone number (CRM settings → Fields & rules): no second open lead, even when forced
+  if (oneOpenLeadOn()) {
+    const open = openLeadForPhone(typeof body.phone === "string" ? body.phone : null);
+    if (open) {
+      const mine = canSeeLead(auth.user, open);
+      return NextResponse.json({ error: `This number already has an open lead${mine ? `: ${open.name}` : ""}. Add to that lead, or close it first.`,
+        duplicates: mine ? [{ id: open.id, name: open.name, phone: open.phone, email: open.email }] : [], blocked: true }, { status: 409 });
+    }
   }
   // Warn before creating a second lead for the same person (client re-sends with force:true to override)
   if (!body.force) {

@@ -4,6 +4,7 @@ import db from "./db";
 import { clientIp } from "./auth";
 import { fireConversions } from "./conversions";
 import { leadAudience, notify } from "./notifications";
+import { mergeEnquiry, oneOpenLeadOn, openLeadForPhone } from "./one-open-lead";
 import { emailTeam } from "./notify";
 import { autoAssign } from "./assign";
 import { applyFieldRules } from "./field-rules";
@@ -86,11 +87,22 @@ export async function createLeadFromRaw(
 
   const { honeypot: _h, ...data } = n;
   void _h;
+  // One open lead per phone: a repeat enquiry goes onto the open lead
+  if (oneOpenLeadOn() && !opts.createdAt) {
+    const open = openLeadForPhone(data.phone);
+    if (open) {
+      const merged = mergeEnquiry(open, data as Record<string, unknown>, (data.formName as string) || (data.source as string) || "a form");
+      void notify(leadAudience(merged), { kind: "lead", title: `${merged.name} enquired again`, body: "Added to their open lead", url: `/crm/leads/${merged.id}` });
+      return { ok: true, id: merged.id };
+    }
+  }
   const lead = autoAssign(applyFieldRules(db.lead.create({ ...data, name: data.name.trim().slice(0, 200), stageId: db.stage.first()?.id ?? "new", createdAt: opts.createdAt })));
 
   if (!opts.skipLeadEvent) fireConversions(lead).catch((e) => console.warn("[conversions]", e));
   // Catching up on old leads shouldn't buzz everyone's phone or inbox for each one
   if (opts.createdAt && Date.now() - Date.parse(opts.createdAt) > 864e5) return { ok: true, id: lead.id };
+  // WhatsApp welcome / PIN request that starts the question flow (lib/wa-flow.ts), if switched on
+  void import("@/lib/wa-flow").then((m) => m.inviteToFlow(lead)).catch((e) => console.warn("[wa-flow] invite", e));
   notify(leadAudience(lead), {
     kind: lead.assignedTo ? "assigned" : "lead",
     title: lead.assignedTo ? "New lead assigned to you" : "New lead",

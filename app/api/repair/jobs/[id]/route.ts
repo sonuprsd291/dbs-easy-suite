@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { repairDb } from "@/lib/packs/repair/db";
 import { repairRole, technicians } from "@/lib/packs/repair/access";
-import { afterChange, cleanJobInput, toView, visibleJob } from "@/lib/packs/repair/service";
+import { afterChange, cleanJobInput, deliveryBlock, toView, visibleJob } from "@/lib/packs/repair/service";
 import { audit } from "@/lib/audit";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -26,6 +26,10 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const input = cleanJobInput(body, auth.user, false);
   if ("error" in input) return NextResponse.json({ error: input.error }, { status: 400 });
   if (typeof body.invoiceId === "string" && repairRole(auth.user) !== "technician") input.invoiceId = body.invoiceId.slice(0, 40);
+  if (input.status === "delivered" && before.status !== "delivered") {
+    const why = deliveryBlock({ ...before, ...input });
+    if (why) return NextResponse.json({ error: why }, { status: 400 });
+  }
   const after = repairDb.update(before.id, input);
   if (!after) return notFound();
   afterChange(before, after, auth.user);

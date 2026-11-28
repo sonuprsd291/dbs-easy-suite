@@ -11,6 +11,8 @@ export type FlowConfig = {
   doneNoBranch: string;
   pinFix: boolean;
   nudge: { on: boolean; after: number; max: number; text: string };
+  /** Leads from your website or Meta forms: start the questions with an approved template */
+  invite: { on: boolean; template: string; pinTemplate: string; lang: string };
 };
 
 export const sid = () => Math.random().toString(36).slice(2, 10);
@@ -27,6 +29,7 @@ export const DEFAULT_FLOW: FlowConfig = {
   doneNoBranch: "Thank you {{name}}! Our team will call you shortly.",
   pinFix: true,
   nudge: { on: true, after: 30, max: 2, text: "Hi {{name}}, just checking in. We need one more detail to help you:" },
+  invite: { on: false, template: "", pinTemplate: "", lang: "en" },
 };
 
 export function parseFlow(raw: string | null | undefined): FlowConfig {
@@ -37,6 +40,7 @@ export function parseFlow(raw: string | null | undefined): FlowConfig {
       ...DEFAULT_FLOW, ...v,
       steps: Array.isArray(v.steps) ? v.steps.filter((s) => s && typeof s.ask === "string").map((s) => ({ ...s, options: Array.isArray(s.options) ? s.options.map(String) : [], optional: !!s.optional })) : DEFAULT_FLOW.steps,
       nudge: { ...DEFAULT_FLOW.nudge, ...(v.nudge ?? {}) },
+      invite: { ...DEFAULT_FLOW.invite, ...(v.invite ?? {}) },
     };
   } catch { return DEFAULT_FLOW; }
 }

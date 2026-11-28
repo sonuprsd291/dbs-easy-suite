@@ -172,7 +172,7 @@ export function NewLeadPage() {
       if (r.status === 409) {
         const d = await r.json().catch(() => ({}));
         setDupes((d.duplicates ?? []).map((x: Dupe) => ({ ...x, stage: x.stage ?? "", createdAt: x.createdAt ?? "" })));
-        setServerError("This person may already be in your CRM. Open the existing lead, or add a new one anyway.");
+        setServerError(d.blocked ? d.error : "This person may already be in your CRM. Open the existing lead, or add a new one anyway.");
         return;
       }
       const d = await r.json().catch(() => ({}));
