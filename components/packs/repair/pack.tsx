@@ -11,7 +11,7 @@ export const repairPack: PackClient = {
   id: "repair",
   app: "crm",
   paths: ["/crm/repair"],
-  nav: [{ icon: Wrench, label: "Repair jobs", href: "/crm/repair", role: "technician" }],
+  nav: [{ icon: Wrench, label: "Repair jobs", href: "/crm/repair", role: "technician", group: "Service" }],
   leadTabs: [{ key: "devices", label: "Devices", icon: Wrench, Component: LeadDevicesTab }],
   leadHeader: LeadRepairBadge,
   homeCards: [RepairHomeCard],

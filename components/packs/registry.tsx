@@ -32,7 +32,7 @@ export type PackClient = {
   app: AppId;
   /** Pages this pack owns; they open only while the pack is on */
   paths: string[];
-  nav?: { icon: LucideIcon; label: string; href: string; admin?: boolean; /** also shown to this CRM role, which sees nothing else */ role?: string }[];
+  nav?: { icon: LucideIcon; label: string; href: string; admin?: boolean; /** also shown to this CRM role, which sees nothing else */ role?: string; /** section heading in the app's menu */ group?: string }[];
   leadTabs?: { key: string; label: string; icon: LucideIcon; Component: ComponentType<{ lead: SlotLead; onChanged: () => void }> }[];
   leadHeader?: ComponentType<{ lead: SlotLead }>;
   homeCards?: ComponentType[];

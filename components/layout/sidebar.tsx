@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory } from "lucide-react";
+import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -29,10 +29,10 @@ const BASE_NAV: NavItem[] = [
   { icon: CalendarCheck, label: "Today", href: "/crm/today", admin: false, module: "crm", app: "crm" },
   { icon: LayoutDashboard, label: "Dashboard", href: "/crm/dashboard", admin: false, module: "crm", app: "crm" },
   { icon: BarChart3, label: "Team performance", href: "/crm/team-performance", admin: true, module: "crm", app: "crm" },
-  { icon: Kanban, label: "Pipeline", href: "/crm/pipeline", admin: false, module: "crm", app: "crm" },
-  { icon: ListChecks, label: "Tasks", href: "/crm/tasks", admin: false, module: "crm", app: "crm" },
-  { icon: MessageSquare, label: "WhatsApp", href: "/crm/inbox", admin: false, module: "crm", app: "crm" },
-  { icon: Megaphone, label: "Broadcasts", href: "/crm/broadcasts", admin: true, more: true, module: "crm", app: "crm" },
+  { icon: Kanban, label: "Pipeline", href: "/crm/pipeline", admin: false, module: "crm", app: "crm", group: "Sales" },
+  { icon: ListChecks, label: "Tasks", href: "/crm/tasks", admin: false, module: "crm", app: "crm", group: "Sales" },
+  { icon: MessageSquare, label: "WhatsApp", href: "/crm/inbox", admin: false, module: "crm", app: "crm", group: "Sales" },
+  { icon: Megaphone, label: "Broadcasts", href: "/crm/broadcasts", admin: true, more: true, module: "crm", app: "crm", group: "Sales" },
   { icon: MessagesSquare, label: "Team Chat", href: "/team-chat", admin: false, more: true },
   { icon: BookUser, label: "Contacts", href: "/contacts", admin: false, more: true },
   { icon: LayoutDashboard, label: "Billing", href: "/invoicing", admin: false, module: "invoice", app: "invoice" },
@@ -40,14 +40,14 @@ const BASE_NAV: NavItem[] = [
   { icon: Repeat, label: "Recurring", href: "/invoicing/recurring", admin: false, module: "invoice", app: "invoice" },
   { icon: Package, label: "Items", href: "/invoicing/items", admin: false, more: true, module: "invoice", app: "invoice" },
   { icon: BarChart3, label: "GST reports", href: "/invoicing/reports", admin: false, more: true, module: "invoice", app: "invoice" },
-  { icon: Zap, label: "Automations", href: "/crm/automations", admin: true, module: "crm", app: "crm" },
-  { icon: SlidersHorizontal, label: "CRM settings", href: "/crm/settings", admin: true, module: "crm", app: "crm" },
-  { icon: Zap, label: "Automations", href: "/invoicing/automations", admin: true, module: "invoice", app: "invoice" },
-  { icon: SlidersHorizontal, label: "Billing settings", href: "/invoicing/settings", admin: true, module: "invoice", app: "invoice" },
+  { icon: Zap, label: "Automations", href: "/crm/automations", admin: true, module: "crm", app: "crm", group: "Setup" },
+  { icon: SlidersHorizontal, label: "CRM settings", href: "/crm/settings", admin: true, module: "crm", app: "crm", group: "Setup" },
+  { icon: Zap, label: "Automations", href: "/invoicing/automations", admin: true, module: "invoice", app: "invoice", group: "Setup" },
+  { icon: SlidersHorizontal, label: "Billing settings", href: "/invoicing/settings", admin: true, module: "invoice", app: "invoice", group: "Setup" },
   { icon: LayoutDashboard, label: "Overview", href: "/projects", admin: false, module: "projects", app: "projects" },
   { icon: FolderKanban, label: "Projects", href: "/projects/all", admin: false, module: "projects", app: "projects" },
   { icon: ListChecks, label: "My tasks", href: "/projects/tasks", admin: false, module: "projects", app: "projects" },
-  { icon: SlidersHorizontal, label: "Project settings", href: "/projects/settings", admin: true, module: "projects", app: "projects" },
+  { icon: SlidersHorizontal, label: "Project settings", href: "/projects/settings", admin: true, module: "projects", app: "projects", group: "Setup" },
   // Accounts, arranged like Zoho Books: Home, Banking, Sales, Purchases, Accountant, Reports, Taxes
   { icon: LayoutDashboard, label: "Home", href: "/accounts", admin: false, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
   { icon: Landmark, label: "Banking", href: "/accounts/banking", admin: false, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
@@ -64,13 +64,13 @@ const BASE_NAV: NavItem[] = [
   { icon: Percent, label: "GST filing", href: "/accounts/tax", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Taxes" },
   { icon: Percent, label: "TDS", href: "/accounts/tds", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Taxes" },
   { icon: LayoutDashboard, label: "Overview", href: "/inventory", admin: false, module: "inventory", app: "inventory" },
-  { icon: Boxes, label: "Items", href: "/inventory/items", admin: false, module: "inventory", app: "inventory" },
-  { icon: ArrowLeftRight, label: "Record stock", href: "/inventory/stock", admin: false, module: "inventory", app: "inventory", roles: ["manager", "staff"] },
-  { icon: ShoppingCart, label: "Purchases", href: "/inventory/purchases", admin: false, module: "inventory", app: "inventory" },
-  { icon: Factory, label: "Production", href: "/inventory/production", admin: false, module: "inventory", app: "inventory", feature: "manufacturing" },
-  { icon: History, label: "Stock history", href: "/inventory/history", admin: false, more: true, module: "inventory", app: "inventory" },
-  { icon: Truck, label: "Suppliers", href: "/inventory/suppliers", admin: false, more: true, module: "inventory", app: "inventory" },
-  { icon: SlidersHorizontal, label: "Inventory settings", href: "/inventory/settings", admin: false, more: true, module: "inventory", app: "inventory", roles: ["manager"] },
+  { icon: Boxes, label: "Items", href: "/inventory/items", admin: false, module: "inventory", app: "inventory", group: "Stock" },
+  { icon: ArrowLeftRight, label: "Record stock", href: "/inventory/stock", admin: false, module: "inventory", app: "inventory", roles: ["manager", "staff"], group: "Stock" },
+  { icon: ShoppingCart, label: "Purchases", href: "/inventory/purchases", admin: false, module: "inventory", app: "inventory", group: "Buying" },
+  { icon: Factory, label: "Production", href: "/inventory/production", admin: false, module: "inventory", app: "inventory", feature: "manufacturing", group: "Stock" },
+  { icon: History, label: "Stock history", href: "/inventory/history", admin: false, more: true, module: "inventory", app: "inventory", group: "Stock" },
+  { icon: Truck, label: "Suppliers", href: "/inventory/suppliers", admin: false, more: true, module: "inventory", app: "inventory", group: "Buying" },
+  { icon: SlidersHorizontal, label: "Inventory settings", href: "/inventory/settings", admin: false, more: true, module: "inventory", app: "inventory", roles: ["manager"], group: "Setup" },
   { icon: Settings, label: "Core settings", href: "/settings", admin: true },
 ];
 
@@ -78,7 +78,7 @@ const BASE_NAV: NavItem[] = [
 const NAV: NavItem[] = (() => {
   const out = [...BASE_NAV];
   for (const p of PACKS) {
-    const items = (p.nav ?? []).map((n): NavItem => ({ icon: n.icon, label: n.label, href: n.href, admin: !!n.admin, module: p.id, app: p.app, packRole: n.role }));
+    const items = (p.nav ?? []).map((n): NavItem => ({ icon: n.icon, label: n.label, href: n.href, admin: !!n.admin, module: p.id, app: p.app, packRole: n.role, group: n.group }));
     const after = out.findIndex((n) => n.href === (p.app === "crm" ? "/crm/tasks" : APPS.find((a) => a.id === p.app)?.home));
     out.splice(after >= 0 ? after + 1 : out.length, 0, ...items);
   }
@@ -108,12 +108,25 @@ function roleOk(n: { roles?: string[]; app?: AppId }, user: { role: string; appR
   return n.roles.includes(r);
 }
 
-/** Nav items for the app being used; shared items (contacts, team, settings) show everywhere. */
+/** Section order inside each app's menu: ungrouped items first, then these headings, "Setup" always last. Apps not listed keep their own order. */
+const GROUP_ORDER: Partial<Record<AppId, string[]>> = {
+  crm: ["", "Sales", "Service", "Setup"], invoice: ["", "Setup"], projects: ["", "Setup"], inventory: ["", "Plant", "Stock", "Buying", "Setup"],
+};
+const groupRank = (app: AppId, g: string | undefined) => {
+  const order = GROUP_ORDER[app];
+  if (!order) return 0;
+  const i = order.indexOf(g ?? "");
+  return i >= 0 ? i : order.length - 1.5; // a pack's own heading sits just before Setup
+};
+/** Shared pages every app has: shown in the sidebar's bottom dock, not repeated in each app's list */
+export const SHARED_HREFS = ["/team-chat", "/contacts", "/settings"];
+
+/** Nav items for the app being used, in sections; shared items (contacts, team, settings) show everywhere. */
 export function navFor(app: AppId) {
   const list = NAV.filter((n) => !n.app || n.app === app);
-  if (app === "crm") return list; // CRM keeps its familiar order (Home first)
   const home = list.filter((n) => n.href === "/apps");
-  return [...home, ...list.filter((n) => n.app), ...list.filter((n) => !n.app && n.href !== "/apps")];
+  const own = list.filter((n) => n.app).map((n, i) => ({ n, i })).sort((a, b) => groupRank(app, a.n.group) - groupRank(app, b.n.group) || a.i - b.i).map((x) => x.n);
+  return [...home, ...own, ...list.filter((n) => !n.app && n.href !== "/apps")];
 }
 
 /** The app the person is in. On shared pages (contacts, settings) it sticks to the last app they used. */
@@ -180,7 +193,9 @@ export function Sidebar() {
   useAppGuard(pathname, modules, loaded ? user : null);
   const chatAvailable = appsForUser(modules, user).length > 0;
   const multiApp = appsForUser(modules, user).length > 1;
-  const navItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.feature || !!features?.[n.feature]) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
+  const allItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.feature || !!features?.[n.feature]) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
+  const navItems = allItems.filter((n) => !SHARED_HREFS.includes(n.href));
+  const dock = allItems.filter((n) => SHARED_HREFS.includes(n.href));
   const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/inventory/plant" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
   const activeIdx = pendingIdx >= 0 ? pendingIdx : navItems.findIndex((n) => isOn(n.href));
@@ -281,25 +296,33 @@ export function Sidebar() {
         </div>
 
         {!collapsed && <UpdateNotice className="mb-2" />}
-        {notifState !== "unsupported" && notifState !== "granted" && (
-          <button
-            onClick={enableNotifications}
-            disabled={notifState === "denied"}
-            className={`w-full h-9 flex items-center ${collapsed ? "justify-center" : "gap-3 px-3"} rounded-lg text-sm transition-all duration-200 active:scale-[0.98] text-muted-foreground hover:bg-accent/70 hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed`}
-            title={notifState === "denied" ? "Notifications blocked — enable in browser settings" : "Get notified on new leads"}
-          >
-            <Bell className="w-4 h-4" />
-            {!collapsed && (notifState === "denied" ? "Notifications blocked" : "Enable notifications")}
-          </button>
-        )}
-        {notifState === "granted" && (
-          <div className={`flex items-center ${collapsed ? "justify-center" : "gap-3 px-3"} py-2 rounded-lg text-sm text-green-600 dark:text-green-400`} title="Notifications on">
-            <Bell className="w-4 h-4" />
-            {!collapsed && "Notifications on"}
-          </div>
-        )}
       </nav>
 
+      {/* Shared across every app: Team Chat, Contacts, Core settings and this device's notifications, as one compact dock */}
+      <div className={`px-3 pt-2 pb-1 border-t flex ${collapsed ? "flex-col items-center" : "items-center justify-between"} gap-1`} role="navigation" aria-label="Shared">
+        {dock.map(({ icon: Icon, label, href }) => {
+          const on = pathname === href || pathname.startsWith(href + "/");
+          const unread = href === "/team-chat" ? notifs.badges["team-chat"] ?? 0 : 0;
+          return (
+            <Link key={href} href={href} onClick={() => setPending(href)} aria-label={label} title={label} aria-current={on ? "page" : undefined}
+              className={`relative ${collapsed ? "h-9 w-9" : "h-11 flex-1"} inline-flex flex-col items-center justify-center rounded-lg transition-colors ${on ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" : "text-muted-foreground hover:bg-accent/70 hover:text-foreground"}`}>
+              <Icon className="w-4 h-4" />
+              {!collapsed && <span className="text-[10px] leading-3 mt-0.5">{{ "/team-chat": "Chat", "/contacts": "Contacts", "/settings": "Settings" }[href] ?? label}</span>}
+              {unread > 0 && <span className="absolute top-1 right-1/4 min-w-4 h-4 px-1 rounded-full bg-green-500 text-white text-[9px] font-semibold flex items-center justify-center">{unread > 99 ? "99+" : unread}</span>}
+            </Link>
+          );
+        })}
+        {notifState !== "unsupported" && (
+          <button onClick={notifState === "default" ? enableNotifications : undefined} disabled={notifState === "denied"}
+            aria-label={notifState === "granted" ? "Notifications on" : notifState === "denied" ? "Notifications blocked" : "Enable notifications"}
+            title={notifState === "granted" ? "Notifications are on for this device" : notifState === "denied" ? "Notifications blocked: allow them in your browser settings" : "Turn on notifications for this device"}
+            className={`relative ${collapsed ? "h-9 w-9" : "h-11 flex-1"} inline-flex flex-col items-center justify-center rounded-lg transition-colors ${notifState === "granted" ? "text-green-600 dark:text-green-400 cursor-default" : notifState === "denied" ? "text-muted-foreground/50 cursor-not-allowed" : "text-muted-foreground hover:bg-accent/70 hover:text-foreground"}`}>
+            {notifState === "granted" ? <BellRing className="w-4 h-4" /> : notifState === "denied" ? <BellOff className="w-4 h-4" /> : <BellPlus className="w-4 h-4" />}
+            {!collapsed && <span className="text-[10px] leading-3 mt-0.5">{notifState === "granted" ? "Alerts on" : notifState === "denied" ? "Blocked" : "Alerts"}</span>}
+            {notifState === "default" && <span className="absolute top-1.5 right-1/4 w-2 h-2 rounded-full bg-amber-500" />}
+          </button>
+        )}
+      </div>
       <div className="p-3 border-t relative">
         {menuOpen && (
           <div className={`pop-in origin-bottom absolute bottom-full left-3 mb-2 ${collapsed ? "w-56" : "right-3"} rounded-lg border bg-popover shadow-lg p-1 text-sm z-20`}>
