@@ -9,7 +9,7 @@ export type CurrentUser = {
   role: "admin" | "user";
   /** Apps this person may open; null = all */
   apps?: string[] | null;
-  appRoles?: { crm?: "manager" | "branch" | "sales" | "technician"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member"; accounts?: "accountant" | "staff" | "viewer" };
+  appRoles?: { crm?: "manager" | "branch" | "sales" | "technician"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member"; accounts?: "accountant" | "staff" | "viewer"; inventory?: "manager" | "staff" | "viewer" };
   owner?: boolean;
 };
 

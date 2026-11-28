@@ -19,6 +19,8 @@ export type ModuleDef = {
   core?: boolean;
   /** Built and shippable; false = shown as "coming soon" */
   available: boolean;
+  /** A newer app: stays off on installs that never chose their apps, until switched on in Products */
+  defaultOff?: boolean;
   /**
    * Industry pack: adds features for one kind of business to an app (`requires`) instead of being an app of its
    * own. Its pages live inside that app, its screens plug into the app's slots (see lib/packs), and it is only on
@@ -33,7 +35,7 @@ export const MODULES: ModuleDef[] = [
   { id: "invoice", name: "DBS Easy Invoice", tagline: "GST quotes, invoices and payment links", available: true },
   { id: "projects", name: "DBS Easy Projects", tagline: "Clients, projects, tasks, time and retainers", available: true },
   { id: "accounts", name: "DBS Easy Accounts", tagline: "Double-entry books, expenses, banking, GST and TDS", available: true },
-  { id: "inventory", name: "DBS Easy Inventory", tagline: "Products, stock and purchase orders", available: false },
+  { id: "inventory", name: "DBS Easy Inventory", tagline: "Items, stock in every location, transfers and low-stock alerts", available: true, defaultOff: true },
   { id: "repair", name: "Repair Service pack", tagline: "Devices, repair jobs, technicians and job sheets, inside the CRM", available: true,
     pack: { requires: "crm", business: "Repair & service centres", unused: ["projects"] } },
 ];
@@ -45,7 +47,7 @@ export const parentModule = (id: string): string => MODULES.find((m) => m.id ===
 export const MODULE_IDS = MODULES.map((m) => m.id);
 const AVAILABLE_IDS = MODULES.filter((m) => m.available).map((m) => m.id);
 /** With no saved choice, every app is on but no pack: packs are always switched on on purpose */
-const DEFAULT_IDS = MODULES.filter((m) => m.available && !m.pack).map((m) => m.id);
+const DEFAULT_IDS = MODULES.filter((m) => m.available && !m.pack && !m.defaultOff).map((m) => m.id);
 
 /** Turn the stored setting into the list of enabled module ids. Core is always included; a pack needs its app on. */
 export function parseEnabled(raw: string | null | undefined): ModuleId[] {

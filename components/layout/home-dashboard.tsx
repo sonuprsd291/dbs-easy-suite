@@ -4,7 +4,7 @@ import { w } from "@/lib/words";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  AlertTriangle, ArrowRight, BookOpenCheck, BookUser, CheckCircle2, CircleAlert, Clock, Cloud, FileText, FolderKanban, HardDrive,
+  AlertTriangle, ArrowLeftRight, ArrowRight, BookOpenCheck, Boxes, BookUser, CheckCircle2, CircleAlert, Clock, Cloud, FileText, FolderKanban, HardDrive,
   Kanban, KeyRound, MessagesSquare, Plus, ReceiptText, RefreshCw, Settings, ShieldCheck, Users, Wallet, type LucideIcon,
 } from "lucide-react";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -14,7 +14,7 @@ import { APPS, appsForUser, type AppId } from "@/lib/apps";
 import type { HomeData } from "@/lib/home";
 import { usePacks } from "@/components/packs/registry";
 
-const APP_ICON: Record<AppId, LucideIcon> = { crm: Kanban, invoice: FileText, projects: FolderKanban, accounts: BookOpenCheck };
+const APP_ICON: Record<AppId, LucideIcon> = { crm: Kanban, invoice: FileText, projects: FolderKanban, accounts: BookOpenCheck, inventory: Boxes };
 
 /** ₹ in Indian short form: ₹4.2L, ₹1.3Cr, ₹950. `paise` for invoice/accounts amounts. */
 function inr(value: number | null | undefined, paise = false) {
@@ -99,15 +99,16 @@ export function HomeDashboard() {
     { label: "New invoice", href: "/invoicing/invoices/new", icon: FileText, show: has("invoice") && invoiceRole !== "viewer" },
     { label: "New project", href: "/projects/all", icon: FolderKanban, show: has("projects") },
     { label: "Record expense", href: "/accounts/expenses/new", icon: ReceiptText, show: has("accounts") && accountsRole !== "viewer" },
+    { label: "Record stock", href: "/inventory/stock", icon: ArrowLeftRight, show: has("inventory") && (isAdmin || user?.appRoles?.inventory !== "viewer") },
     { label: "Contacts", href: "/contacts", icon: BookUser, show: apps.length > 0 },
     { label: "Team Chat", href: "/team-chat", icon: MessagesSquare, show: apps.length > 0 },
   ];
 
-  const crm = data?.crm, inv = data?.invoice, prj = data?.projects, acc = data?.accounts;
+  const crm = data?.crm, inv = data?.invoice, prj = data?.projects, acc = data?.accounts, stk = data?.inventory;
   const adm = data?.admin;
   // Industry packs' cards (e.g. Repair jobs) for people who use the app they plug into
   const packCards = packs.filter((p) => has(p.app)).flatMap((p) => (p.homeCards ?? []).map((C, i) => ({ key: `${p.id}-${i}`, C })));
-  const cardCount = [crm, inv, prj, acc].filter(Boolean).length;
+  const cardCount = [crm, inv, prj, acc, stk].filter(Boolean).length;
   // Same kind of alert in a row (e.g. several "Pipeline needs attention") shows once with a count
   const recent: { n: HomeData["notifications"][number]; more: number }[] = [];
   for (const n of data?.notifications ?? []) {
@@ -224,6 +225,14 @@ export function HomeDashboard() {
                       <Stat label="You owe" value={inr(acc.payable, true)} sub={`GST due ${inr(acc.gstDue, true)}`} tone={acc.payable ? "amber" : undefined} href="/accounts/bills" />
                     </>
                   )}
+                </AppCard>
+              )}
+              {stk && (
+                <AppCard id="inventory" title="Inventory" href="/inventory" color={brandColor} wide={cardCount === 1}>
+                  <Stat label="Items in stock" value={stk.tracked - stk.outOfStock} sub={`of ${stk.tracked} tracked`} href="/inventory/items" />
+                  <Stat label="Low stock" value={stk.lowCount} sub={stk.outOfStock ? `${stk.outOfStock} out of stock` : "at or below reorder level"} tone={stk.lowCount ? "amber" : undefined} href="/inventory/items?low=1" />
+                  {stk.value != null && <Stat label="Stock value" value={inr(stk.value, true)} sub="at cost" href="/inventory" />}
+                  <Stat label="Locations" value={stk.locations} sub="stores and warehouses" href="/inventory/settings" />
                 </AppCard>
               )}
             </div>

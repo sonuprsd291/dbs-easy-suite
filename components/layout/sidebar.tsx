@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House } from "lucide-react";
+import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -62,6 +62,11 @@ const BASE_NAV: NavItem[] = [
   { icon: BarChart3, label: "Reports", href: "/accounts/reports", admin: false, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "" },
   { icon: Percent, label: "GST filing", href: "/accounts/tax", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Taxes" },
   { icon: Percent, label: "TDS", href: "/accounts/tds", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Taxes" },
+  { icon: LayoutDashboard, label: "Overview", href: "/inventory", admin: false, module: "inventory", app: "inventory" },
+  { icon: Boxes, label: "Items", href: "/inventory/items", admin: false, module: "inventory", app: "inventory" },
+  { icon: ArrowLeftRight, label: "Record stock", href: "/inventory/stock", admin: false, module: "inventory", app: "inventory", roles: ["manager", "staff"] },
+  { icon: History, label: "Stock history", href: "/inventory/history", admin: false, module: "inventory", app: "inventory" },
+  { icon: SlidersHorizontal, label: "Inventory settings", href: "/inventory/settings", admin: false, more: true, module: "inventory", app: "inventory", roles: ["manager"] },
   { icon: Settings, label: "Core settings", href: "/settings", admin: true },
 ];
 
@@ -89,11 +94,13 @@ function easyOk(n: NavItem, modules: string[], easy: Record<string, string[]> | 
   return n.href === "/apps" || p.easy.nav.includes(n.href) || p.paths.some((x) => n.href === x || n.href.startsWith(x + "/"));
 }
 
-/** Items limited to some roles inside an app (today: Accounts). Admins count as Accountant. */
-function roleOk(n: { roles?: string[]; app?: AppId }, user: { role: string; appRoles?: { accounts?: string } } | null | undefined) {
+/** Items limited to some roles inside an app (Accounts, Inventory). Admins get the top role. */
+function roleOk(n: { roles?: string[]; app?: AppId }, user: { role: string; appRoles?: { accounts?: string; inventory?: string } } | null | undefined) {
   if (!n.roles) return true;
   if (!user) return false;
-  const r = user.role === "admin" ? "accountant" : user.appRoles?.accounts ?? "staff";
+  const r = n.app === "inventory"
+    ? (user.role === "admin" ? "manager" : user.appRoles?.inventory ?? "staff")
+    : (user.role === "admin" ? "accountant" : user.appRoles?.accounts ?? "staff");
   return n.roles.includes(r);
 }
 
@@ -108,7 +115,7 @@ export function navFor(app: AppId) {
 /** The app the person is in. On shared pages (contacts, settings) it sticks to the last app they used. */
 function useCurrentApp(pathname: string): AppId {
   const [last, setLast] = useState<AppId>("crm");
-  useEffect(() => { try { const v = localStorage.getItem("suite.app"); if (v === "crm" || v === "invoice" || v === "projects" || v === "accounts") setLast(v); } catch { /* ignore */ } }, []);
+  useEffect(() => { try { const v = localStorage.getItem("suite.app"); if (APPS.some((a) => a.id === v)) setLast(v as AppId); } catch { /* ignore */ } }, []);
   const app = appOf(pathname, last);
   useEffect(() => { try { if (APPS.some((a) => pathname === a.home || a.prefixes.some((p) => pathname.startsWith(p)))) localStorage.setItem("suite.app", app); } catch { /* ignore */ } }, [app, pathname]);
   return app;
@@ -170,7 +177,7 @@ export function Sidebar() {
   const chatAvailable = appsForUser(modules, user).length > 0;
   const multiApp = appsForUser(modules, user).length > 1;
   const navItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
-  const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
+  const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
   const activeIdx = pendingIdx >= 0 ? pendingIdx : navItems.findIndex((n) => isOn(n.href));
   // Section headings (Sales, Purchases…) sit between items when the sidebar is open; the highlight skips over them
@@ -381,7 +388,7 @@ function MobileNav({
   const packBar = packMobileBar(modules, app);
   const saved = mobileMenu?.[app] ?? (packBar ? { bar: packBar, more: [], hidden: [] } : undefined);
   const { bar: tabs, more: moreItems } = arrange(usable, saved, mobileMenu?.[app] || !packBar ? (n) => !n.admin && !n.more : () => false);
-  const isActive = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
+  const isActive = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const moreActive = moreItems.some((n) => pathname.startsWith(n.href)) || pathname === "/account" || pathname.startsWith("/account/");
 
   // The highlight follows the finger straight away; it doesn't wait for the page to load

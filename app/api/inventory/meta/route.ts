@@ -1,0 +1,20 @@
+import { NextRequest, NextResponse, connection } from "next/server";
+import db from "@/lib/db";
+import { featureOn } from "@/lib/features";
+import { listBranches } from "@/lib/branches";
+import { items, locations } from "@/lib/inventory-db";
+import { lowAlertsOn, requireInventory, seesCost } from "@/lib/inventory-api";
+
+/** What every Inventory screen needs: role, locations, categories and settings. */
+export async function GET(req: NextRequest) {
+  await connection();
+  const auth = requireInventory(req, "read");
+  if ("error" in auth) return auth.error;
+  const branchesOn = featureOn("branches");
+  return NextResponse.json({
+    role: auth.role, seesCost: seesCost(auth.role),
+    locations: locations.list(), categories: items.categories(),
+    settings: { allowNegative: db.settings.get("inventory.allowNegative") === "1", lowAlerts: lowAlertsOn() },
+    branches: branchesOn ? listBranches().map((b) => ({ id: b.id, name: b.name })) : null,
+  }, { headers: { "Cache-Control": "private, no-store" } });
+}

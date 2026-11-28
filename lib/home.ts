@@ -94,6 +94,15 @@ async function accountsSection(u: PublicUser, attention: Attention[]) {
   return { limited: false as const, cash, receivable: d.receivables.total, payable: d.payables.total, profitFy: d.profit, incomeFy: d.income, gstDue: d.gstDue, fy: d.fy };
 }
 
+async function inventorySection(u: PublicUser, attention: Attention[]) {
+  const { inventoryRole, seesCost } = await import("@/lib/inventory-api");
+  const { overview } = await import("@/lib/inventory-db");
+  const o = overview();
+  const role = inventoryRole(u);
+  if (o.lowCount) attention.push({ app: "Inventory", title: `${o.lowCount} item${o.lowCount === 1 ? " is" : "s are"} low on stock`, detail: o.low.slice(0, 3).map((i) => `${i.name} (${i.qty})`).join(", "), href: "/inventory/items?low=1", tone: o.low.some((i) => i.qty <= 0) ? "red" : "amber" });
+  return { tracked: o.tracked, outOfStock: o.outOfStock, lowCount: o.lowCount, value: seesCost(role) ? o.value : null, locations: o.locations.length };
+}
+
 function adminSection() {
   const lic = licenceState();
   const seats = seatLimit();
@@ -121,11 +130,12 @@ export async function buildHome(u: PublicUser) {
   const attention: Attention[] = [];
   const has = (id: string) => apps.includes(id as never);
 
-  const [crm, invoice, projects, accounts] = await Promise.all([
+  const [crm, invoice, projects, accounts, inventory] = await Promise.all([
     has("crm") ? Promise.resolve(safe(() => crmSection(u, attention))) : null,
     has("invoice") ? invoiceSection(u, attention).catch(() => null) : null,
     has("projects") ? projectsSection(u, attention).catch(() => null) : null,
     has("accounts") ? accountsSection(u, attention).catch(() => null) : null,
+    has("inventory") ? inventorySection(u, attention).catch(() => null) : null,
   ]);
 
   // Team Chat unread (team room + direct chats)
@@ -142,7 +152,7 @@ export async function buildHome(u: PublicUser) {
   return {
     me: { id: u.id, name: u.name, role: u.role },
     apps,
-    crm, invoice, projects, accounts,
+    crm, invoice, projects, accounts, inventory,
     chatUnread: chatUnreadCount,
     attention: attention.slice(0, 12),
     notifications: db.notification.list(u.id, 30).map((n) => ({ id: n.id, title: n.title, body: n.body, url: n.url, at: n.createdAt, read: !!n.readAt })),

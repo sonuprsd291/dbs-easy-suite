@@ -1,0 +1,121 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import { ArrowDownToLine, ArrowLeft, ArrowLeftRight, ArrowUpFromLine, Archive, ClipboardCheck, Pencil } from "lucide-react";
+import { ItemForm } from "./items";
+import { KindChip, MoveRef, Page, StockChip, Toast, api, btnGhost, card, fmtDate, inr, qtyText, useConfirm, useInvMeta, withUnit, type Item, type Move, type Msg } from "./shared";
+
+export function ItemPage({ id }: { id: string }) {
+  const router = useRouter();
+  const { meta } = useInvMeta();
+  const [d, setD] = useState<{ item: Item; moves: Move[] } | null>(null);
+  const [err, setErr] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [msg, setMsg] = useState<Msg>(null);
+  const { confirm, dialog } = useConfirm();
+  const load = useCallback(() => api<{ item: Item; moves: Move[] }>(`/api/inventory/items/${id}`).then((r) => (r.ok ? setD(r.data) : setErr(r.data.error ?? "Couldn't load"))), [id]);
+  useEffect(() => { void load(); }, [load]);
+  const manager = meta?.role === "manager";
+  const canRecord = meta && meta.role !== "viewer";
+
+  async function archive() {
+    if (!d) return;
+    if (!(await confirm({ title: `Remove ${d.item.name}?`, body: "It disappears from Inventory and from the Billing item picker. Old invoices and the stock history keep it.", action: "Remove", danger: true }))) return;
+    const r = await api(`/api/inventory/items/${id}`, { method: "DELETE" });
+    if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Couldn't remove" }); return; }
+    router.push("/inventory/items");
+  }
+
+  if (err) return <Page><p role="alert" className="text-sm text-red-500">{err}</p></Page>;
+  if (!d || !meta) return <Page><div className="skeleton h-96 rounded-2xl" /></Page>;
+  const it = d.item;
+  const q = `item=${it.id}`;
+  const fact = (label: string, v: React.ReactNode) => <div><dt className="text-xs text-muted-foreground">{label}</dt><dd className="font-medium">{v || "–"}</dd></div>;
+
+  return (
+    <Page wide>
+      <Link href="/inventory/items" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Items</Link>
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="mr-auto min-w-0">
+          <h1 className="text-2xl font-bold break-words">{it.name}</h1>
+          <p className="text-sm text-muted-foreground">{[it.sku, it.category, it.trackStock ? null : "Stock not tracked"].filter(Boolean).join(" · ")}</p>
+        </div>
+        <div className="text-right"><StockChip it={it} />{meta.seesCost && <p className="text-xs text-muted-foreground mt-1">{inr(it.value)} at cost</p>}</div>
+      </div>
+
+      {it.trackStock && canRecord && (
+        <nav aria-label="Record stock for this item" className="flex flex-wrap gap-2">
+          <Link className={btnGhost} href={`/inventory/stock?type=in&${q}`}><ArrowDownToLine className="w-4 h-4 text-green-600" /> Stock in</Link>
+          <Link className={btnGhost} href={`/inventory/stock?type=out&${q}`}><ArrowUpFromLine className="w-4 h-4 text-orange-600" /> Stock out</Link>
+          {meta.locations.length > 1 && <Link className={btnGhost} href={`/inventory/stock?type=transfer&${q}`}><ArrowLeftRight className="w-4 h-4 text-blue-600" /> Transfer</Link>}
+          {manager && <Link className={btnGhost} href={`/inventory/stock?type=adjust&${q}`}><ClipboardCheck className="w-4 h-4 text-violet-600" /> Count</Link>}
+          {manager && <span className="sm:ml-auto flex gap-2">
+            <button className={btnGhost} onClick={() => setEditing((e) => !e)}><Pencil className="w-4 h-4" /> {editing ? "Close" : "Edit"}</button>
+            <button className={btnGhost} onClick={archive} aria-label="Remove item"><Archive className="w-4 h-4" /></button>
+          </span>}
+        </nav>
+      )}
+      {!it.trackStock && manager && <button className={btnGhost} onClick={() => setEditing((e) => !e)}><Pencil className="w-4 h-4" /> Edit</button>}
+
+      {editing && <section className={`${card} p-4 md:p-5`}><ItemForm initial={it} onSaved={() => { setEditing(false); setMsg({ ok: true, text: "Saved" }); void load(); }} onCancel={() => setEditing(false)} /></section>}
+
+      <div className="grid lg:grid-cols-3 gap-5 items-start">
+        <section className={`${card} p-4`}>
+          <h2 className="font-semibold mb-3">Details</h2>
+          <dl className="grid grid-cols-2 gap-3 text-sm">
+            {fact("Selling price", inr(it.rate, true))}
+            {meta.seesCost && fact("Cost price", inr(it.costRate, true))}
+            {fact("GST", `${it.gstRate}%`)}
+            {fact("HSN / SAC", it.hsn)}
+            {fact("Unit", it.unit)}
+            {fact("Reorder level", it.reorderLevel ? withUnit(it.reorderLevel, it.unit) : null)}
+            {fact("Barcode", it.barcode)}
+          </dl>
+          {it.description && <p className="text-sm text-muted-foreground mt-3 whitespace-pre-wrap">{it.description}</p>}
+        </section>
+        <section className={`${card} lg:col-span-2`}>
+          <h2 className="font-semibold px-4 pt-4">Stock by location</h2>
+          <ul className="divide-y mt-2">
+            {meta.locations.map((l) => {
+              const n = it.byLocation[l.id] ?? 0;
+              return (
+                <li key={l.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+                  <span className="mr-auto">{l.name}{l.isDefault && <span className="text-xs text-muted-foreground"> · main</span>}</span>
+                  {meta.seesCost && <span className="text-muted-foreground tabular-nums">{inr(Math.round(Math.max(0, n) * it.costRate))}</span>}
+                  <span className={`font-semibold tabular-nums w-24 text-right ${n < 0 ? "text-red-600" : ""}`}>{withUnit(n, it.unit)}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      </div>
+
+      <section className={card}>
+        <h2 className="font-semibold px-4 pt-4">Stock history</h2>
+        {d.moves.length === 0 ? <p className="px-4 py-6 text-sm text-muted-foreground">No movements yet.</p> : (
+          <div className="overflow-x-auto mt-2">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-xs text-muted-foreground border-b"><th className="px-4 py-2 font-medium">Date</th><th className="px-2 py-2 font-medium">Entry</th><th className="px-2 py-2 font-medium">Location</th><th className="px-2 py-2 font-medium text-right">Change</th><th className="px-2 py-2 font-medium text-right">Balance there</th><th className="px-4 py-2 font-medium">By · note</th></tr></thead>
+              <tbody className="divide-y">
+                {d.moves.map((m) => (
+                  <tr key={m.id} className={m.reversedBy ? "opacity-60" : ""}>
+                    <td className="px-4 py-2 whitespace-nowrap">{fmtDate(m.date)}</td>
+                    <td className="px-2 py-2 whitespace-nowrap"><span className="inline-flex items-center gap-1.5"><MoveRef m={m} /><KindChip kind={m.kind} /></span></td>
+                    <td className="px-2 py-2">{m.locationName}</td>
+                    <td className={`px-2 py-2 text-right tabular-nums font-medium ${m.qty > 0 ? "text-green-700 dark:text-green-400" : "text-orange-700 dark:text-orange-400"}`}>{m.qty > 0 ? "+" : "−"}{qtyText(Math.abs(m.qty))}</td>
+                    <td className="px-2 py-2 text-right tabular-nums">{qtyText(m.balance)}</td>
+                    <td className="px-4 py-2 text-muted-foreground"><span className="line-clamp-1">{[m.userName, m.note, m.reversedBy ? "undone" : null].filter(Boolean).join(" · ")}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+      {dialog}
+      <Toast msg={msg} onClose={() => setMsg(null)} />
+    </Page>
+  );
+}
