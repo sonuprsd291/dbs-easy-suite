@@ -1,5 +1,6 @@
 "use client";
 
+import { w } from "@/lib/words";
 import { RowsSkeleton } from "@/components/ui/skeletons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link2, Search, Loader2 } from "lucide-react";
@@ -62,14 +63,14 @@ export function LinkLeadMenu({ phone, onPick }: { phone: string; onPick: (leadId
         <div className="pop-in origin-top-right absolute right-0 top-full mt-1 w-72 rounded-xl border bg-popover shadow-xl z-30 p-2">
           <div className="relative mb-2">
             <Search className="absolute left-2.5 top-2.5 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
-            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search leads…"
+            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={w("Search leads…")}
               className="w-full h-9 pl-8 pr-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           </div>
           <div className="max-h-64 overflow-y-auto">
             {leads === null ? (
               <div className="p-2"><RowsSkeleton rows={3} /></div>
             ) : suggested.length + rest.length === 0 ? (
-              <p className="text-sm text-muted-foreground text-center py-6">No leads found</p>
+              <p className="text-sm text-muted-foreground text-center py-6">{w("No leads found")}</p>
             ) : (
               <>
                 {suggested.length > 0 && (
@@ -80,7 +81,7 @@ export function LinkLeadMenu({ phone, onPick }: { phone: string; onPick: (leadId
                 )}
                 {rest.length > 0 && (
                   <>
-                    {suggested.length > 0 && <p className="px-2.5 pt-2 pb-0.5 text-[11px] uppercase tracking-wide text-muted-foreground">Other leads</p>}
+                    {suggested.length > 0 && <p className="px-2.5 pt-2 pb-0.5 text-[11px] uppercase tracking-wide text-muted-foreground">{w("Other leads")}</p>}
                     {rest.map((l) => <Row key={l.id} l={l} />)}
                   </>
                 )}

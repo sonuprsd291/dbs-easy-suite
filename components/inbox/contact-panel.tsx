@@ -1,5 +1,6 @@
 "use client";
 
+import { w } from "@/lib/words";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ExternalLink, Loader2, Plus, X } from "lucide-react";
@@ -69,7 +70,7 @@ export function ContactPanel({ conv, onChanged, onClose }: { conv: ChatConversat
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: create.name.trim(), company: create.company, email: create.email, phone: conv.phone, source: "whatsapp", force: true }),
     }).catch(() => null);
-    if (!r || !r.ok) { setBusy(false); setError((await r?.json().catch(() => null))?.error ?? "Could not create lead"); return; }
+    if (!r || !r.ok) { setBusy(false); setError((await r?.json().catch(() => null))?.error ?? w("Could not create lead")); return; }
     const l = await r.json();
     await fetch(`/api/whatsapp/conversations/${conv.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ leadId: l.id }) }).catch(() => {});
     setBusy(false);

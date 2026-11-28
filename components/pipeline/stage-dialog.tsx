@@ -1,5 +1,6 @@
 "use client";
 
+import { w } from "@/lib/words";
 import { useCloseGuard } from "@/components/ui/close-guard";
 
 import { useState } from "react";
@@ -120,7 +121,7 @@ export function StageDialog({ stage, stages, onClose, onChanged, position }: Pro
                 Delete <b>{stage.name}</b>?{leadCount > 0 && <> Its {leadCount} lead{leadCount === 1 ? "" : "s"} will move to:</>}
               </p>
               {leadCount > 0 && (
-                <Dropdown aria-label="Move leads to" value={moveTo} onChange={setMoveTo} options={others.map((o) => ({ value: o.id, label: o.name, color: o.color }))} />
+                <Dropdown aria-label={w("Move leads to")} value={moveTo} onChange={setMoveTo} options={others.map((o) => ({ value: o.id, label: o.name, color: o.color }))} />
               )}
               <div className="flex gap-2">
                 <Button size="sm" variant="destructive" disabled={busy} onClick={() => call(`/api/stages/${stage.id}?moveTo=${moveTo}`, "DELETE")}>

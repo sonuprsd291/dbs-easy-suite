@@ -1,5 +1,6 @@
 "use client";
 
+import { w } from "@/lib/words";
 import { celebrate } from "@/lib/celebrate";
 import { RowsSkeleton } from "@/components/ui/skeletons";
 import { useCallback, useEffect, useState } from "react";
@@ -57,7 +58,7 @@ export function TasksView() {
           <div className="flex items-center justify-between mb-6">
             <div>
               <h1 className="text-2xl font-bold">Tasks</h1>
-              <p className="text-sm text-muted-foreground">Add tasks from a lead&apos;s page.</p>
+              <p className="text-sm text-muted-foreground">{w("Add tasks from a lead's page.")}</p>
             </div>
             <div className="inline-flex rounded-lg border p-0.5 text-sm">
               {(["mine", "all"] as const).map((s) => (

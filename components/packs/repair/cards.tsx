@@ -9,33 +9,64 @@ import { refreshPublicConfig, usePublicConfig } from "@/components/auth/use-publ
 import { api, btn, btnPrimary, inp, lbl, reloadRepairConfig, useRepairConfig } from "./common";
 import { DEFAULT_VALUES, MESSAGE_VALUES } from "@/lib/packs/repair/shared";
 
-type Summary = { role: string; open: number; byStatus: Record<string, number>; overdue: number; unassigned: number; mine: number };
+type Summary = { role: string; open: number; byStatus: Record<string, number>; overdue: number; unassigned: number; mine: number;
+  today: { in: number; promised: number }; ready: number; due: number; dueInvoices: number; techLoad: { name: string; open: number }[] };
 
-/** Home dashboard card: the workshop at a glance. */
+/** Home dashboard: the workshop first thing — today's jobs, ready for pickup, money to collect, and who has how much. */
 export function RepairHomeCard() {
   const [s, setS] = useState<Summary | null>(null);
-  const { statuses } = useRepairConfig();
+  const { statuses, itemLabel } = useRepairConfig();
   useEffect(() => { void api<Summary>("/api/repair/summary").then((r) => r.ok && setS(r.data)); }, []);
-  if (!s) return null;
-  const tiles: [string, number, string][] = [
-    ["Open jobs", s.open, ""],
-    ["Ready for pickup", s.byStatus.ready ?? 0, s.byStatus.ready ? "text-green-600" : ""],
-    ["Past promised date", s.overdue, s.overdue ? "text-red-600" : ""],
-    [s.role === "technician" ? "Given to me" : "No technician yet", s.role === "technician" ? s.mine : s.unassigned, !s.role.startsWith("tech") && s.unassigned ? "text-amber-600" : ""],
+  if (!s) return <div className="skeleton h-40 rounded-xl" />;
+  const tech = s.role === "technician";
+  const tiles: [string, string | number, string, string, string][] = [
+    ["Today", s.today.in, `booked in · ${s.today.promised} due today`, "", "/crm/repair"],
+    ["Ready for pickup", s.ready, "repaired, waiting for the customer", s.ready ? "text-green-600" : "", "/crm/repair"],
+    tech ? ["Given to me", s.mine, "open jobs", "", "/crm/repair"] : ["Payments due", `₹${Math.round(s.due).toLocaleString("en-IN")}`, `${s.dueInvoices} invoice${s.dueInvoices === 1 ? "" : "s"} unpaid`, s.due ? "text-amber-600" : "", "/invoicing/invoices"],
+    ["Past promised date", s.overdue, `of ${s.open} open`, s.overdue ? "text-red-600" : "", "/crm/repair"],
   ];
+  const most = Math.max(1, ...s.techLoad.map((t) => t.open));
   return (
-    <section className="rounded-xl border bg-card p-4 space-y-3 min-w-0">
+    <section className="rounded-xl border bg-card p-4 space-y-4 min-w-0">
       <div className="flex items-center gap-2.5">
         <span className="w-8 h-8 rounded-lg grid place-items-center text-white shrink-0 bg-violet-600"><Wrench className="w-4 h-4" /></span>
-        <h2 className="font-semibold mr-auto">Repair jobs</h2>
-        <Link href="/crm/repair" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">Open <ArrowRight className="w-3 h-3" /></Link>
+        <h2 className="font-semibold mr-auto">Workshop today</h2>
+        <Link href="/crm/repair" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">All {itemLabel.toLowerCase()}s <ArrowRight className="w-3 h-3" /></Link>
       </div>
-      <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        {tiles.map(([k, v, tone]) => <div key={k} className="rounded-lg bg-muted/50 px-3 py-2 min-w-0"><dt className="text-xs text-muted-foreground truncate">{k}</dt><dd className={`text-lg font-semibold tabular-nums ${tone}`}>{v}</dd></div>)}
-      </dl>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+        {tiles.map(([k, v, sub, tone, href]) => (
+          <Link key={k} href={href} className="rounded-lg bg-muted/50 hover:bg-muted px-3 py-2 min-w-0">
+            <span className="block text-xs text-muted-foreground truncate">{k}</span>
+            <span className={`block text-xl font-semibold tabular-nums ${tone}`}>{v}</span>
+            <span className="block text-[11px] text-muted-foreground truncate">{sub}</span>
+          </Link>
+        ))}
+      </div>
       {s.open > 0 && (
-        <div className="flex h-2 rounded-full overflow-hidden bg-muted" aria-label="Open jobs by status">
-          {statuses.filter((x) => isOpen(x.id, statuses) && s.byStatus[x.id]).map(({ id: x }) => { const st = statuses.find((j) => j.id === x)!; return <span key={x} title={`${st.label}: ${s.byStatus[x]}`} style={{ flexGrow: s.byStatus[x], backgroundColor: st.color }} />; })}
+        <div className="space-y-1.5">
+          <p className="text-xs text-muted-foreground">Open jobs by status</p>
+          <div className="flex h-2 rounded-full overflow-hidden bg-muted" aria-label="Open jobs by status">
+            {statuses.filter((x) => isOpen(x.id, statuses) && s.byStatus[x.id]).map(({ id: x }) => { const st = statuses.find((j) => j.id === x)!; return <span key={x} title={`${st.label}: ${s.byStatus[x]}`} style={{ flexGrow: s.byStatus[x], backgroundColor: st.color }} />; })}
+          </div>
+          <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+            {statuses.filter((x) => isOpen(x.id, statuses) && s.byStatus[x.id]).map((x) => <span key={x.id} className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: x.color }} />{x.label} {s.byStatus[x.id]}</span>)}
+          </div>
+        </div>
+      )}
+      {!tech && (
+        <div className="space-y-1.5">
+          <p className="text-xs text-muted-foreground">Technician workload {s.unassigned > 0 && <span className="text-amber-600">· {s.unassigned} without a technician</span>}</p>
+          {s.techLoad.length ? (
+            <ul className="space-y-1">
+              {s.techLoad.map((t) => (
+                <li key={t.name} className="grid grid-cols-[8rem_minmax(0,1fr)_2rem] items-center gap-2 text-sm">
+                  <span className="truncate">{t.name}</span>
+                  <span className="h-2 rounded-full bg-muted overflow-hidden"><span className="block h-full rounded-full bg-violet-500" style={{ width: `${(t.open / most) * 100}%` }} /></span>
+                  <span className="text-right tabular-nums text-muted-foreground">{t.open}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-sm text-muted-foreground">No open jobs with a technician.</p>}
         </div>
       )}
     </section>

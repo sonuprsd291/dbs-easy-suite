@@ -1,5 +1,6 @@
 "use client";
 
+import { w } from "@/lib/words";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Columns3, MessageSquare, Phone, Plus, Trash2, X } from "lucide-react";
 import { Dropdown } from "@/components/ui/dropdown";
@@ -217,15 +218,15 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead, onChanged, is
           <thead className="sticky top-0 z-10 bg-card">
             <tr className="border-b text-left text-muted-foreground">
               <th className="pl-3 pr-0 py-2.5 w-8">
-                <input type="checkbox" checked={allOnPage} onChange={toggleAll} aria-label="Select all leads shown" className="w-4 h-4 accent-indigo-600 cursor-pointer align-middle" />
+                <input type="checkbox" checked={allOnPage} onChange={toggleAll} aria-label={w("Select all leads shown")} className="w-4 h-4 accent-indigo-600 cursor-pointer align-middle" />
               </th>
-              {header("name", "Lead")}
+              {header("name", w("Lead"))}
               {shownCols.map((k) => header(k, defOf(k)?.label ?? k, k === "value" || defOf(k)?.type === "number"))}
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 && (
-              <tr><td colSpan={shownCols.length + 2} className="px-3 py-10 text-center text-muted-foreground">No leads match.</td></tr>
+              <tr><td colSpan={shownCols.length + 2} className="px-3 py-10 text-center text-muted-foreground">{w("No leads match.")}</td></tr>
             )}
             {pageRows.map((r) => (
               <tr key={r.id} onClick={() => onOpenLead(r)} className={`border-b last:border-0 hover:bg-muted/50 cursor-pointer ${selected.has(r.id) ? "bg-indigo-50/60 dark:bg-indigo-950/30" : ""}`}>
@@ -280,7 +281,7 @@ function ColumnPicker({ catalog, cols, onChange }: { catalog: FieldDef[]; cols: 
       </button>
       {open && (
         <div className="pop-in origin-top-right absolute right-0 top-full mt-1 w-64 max-h-[70vh] overflow-y-auto rounded-lg border bg-popover shadow-lg p-2 text-sm z-30">
-          <div className="px-1 pb-1 text-[11px] uppercase tracking-wide text-muted-foreground">Shown (lead name is always first)</div>
+          <div className="px-1 pb-1 text-[11px] uppercase tracking-wide text-muted-foreground">{w("Shown (lead name is always first)")}</div>
           {cols.map((k, i) => (
             <div key={k} className="flex items-center gap-1 px-1 py-1 rounded hover:bg-accent">
               <span className="flex-1 truncate">{label(k)}</span>

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Loader2 } from "lucide-react";
 import { refreshPublicConfig, usePublicConfig } from "@/components/auth/use-public-config";
 import { navFor } from "@/components/layout/sidebar";
+import { packMobileBar } from "@/components/packs/registry";
 import { enabledApps, type AppId } from "@/lib/apps";
 import { moduleOn } from "@/lib/modules";
 import { MAX_BAR, arrange, type MobileMenu } from "@/lib/mobile-menu";
@@ -26,8 +27,9 @@ export function MobileMenuCard() {
   // The app's pages as arranged now (saved arrangement, or the built-in one)
   const current = useMemo<Row[]>(() => {
     const items = navFor(app).filter((n) => moduleOn(cfg.modules, n.module));
-    const m = cfg.mobileMenu?.[app];
-    const { bar, more } = arrange(items, m, (n) => !n.admin && !n.more);
+    const packBar = packMobileBar(cfg.modules, app);
+    const m = cfg.mobileMenu?.[app] ?? (packBar ? { bar: packBar, more: [], hidden: [] } : undefined);
+    const { bar, more } = arrange(items, m, cfg.mobileMenu?.[app] || !packBar ? (n) => !n.admin && !n.more : () => false);
     const hidden = items.filter((n) => m?.hidden.includes(n.href) && !n.admin);
     const row = (n: (typeof items)[number], place: Place): Row => ({ href: n.href, label: n.label, admin: n.admin, place });
     return [...bar.map((n) => row(n, "bar")), ...more.map((n) => row(n, "more")), ...hidden.map((n) => row(n, "hidden"))];

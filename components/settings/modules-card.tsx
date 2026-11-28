@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, Lock } from "lucide-react";
 import { refreshPublicConfig, usePublicConfig } from "@/components/auth/use-public-config";
 import { MODULES } from "@/lib/modules";
@@ -8,9 +8,18 @@ import { MODULES } from "@/lib/modules";
 /** The DBS Easy Suite products on this install: Core is always on, products can be switched on or off. */
 export function ModulesCard() {
   const { modules, licensed } = usePublicConfig();
+  const [settingsKeep, setSettingsKeep] = useState<string | null>(null);
+  useEffect(() => { fetch("/api/settings", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((s: Record<string, string>) => setSettingsKeep(s["modules.keep"] ?? "[]")).catch(() => setSettingsKeep("[]")); }, []);
   const inPlan = (id: string) => !licensed || licensed.includes(id);
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
+  // "Keep" on a suggestion: remembered for this install
+  const dismissed = (() => { try { return JSON.parse(settingsKeep ?? "[]") as string[]; } catch { return []; } })();
+  async function dismiss(keys: string[]) {
+    const next = [...new Set([...dismissed, ...keys])];
+    setSettingsKeep(JSON.stringify(next));
+    await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ "modules.keep": JSON.stringify(next) }) }).catch(() => {});
+  }
   const products = MODULES.filter((m) => !m.core && m.available && !m.pack && inPlan(m.id));
 
   async function toggle(id: string) {
@@ -53,6 +62,21 @@ export function ModulesCard() {
           );
         })}
       </ul>
+      {/* A pack that's on can suggest switching off apps its kind of business rarely uses */}
+      {settingsKeep !== null && MODULES.filter((m) => m.pack?.unused && modules.includes(m.id)).map((m) => {
+        const extra = m.pack!.unused!.filter((u) => modules.includes(u) && !dismissed.includes(`${m.id}:${u}`));
+        if (!extra.length) return null;
+        const names = extra.map((u) => MODULES.find((x) => x.id === u)?.name.replace(/^DBS Easy ?/, "") ?? u);
+        return (
+          <div key={m.id} role="status" className="rounded-lg border border-indigo-200 bg-indigo-50 dark:border-indigo-900 dark:bg-indigo-950/30 px-4 py-3 text-sm flex flex-wrap items-center gap-3">
+            <span className="mr-auto min-w-0 flex-1 basis-64">{m.pack!.business} rarely use {names.join(" and ")}. Switch {extra.length > 1 ? "them" : "it"} off to keep the menus simple? Its data stays safe and you can switch it back on any time.</span>
+            <button type="button" className="h-8 px-3 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 disabled:opacity-60" disabled={!!busy}
+              onClick={async () => { setBusy("unused"); const next = modules.filter((x) => x !== "core" && !extra.includes(x as never)); const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ "modules.enabled": JSON.stringify(next) }) }).catch(() => null); setBusy(""); if (r?.ok) refreshPublicConfig(); else setErr("Could not save"); }}>
+              Switch off</button>
+            <button type="button" className="h-8 px-3 rounded-lg border text-sm font-medium hover:bg-muted" onClick={() => dismiss(extra.map((u) => `${m.id}:${u}`))}>Keep</button>
+          </div>
+        );
+      })}
       {err && <p role="alert" className="text-xs text-red-500">{err}</p>}
     </div>
   );

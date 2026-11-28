@@ -1,5 +1,6 @@
 "use client";
 
+import { w } from "@/lib/words";
 import { useState, useEffect, useCallback, useDeferredValue, useMemo, useRef } from "react";
 import Link from "next/link";
 import { Search, Phone, MessageSquare, ArrowLeft, ExternalLink, EyeOff, MailOpen, PanelRight, CheckCircle2, RotateCcw, Megaphone, UserRound } from "lucide-react";
@@ -292,7 +293,7 @@ export function InboxView() {
                   </div>
                   <div className="flex items-center gap-1.5">
                     {conv.lead ? (
-                      <Link href={`/crm/leads/${conv.lead.id}`} title="Open lead"
+                      <Link href={`/crm/leads/${conv.lead.id}`} title={w("Open lead")}
                         className={`${panelOpen ? "hidden" : "inline-flex"} items-center gap-1.5 h-8 px-3 rounded-lg border text-xs font-medium hover:bg-muted max-w-40`}>
                         <span className="truncate">{conv.lead.name}</span>
                         <ExternalLink className="w-3 h-3 shrink-0 text-muted-foreground" />

@@ -19,5 +19,7 @@ export const repairPack: PackClient = {
   roleHome: { app: "crm", role: "technician", home: "/crm/repair", paths: ["/crm/repair"] },
   // Easy mode keeps: Today, Pipeline, Tasks, WhatsApp and Team Chat (plus Repair jobs)
   billing: unbilledFor,
+  mobileMenu: { crm: ["/crm/today", "/crm/repair", "/crm/pipeline", "/crm/inbox"] },
+  words: { Lead: "Customer", Leads: "Customers" },
   easy: { nav: ["/crm/today", "/crm/pipeline", "/crm/tasks", "/crm/inbox", "/team-chat"] },
 };

@@ -1,5 +1,6 @@
 "use client";
 
+import { w } from "@/lib/words";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { CalendarClock, CheckSquare, Hourglass, MessageCircle, Sparkles, UserX } from "lucide-react";
@@ -61,7 +62,7 @@ export function TodayView() {
             <div className="rounded-xl border bg-card px-6 py-8 text-center">
               <p className="text-3xl">🎉</p>
               <p className="mt-2 font-semibold">You&apos;re all caught up</p>
-              <p className="text-sm text-muted-foreground mt-1">No follow-ups, tasks or new leads waiting. Add a lead or set a follow-up and it will show up here.</p>
+              <p className="text-sm text-muted-foreground mt-1">{w("No follow-ups, tasks or new leads waiting. Add a lead or set a follow-up and it will show up here.")}</p>
             </div>
           )}
           {data && (
@@ -95,7 +96,7 @@ export function TodayView() {
                   </Link></li>
                 ))}
               </Card>
-              <Card icon={Sparkles} title="New leads not contacted yet" count={data.untouched.length} tone="text-sky-600">
+              <Card icon={Sparkles} title={w("New leads not contacted yet")} count={data.untouched.length} tone="text-sky-600">
                 {data.untouched.map((l) => (
                   <li key={l.id}><Link href={`/crm/leads/${l.id}`} className={row}>
                     <span className="font-medium truncate">{l.name}</span>

@@ -204,7 +204,7 @@ export function SettingsView({ scope }: { scope: Scope }) {
   // Optional features that are off leave no trace in the settings
   const { features, modules } = usePublicConfig();
   const FEATURE_TABS: Partial<Record<TabId, string>> = { branches: "branches" };
-  const shown = S.groups.map((g) => ({ ...g, items: g.items.filter((i) => !FEATURE_TABS[i.id] || features?.[FEATURE_TABS[i.id]!]) }));
+  const shown = S.groups.map((g) => ({ ...g, items: g.items.filter((i) => !FEATURE_TABS[i.id] || !features || features[FEATURE_TABS[i.id]!]) }));
   const GROUPS: Group[] = [...shown, ...packItems.map(({ group, items }) => ({ id: `pack-${group.group}`, label: group.group, blurb: group.blurb, items: items.map(({ id, label }) => ({ id, label })) }))];
   const TABS = GROUPS.flatMap((g) => g.items);
   const groupOf = (t: TabId) => GROUPS.find((g) => g.items.some((i) => i.id === t)) ?? GROUPS[0];

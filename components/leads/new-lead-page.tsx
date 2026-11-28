@@ -1,5 +1,6 @@
 "use client";
 
+import { w } from "@/lib/words";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -144,7 +145,7 @@ export function NewLeadPage() {
 
   function validate(): boolean {
     const e: Record<string, string> = {};
-    if (!form.name.trim()) e.name = "Enter the lead's name";
+    if (!form.name.trim()) e.name = w("Enter the lead's name");
     if (form.phone && digits(form.phone).length < 7) e.phone = "That number looks too short";
     if (form.email && !emailOk(form.email)) e.email = "That email doesn't look right";
     if (form.value && (isNaN(Number(form.value)) || Number(form.value) < 0)) e.value = "Enter an amount in rupees";
@@ -172,11 +173,11 @@ export function NewLeadPage() {
       if (r.status === 409) {
         const d = await r.json().catch(() => ({}));
         setDupes((d.duplicates ?? []).map((x: Dupe) => ({ ...x, stage: x.stage ?? "", createdAt: x.createdAt ?? "" })));
-        setServerError(d.blocked ? d.error : "This person may already be in your CRM. Open the existing lead, or add a new one anyway.");
+        setServerError(d.blocked ? d.error : w("This person may already be in your CRM. Open the existing lead, or add a new one anyway."));
         return;
       }
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setServerError(d.error ?? "Couldn't add the lead. Try again."); return; }
+      if (!r.ok) { setServerError(d.error ?? w("Couldn't add the lead. Try again.")); return; }
       setDirty(false);
       if (mode === "open") { router.push(`/crm/leads/${d.id}`); return; }
       toast(`Added ${d.name}`, { label: "Open", run: () => router.push(`/crm/leads/${d.id}`) });
@@ -214,7 +215,7 @@ export function NewLeadPage() {
           </button>
           <div className="flex flex-wrap items-end gap-3 mb-5">
             <div className="mr-auto min-w-0">
-              <h1 className="text-2xl font-bold">Add a lead</h1>
+              <h1 className="text-2xl font-bold">{w("Add a lead")}</h1>
               <p className="text-sm text-muted-foreground">Only the name is required. Everything else can be filled in later.</p>
             </div>
             <kbd className="hidden md:inline-flex text-[11px] text-muted-foreground border rounded px-1.5 py-0.5">Ctrl + Enter to save</kbd>
@@ -223,7 +224,7 @@ export function NewLeadPage() {
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px] items-start">
             <div className="space-y-5 min-w-0">
               {/* Contact */}
-              <Section icon={UserRound} title="Contact" hint="Who is this lead, and how do you reach them?">
+              <Section icon={UserRound} title="Contact" hint={w("Who is this lead, and how do you reach them?")}>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="sm:col-span-2">
                     <label htmlFor="f-name" className={lbl}>Full name <span className="text-red-500">*</span></label>
@@ -317,7 +318,7 @@ export function NewLeadPage() {
                       <span className={lbl}>Owner</span>
                       <Dropdown aria-label="Owner" value={form.assignedTo} onChange={(v) => set("assignedTo", v)}
                         options={[{ value: "", label: "Unassigned (assignment rules decide)" }, ...team.map((t) => ({ value: t.id, label: t.id === user?.id ? `${t.name} (me)` : t.name }))]} />
-                      {salesOnly && form.assignedTo !== user?.id && <p className="mt-1 text-xs text-amber-600">You only see your own leads, so you won&apos;t see this one after saving.</p>}
+                      {salesOnly && form.assignedTo !== user?.id && <p className="mt-1 text-xs text-amber-600">{w("You only see your own leads, so you won't see this one after saving.")}</p>}
                     </div>
                   </div>
                   <div>
@@ -406,7 +407,7 @@ export function NewLeadPage() {
                 <div className="flex items-center gap-3">
                   <span className="w-11 h-11 rounded-full bg-indigo-100 dark:bg-indigo-900 text-indigo-700 dark:text-indigo-300 grid place-items-center text-lg font-bold shrink-0">{form.name.trim().charAt(0).toUpperCase() || <User className="w-5 h-5" />}</span>
                   <div className="min-w-0">
-                    <p className="font-semibold truncate">{form.name.trim() || "New lead"}</p>
+                    <p className="font-semibold truncate">{form.name.trim() || w("New lead")}</p>
                     <p className="text-xs text-muted-foreground truncate">{form.company.trim() || "No company"}</p>
                   </div>
                 </div>
@@ -441,7 +442,7 @@ export function NewLeadPage() {
 
               <div className="hidden lg:flex flex-col gap-2">
                 <button type="submit" disabled={!!saving} className="h-10 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-medium inline-flex items-center justify-center gap-2 disabled:opacity-60">
-                  {saving === "open" && <Loader2 className="w-4 h-4 animate-spin" />}{dupes.length ? "Add as a new lead anyway" : "Add lead"}
+                  {saving === "open" && <Loader2 className="w-4 h-4 animate-spin" />}{dupes.length ? w("Add as a new lead anyway") : w("Add lead")}
                 </button>
                 <button type="button" onClick={() => submit("another", dupes.length > 0)} disabled={!!saving} className="h-10 rounded-lg border font-medium hover:bg-muted inline-flex items-center justify-center gap-2 disabled:opacity-60">
                   {saving === "another" && <Loader2 className="w-4 h-4 animate-spin" />} Add and start another
@@ -455,7 +456,7 @@ export function NewLeadPage() {
           <div className="lg:hidden sticky bottom-0 z-20 -mx-4 md:-mx-6 mt-5 border-t bg-card/95 backdrop-blur px-4 py-3 flex gap-2">
             <button type="button" onClick={() => submit("another", dupes.length > 0)} disabled={!!saving} className="h-11 px-4 rounded-lg border text-sm font-medium hover:bg-muted disabled:opacity-60">Add + another</button>
             <button type="submit" disabled={!!saving} className="flex-1 h-11 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-medium inline-flex items-center justify-center gap-2 disabled:opacity-60">
-              {saving === "open" && <Loader2 className="w-4 h-4 animate-spin" />}{dupes.length ? "Add anyway" : "Add lead"}
+              {saving === "open" && <Loader2 className="w-4 h-4 animate-spin" />}{dupes.length ? "Add anyway" : w("Add lead")}
             </button>
           </div>
         </form>
@@ -463,7 +464,7 @@ export function NewLeadPage() {
         {askLeave && (
           <div className="fixed inset-0 z-50 bg-black/50 grid place-items-center p-4" onClick={() => setAskLeave(false)}>
             <div role="dialog" aria-modal="true" aria-labelledby="leave-title" className="pop-in w-full max-w-sm rounded-xl bg-card p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
-              <h2 id="leave-title" className="font-semibold">Discard this lead?</h2>
+              <h2 id="leave-title" className="font-semibold">{w("Discard this lead?")}</h2>
               <p className="text-sm text-muted-foreground mt-1">What you&apos;ve typed will be lost.</p>
               <div className="mt-4 flex justify-end gap-2">
                 <button type="button" onClick={() => setAskLeave(false)} className="h-9 px-3 rounded-lg border text-sm font-medium hover:bg-muted">Keep editing</button>

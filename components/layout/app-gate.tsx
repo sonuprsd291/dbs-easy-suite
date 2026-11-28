@@ -6,7 +6,7 @@ import { useCurrentUser } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { userHasApp } from "@/lib/apps";
 import { usePathname } from "next/navigation";
-import { packOfPath, packRoleHome } from "@/components/packs/registry";
+import { packOfPath, packRoleHome, useApplyWords } from "@/components/packs/registry";
 
 /**
  * Wraps an app's pages: nothing inside renders (or fetches) until we know the person may open this
@@ -21,6 +21,7 @@ function Gate({ module, children }: { module: string; children: React.ReactNode 
   const router = useRouter();
   const { user, loading } = useCurrentUser();
   const { modules, loaded } = usePublicConfig();
+  useApplyWords();
   const pathname = usePathname();
   const ready = !loading && loaded;
   // A pack's pages need the pack on; a pack-only role (Technician) stays on its pack's pages

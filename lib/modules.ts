@@ -24,7 +24,7 @@ export type ModuleDef = {
    * own. Its pages live inside that app, its screens plug into the app's slots (see lib/packs), and it is only on
    * when licensed and switched on: never by default.
    */
-  pack?: { requires: ModuleId; business: string };
+  pack?: { requires: ModuleId; business: string; /** Apps this kind of business rarely uses: offered to switch off when the pack is turned on */ unused?: ModuleId[] };
 };
 
 export const MODULES: ModuleDef[] = [
@@ -35,7 +35,7 @@ export const MODULES: ModuleDef[] = [
   { id: "accounts", name: "DBS Easy Accounts", tagline: "Double-entry books, expenses, banking, GST and TDS", available: true },
   { id: "inventory", name: "DBS Easy Inventory", tagline: "Products, stock and purchase orders", available: false },
   { id: "repair", name: "Repair Service pack", tagline: "Devices, repair jobs, technicians and job sheets, inside the CRM", available: true,
-    pack: { requires: "crm", business: "Repair & service centres" } },
+    pack: { requires: "crm", business: "Repair & service centres", unused: ["projects"] } },
 ];
 
 export const isPack = (id: string) => !!MODULES.find((m) => m.id === id)?.pack;

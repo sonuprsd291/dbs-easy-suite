@@ -1,5 +1,6 @@
 "use client";
 
+import { w } from "@/lib/words";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { CalendarRange, ListFilter, Plus, X } from "lucide-react";
@@ -62,7 +63,7 @@ function DateRangeFields({ range, onChange, onApply, onCancel }: {
   return (
     <form className="rounded-lg border bg-background p-3" onSubmit={event => { event.preventDefault(); if (valid) onApply(); }}>
       <fieldset className="grid gap-2 sm:flex sm:flex-wrap sm:items-end">
-        <legend className="mb-2 flex items-center gap-1.5 text-sm font-medium"><CalendarRange aria-hidden className="size-4" /> Lead added between</legend>
+        <legend className="mb-2 flex items-center gap-1.5 text-sm font-medium"><CalendarRange aria-hidden className="size-4" /> {w("Lead added between")}</legend>
         <div className="grid grid-cols-2 gap-2">
           <label className="min-w-0 space-y-1 text-xs font-medium">
             <span>Start date</span>
@@ -100,7 +101,7 @@ export function FilterBar({ filters, onChange, showSort }: { filters: Filters; o
   const setCond = (i: number, c: Cond) => set({ conds: filters.conds.map((x, xi) => (xi === i ? c : x)) });
   const owners = [
     { value: "all", label: "All owners" },
-    { value: "me", label: "My leads" },
+    { value: "me", label: w("My leads") },
     { value: "none", label: "Unassigned" },
     ...team.filter((t) => t.id !== user?.id).map((t) => ({ value: t.id, label: t.name })),
   ];

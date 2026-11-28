@@ -1,6 +1,7 @@
 "use client";
 
 
+import { w } from "@/lib/words";
 import { celebrate } from "@/lib/celebrate";
 import { BoardSkeleton, TableSkeleton } from "@/components/ui/skeletons";
 import { Fragment, useState, useEffect, useCallback, useDeferredValue, useMemo, useRef } from "react";
@@ -286,9 +287,9 @@ export function PipelineBoard() {
       </button>
       {view === "board" && <CardViewMenu />}
       <HeaderBell />
-      <Button size="sm" className="h-8 shrink-0 gap-1.5 bg-indigo-600 hover:bg-indigo-700" onClick={() => openAddLead()} aria-label="Add lead">
+      <Button size="sm" className="h-8 shrink-0 gap-1.5 bg-indigo-600 hover:bg-indigo-700" onClick={() => openAddLead()} aria-label={w("Add lead")}>
         <Plus className="w-3.5 h-3.5" />
-        <span className="hidden md:inline">Add Lead</span>
+        <span className="hidden md:inline">{w("Add Lead")}</span>
       </Button>
     </>
   );
@@ -339,8 +340,8 @@ export function PipelineBoard() {
                 autoComplete="off"
                 data-1p-ignore
                 data-lpignore="true"
-                aria-label="Search leads"
-                placeholder="Search leads..."
+                aria-label={w("Search leads")}
+                placeholder={w("Search leads...")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="pl-8 h-8 w-full xl:w-52 text-sm"

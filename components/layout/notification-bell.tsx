@@ -1,5 +1,6 @@
 "use client";
 
+import { w } from "@/lib/words";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bell, BellRing, CheckCheck, Clock, MessageCircle, UserCheck, UserPlus, Volume2, VolumeX, X } from "lucide-react";
@@ -201,10 +202,10 @@ export function NotificationPanel({ items, unread, markRead, onClose, anchor = "
                         <span className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${k.tint}`}><Icon className="w-4 h-4" /></span>
                         <span className="min-w-0 flex-1">
                           <span className="flex items-baseline gap-2">
-                            <span className={`text-sm truncate ${n.readAt ? "font-medium" : "font-semibold"}`}>{n.title}</span>
+                            <span className={`text-sm truncate ${n.readAt ? "font-medium" : "font-semibold"}`}>{w(n.title)}</span>
                             <span className="ml-auto text-[11px] text-muted-foreground shrink-0">{ago(n.createdAt)}</span>
                           </span>
-                          {n.body && <span className="block text-[13px] text-muted-foreground line-clamp-2">{n.body}</span>}
+                          {n.body && <span className="block text-[13px] text-muted-foreground line-clamp-2">{w(n.body)}</span>}
                         </span>
                         {!n.readAt && <span aria-label="Unread" className="mt-2 w-2 h-2 rounded-full bg-indigo-500 shrink-0" />}
                       </button>

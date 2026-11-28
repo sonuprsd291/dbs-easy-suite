@@ -1,5 +1,6 @@
 "use client";
 
+import { w } from "@/lib/words";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -204,7 +205,7 @@ export function PipelineColumn({ stage, search, sort, onOpenLead, onAddLead, isA
 
           {filtered.length === 0 && !search && (
             <div className="flex flex-col items-center justify-center flex-1 py-6">
-              <p className="text-xs text-muted-foreground">Drop leads here</p>
+              <p className="text-xs text-muted-foreground">{w("Drop leads here")}</p>
             </div>
           )}
         </div>

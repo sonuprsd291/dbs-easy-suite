@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import db from "@/lib/db";
+import { getInvoice } from "@/lib/invoice-db";
 import { requireUser } from "@/lib/auth";
 import { repairDb } from "@/lib/packs/repair/db";
 import { canSeeJob, repairRole } from "@/lib/packs/repair/access";
@@ -14,8 +16,31 @@ export async function GET(req: NextRequest) {
   const now = Date.now();
   const byStatus: Record<string, number> = {};
   for (const j of open) byStatus[j.status] = (byStatus[j.status] ?? 0) + 1;
+  // Today: booked in today, and promised for today
+  const day = new Date(); day.setHours(0, 0, 0, 0);
+  const start = day.getTime(), end = start + 864e5;
+  const inToday = (iso: string | null) => !!iso && Date.parse(iso) >= start && Date.parse(iso) < end;
+  const all = repairDb.list({ technicianId: role === "technician" ? u.id : undefined, limit: 3000 }).filter((j) => canSeeJob(u, j));
+  // Money still to collect on repair invoices (not for technicians)
+  let due = 0, dueJobs = 0;
+  if (role !== "technician") {
+    const seen = new Set<string>();
+    for (const j of all) {
+      if (!j.invoiceId || seen.has(j.invoiceId) || j.status === "cancelled") continue;
+      seen.add(j.invoiceId);
+      const inv = getInvoice(j.invoiceId);
+      if (inv && inv.status !== "cancelled" && inv.status !== "draft" && inv.total > inv.paid) { due += inv.total - inv.paid; dueJobs++; }
+    }
+  }
+  // Who has how much on their bench
+  const load = new Map<string, number>();
+  for (const j of open) if (j.technicianId) load.set(j.technicianId, (load.get(j.technicianId) ?? 0) + 1);
+  const techLoad = role === "technician" ? [] : [...load.entries()].map(([id, n]) => ({ name: db.user.findById(id)?.name ?? "Former member", open: n })).sort((a, b) => b.open - a.open).slice(0, 8);
   return NextResponse.json({
     role, open: open.length, byStatus,
+    today: { in: all.filter((j) => inToday(j.receivedAt)).length, promised: open.filter((j) => inToday(j.promisedAt)).length },
+    ready: open.filter((j) => j.status === "ready" || j.status === "paid").length,
+    due: due / 100, dueInvoices: dueJobs, techLoad,
     overdue: open.filter((j) => j.status !== "ready" && j.status !== "paid" && j.promisedAt && Date.parse(j.promisedAt) < now).length,
     unassigned: open.filter((j) => !j.technicianId).length,
     mine: open.filter((j) => j.technicianId === u.id).length,

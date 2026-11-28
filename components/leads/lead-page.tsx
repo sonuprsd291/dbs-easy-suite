@@ -1,5 +1,6 @@
 "use client";
 
+import { w } from "@/lib/words";
 import { celebrate } from "@/lib/celebrate";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -131,7 +132,7 @@ export function LeadPage({ id }: { id: string }) {
       const ty = stages.find((s) => s.id === stageId)?.type;
       if (ty === "lost") setAskLost(true);
       if (ty === "won") celebrate(`🎉 Deal won — ${lead.name}`);
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not move lead"); }
+    } catch (e) { setError(e instanceof Error ? e.message : w("Could not move lead")); }
   }
 
   function startEdit() {
@@ -171,7 +172,7 @@ export function LeadPage({ id }: { id: string }) {
   }
 
   async function mergeInto(otherId: string) {
-    if (!confirm("Merge this lead into the other one? Notes, tasks, files and chats move over, and this lead is removed.")) return;
+    if (!confirm(w("Merge this lead into the other one? Notes, tasks, files and chats move over, and this lead is removed."))) return;
     setMerging(true);
     const r = await fetch(`/api/leads/${id}/merge`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ intoId: otherId }) }).catch(() => null);
     if (r && r.ok) router.push(`/crm/leads/${otherId}`);
@@ -183,7 +184,7 @@ export function LeadPage({ id }: { id: string }) {
     setDeleting(true);
     const r = await fetch(`/api/leads/${id}`, { method: "DELETE" }).catch(() => null);
     if (r && r.ok) router.push("/crm/pipeline");
-    else { setError("Could not delete lead"); setDeleting(false); }
+    else { setError(w("Could not delete lead")); setDeleting(false); }
   }
 
   const shell = (children: React.ReactNode) => (
@@ -197,7 +198,7 @@ export function LeadPage({ id }: { id: string }) {
   if (state === "missing" || !lead) {
     return shell(
       <div className="flex flex-col items-center justify-center h-full gap-3 text-center p-6">
-        <p className="font-medium">Lead not found</p>
+        <p className="font-medium">{w("Lead not found")}</p>
         <p className="text-sm text-muted-foreground">It may have been deleted.</p>
         <Link href="/crm/pipeline" className="text-sm text-indigo-600 hover:underline">Back to pipeline</Link>
       </div>
@@ -292,7 +293,7 @@ export function LeadPage({ id }: { id: string }) {
               )}
               <ShareInChat kind="lead" id={lead.id} />
               {isAdmin && (
-                <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-red-500" onClick={remove} disabled={deleting} aria-label="Delete lead" title="Delete lead">
+                <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-red-500" onClick={remove} disabled={deleting} aria-label={w("Delete lead")} title={w("Delete lead")}>
                   {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
                 </Button>
               )}

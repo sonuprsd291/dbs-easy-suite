@@ -1,5 +1,6 @@
 "use client";
 
+import { w } from "@/lib/words";
 import { IndianRupee, Layers, Percent, Scale, Trophy, UserPlus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Sidebar } from "@/components/layout/sidebar";
@@ -45,7 +46,7 @@ export function Dashboard() {
 
   const owners = [
     { value: "all", label: "Everyone" },
-    { value: "me", label: "My leads" },
+    { value: "me", label: w("My leads") },
     { value: "none", label: "Unassigned" },
     ...team.filter((t) => t.id !== user?.id).map((t) => ({ value: t.id, label: t.name })),
   ];
@@ -79,10 +80,10 @@ export function Dashboard() {
 
           {data && k && (
             <div className={`space-y-4 transition-opacity ${busy ? "opacity-60" : ""}`}>
-              {k.totalLeads === 0 && <Empty>No leads yet. Add one, or connect your website form, Meta or WhatsApp, and the charts fill in.</Empty>}
+              {k.totalLeads === 0 && <Empty>{w("No leads yet. Add one, or connect your website form, Meta or WhatsApp, and the charts fill in.")}</Empty>}
 
               <div className="grid gap-3 grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-                <StatTile icon={UserPlus} tone="blue" label="New leads" value={fmtInt(k.cur.leads)} spark={data.series.map((s) => s.leads)} sub={<Delta cur={k.cur.leads} prev={k.prev?.leads} label={vs} />} />
+                <StatTile icon={UserPlus} tone="blue" label={w("New leads")} value={fmtInt(k.cur.leads)} spark={data.series.map((s) => s.leads)} sub={<Delta cur={k.cur.leads} prev={k.prev?.leads} label={vs} />} />
                 <StatTile icon={Trophy} tone="green" label="Deals won" value={fmtInt(k.cur.won)} sub={<Delta cur={k.cur.won} prev={k.prev?.won} label={vs} />} />
                 <StatTile icon={IndianRupee} tone="violet" label="Revenue won" value={fmtMoney(k.cur.wonValue)} spark={data.series.map((s) => s.wonValue)} sub={<Delta cur={k.cur.wonValue} prev={k.prev?.wonValue} label={vs} />} />
                 <StatTile icon={Percent} tone="amber" label="Win rate" value={k.cur.winRate === null ? "—" : `${k.cur.winRate.toFixed(0)}%`} sub={k.cur.winRate === null ? <span className="text-xs text-muted-foreground">No closed deals yet</span> : <span className="text-xs text-muted-foreground tnum">{k.cur.won} won · {k.cur.lost} lost</span>} />
@@ -91,12 +92,12 @@ export function Dashboard() {
               </div>
 
               <div className="grid gap-4 lg:grid-cols-5">
-                <ChartCard className="lg:col-span-3" title="Leads and wins over time" subtitle={`New leads and won deals per ${data.range.unit}`}
-                  table={{ head: ["Period", "New leads", "Won", "Lost", "Revenue won"], rows: data.series.map((s) => [s.label, s.leads, s.won, s.lost, fmtMoney(s.wonValue)]) }}>
-                  <LineChart data={data.series} series={[{ key: "leads", label: "New leads", color: "var(--s1)" }, { key: "won", label: "Deals won", color: "var(--s2)" }]} />
+                <ChartCard className="lg:col-span-3" title={w("Leads and wins over time")} subtitle={`New leads and won deals per ${data.range.unit}`}
+                  table={{ head: ["Period", w("New leads"), "Won", "Lost", "Revenue won"], rows: data.series.map((s) => [s.label, s.leads, s.won, s.lost, fmtMoney(s.wonValue)]) }}>
+                  <LineChart data={data.series} series={[{ key: "leads", label: w("New leads"), color: "var(--s1)" }, { key: "won", label: "Deals won", color: "var(--s2)" }]} />
                 </ChartCard>
-                <ChartCard className="lg:col-span-2" title="Pipeline right now" subtitle="Leads in each stage today"
-                  table={{ head: ["Stage", "Leads", "Value"], rows: data.stages.map((s) => [s.name, s.count, fmtMoney(s.value)]) }}>
+                <ChartCard className="lg:col-span-2" title="Pipeline right now" subtitle={w("Leads in each stage today")}
+                  table={{ head: ["Stage", w("Leads"), "Value"], rows: data.stages.map((s) => [s.name, s.count, fmtMoney(s.value)]) }}>
                   {data.stages.length ? <HBars rows={data.stages.map((s) => ({ label: s.name, value: s.count, note: fmtMoney(s.value) }))} /> : <Empty />}
                 </ChartCard>
               </div>
@@ -106,25 +107,25 @@ export function Dashboard() {
                   table={{ head: ["Period", "Deals", "Revenue"], rows: data.series.map((s) => [s.label, s.won, fmtMoney(s.wonValue)]) }}>
                   <Columns name="Revenue won (₹)" data={data.series.map((s) => ({ label: s.label, value: s.wonValue }))} format={fmtMoney} />
                 </ChartCard>
-                <ChartCard className="lg:col-span-3" title="Lead sources" subtitle="Where new leads came from"
-                  table={{ head: ["Source", "Leads", "Won", "Revenue"], rows: data.sources.map((s) => [s.label, s.leads, s.won, fmtMoney(s.value)]) }}>
+                <ChartCard className="lg:col-span-3" title={w("Lead sources")} subtitle={w("Where new leads came from")}
+                  table={{ head: ["Source", w("Leads"), "Won", "Revenue"], rows: data.sources.map((s) => [s.label, s.leads, s.won, fmtMoney(s.value)]) }}>
                   {data.sources.length ? <HBars rows={data.sources.map((s) => ({ label: s.label, value: s.leads, note: `${s.won} won · ${fmtMoney(s.value)}` }))} /> : <Empty />}
                 </ChartCard>
               </div>
 
               <div className="grid gap-4 lg:grid-cols-2">
-                <ChartCard title="Team" subtitle="New leads per person, with deals won"
-                  table={{ head: ["Person", "New leads", "Won", "Revenue", "Open now"], rows: data.team.map((t) => [t.name, t.leads, t.won, fmtMoney(t.wonValue), t.open]) }}>
+                <ChartCard title="Team" subtitle={w("New leads per person, with deals won")}
+                  table={{ head: ["Person", w("New leads"), "Won", "Revenue", "Open now"], rows: data.team.map((t) => [t.name, t.leads, t.won, fmtMoney(t.wonValue), t.open]) }}>
                   {data.team.length ? <HBars rows={data.team.map((t) => ({ label: t.name, value: t.leads, note: `${t.won} won · ${fmtMoney(t.wonValue)}` }))} /> : <Empty />}
                 </ChartCard>
-                <ChartCard title="Campaigns" subtitle="Top campaigns by new leads (UTM campaign)"
-                  table={{ head: ["Campaign", "Leads", "Won", "Revenue"], rows: data.campaigns.map((s) => [s.label, s.leads, s.won, fmtMoney(s.value)]) }}>
+                <ChartCard title="Campaigns" subtitle={w("Top campaigns by new leads (UTM campaign)")}
+                  table={{ head: ["Campaign", w("Leads"), "Won", "Revenue"], rows: data.campaigns.map((s) => [s.label, s.leads, s.won, fmtMoney(s.value)]) }}>
                   {data.campaigns.length ? <HBars rows={data.campaigns.map((s) => ({ label: s.label, value: s.leads, note: `${s.won} won` }))} /> : <Empty />}
                 </ChartCard>
               </div>
 
               <div className="grid gap-4 lg:grid-cols-2">
-                <ChartCard title="When leads arrive" subtitle="New leads by weekday and hour, your local time"
+                <ChartCard title={w("When leads arrive")} subtitle={w("New leads by weekday and hour, your local time")}
                   table={{ head: ["Day", ...["12a", "3a", "6a", "9a", "12p", "3p", "6p", "9p"]], rows: data.heat.map((row, d) => [["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][d], ...[0, 3, 6, 9, 12, 15, 18, 21].map((h) => row[h] + row[h + 1] + row[h + 2])]) }}>
                   {data.heat.flat().some(Boolean) ? <Heatmap grid={data.heat} /> : <Empty />}
                 </ChartCard>
@@ -138,12 +139,12 @@ export function Dashboard() {
 
               <div className="grid gap-4 lg:grid-cols-2">
                 <ChartCard title="Response time" subtitle={data.response.replied ? `Median first reply ${fmtMins(data.response.medianMinutes)} · ${data.response.within1h}% replied within an hour · ${fmtInt(data.response.waiting)} still waiting` : `${fmtInt(data.response.waiting)} new leads waiting for a first reply`}
-                  table={{ head: ["Person", "Avg time to first reply", "Leads replied"], rows: data.response.byOwner.map((o) => [o.name, fmtMins(o.avgMinutes), o.replied]) }}>
-                  {data.response.byOwner.length ? <HBars rows={data.response.byOwner.map((o) => ({ label: o.name, value: o.avgMinutes, display: fmtMins(o.avgMinutes), note: `${o.replied} replied` }))} /> : <Empty>Counts the first WhatsApp or email you send to each new lead.</Empty>}
+                  table={{ head: ["Person", "Avg time to first reply", w("Leads replied")], rows: data.response.byOwner.map((o) => [o.name, fmtMins(o.avgMinutes), o.replied]) }}>
+                  {data.response.byOwner.length ? <HBars rows={data.response.byOwner.map((o) => ({ label: o.name, value: o.avgMinutes, display: fmtMins(o.avgMinutes), note: `${o.replied} replied` }))} /> : <Empty>{w("Counts the first WhatsApp or email you send to each new lead.")}</Empty>}
                 </ChartCard>
-                <ChartCard title="Why leads are lost" subtitle="Reasons recorded when a lead moves to a Lost stage"
-                  table={{ head: ["Reason", "Leads"], rows: data.lostReasons.map((r) => [r.reason, r.count]) }}>
-                  {data.lostReasons.length ? <HBars rows={data.lostReasons.map((r) => ({ label: r.reason, value: r.count }))} /> : <Empty>No lost leads in this period.</Empty>}
+                <ChartCard title={w("Why leads are lost")} subtitle={w("Reasons recorded when a lead moves to a Lost stage")}
+                  table={{ head: ["Reason", w("Leads")], rows: data.lostReasons.map((r) => [r.reason, r.count]) }}>
+                  {data.lostReasons.length ? <HBars rows={data.lostReasons.map((r) => ({ label: r.reason, value: r.count }))} /> : <Empty>{w("No lost leads in this period.")}</Empty>}
                 </ChartCard>
               </div>
 
@@ -159,9 +160,9 @@ export function Dashboard() {
                     ]} />
                   ) : <Empty>No open tasks.</Empty>}
                 </ChartCard>
-                <ChartCard title="Break down by any field" subtitle="New leads grouped by the field you pick, including your custom fields"
+                <ChartCard title="Break down by any field" subtitle={w("New leads grouped by the field you pick, including your custom fields")}
                   right={<div className="w-40"><Dropdown size="sm" aria-label="Group by" value={breakdown} onChange={setBreakdown} options={breakdownOptions} menuWidth="content" /></div>}
-                  table={{ head: ["Value", "Leads", "Won", "Revenue"], rows: data.breakdown.rows.map((s) => [s.label, s.leads, s.won, fmtMoney(s.value)]) }}>
+                  table={{ head: ["Value", w("Leads"), "Won", "Revenue"], rows: data.breakdown.rows.map((s) => [s.label, s.leads, s.won, fmtMoney(s.value)]) }}>
                   {data.breakdown.rows.length ? <HBars rows={data.breakdown.rows.map((s) => ({ label: s.label, value: s.leads, note: `${s.won} won` }))} /> : <Empty />}
                 </ChartCard>
               </div>

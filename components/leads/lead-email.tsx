@@ -1,5 +1,6 @@
 "use client";
 
+import { w } from "@/lib/words";
 import { useRef, useState } from "react";
 import { Check, FolderOpen, Loader2, Paperclip, Send, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -75,14 +76,14 @@ export function LeadEmail({ leadId, email, name, onSent }: { leadId: string; ema
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => input.current?.click()} disabled={files.length >= MAX_FILES} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-sm hover:bg-muted disabled:opacity-50"><Paperclip className="w-4 h-4" /> Attach files</button>
-          <button type="button" onClick={openLeadFiles} aria-expanded={showLeadFiles} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-sm hover:bg-muted"><FolderOpen className="w-4 h-4" /> From this lead&apos;s files</button>
+          <button type="button" onClick={openLeadFiles} aria-expanded={showLeadFiles} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-sm hover:bg-muted"><FolderOpen className="w-4 h-4" /> {w("From this lead's files")}</button>
           <input ref={input} type="file" multiple className="sr-only" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
           <span className="text-xs text-muted-foreground">Up to {MAX_FILES} files, {MAX_TOTAL / 1048576} MB in total</span>
         </div>
         {showLeadFiles && (
           <div className="rounded-lg border bg-card p-2 space-y-1 max-h-48 overflow-y-auto">
             {leadFiles === null ? <p className="text-xs text-muted-foreground px-2 py-1">Loading…</p>
-              : leadFiles.length === 0 ? <p className="text-xs text-muted-foreground px-2 py-1">No files on this lead yet. Upload them in the Files tab.</p>
+              : leadFiles.length === 0 ? <p className="text-xs text-muted-foreground px-2 py-1">{w("No files on this lead yet. Upload them in the Files tab.")}</p>
               : leadFiles.map((f) => (
                 <button key={f.id} type="button" onClick={() => addLeadFile(f)} disabled={files.some((x) => x.attachmentId === f.id)} className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-left text-sm hover:bg-muted disabled:opacity-50">
                   <span className="truncate">{f.filename}</span><span className="text-xs text-muted-foreground shrink-0">{fmt(f.size)}</span>

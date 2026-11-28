@@ -1,5 +1,6 @@
 "use client";
 
+import { w } from "@/lib/words";
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
@@ -37,7 +38,7 @@ export function KeyboardShortcuts() {
   }, [pathname, router]);
 
   if (!help) return null;
-  const rows: [string, string][] = [["/", "Search leads"], ["n", "Add a lead"], ...Object.entries(GO).map(([k, v]) => [`g then ${k}`, `Go to ${v[1]}`] as [string, string]), ["?", "Show / hide this help"]];
+  const rows: [string, string][] = [["/", w("Search leads")], ["n", w("Add a lead")], ...Object.entries(GO).map(([k, v]) => [`g then ${k}`, `Go to ${v[1]}`] as [string, string]), ["?", "Show / hide this help"]];
   return (
     <div className="fixed inset-0 z-[9999] grid place-items-center bg-black/50 p-4" onClick={() => setHelp(false)} role="dialog" aria-label="Keyboard shortcuts">
       <div className="w-full max-w-sm rounded-xl border bg-card p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>

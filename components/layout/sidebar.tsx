@@ -20,7 +20,7 @@ import { moduleOn } from "@/lib/modules";
 import { arrange } from "@/lib/mobile-menu";
 import { APPS, appOf, appsForUser, userHasApp, type AppId } from "@/lib/apps";
 import { useRouter } from "next/navigation";
-import { PACKS, easyFor, packRoleHome } from "@/components/packs/registry";
+import { PACKS, easyFor, packMobileBar, packRoleHome, useApplyWords } from "@/components/packs/registry";
 
 export type NavItem = { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string; app?: AppId; roles?: string[]; group?: string; packRole?: string };
 const BASE_NAV: NavItem[] = [
@@ -153,6 +153,7 @@ function AppSwitcher({ app, modules, collapsed }: { app: AppId; modules: string[
 }
 
 export function Sidebar() {
+  useApplyWords();
   const pathname = usePathname();
   const [notifState, setNotifState] = useState<"default" | "granted" | "denied" | "unsupported">("default");
   const { brandName, brandColor, logoUrl, vapidPublicKey, whatsappEnabled, modules, loaded, easy } = usePublicConfig();
@@ -377,7 +378,9 @@ function MobileNav({
   const appNav = navFor(app).filter((n) => packRoleOk(n, modules, me as never) && easyOk(n, modules, easy, me as never) && (n.href !== "/apps" || myApps.length > 1) && (n.href !== "/team-chat" || myApps.length > 0) && (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me));
   // The bottom bar and More list: the business's own arrangement (Core settings → Mobile menu), or the built-in one
   const usable = appNav.filter((n) => moduleOn(modules, n.module) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
-  const { bar: tabs, more: moreItems } = arrange(usable, mobileMenu?.[app], (n) => !n.admin && !n.more);
+  const packBar = packMobileBar(modules, app);
+  const saved = mobileMenu?.[app] ?? (packBar ? { bar: packBar, more: [], hidden: [] } : undefined);
+  const { bar: tabs, more: moreItems } = arrange(usable, saved, mobileMenu?.[app] || !packBar ? (n) => !n.admin && !n.more : () => false);
   const isActive = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const moreActive = moreItems.some((n) => pathname.startsWith(n.href)) || pathname === "/account" || pathname.startsWith("/account/");
 

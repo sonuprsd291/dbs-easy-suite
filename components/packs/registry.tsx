@@ -13,6 +13,8 @@
  *   roleHome     where a pack-only role lands (e.g. Technician → Repair jobs)
  *   billing      what to put on a new invoice / quote made from a lead (e.g. its unbilled repairs), and where to link it
  *   easy         Easy mode: the sidebar items kept for people on the simple screens (the pack's own pages always stay)
+ *   mobileMenu   the phone's bottom bar per app while the pack is on (until the business arranges its own)
+ *   words        what things are called while the pack is on (Lead → Customer)
  */
 import { useMemo, type ComponentType } from "react";
 import type { LucideIcon } from "lucide-react";
@@ -20,6 +22,7 @@ import { usePublicConfig } from "@/components/auth/use-public-config";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import type { AppId } from "@/lib/apps";
 import { repairPack } from "./repair/pack";
+import { setWords } from "@/lib/words";
 
 export type SlotLead = { id: string; name: string; phone?: string | null; email?: string | null; company?: string | null; assignedTo?: string | null };
 
@@ -36,10 +39,21 @@ export type PackClient = {
   /** A role that only exists because of this pack, and the page it starts on */
   roleHome?: { app: AppId; role: string; home: string; paths: string[] };
   easy?: { nav: string[] };
+  mobileMenu?: Partial<Record<AppId, string[]>>;
+  words?: Words;
   billing?: (leadId: string) => Promise<{ lines: { description: string; qty: number; rate: number }[]; notes?: string; linkUrl?: string } | null>;
 };
 
+/** Base word → this business's word (both "Lead" and "lead", "Leads" and "leads") */
+export type Words = Partial<Record<"Lead" | "Leads", string>>;
+
 export const PACKS: PackClient[] = [repairPack];
+
+/** The phone bar a switched-on pack sets for an app (used until the business saves its own arrangement) */
+export function packMobileBar(modules: readonly string[], app: AppId): string[] | null {
+  for (const p of activePacks(modules)) if (p.mobileMenu?.[app]?.length) return p.mobileMenu[app]!;
+  return null;
+}
 
 const under = (path: string, p: string) => path === p || path.startsWith(p + "/");
 /** The pack that owns a page, if any */
@@ -72,6 +86,12 @@ export function easyFor(modules: readonly string[], easy: Record<string, string[
   }
   return null;
 }
+/** Apply the switched-on packs' words (Lead → Customer) before the screens below render */
+export function useApplyWords() {
+  const { modules } = usePublicConfig();
+  setWords(activePacks(modules).find((p) => p.words)?.words);
+}
+
 export function useEasyMode(): boolean {
   const { modules, easy } = usePublicConfig();
   const { user } = useCurrentUser();

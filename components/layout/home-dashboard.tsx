@@ -1,5 +1,6 @@
 "use client";
 
+import { w } from "@/lib/words";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -94,7 +95,7 @@ export function HomeDashboard() {
   const invoiceRole = isAdmin ? "accountant" : user?.appRoles?.invoice ?? "sales";
 
   const actions: { label: string; href: string; icon: LucideIcon; show: boolean }[] = [
-    { label: "Add lead", href: "/crm/leads/new", icon: Plus, show: has("crm") },
+    { label: w("Add lead"), href: "/crm/leads/new", icon: Plus, show: has("crm") },
     { label: "New invoice", href: "/invoicing/invoices/new", icon: FileText, show: has("invoice") && invoiceRole !== "viewer" },
     { label: "New project", href: "/projects/all", icon: FolderKanban, show: has("projects") },
     { label: "Record expense", href: "/accounts/expenses/new", icon: ReceiptText, show: has("accounts") && accountsRole !== "viewer" },
@@ -106,7 +107,7 @@ export function HomeDashboard() {
   const adm = data?.admin;
   // Industry packs' cards (e.g. Repair jobs) for people who use the app they plug into
   const packCards = packs.filter((p) => has(p.app)).flatMap((p) => (p.homeCards ?? []).map((C, i) => ({ key: `${p.id}-${i}`, C })));
-  const cardCount = [crm, inv, prj, acc].filter(Boolean).length + packCards.length;
+  const cardCount = [crm, inv, prj, acc].filter(Boolean).length;
   // Same kind of alert in a row (e.g. several "Pipeline needs attention") shows once with a count
   const recent: { n: HomeData["notifications"][number]; more: number }[] = [];
   for (const n of data?.notifications ?? []) {
@@ -159,16 +160,18 @@ export function HomeDashboard() {
         {data && (
           <div className="grid gap-4 lg:grid-cols-3 items-start">
             <div className="lg:col-span-2 space-y-4 min-w-0">
+            {/* An industry pack's card comes first: it's what this business runs on every day */}
+            {packCards.map(({ key, C }) => <C key={key} />)}
             {/* One card per app */}
-            <div className={`grid gap-4 ${cardCount > 1 ? "md:grid-cols-2" : ""}`}>
+            <div className={`grid gap-4 ${cardCount - packCards.length > 1 ? "md:grid-cols-2" : ""}`}>
               {crm && (
                 <AppCard id="crm" title="CRM" href="/crm/today" color={brandColor} wide={cardCount === 1}>
-                  <Stat label="Open leads" value={crm.openLeads.toLocaleString("en-IN")} sub={`${inr(crm.pipelineValue)} in the pipeline`} href="/crm/pipeline" />
+                  <Stat label={w("Open leads")} value={crm.openLeads.toLocaleString("en-IN")} sub={`${inr(crm.pipelineValue)} in the pipeline`} href="/crm/pipeline" />
                   <Stat label="Follow-ups" value={crm.followUpsOverdue ? `${crm.followUpsOverdue} overdue` : crm.followUpsToday} sub={crm.followUpsOverdue ? `${crm.followUpsToday} more today` : "due today"} tone={crm.followUpsOverdue ? "red" : undefined} href="/crm/today" />
                   <Stat label="Won · last 30 days" value={crm.won30 ?? "–"} sub={crm.wonValue30 != null ? `${inr(crm.wonValue30)}${crm.winRate30 != null ? ` · ${Math.round(crm.winRate30)}% win rate` : ""}` : undefined} tone="green" href="/crm/dashboard" />
-                  <Stat label="New leads · 30 days" value={crm.newLeads30 ?? "–"} sub={`${crm.untouched} not contacted · ${crm.idle} gone quiet`} tone={crm.idle ? "amber" : undefined} href="/crm/today" />
+                  <Stat label={w("New leads · 30 days")} value={crm.newLeads30 ?? "–"} sub={`${crm.untouched} not contacted · ${crm.idle} gone quiet`} tone={crm.idle ? "amber" : undefined} href="/crm/today" />
                   {crm.stages.length > 0 && (
-                    <div className="col-span-full pt-1" aria-label="Leads by stage">
+                    <div className="col-span-full pt-1" aria-label={w("Leads by stage")}>
                       <div className="flex h-2 rounded-full overflow-hidden bg-muted">
                         {crm.stages.filter((s) => s.count).map((s) => <span key={s.name} style={{ backgroundColor: s.color, flexGrow: s.count }} title={`${s.name}: ${s.count}`} />)}
                       </div>
@@ -223,7 +226,6 @@ export function HomeDashboard() {
                   )}
                 </AppCard>
               )}
-              {packCards.map(({ key, C }) => <C key={key} />)}
             </div>
 
             {/* Workspace health (admins) */}
@@ -287,8 +289,8 @@ export function HomeDashboard() {
                         <Link href={a.href} className="flex items-center gap-3 px-4 py-2.5 hover:bg-muted/50 min-w-0">
                           <span className={`w-2 h-2 rounded-full shrink-0 ${TONE[a.tone]}`} aria-hidden />
                           <span className="min-w-0 flex-1">
-                            <span className="block text-sm font-medium truncate">{a.title}</span>
-                            <span className="block text-xs text-muted-foreground truncate">{a.detail}</span>
+                            <span className="block text-sm font-medium truncate">{w(a.title)}</span>
+                            <span className="block text-xs text-muted-foreground truncate">{w(a.detail)}</span>
                           </span>
                           <span className="text-[11px] rounded-full bg-muted px-2 py-0.5 text-muted-foreground shrink-0">{a.app}</span>
                         </Link>
@@ -307,7 +309,7 @@ export function HomeDashboard() {
                         <span className="flex gap-3 px-4 py-2.5 min-w-0">
                           <span className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${n.read ? "bg-muted-foreground/30" : "bg-indigo-500"}`} aria-hidden />
                           <span className="min-w-0 flex-1">
-                            <span className={`block text-sm truncate ${n.read ? "" : "font-medium"}`}>{n.title}{more > 0 && <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">+{more} more</span>}</span>
+                            <span className={`block text-sm truncate ${n.read ? "" : "font-medium"}`}>{w(n.title)}{more > 0 && <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">+{more} more</span>}</span>
                             {n.body && <span className="block text-xs text-muted-foreground truncate">{n.body}</span>}
                           </span>
                           <span className="text-[11px] text-muted-foreground shrink-0">{ago(n.at)}</span>

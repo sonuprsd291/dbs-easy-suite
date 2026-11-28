@@ -1,5 +1,6 @@
 "use client";
 
+import { w } from "@/lib/words";
 import { useState } from "react";
 import { X } from "lucide-react";
 
@@ -14,7 +15,7 @@ export function LostReasonPrompt({ leadId, leadName, onDone }: { leadId: string;
     onDone();
   }
   return (
-    <div role="dialog" aria-label="Why was this lead lost?" className="fixed z-50 bottom-4 right-4 left-4 sm:left-auto sm:w-96 rounded-xl border bg-card shadow-lg p-4 space-y-3">
+    <div role="dialog" aria-label={w("Why was this lead lost?")} className="fixed z-50 bottom-4 right-4 left-4 sm:left-auto sm:w-96 rounded-xl border bg-card shadow-lg p-4 space-y-3">
       <div className="flex items-start gap-2">
         <p className="text-sm font-medium flex-1 min-w-0">Why was <span className="break-words">{leadName}</span> lost?</p>
         <button onClick={onDone} aria-label="Skip" className="p-1 -m-1 text-muted-foreground hover:text-foreground"><X className="w-4 h-4" /></button>
