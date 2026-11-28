@@ -194,8 +194,8 @@ export function Sidebar() {
   const chatAvailable = appsForUser(modules, user).length > 0;
   const multiApp = appsForUser(modules, user).length > 1;
   const allItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.feature || !!features?.[n.feature]) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
-  const navItems = allItems.filter((n) => !SHARED_HREFS.includes(n.href));
-  const dock = allItems.filter((n) => SHARED_HREFS.includes(n.href));
+  const navItems = [...allItems.filter((n) => !SHARED_HREFS.includes(n.href)), ...allItems.filter((n) => n.href === "/team-chat" || n.href === "/contacts").map((n) => ({ ...n, group: "Workspace" }))];
+  const settingsItem = allItems.find((n) => n.href === "/settings");
   const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/inventory/plant" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
   const activeIdx = pendingIdx >= 0 ? pendingIdx : navItems.findIndex((n) => isOn(n.href));
@@ -298,31 +298,6 @@ export function Sidebar() {
         {!collapsed && <UpdateNotice className="mb-2" />}
       </nav>
 
-      {/* Shared across every app: Team Chat, Contacts, Core settings and this device's notifications, as one compact dock */}
-      <div className={`px-3 pt-2 pb-1 border-t flex ${collapsed ? "flex-col items-center" : "items-center justify-between"} gap-1`} role="navigation" aria-label="Shared">
-        {dock.map(({ icon: Icon, label, href }) => {
-          const on = pathname === href || pathname.startsWith(href + "/");
-          const unread = href === "/team-chat" ? notifs.badges["team-chat"] ?? 0 : 0;
-          return (
-            <Link key={href} href={href} onClick={() => setPending(href)} aria-label={label} title={label} aria-current={on ? "page" : undefined}
-              className={`relative ${collapsed ? "h-9 w-9" : "h-11 flex-1"} inline-flex flex-col items-center justify-center rounded-lg transition-colors ${on ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" : "text-muted-foreground hover:bg-accent/70 hover:text-foreground"}`}>
-              <Icon className="w-4 h-4" />
-              {!collapsed && <span className="text-[10px] leading-3 mt-0.5">{{ "/team-chat": "Chat", "/contacts": "Contacts", "/settings": "Settings" }[href] ?? label}</span>}
-              {unread > 0 && <span className="absolute top-1 right-1/4 min-w-4 h-4 px-1 rounded-full bg-green-500 text-white text-[9px] font-semibold flex items-center justify-center">{unread > 99 ? "99+" : unread}</span>}
-            </Link>
-          );
-        })}
-        {notifState !== "unsupported" && (
-          <button onClick={notifState === "default" ? enableNotifications : undefined} disabled={notifState === "denied"}
-            aria-label={notifState === "granted" ? "Notifications on" : notifState === "denied" ? "Notifications blocked" : "Enable notifications"}
-            title={notifState === "granted" ? "Notifications are on for this device" : notifState === "denied" ? "Notifications blocked: allow them in your browser settings" : "Turn on notifications for this device"}
-            className={`relative ${collapsed ? "h-9 w-9" : "h-11 flex-1"} inline-flex flex-col items-center justify-center rounded-lg transition-colors ${notifState === "granted" ? "text-green-600 dark:text-green-400 cursor-default" : notifState === "denied" ? "text-muted-foreground/50 cursor-not-allowed" : "text-muted-foreground hover:bg-accent/70 hover:text-foreground"}`}>
-            {notifState === "granted" ? <BellRing className="w-4 h-4" /> : notifState === "denied" ? <BellOff className="w-4 h-4" /> : <BellPlus className="w-4 h-4" />}
-            {!collapsed && <span className="text-[10px] leading-3 mt-0.5">{notifState === "granted" ? "Alerts on" : notifState === "denied" ? "Blocked" : "Alerts"}</span>}
-            {notifState === "default" && <span className="absolute top-1.5 right-1/4 w-2 h-2 rounded-full bg-amber-500" />}
-          </button>
-        )}
-      </div>
       <div className="p-3 border-t relative">
         {menuOpen && (
           <div className={`pop-in origin-bottom absolute bottom-full left-3 mb-2 ${collapsed ? "w-56" : "right-3"} rounded-lg border bg-popover shadow-lg p-1 text-sm z-20`}>
@@ -331,6 +306,9 @@ export function Sidebar() {
               <ThemeToggle />
             </div>
             <div className="my-1 border-t" />
+            {notifState !== "unsupported" && (notifState === "default"
+              ? <button onClick={() => { setMenuOpen(false); void enableNotifications(); }} className="w-full flex items-center gap-2 px-3 py-2 rounded-md hover:bg-accent"><BellPlus className="w-4 h-4" /> Turn on notifications<span className="ml-auto w-2 h-2 rounded-full bg-amber-500" /></button>
+              : <div className={`flex items-center gap-2 px-3 py-2 ${notifState === "granted" ? "text-green-600 dark:text-green-400" : "text-muted-foreground"}`} title={notifState === "denied" ? "Allow notifications in your browser settings" : undefined}>{notifState === "granted" ? <BellRing className="w-4 h-4" /> : <BellOff className="w-4 h-4" />} {notifState === "granted" ? "Notifications on" : "Notifications blocked"}</div>)}
             <Link
               href="/account"
               className="flex items-center gap-2 px-3 py-2 rounded-md hover:bg-accent"
@@ -353,9 +331,10 @@ export function Sidebar() {
             </button>
           </div>
         )}
+        <div className={`flex ${collapsed ? "flex-col" : ""} items-center gap-1`}>
         <button
           onClick={() => setMenuOpen((o) => !o)}
-          className={`w-full flex items-center ${collapsed ? "justify-center" : "gap-2 px-3"} py-2 rounded-lg hover:bg-accent text-sm`}
+          className={`relative ${collapsed ? "" : "flex-1 min-w-0"} flex items-center ${collapsed ? "justify-center p-1" : "gap-2 px-2"} py-2 rounded-lg hover:bg-accent text-sm`}
           title={collapsed ? user?.name : undefined}
         >
           <div
@@ -364,6 +343,7 @@ export function Sidebar() {
           >
             <span className="text-white text-xs font-medium">{user ? (user.name?.[0] || "?").toUpperCase() : ""}</span>
           </div>
+          {notifState === "default" && <span className="absolute top-1.5 left-7 w-2.5 h-2.5 rounded-full bg-amber-500" title="Notifications are off on this device" />}
           {collapsed ? null : user ? (
             <div className="flex-1 min-w-0 text-left fade-in-fast">
               <div className="text-sm truncate">{user.name}</div>
@@ -373,6 +353,13 @@ export function Sidebar() {
             <div className="flex-1 space-y-1.5"><Skeleton className="h-3.5 w-24" /><Skeleton className="h-2.5 w-12" /></div>
           )}
         </button>
+          {settingsItem && (
+            <Link href="/settings" onClick={() => setPending("/settings")} aria-label="Core settings" title="Core settings" aria-current={pathname.startsWith("/settings") ? "page" : undefined}
+              className={`h-9 w-9 shrink-0 inline-flex items-center justify-center rounded-lg transition-colors ${pathname.startsWith("/settings") ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}>
+              <Settings className="w-4 h-4" />
+            </Link>
+          )}
+        </div>
       </div>
     </aside>
     </>
