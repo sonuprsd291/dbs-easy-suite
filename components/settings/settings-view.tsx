@@ -18,6 +18,7 @@ import { ConnectionsCard } from "@/components/settings/connections-card";
 import { GstLookupCard } from "./gst-lookup-card";
 import { CrmImportCard } from "./crm-import-card";
 import { usePacks } from "@/components/packs/registry";
+import { usePublicConfig } from "@/components/auth/use-public-config";
 import { BranchesCard } from "./branches-card";
 import { RulesPage } from "@/components/automations/rules-page";
 import { GoalsCard } from "@/components/settings/goals-card";
@@ -26,9 +27,9 @@ import { FieldRules } from "@/components/settings/field-rules";
 import { CustomFieldsManager } from "@/components/settings/custom-fields";
 import { WhatsAppTemplatesCard } from "@/components/settings/wa-templates";
 import { WhatsAppAutoRepliesCard } from "@/components/settings/wa-auto-replies";
-import { OneOpenLeadCard } from "@/components/settings/one-open-lead-card";
+import { FeaturesCard } from "@/components/settings/features-card";
+import { MobileMenuCard } from "@/components/settings/mobile-menu-card";
 import { WhatsAppFlowCard } from "@/components/settings/wa-flow-card";
-import { WhatsAppTeamAlertsCard } from "@/components/settings/wa-team-alerts";
 import { WhatsAppProfileCard } from "@/components/settings/wa-profile";
 import { WhatsAppOfficeHoursCard } from "@/components/settings/wa-office-hours";
 import { EmailLogCard } from "@/components/settings/email-log";
@@ -46,7 +47,7 @@ interface FieldDef {
   hint?: string;
 }
 
-type TabId = `pack:${string}` | "branches" | "routing" | "team" | "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "metaforms" | "connections" | "automations" | "gst" | "crmimport";
+type TabId = `pack:${string}` | "features" | "mobilemenu" | "branches" | "routing" | "team" | "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "metaforms" | "connections" | "automations" | "gst" | "crmimport";
 
 export type Scope = "core" | "crm" | "invoice";
 type Group = { id: string; label: string; blurb: string; items: { id: TabId; label: string }[] };
@@ -56,7 +57,7 @@ const SCOPES: Record<Scope, { base: string; title: string; intro: string; groups
   core: {
     base: "/settings", title: "Core settings", intro: "Your company, team and the connections every app shares. Values saved here override environment variables.",
     groups: [
-      { id: "account", label: "Company", blurb: "Your company, team and install", items: [{ id: "account", label: "Workspace" }, { id: "team", label: "Team" }, { id: "branches", label: "Branches" }, { id: "general", label: "Branding" }, { id: "automations", label: "Cross-app automations" }] },
+      { id: "account", label: "Company", blurb: "Your company, team and install", items: [{ id: "account", label: "Workspace" }, { id: "team", label: "Team" }, { id: "features", label: "Features" }, { id: "mobilemenu", label: "Mobile menu" }, { id: "branches", label: "Branches" }, { id: "general", label: "Branding" }, { id: "automations", label: "Cross-app automations" }] },
       { id: "connections", label: "Connections", blurb: "Accounts and keys used by every app", items: [
         { id: "notifications", label: "Email & push" },
         { id: "whatsapp", label: "WhatsApp" },
@@ -201,7 +202,11 @@ export function SettingsView({ scope }: { scope: Scope }) {
   // Industry packs add their own section to the settings of the app they plug into
   const packs = usePacks();
   const packItems = packs.filter((p) => p.settings?.scope === scope).map((p) => ({ group: p.settings!, items: p.settings!.items.map((i) => ({ ...i, id: `pack:${i.id}` as TabId })) }));
-  const GROUPS: Group[] = [...S.groups, ...packItems.map(({ group, items }) => ({ id: `pack-${group.group}`, label: group.group, blurb: group.blurb, items: items.map(({ id, label }) => ({ id, label })) }))];
+  // Optional features that are off leave no trace in the settings
+  const { features } = usePublicConfig();
+  const FEATURE_TABS: Partial<Record<TabId, string>> = { branches: "branches", routing: "branches" };
+  const shown = S.groups.map((g) => ({ ...g, items: g.items.filter((i) => !FEATURE_TABS[i.id] || features?.[FEATURE_TABS[i.id]!]) }));
+  const GROUPS: Group[] = [...shown, ...packItems.map(({ group, items }) => ({ id: `pack-${group.group}`, label: group.group, blurb: group.blurb, items: items.map(({ id, label }) => ({ id, label })) }))];
   const TABS = GROUPS.flatMap((g) => g.items);
   const groupOf = (t: TabId) => GROUPS.find((g) => g.items.some((i) => i.id === t)) ?? GROUPS[0];
   const [values, setValues] = useState<Record<string, string>>({});
@@ -327,6 +332,8 @@ export function SettingsView({ scope }: { scope: Scope }) {
 
       <div key={tab} className="space-y-8 fade-in-fast">
         {tab === "assignment" && <><SetupGuide id="assignment" /><LeadAssignment /></>}
+        {tab === "features" && <FeaturesCard />}
+        {tab === "mobilemenu" && <MobileMenuCard />}
         {tab === "branches" && <BranchesCard part="core" />}
         {tab === "routing" && <BranchesCard part="crm" />}
         {packItems.flatMap((p) => p.items).filter((i) => i.id === tab).map((i) => <i.Component key={i.id} />)}
@@ -375,7 +382,7 @@ export function SettingsView({ scope }: { scope: Scope }) {
           </div>
         ))}
         {tab === "general" && <SetupChecklist values={values} onGo={(t) => pickTab(t as TabId)} />}
-        {tab === "fields" && <><OneOpenLeadCard /><CustomFieldsManager /><FieldRules /></>}
+        {tab === "fields" && <><CustomFieldsManager /><FieldRules /></>}
         {tab === "account" && <AccountPane />}
         {tab === "goals" && <GoalsCard />}
         {tab === "invoice" && <InvoiceSettings />}
@@ -384,7 +391,7 @@ export function SettingsView({ scope }: { scope: Scope }) {
         {tab === "automations" && <RulesPage app="core" embedded />}
         {tab === "gst" && <GstLookupCard />}
         {tab === "crmimport" && <CrmImportCard />}
-        {tab === "whatsapp" && <><WhatsAppProfileCard /><WhatsAppAutoRepliesCard /><WhatsAppFlowCard /><WhatsAppTeamAlertsCard /><WhatsAppOfficeHoursCard /><WhatsAppHistoryCard /><WhatsAppTemplatesCard /></>}
+        {tab === "whatsapp" && <><WhatsAppProfileCard /><WhatsAppAutoRepliesCard />{features?.waFlow && <WhatsAppFlowCard />}<WhatsAppOfficeHoursCard /><WhatsAppHistoryCard /><WhatsAppTemplatesCard /></>}
         {tab === "data" && (<><BackupCard /><ImportExportCard /><TemplatesCard /><DemoCard /><AuditCard /></>)}
         {tab === "notifications" && <EmailLogCard />}
         {tab === "tracking" && (<><WebsiteTracking /><ConversionTools /></>)}

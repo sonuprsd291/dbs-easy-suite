@@ -4,6 +4,7 @@
  * branch's support contact. Chats that go quiet get a nudge; a team member writing in the chat stops the flow.
  * After the flow, a customer can send a new PIN at any time to move to the right branch.
  */
+import { featureOn } from "@/lib/features";
 import db, { getDb, type FullLead } from "@/lib/db";
 import { getBrand, getSetting } from "@/lib/config";
 import { sendWhatsAppText, waNumber } from "@/lib/whatsapp";
@@ -27,7 +28,8 @@ function d() {
   return g;
 }
 
-export const flowConfig = (): FlowConfig => parseFlow(getSetting("wa.flow", "") || null);
+/** The flow as set up; switched off while the "WhatsApp question flow" feature is off */
+export const flowConfig = (): FlowConfig => { const c = parseFlow(getSetting("wa.flow", "") || null); return featureOn("waFlow") ? c : { ...c, on: false }; };
 const get = (convId: string) => (d().prepare("SELECT * FROM WaFlow WHERE conversationId = ?").get(convId) as FlowRow | undefined) ?? null;
 const put = (r: FlowRow) => d().prepare(`INSERT INTO WaFlow (conversationId, leadId, step, tries, status, askedAt, nudges, startedAt) VALUES (@conversationId, @leadId, @step, @tries, @status, @askedAt, @nudges, @startedAt)
   ON CONFLICT(conversationId) DO UPDATE SET leadId=@leadId, step=@step, tries=@tries, status=@status, askedAt=@askedAt, nudges=@nudges`).run(r);

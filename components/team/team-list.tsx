@@ -170,7 +170,7 @@ export function AppAccess({ apps, picked, roles, onToggle, onRole }: {
   onToggle: (module: string, on: boolean) => void; onRole: (key: keyof AppRoles, value: string) => void;
 }) {
   // Roles that come with an industry pack only show while the pack is on
-  const { modules } = usePublicConfig();
+  const { modules, features } = usePublicConfig();
   return (
     <fieldset className="space-y-2">
       <legend className="text-sm font-medium mb-1">Apps and what they can do there</legend>
@@ -186,7 +186,7 @@ export function AppAccess({ apps, picked, roles, onToggle, onRole }: {
             {def && (
               <div className="flex items-center gap-2">
                 <select aria-label={`Role in ${a.name}`} disabled={!on} className="px-2.5 py-1.5 rounded-lg border bg-background text-sm" value={cur} onChange={(e) => onRole(def.key, e.target.value)}>
-                  {def.options.filter((o) => !o.pack || modules.includes(o.pack) || o.value === cur).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  {def.options.filter((o) => ((!o.pack || modules.includes(o.pack)) && (!o.feature || features?.[o.feature])) || o.value === cur).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
                 <span className="text-xs text-muted-foreground w-52">{def.options.find((o) => o.value === cur)?.hint}</span>
               </div>

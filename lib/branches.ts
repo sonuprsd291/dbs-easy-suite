@@ -2,6 +2,7 @@
  * Branches (outlets): leads are routed to a branch by their PIN code, the branch's team takes turns to own them,
  * and Branch managers see every lead in their branches. With no branches set up nothing changes.
  */
+import { featureOn } from "@/lib/features";
 import { createId } from "@paralleldrive/cuid2";
 import db, { getDb, type FullLead } from "@/lib/db";
 import { notify } from "@/lib/notifications";
@@ -48,6 +49,8 @@ const obj = (s: string | null): BranchDetails => { try { const v = JSON.parse(s 
 const arr = (s: string) => { try { const v = JSON.parse(s); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } };
 
 export function listBranches(): Branch[] {
+  // Branches is an optional feature: switched off, the rest of the app sees none
+  if (!featureOn("branches")) return [];
   if (cache) return cache;
   const rows = d().prepare("SELECT * FROM Branch ORDER BY position, name").all() as (Omit<Branch, "pins" | "members" | "details"> & { pins: string; members: string; details: string | null })[];
   cache = rows.map((r) => ({ ...r, pins: arr(r.pins), members: arr(r.members), details: obj(r.details) }));
@@ -217,8 +220,6 @@ export function routeBranch(lead: FullLead, opts: { branchId?: string | null; by
 async function tellBranch(b: Branch, lead: FullLead, owner: string | null) {
   const ownerName = owner ? db.user.findById(owner)?.name ?? "a teammate" : `the ${b.name} team`;
   await notify(b.members, { kind: "assigned", title: `New lead for ${b.name}: ${lead.name}`, body: `Given to ${ownerName}${lead.phone ? ` · ${lead.phone}` : ""}`, url: `/crm/leads/${lead.id}` });
-  // No single owner: every branch member gets the WhatsApp alert
-  if (!owner) void import("@/lib/team-alerts").then((m) => m.alertUsers(b.members, lead.id)).catch(() => {});
   if (!branchSettings().email || !isMailConfigured()) return;
   const base = (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/$/, "");
   const to = b.members.map((id) => db.user.findById(id)).filter((u) => u?.active && u.email && getEmailPrefs(u.id).lead).map((u) => u!.email);

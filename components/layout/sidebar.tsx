@@ -17,11 +17,12 @@ import { enablePush, getPushState } from "@/lib/push-client";
 import { celebrate } from "@/lib/celebrate";
 import { TabTitle } from "@/components/layout/tab-title";
 import { moduleOn } from "@/lib/modules";
+import { arrange } from "@/lib/mobile-menu";
 import { APPS, appOf, appsForUser, userHasApp, type AppId } from "@/lib/apps";
 import { useRouter } from "next/navigation";
 import { PACKS, easyFor, packRoleHome } from "@/components/packs/registry";
 
-type NavItem = { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string; app?: AppId; roles?: string[]; group?: string; packRole?: string };
+export type NavItem = { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string; app?: AppId; roles?: string[]; group?: string; packRole?: string };
 const BASE_NAV: NavItem[] = [
   { icon: House, label: "Home", href: "/apps", admin: false },
   { icon: CalendarCheck, label: "Today", href: "/crm/today", admin: false, module: "crm", app: "crm" },
@@ -97,7 +98,7 @@ function roleOk(n: { roles?: string[]; app?: AppId }, user: { role: string; appR
 }
 
 /** Nav items for the app being used; shared items (contacts, team, settings) show everywhere. */
-function navFor(app: AppId) {
+export function navFor(app: AppId) {
   const list = NAV.filter((n) => !n.app || n.app === app);
   if (app === "crm") return list; // CRM keeps its familiar order (Home first)
   const home = list.filter((n) => n.href === "/apps");
@@ -352,7 +353,7 @@ function MobileNav({
   notifs: ReturnType<typeof useNotifications>; pathname: string; isAdmin: boolean; user: { name?: string; role?: string } | null | undefined;
   brandColor: string; brandName: string; whatsappEnabled: boolean; notifState: NotifState; enableNotifications: () => void;
 }) {
-  const { modules, easy } = usePublicConfig();
+  const { modules, easy, mobileMenu } = usePublicConfig();
   const [portal, setPortal] = useState<HTMLElement | null>(null);
   useEffect(() => { setPortal(document.body); }, []);
   const [open, setOpen] = useState(false);
@@ -374,9 +375,11 @@ function MobileNav({
   const { user: me } = useCurrentUser();
   const myApps = appsForUser(modules, me);
   const appNav = navFor(app).filter((n) => packRoleOk(n, modules, me as never) && easyOk(n, modules, easy, me as never) && (n.href !== "/apps" || myApps.length > 1) && (n.href !== "/team-chat" || myApps.length > 0) && (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me));
-  const tabs = appNav.filter((n) => moduleOn(modules, n.module) && !n.admin && !n.more && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
+  // The bottom bar and More list: the business's own arrangement (Core settings → Mobile menu), or the built-in one
+  const usable = appNav.filter((n) => moduleOn(modules, n.module) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
+  const { bar: tabs, more: moreItems } = arrange(usable, mobileMenu?.[app], (n) => !n.admin && !n.more);
   const isActive = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
-  const moreActive = appNav.filter((n) => moduleOn(modules, n.module) && (n.admin || n.more)).some((n) => pathname.startsWith(n.href)) || pathname === "/account" || pathname.startsWith("/account/");
+  const moreActive = moreItems.some((n) => pathname.startsWith(n.href)) || pathname === "/account" || pathname.startsWith("/account/");
 
   // The highlight follows the finger straight away; it doesn't wait for the page to load
   const pendingIdx = pending ? tabs.findIndex((t) => t.href === pending) : -1;
@@ -417,7 +420,7 @@ function MobileNav({
                   ))}
                 </div>
               )}
-              {appNav.filter((n) => moduleOn(modules, n.module) && ((n.admin && isAdmin) || n.more)).map(({ icon: Icon, label, href }) => (
+              {moreItems.map(({ icon: Icon, label, href }) => (
                 <Link key={href} href={href} onClick={() => tap()} className="flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent active:bg-accent">
                   <Icon className="w-4 h-4" /> {label}
                   {href === "/team-chat" && (notifs.badges["team-chat"] ?? 0) > 0 && <span className="ml-auto rounded-full bg-indigo-600 px-1.5 text-xs text-white">{notifs.badges["team-chat"]}</span>}

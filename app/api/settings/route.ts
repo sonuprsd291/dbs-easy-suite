@@ -4,7 +4,7 @@ import { audit } from "@/lib/audit";
 import { requireAdmin } from "@/lib/auth";
 
 // Only these keys can be written from the UI
-const ALLOWED_PREFIXES = ["brand.", "wa.", "meta.", "google.", "vapid.", "smtp.", "assign.", "fieldrules.", "goals.", "game.", "modules.", "board.", "ooo.", "gst.", "leads."];
+const ALLOWED_PREFIXES = ["brand.", "wa.", "meta.", "google.", "vapid.", "smtp.", "assign.", "fieldrules.", "goals.", "game.", "modules.", "board.", "ooo.", "gst.", "leads.", "features.", "menu."];
 
 // Never returned in plain text (masked in GET)
 const SENSITIVE_KEYS = new Set([

@@ -1,0 +1,12 @@
+/** Optional features (no database: shared by the server and the browser). See lib/features.ts. */
+export const FEATURES = [
+  { id: "branches", label: "Branches", blurb: "Outlets with the PIN codes they cover and their own team. Leads are routed to a branch, Branch managers see their branch's leads, and each branch's details print on its receipts and invoices." },
+  { id: "waFlow", label: "WhatsApp question flow", blurb: "New WhatsApp chats answer a few questions (PIN code, what they need…) before your team takes over, with reminders when they go quiet." },
+  { id: "oneOpenLead", label: "One open lead per phone number", blurb: "A new enquiry from someone who already has an open lead is added to that lead instead of making a second one." },
+  { id: "quickInvoice", label: "Quote and invoice from the lead, in a popup", blurb: "The lead page's Quote and Invoice buttons make the draft right there and preview it, instead of opening the invoice editor." },
+  { id: "activityDetail", label: "Detailed activity log", blurb: "Every change to a lead's details and every invoice action (made, edited, sent, payment, deleted) goes on the lead's activity, with who did it." },
+] as const;
+export type FeatureId = (typeof FEATURES)[number]["id"];
+
+/** Features an industry pack switches on by default while it's enabled */
+export const PACK_FEATURES: Record<string, FeatureId[]> = { repair: ["branches", "quickInvoice", "activityDetail"] };

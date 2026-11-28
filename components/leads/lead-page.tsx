@@ -45,7 +45,7 @@ type Tab = "activity" | "details" | "whatsapp" | "email" | "tasks" | "files" | `
 export function LeadPage({ id }: { id: string }) {
   const router = useRouter();
   const { isAdmin } = useCurrentUser();
-  const { modules } = usePublicConfig();
+  const { modules, features } = usePublicConfig();
   const [lead, setLead] = useState<FullLead | null>(null);
   const [stages, setStages] = useState<StageRow[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "missing">("loading");
@@ -276,8 +276,13 @@ export function LeadPage({ id }: { id: string }) {
               {lead.email && <button type="button" onClick={() => { setMailTo(null); setTab("email"); }} className={btn}><Mail className="w-4 h-4 text-indigo-600" /> <span className="sr-only sm:not-sr-only">Email</span></button>}
               {moduleOn(modules, "invoice") && (
                 <>
-                  <button type="button" onClick={() => setQuick("quote")} className={btn}><FileText className="w-4 h-4 text-muted-foreground" /> <span className="sr-only sm:not-sr-only">Quote</span></button>
-                  <button type="button" onClick={() => setQuick("invoice")} className={btn}><ReceiptText className="w-4 h-4 text-muted-foreground" /> <span className="sr-only sm:not-sr-only">Invoice</span></button>
+                  {features?.quickInvoice ? <>
+                    <button type="button" onClick={() => setQuick("quote")} className={btn}><FileText className="w-4 h-4 text-muted-foreground" /> <span className="sr-only sm:not-sr-only">Quote</span></button>
+                    <button type="button" onClick={() => setQuick("invoice")} className={btn}><ReceiptText className="w-4 h-4 text-muted-foreground" /> <span className="sr-only sm:not-sr-only">Invoice</span></button>
+                  </> : <>
+                    <Link href={`/invoicing/invoices/new?type=quote&leadId=${lead.id}`} className={btn}><FileText className="w-4 h-4 text-muted-foreground" /> <span className="sr-only sm:not-sr-only">Quote</span></Link>
+                    <Link href={`/invoicing/invoices/new?type=invoice&leadId=${lead.id}`} className={btn}><ReceiptText className="w-4 h-4 text-muted-foreground" /> <span className="sr-only sm:not-sr-only">Invoice</span></Link>
+                  </>}
                 </>
               )}
               {quick && (

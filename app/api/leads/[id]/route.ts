@@ -1,3 +1,4 @@
+import { featureOn } from "@/lib/features";
 import { manualLead } from "@/lib/manual-lead";
 import { cleanExtras, cleanLabel } from "@/lib/lead-contacts";
 import { announceWin } from "@/lib/game";
@@ -56,7 +57,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const LABELS: [keyof typeof before, string][] = [["name", "Name"], ["company", "Company"], ["value", "Value"], ["phone", "Phone"], ["email", "Email"], ["address", "Address"], ["city", "City"], ["state", "State"], ["zip", "PIN"], ["tags", "Tags"], ["lostReason", "Lost reason"]];
     const show = (v: unknown) => (v === null || v === undefined || v === "" ? "–" : String(v).replace(/^\[|\]$|"/g, "").slice(0, 60));
     const changed = LABELS.filter(([k]) => body[k as string] !== undefined && (before[k] ?? null) !== ((lead as typeof before)[k] ?? null)).map(([k, label]) => `${label}: ${show(before[k])} → ${show((lead as typeof before)[k])}`);
-    if (changed.length) db.leadNote.add(id, auth.user.id, `Edited ${changed.join("; ")}`.slice(0, 900), "system");
+    if (changed.length && featureOn("activityDetail")) db.leadNote.add(id, auth.user.id, `Edited ${changed.join("; ")}`.slice(0, 900), "system");
   }
   // Moving out of a Lost stage clears the reason
   if (lead.stageId !== before.stageId && body.lostReason === undefined && before.lostReason && db.stage.findById(before.stageId)?.type === "lost") db.lead.update(id, { lostReason: null });
@@ -77,7 +78,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (Object.keys(values).length) {
       const old = (() => { try { return JSON.parse((before as { custom?: string | null }).custom || "{}") as Record<string, unknown>; } catch { return {}; } })();
       const diff = Object.entries(values).filter(([k, v]) => String(old[k] ?? "") !== String(v ?? "")).map(([k, v]) => `${db.customField.findAll().find((f) => f.key === k)?.label ?? k}: ${String(old[k] ?? "–").slice(0, 40)} → ${String(v ?? "–").slice(0, 40)}`);
-      if (diff.length) db.leadNote.add(id, auth.user.id, `Edited ${diff.join("; ")}`.slice(0, 900), "system");
+      if (diff.length && featureOn("activityDetail")) db.leadNote.add(id, auth.user.id, `Edited ${diff.join("; ")}`.slice(0, 900), "system");
       const upd = db.lead.setCustom(id, values);
       // A field that decides the branch (e.g. device = Printer) changed: route again
       if (upd?.zip && listBranches().some((b) => b.onlyField && b.onlyField in values)) routeBranch(upd, { by: auth.user.id });

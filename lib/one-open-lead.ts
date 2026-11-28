@@ -2,10 +2,11 @@
  * "One open lead per phone number" (CRM settings → Fields & rules). When it's on, a new enquiry from a number that
  * already has an open lead (not in a won or lost stage) goes onto that lead instead of creating a second one.
  */
+import { featureOn } from "@/lib/features";
 import db, { type FullLead } from "@/lib/db";
 import { leadHasOpenWork } from "@/lib/packs/hooks";
 
-export const oneOpenLeadOn = () => db.settings.get("leads.oneOpen") === "1";
+export const oneOpenLeadOn = () => featureOn("oneOpenLead");
 
 /** Won or lost: the conversation with this customer is over */
 export function isClosed(lead: FullLead): boolean {

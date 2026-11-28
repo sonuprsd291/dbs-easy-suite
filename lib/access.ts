@@ -1,3 +1,4 @@
+import { featureOn } from "@/lib/features";
 import db, { parseAppRoles, type AppRoles, type FullLead } from "@/lib/db";
 import { branchSettings, userBranchIds } from "@/lib/branches";
 
@@ -13,7 +14,7 @@ export function seesAllLeads(user: { role: string; appRoles?: AppRoles | string 
 const crmRole = (user: Who) => (typeof user.appRoles === "object" && user.appRoles ? user.appRoles : parseAppRoles(user.appRoles as string | null | undefined)).crm;
 
 /** Branch managers see every lead in the branches they belong to (CRM settings → Branches). */
-export const isBranchManager = (user: Who) => user.role !== "admin" && crmRole(user) === "branch";
+export const isBranchManager = (user: Who) => user.role !== "admin" && crmRole(user) === "branch" && featureOn("branches");
 
 export function canSeeLead(user: Who, lead: { assignedTo: string | null; branchId?: string | null } | null | undefined): boolean {
   if (!lead) return false;

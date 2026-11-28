@@ -1,4 +1,5 @@
 /** DBS Easy Invoice: shared bits for the API routes (guards and input checks). */
+import { featureOn } from "@/lib/features";
 import { enabledModules } from "@/lib/licence";
 import { cleanUnit } from "@/lib/units";
 import { NextRequest, NextResponse } from "next/server";
@@ -107,7 +108,7 @@ export function parseInvoiceBody(body: Record<string, unknown>, fallbackType?: "
 const rupee = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 /** A line on the lead's activity for what someone did to its invoice / quote (who did what, when). */
 export function logOnLead(inv: Pick<InvoiceFull, "leadId" | "type" | "number"> & { total?: number } | null | undefined, userId: string | null, what: string) {
-  if (!inv?.leadId) return;
+  if (!inv?.leadId || !featureOn("activityDetail")) return;
   try { db.leadNote.add(inv.leadId, userId, `${inv.type === "quote" ? "Quote" : "Invoice"} ${inv.number}: ${what}`, "system"); } catch { /* lead gone */ }
 }
 export const money = rupee;

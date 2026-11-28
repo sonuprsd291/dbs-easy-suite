@@ -1,6 +1,8 @@
 import { enabledModules, licenceState } from "@/lib/licence";
 import { NextResponse, connection } from "next/server";
 import db from "@/lib/db";
+import { parseMobileMenus } from "@/lib/mobile-menu";
+import { featureStates } from "@/lib/features";
 import { easyRoles } from "@/lib/packs/hooks";
 import { ensurePushKeys, getBrand, getPushConfig, getWAConfig } from "@/lib/config";
 
@@ -22,5 +24,9 @@ export async function GET() {
     whatsappEnabled: !!(getWAConfig().phoneNumberId && getWAConfig().accessToken),
     /** Industry packs: roles that get the simple screens */
     easy: easyRoles(),
+    /** Optional features switched on (Core settings → Features) */
+    features: featureStates(),
+    /** Phone menu arrangement per app (Core settings → Mobile menu) */
+    mobileMenu: parseMobileMenus(db.settings.get("menu.mobile")),
   });
 }
