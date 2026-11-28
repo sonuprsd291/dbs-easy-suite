@@ -63,6 +63,7 @@ export type Lead = {
   createdAt: string;
   avatar?: string;
   assignedTo?: string;
+  branchId?: string;
   custom?: string;
 };
 

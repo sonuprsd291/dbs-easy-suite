@@ -1,4 +1,5 @@
-import { seesAllLeads } from "@/lib/access";
+import { isBranchManager, seesAllLeads } from "@/lib/access";
+import { userBranchIds } from "@/lib/branches";
 import { NextRequest, NextResponse, connection } from "next/server";
 import { requireUser } from "@/lib/auth";
 import db from "@/lib/db";
@@ -9,9 +10,12 @@ export async function GET(req: NextRequest) {
   const auth = requireUser(req);
   if ("error" in auth) return auth.error;
   const admin = seesAllLeads(auth.user);
+  // Branch managers also see their branches' leads
+  const branches = isBranchManager(auth.user) ? userBranchIds(auth.user.id) : [];
+  const where = admin ? "" : `WHERE assignedTo = ?${branches.length ? ` OR branchId IN (${branches.map(() => "?").join(",")})` : ""}`;
   const [l] = db.query<{ n: number; t: string | null; s: number }>(
-    `SELECT COUNT(*) AS n, MAX(updatedAt) AS t, COALESCE(SUM(LENGTH(stageId)), 0) AS s FROM Lead ${admin ? "" : "WHERE assignedTo = ?"}`,
-    ...(admin ? [] : [auth.user.id]));
+    `SELECT COUNT(*) AS n, MAX(updatedAt) AS t, COALESCE(SUM(LENGTH(stageId)), 0) AS s FROM Lead ${where}`,
+    ...(admin ? [] : [auth.user.id, ...branches]));
   const [st] = db.query<{ n: number; m: string | null }>("SELECT COUNT(*) AS n, MAX(position) AS m FROM Stage");
   return NextResponse.json({ v: `${l?.n}|${l?.t}|${l?.s}|${st?.n}|${st?.m}` });
 }

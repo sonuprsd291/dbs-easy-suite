@@ -110,6 +110,8 @@ export function LeadPage({ id }: { id: string }) {
 
   const team = useTeam();
   const packs = usePacks();
+  const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => { fetch("/api/branches").then((r) => (r.ok ? r.json() : { branches: [] })).then((d) => setBranches(d.branches ?? [])).catch(() => {}); }, []);
   const customFields = useCustomFields();
   async function changeOwner(v: string) {
     if (!lead || (v || null) === (lead.assignedTo ?? null)) return;
@@ -144,6 +146,11 @@ export function LeadPage({ id }: { id: string }) {
       setEditing(false);
     } catch (e) { setError(e instanceof Error ? e.message : "Could not save"); }
     finally { setSaving(false); }
+  }
+
+  async function changeBranch(branchId: string) {
+    try { await patch({ branchId: branchId || null }); setActivityKey((k) => k + 1); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not change the branch"); }
   }
 
   async function saveValue() {
@@ -246,6 +253,15 @@ export function LeadPage({ id }: { id: string }) {
                 <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded-full ${SOURCE_COLORS[lead.source] ?? SOURCE_COLORS.manual}`}>{SOURCE_LABELS[lead.source] ?? lead.source}</span>
                 <span>Added {new Date(lead.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</span>
                 {packs.map((p) => p.leadHeader && <p.leadHeader key={p.id} lead={slotLead} />)}
+                {branches.length > 0 && (
+                  <span className="inline-flex items-center gap-1"><MapPin className="w-3.5 h-3.5" />
+                    <select aria-label="Branch" value={String(lead.branchId ?? "")} onChange={(e) => void changeBranch(e.target.value)}
+                      className="bg-transparent text-sm text-foreground hover:underline cursor-pointer focus:outline-none rounded">
+                      <option value="">No branch</option>
+                      {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                    </select>
+                  </span>
+                )}
               </div>
               {tags.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1.5">{tags.map((t) => <span key={t} className="rounded-md bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-xs font-medium px-2 py-0.5">{t}</span>)}</div>

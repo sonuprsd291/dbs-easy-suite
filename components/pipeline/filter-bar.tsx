@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { CalendarRange, ListFilter, Plus, X } from "lucide-react";
 import { ConditionRow, newCond } from "@/components/ui/condition-row";
@@ -13,8 +13,8 @@ import { customDateBounds, formatPipelineRange, matchesPipelineDate, pipelineDat
 import type { Lead } from "./pipeline-board";
 
 export type SortKey = "newest" | "oldest" | "value" | "name";
-export type Filters = { owner: string; source: string; period: string; dateRange: PipelineDateRange | null; sort: SortKey; conds: Cond[] };
-export const DEFAULT_FILTERS: Filters = { owner: "all", source: "all", period: "all", dateRange: null, sort: "newest", conds: [] };
+export type Filters = { owner: string; branch?: string; source: string; period: string; dateRange: PipelineDateRange | null; sort: SortKey; conds: Cond[] };
+export const DEFAULT_FILTERS: Filters = { owner: "all", branch: "all", source: "all", period: "all", dateRange: null, sort: "newest", conds: [] };
 
 const SOURCES = [
   { value: "all", label: "All sources" },
@@ -39,13 +39,15 @@ export const SORTS: { value: SortKey; label: string }[] = [
 ];
 
 export function isFiltered(f: Filters) {
-  return f.owner !== "all" || f.source !== "all" || f.period !== "all" || f.conds.length > 0;
+  return f.owner !== "all" || (f.branch ?? "all") !== "all" || f.source !== "all" || f.period !== "all" || f.conds.length > 0;
 }
 
 export function matchesFilters(l: Lead, f: Filters, meId: string | undefined, defs: FieldDef[] = [], dates = pipelineDateBounds(f.period, f.dateRange)): boolean {
   if (f.conds.length && !matchAll(l as unknown as Record<string, unknown>, f.conds, defs)) return false;
   if (f.owner === "me" ? l.assignedTo !== meId : f.owner === "none" ? !!l.assignedTo : f.owner !== "all" && l.assignedTo !== f.owner) return false;
   if (f.source !== "all" && l.source !== f.source) return false;
+  const br = f.branch ?? "all";
+  if (br !== "all" && (br === "none" ? !!l.branchId : l.branchId !== br)) return false;
   return matchesPipelineDate(l.createdAt, dates);
 }
 
@@ -88,6 +90,13 @@ export function FilterBar({ filters, onChange, showSort }: { filters: Filters; o
   const { user } = useCurrentUser();
   const defs = fieldDefs(useCustomFields());
   const set = (patch: Partial<Filters>) => onChange({ ...filters, ...patch });
+  // Branch filter, only when the business has branches
+  const [branchOpts, setBranchOpts] = useState<{ value: string; label: string }[]>([]);
+  useEffect(() => {
+    fetch("/api/branches").then((r) => (r.ok ? r.json() : { branches: [] })).then((d: { branches: { id: string; name: string }[] }) => {
+      if (d.branches?.length) setBranchOpts([{ value: "all", label: "All branches" }, ...d.branches.map((b) => ({ value: b.id, label: b.name })), { value: "none", label: "No branch" }]);
+    }).catch(() => {});
+  }, []);
   const setCond = (i: number, c: Cond) => set({ conds: filters.conds.map((x, xi) => (xi === i ? c : x)) });
   const owners = [
     { value: "all", label: "All owners" },
@@ -97,7 +106,7 @@ export function FilterBar({ filters, onChange, showSort }: { filters: Filters; o
   ];
   const [open, setOpen] = useState(false);
   const [draftRange, setDraftRange] = useState<PipelineDateRange | null>(null);
-  const activeCount = (filters.owner !== "all" ? 1 : 0) + (filters.source !== "all" ? 1 : 0) + (filters.period !== "all" ? 1 : 0) + filters.conds.length;
+  const activeCount = ((filters.branch ?? "all") !== "all" ? 1 : 0) + (filters.owner !== "all" ? 1 : 0) + (filters.source !== "all" ? 1 : 0) + (filters.period !== "all" ? 1 : 0) + filters.conds.length;
   const clear = () => { setDraftRange(null); onChange({ ...DEFAULT_FILTERS, sort: filters.sort }); };
   const close = () => { setDraftRange(null); setOpen(false); };
   const editRange = () => setDraftRange(filters.dateRange ?? { from: "", to: "" });
@@ -137,10 +146,10 @@ export function FilterBar({ filters, onChange, showSort }: { filters: Filters; o
             <h2 className="font-semibold">Filters</h2>
             <button onClick={close} aria-label="Close" className="p-1.5 rounded hover:bg-muted"><X className="w-4 h-4" /></button>
           </div>
-          {([["Owner", "owner", owners], ["Source", "source", SOURCES]] as const).map(([label, key, opts]) => (
+          {([...(branchOpts.length ? [["Branch", "branch", branchOpts] as const] : []), ["Owner", "owner", owners] as const, ["Source", "source", SOURCES] as const] as const).map(([label, key, opts]) => (
             <div key={key} className="space-y-1.5">
               <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{label}</div>
-              <Dropdown aria-label={label} value={filters[key]} onChange={(v) => set({ [key]: v })} options={opts} menuWidth="content" />
+              <Dropdown aria-label={label} value={filters[key] ?? "all"} onChange={(v) => set({ [key]: v })} options={opts} menuWidth="content" />
             </div>
           ))}
           <div className="space-y-1.5">
@@ -167,6 +176,7 @@ export function FilterBar({ filters, onChange, showSort }: { filters: Filters; o
     )}
     <div className="hidden md:block border-b bg-card/60 px-6 py-2 shrink-0 space-y-2">
       <div className="flex flex-wrap items-center gap-2">
+        {branchOpts.length > 0 && <div className="w-36"><Dropdown size="sm" aria-label="Branch" value={filters.branch ?? "all"} onChange={(v) => set({ branch: v })} options={branchOpts} menuWidth="content" /></div>}
         <div className="w-36"><Dropdown size="sm" aria-label="Owner" value={filters.owner} onChange={(v) => set({ owner: v })} options={owners} menuWidth="content" /></div>
         <div className="w-36"><Dropdown size="sm" aria-label="Source" value={filters.source} onChange={(v) => set({ source: v })} options={SOURCES} menuWidth="content" /></div>
         <div className="w-36"><Dropdown size="sm" aria-label="Added" value={draftRange ? "custom" : filters.period} onChange={changePeriod} options={PERIODS} menuWidth="content" /></div>

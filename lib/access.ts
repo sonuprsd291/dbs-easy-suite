@@ -1,4 +1,5 @@
 import db, { parseAppRoles, type AppRoles, type FullLead } from "@/lib/db";
+import { userBranchIds } from "@/lib/branches";
 
 /** Admins and CRM Managers see every lead; CRM Sales see only the leads assigned to them. */
 type Who = { id: string; role: string; appRoles?: AppRoles | string | null };
@@ -9,12 +10,19 @@ export function seesAllLeads(user: { role: string; appRoles?: AppRoles | string 
   return r.crm === "manager";
 }
 
-export function canSeeLead(user: Who, lead: { assignedTo: string | null } | null | undefined): boolean {
-  return !!lead && (seesAllLeads(user) || lead.assignedTo === user.id);
+const crmRole = (user: Who) => (typeof user.appRoles === "object" && user.appRoles ? user.appRoles : parseAppRoles(user.appRoles as string | null | undefined)).crm;
+
+/** Branch managers see every lead in the branches they belong to (CRM settings → Branches). */
+export const isBranchManager = (user: Who) => user.role !== "admin" && crmRole(user) === "branch";
+
+export function canSeeLead(user: Who, lead: { assignedTo: string | null; branchId?: string | null } | null | undefined): boolean {
+  if (!lead) return false;
+  if (seesAllLeads(user) || lead.assignedTo === user.id) return true;
+  return !!lead.branchId && isBranchManager(user) && userBranchIds(user.id).includes(lead.branchId);
 }
 
 /** Chats: admins see every chat (including ones not linked to a lead yet); members only chats on leads assigned to them. */
-export function canSeeConversation(user: Who, conv: { lead: { assignedTo: string | null } | null } | null | undefined): boolean {
+export function canSeeConversation(user: Who, conv: { lead: { assignedTo: string | null; branchId?: string | null } | null } | null | undefined): boolean {
   return !!conv && (seesAllLeads(user) || canSeeLead(user, conv.lead));
 }
 

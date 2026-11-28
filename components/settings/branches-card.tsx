@@ -1,0 +1,135 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Loader2, MapPin, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { useTeam } from "@/components/auth/use-team";
+
+type Branch = { id: string; name: string; pins: string[]; members: string[]; supportName: string | null; supportPhone: string | null; leads: number };
+type Settings = { stageId: string | null; task: boolean; email: boolean; reassign: boolean };
+type Stage = { id: string; name: string; type?: string };
+const inp = "w-full h-10 rounded-lg border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500";
+const btn = "inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border text-sm font-medium hover:bg-muted disabled:opacity-60";
+const btnP = "inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 disabled:opacity-60";
+
+/** CRM settings → Branches: outlets, the PIN codes they cover, who works there, and what happens when a lead arrives. */
+export function BranchesCard() {
+  const team = useTeam();
+  const [list, setList] = useState<Branch[] | null>(null);
+  const [cfg, setCfg] = useState<Settings | null>(null);
+  const [stages, setStages] = useState<Stage[]>([]);
+  const [edit, setEdit] = useState<Partial<Branch> & { pinsText?: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [test, setTest] = useState("");
+  const [testResult, setTestResult] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const r = await fetch("/api/branches", { cache: "no-store" }).then((x) => x.json()).catch(() => null);
+    if (r) { setList(r.branches); setCfg(r.settings); }
+  }, []);
+  useEffect(() => { void load(); fetch("/api/stages").then((r) => r.json()).then(setStages).catch(() => {}); }, [load]);
+  useEffect(() => {
+    const pin = test.replace(/\D/g, "");
+    if (pin.length < 3) { setTestResult(null); return; }
+    const t = setTimeout(async () => { const r = await fetch(`/api/branches?pin=${pin}`).then((x) => x.json()).catch(() => null); setTestResult(r?.branch ? r.branch.name : "No branch: the lead stays with the usual assignment rules"); }, 300);
+    return () => clearTimeout(t);
+  }, [test, list]);
+
+  async function save() {
+    if (!edit) return;
+    setBusy(true); setErr("");
+    const r = await fetch("/api/branches", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...edit, pins: edit.pinsText ?? edit.pins?.join(", ") ?? "" }) });
+    const d = await r.json().catch(() => ({}));
+    setBusy(false);
+    if (!r.ok) { setErr(d.error ?? "Could not save"); return; }
+    setEdit(null); void load();
+  }
+  async function remove(b: Branch) {
+    if (!window.confirm(`Delete ${b.name}? Its ${b.leads} lead(s) keep their owners but lose the branch.`)) return;
+    await fetch(`/api/branches/${b.id}`, { method: "DELETE" }); void load();
+  }
+  async function saveCfg(patch: Partial<Settings>) {
+    const next = { ...cfg!, ...patch }; setCfg(next);
+    await fetch("/api/branches", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ settings: patch }) });
+  }
+  const nameOf = (id: string) => team.find((t) => t.id === id)?.name ?? "Former member";
+
+  return (
+    <div className="space-y-6">
+      <div className="rounded-xl border bg-card p-6 space-y-4">
+        <div className="flex flex-wrap items-start gap-3">
+          <div className="mr-auto"><h2 className="text-base font-semibold">Branches</h2>
+            <p className="text-sm text-muted-foreground mt-0.5">A lead goes to the branch that covers its PIN code; that branch&apos;s team take turns to own it. Give people the CRM role <b>Branch manager</b> so they see all their branch&apos;s leads.</p></div>
+          <button className={btnP} onClick={() => { setEdit({ name: "", pinsText: "", members: [] }); setErr(""); }}><Plus className="w-4 h-4" /> Add branch</button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 px-3 py-2">
+          <Search className="w-4 h-4 text-muted-foreground" />
+          <input aria-label="Test a PIN code" value={test} onChange={(e) => setTest(e.target.value)} inputMode="numeric" placeholder="Test a PIN code, e.g. 110045" className="!bg-transparent !border-0 !shadow-none !p-0 text-sm outline-none flex-1 min-w-0" />
+          {testResult && <span className="text-sm">→ <b>{testResult}</b></span>}
+        </div>
+
+        {!list ? <div className="skeleton h-24 rounded-lg" /> : list.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No branches yet. Without branches, leads follow the Lead assignment rules as before.</p>
+        ) : (
+          <ul className="divide-y rounded-lg border">
+            {list.map((b) => (
+              <li key={b.id} className="flex flex-wrap items-start gap-3 px-4 py-3">
+                <MapPin className="w-4 h-4 mt-0.5 text-indigo-600 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium">{b.name} <span className="text-xs font-normal text-muted-foreground">· {b.leads} lead{b.leads === 1 ? "" : "s"}</span></p>
+                  <p className="text-xs text-muted-foreground break-words">PIN {b.pins.length ? b.pins.map((p) => `${p}${"x".repeat(Math.max(0, 6 - p.length))}`).join(", ") : "none yet"}</p>
+                  <p className="text-xs text-muted-foreground">{b.members.length ? b.members.map(nameOf).join(", ") : "Nobody yet: leads stay unassigned"}{b.supportName ? ` · Support: ${b.supportName}${b.supportPhone ? ` ${b.supportPhone}` : ""}` : ""}</p>
+                </div>
+                <button className="p-1.5 rounded hover:bg-muted text-muted-foreground" aria-label={`Edit ${b.name}`} onClick={() => { setEdit({ ...b, pinsText: b.pins.join(", ") }); setErr(""); }}><Pencil className="w-4 h-4" /></button>
+                <button className="p-1.5 rounded hover:bg-muted text-muted-foreground hover:text-red-600" aria-label={`Delete ${b.name}`} onClick={() => remove(b)}><Trash2 className="w-4 h-4" /></button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {cfg && (
+        <div className="rounded-xl border bg-card p-6 space-y-4">
+          <div><h2 className="text-base font-semibold">When a branch gets a lead</h2><p className="text-sm text-muted-foreground mt-0.5">Happens for new leads with a known PIN, and when a lead moves to another branch.</p></div>
+          <label className="flex items-center justify-between gap-3 text-sm"><span>Move new leads to stage</span>
+            <select className={`${inp} w-56`} value={cfg.stageId ?? ""} onChange={(e) => saveCfg({ stageId: e.target.value || null })}>
+              <option value="">Leave the stage as it is</option>
+              {stages.filter((s) => s.type !== "won" && s.type !== "lost").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select></label>
+          {([["task", "Give the new owner a call task (due in 30 minutes)"], ["email", "Email the branch team (needs email set up)"], ["reassign", "When a lead changes branch, give it to the new branch's team"]] as const).map(([k, label]) => (
+            <label key={k} className="flex items-center justify-between gap-3 text-sm"><span>{label}</span>
+              <input type="checkbox" className="w-4 h-4" checked={cfg[k]} onChange={(e) => saveCfg({ [k]: e.target.checked })} /></label>
+          ))}
+          <p className="text-xs text-muted-foreground">Everyone in the branch also gets an in-app and push notification.</p>
+        </div>
+      )}
+
+      {edit && (
+        <div className="fixed inset-0 z-50 bg-black/50 grid place-items-center p-4 overflow-y-auto" onClick={() => setEdit(null)}>
+          <form role="dialog" aria-modal="true" aria-labelledby="br-title" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); void save(); }} className="pop-in w-full max-w-lg rounded-2xl bg-card shadow-xl p-5 space-y-4 my-8">
+            <div className="flex items-center"><h3 id="br-title" className="font-semibold mr-auto">{edit.id ? `Edit ${edit.name}` : "New branch"}</h3><button type="button" aria-label="Close" onClick={() => setEdit(null)} className="p-1 rounded hover:bg-muted"><X className="w-4 h-4" /></button></div>
+            <div><label htmlFor="br-name" className="block text-[13px] font-medium mb-1.5">Name</label><input id="br-name" autoFocus value={edit.name ?? ""} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="Delhi" maxLength={60} className={inp} /></div>
+            <div><label htmlFor="br-pins" className="block text-[13px] font-medium mb-1.5">PIN codes it covers</label>
+              <textarea id="br-pins" value={edit.pinsText ?? ""} onChange={(e) => setEdit({ ...edit, pinsText: e.target.value })} rows={3} placeholder="110, 1220, 201301" className={`${inp} h-auto py-2`} />
+              <p className="text-xs text-muted-foreground mt-1">Full PINs or their first digits, separated by commas. &quot;110&quot; covers every PIN starting 110; a longer match wins.</p></div>
+            <fieldset><legend className="block text-[13px] font-medium mb-1.5">Team (they take turns to own new leads)</legend>
+              <div className="max-h-48 overflow-y-auto rounded-lg border divide-y">
+                {team.map((t) => (
+                  <label key={t.id} className="flex items-center gap-2 px-3 py-2 text-sm"><input type="checkbox" checked={edit.members?.includes(t.id) ?? false}
+                    onChange={(e) => setEdit({ ...edit, members: e.target.checked ? [...(edit.members ?? []), t.id] : (edit.members ?? []).filter((m) => m !== t.id) })} /> {t.name}</label>
+                ))}
+              </div></fieldset>
+            <div className="grid grid-cols-2 gap-3">
+              <div><label htmlFor="br-sname" className="block text-[13px] font-medium mb-1.5">Support person</label><input id="br-sname" value={edit.supportName ?? ""} onChange={(e) => setEdit({ ...edit, supportName: e.target.value })} placeholder="Amit" className={inp} /></div>
+              <div><label htmlFor="br-sphone" className="block text-[13px] font-medium mb-1.5">Support phone</label><input id="br-sphone" type="tel" value={edit.supportPhone ?? ""} onChange={(e) => setEdit({ ...edit, supportPhone: e.target.value })} placeholder="+91 98xxxxxx" className={inp} /></div>
+            </div>
+            <p className="text-xs text-muted-foreground -mt-2">Shared with customers by the WhatsApp question flow once their PIN is known.</p>
+            {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
+            <div className="flex justify-end gap-2"><button type="button" className={btn} onClick={() => setEdit(null)}>Cancel</button><button className={btnP} disabled={busy}>{busy && <Loader2 className="w-4 h-4 animate-spin" />} Save</button></div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

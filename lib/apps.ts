@@ -42,7 +42,7 @@ const API_APP: [string, string][] = [
   ["/api/accounts", "accounts"],
   ["/api/account/calendar", "crm"],
   ["/api/inbound-key", "crm"],
-  ...["leads", "tasks", "pipeline", "stages", "whatsapp", "automations", "dashboard", "today", "game", "templates", "conversions", "meta", "attachments", "custom-fields", "tags"].map((p): [string, string] => [`/api/${p}`, "crm"]),
+  ...["branches", "leads", "tasks", "pipeline", "stages", "whatsapp", "automations", "dashboard", "today", "game", "templates", "conversions", "meta", "attachments", "custom-fields", "tags"].map((p): [string, string] => [`/api/${p}`, "crm"]),
 ];
 export const apiApp = (path: string) => API_APP.find(([p]) => path === p || path.startsWith(p + "/"))?.[1] ?? null;
 

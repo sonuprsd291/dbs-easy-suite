@@ -9,6 +9,7 @@ import { requireAdmin, requireUser } from "@/lib/auth";
 import { fireStageConversions } from "@/lib/conversions";
 import { notify } from "@/lib/notifications";
 import { cleanTags } from "@/lib/tags";
+import { getBranch, routeBranch } from "@/lib/branches";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = requireUser(req);
@@ -54,6 +55,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (lead.stageId !== before.stageId && body.lostReason === undefined && before.lostReason && db.stage.findById(before.stageId)?.type === "lost") db.lead.update(id, { lostReason: null });
   if (body.nextFollowUpAt !== undefined && lead.nextFollowUpAt !== before.nextFollowUpAt) {
     db.leadNote.add(id, auth.user.id, lead.nextFollowUpAt ? `Follow-up set for ${new Date(lead.nextFollowUpAt).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) + " IST"}` : "Follow-up cleared", "system");
+  }
+  // Branch: picked by hand, or follows a changed PIN code; either way the branch's team takes over
+  if (body.branchId !== undefined && (body.branchId || null) !== (before.branchId ?? null)) {
+    if (body.branchId && !getBranch(String(body.branchId))) return NextResponse.json({ error: "Unknown branch" }, { status: 400 });
+    routeBranch(db.lead.findById(id)!, { branchId: body.branchId ? String(body.branchId) : null, by: auth.user.id });
+  } else if (body.zip !== undefined && (lead.zip ?? null) !== (before.zip ?? null)) {
+    routeBranch(db.lead.findById(id)!, { by: auth.user.id });
   }
   // Custom field values: { custom: { key: value } } — only keys defined in Settings
   if (body.custom && typeof body.custom === "object") {

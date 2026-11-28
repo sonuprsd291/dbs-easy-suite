@@ -1,5 +1,6 @@
 import db, { type FullLead } from "./db";
 import { fieldDefs, matchAll, type Cond } from "./lead-fields";
+import { routeBranch } from "./branches";
 
 export type AssignMode = "off" | "round_robin" | "fixed";
 
@@ -93,6 +94,8 @@ export function pickAssignee(lead: FullLead, createdBy?: string | null): string 
 
 /** Assign a freshly created lead according to the rules. Returns the updated lead. */
 export function autoAssign(lead: FullLead, createdBy?: string | null, why?: string): FullLead {
+  // Branches first: a known PIN puts the lead in its branch, and that branch's team takes it
+  lead = routeBranch(lead, { by: createdBy ?? null });
   if (lead.assignedTo) return lead;
   const to = pickAssignee(lead, createdBy);
   if (!to) return lead;

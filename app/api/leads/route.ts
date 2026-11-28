@@ -10,6 +10,7 @@ import { autoAssign } from "@/lib/assign";
 import { applyFieldRules } from "@/lib/field-rules";
 import { cleanExtras, cleanLabel } from "@/lib/lead-contacts";
 import { cleanTags } from "@/lib/tags";
+import { routeBranch } from "@/lib/branches";
 
 const str = (v: unknown, max = 200) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
 const TRACKING = ["utmSource", "utmMedium", "utmCampaign", "utmContent", "utmTerm", "formName", "landingPage", "referrer"] as const;
@@ -54,6 +55,8 @@ export async function POST(req: NextRequest) {
     ...Object.fromEntries((["address", "city", "state", "zip"] as const).flatMap((k) => (str(body[k], k === "address" ? 300 : 80) ? [[k, str(body[k], k === "address" ? 300 : 80)]] : []))),
   };
   if (Object.keys(more).length) lead = db.lead.update(lead.id, more) ?? lead;
+  // A PIN typed on the form decides the branch (and who in that branch gets the lead)
+  if ((more as { zip?: string }).zip && !lead.branchId) lead = routeBranch(lead, { by: auth.user.id });
   const country = str(body.country, 80);
   if (country) { db.lead.fillContact(lead.id, { country }); lead = db.lead.findById(lead.id) ?? lead; }
   const note = str(body.note, 5000);

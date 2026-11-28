@@ -18,6 +18,7 @@ import { ConnectionsCard } from "@/components/settings/connections-card";
 import { GstLookupCard } from "./gst-lookup-card";
 import { CrmImportCard } from "./crm-import-card";
 import { usePacks } from "@/components/packs/registry";
+import { BranchesCard } from "./branches-card";
 import { RulesPage } from "@/components/automations/rules-page";
 import { GoalsCard } from "@/components/settings/goals-card";
 import { LeadAssignment } from "@/components/settings/lead-assignment";
@@ -42,7 +43,7 @@ interface FieldDef {
   hint?: string;
 }
 
-type TabId = `pack:${string}` | "team" | "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "metaforms" | "connections" | "automations" | "gst" | "crmimport";
+type TabId = `pack:${string}` | "branches" | "team" | "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "metaforms" | "connections" | "automations" | "gst" | "crmimport";
 
 export type Scope = "core" | "crm" | "invoice";
 type Group = { id: string; label: string; blurb: string; items: { id: TabId; label: string }[] };
@@ -69,6 +70,7 @@ const SCOPES: Record<Scope, { base: string; title: string; intro: string; groups
       { id: "crm", label: "CRM", blurb: "Leads, pipeline and follow-ups", items: [
         { id: "fields", label: "Fields & rules" },
         { id: "assignment", label: "Lead assignment" },
+        { id: "branches", label: "Branches" },
         { id: "goals", label: "Goals & rewards" },
         { id: "tracking", label: "Website & tracking" },
         { id: "metaforms", label: "Meta lead forms" },
@@ -322,6 +324,7 @@ export function SettingsView({ scope }: { scope: Scope }) {
 
       <div key={tab} className="space-y-8 fade-in-fast">
         {tab === "assignment" && <><SetupGuide id="assignment" /><LeadAssignment /></>}
+        {tab === "branches" && <BranchesCard />}
         {packItems.flatMap((p) => p.items).filter((i) => i.id === tab).map((i) => <i.Component key={i.id} />)}
         {SECTIONS.filter((s) => TAB_OF[s.id] === tab).map((section) => (
           <div key={section.id} className="rounded-xl border bg-card p-6 space-y-5">
