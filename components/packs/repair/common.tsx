@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { DEVICE_TYPES, POWER, SERVICE_TYPES, TIME_SLOTS, WARRANTY, statusOf, type JobPart, type JobView } from "@/lib/packs/repair/shared";
 
-export type Tech = { id: string; name: string; technician: boolean };
+export type Tech = { id: string; name: string; technician: boolean; role?: string };
 export type JobsResponse = { jobs: JobView[]; role: "manager" | "technician" | "sales"; technicians: Tech[] };
 
 export const inp = "w-full h-10 rounded-lg border border-input bg-background px-3 text-sm placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-indigo-500";
@@ -123,7 +123,7 @@ export function DeviceFields({ v, set, techs, disabled, idPrefix = "j" }: { v: J
       <div className="sm:col-span-2"><label htmlFor={f("technicianId")} className={lbl}>Technician</label>
         <select id={f("technicianId")} disabled={disabled} value={v.technicianId} onChange={(e) => set("technicianId", e.target.value)} className={inp}>
           <option value="">Not given yet</option>
-          {techs.map((t) => <option key={t.id} value={t.id}>{t.name}{t.technician ? "" : " (manager)"}</option>)}
+          {techs.map((t) => <option key={t.id} value={t.id}>{t.name}{t.role ? ` (${t.role})` : t.technician ? "" : " (manager)"}</option>)}
         </select></div>
       <div className="sm:col-span-2"><label htmlFor={f("estimate")} className={lbl}>Estimate (₹)</label>
         <input id={f("estimate")} disabled={disabled} inputMode="decimal" value={v.estimate} onChange={(e) => set("estimate", e.target.value.replace(/[^\d.]/g, ""))} placeholder="2500" className={`${inp} tabular-nums`} /></div>

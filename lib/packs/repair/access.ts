@@ -19,17 +19,17 @@ export function repairRole(u: Who): RepairRole {
 
 export function canSeeJob(u: Who, job: Pick<RepairJob, "technicianId" | "leadId">): boolean {
   const role = repairRole(u);
-  if (role === "manager") return true;
-  if (role === "technician") return job.technicianId === u.id;
+  if (role === "manager" || job.technicianId === u.id) return true; // anyone given the job can open it
+  if (role === "technician") return false;
   return canSeeLead(u, db.lead.findById(job.leadId));
 }
 
 /** Fields a technician may change on their own jobs */
 export const TECH_FIELDS = ["status", "diagnosis", "parts", "accessories", "condition", "serial", "work", "power", "liquid", "physical", "photoId"] as const;
 
-/** People who can be given repair work: active users in the CRM marked Technician, plus managers/admins who fix things too. */
+/** People who can be given repair work: Technicians, plus branch managers, managers and admins who fix things too. */
 export function technicians() {
   return db.user.findAll().filter((u) => u.active).map((u) => ({ u, roles: parseAppRoles(u.appRoles) }))
-    .filter(({ u, roles }) => roles.crm === "technician" || u.role === "admin" || roles.crm === "manager")
-    .map(({ u, roles }) => ({ id: u.id, name: u.name, technician: roles.crm === "technician" }));
+    .filter(({ u, roles }) => roles.crm === "technician" || roles.crm === "branch" || u.role === "admin" || roles.crm === "manager")
+    .map(({ u, roles }) => ({ id: u.id, name: u.name, technician: roles.crm === "technician", role: roles.crm === "branch" ? "branch manager" : roles.crm === "technician" ? "" : "manager" }));
 }
