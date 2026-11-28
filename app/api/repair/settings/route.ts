@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { requireAdmin, requireUser } from "@/lib/auth";
 
-import { JOB_STATUSES, MESSAGE_VALUES } from "@/lib/packs/repair/shared";
+import { JOB_STATUSES, MESSAGE_VALUES, listOf } from "@/lib/packs/repair/shared";
 import { repairSettings } from "@/lib/packs/repair/settings";
 
 const KEYS = { prefix: "repair.prefix", terms: "repair.terms", warrantyDays: "repair.warrantyDays", messages: "repair.messages", deliveredStage: "repair.deliveredStage", requirePayment: "repair.requirePayment" } as const;
@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
   const auth = requireUser(req);
   if ("error" in auth) return auth.error;
   const s = repairSettings();
-  return NextResponse.json(auth.user.role === "admin" ? s : { prefix: s.prefix, terms: s.terms, warrantyDays: s.warrantyDays, requirePayment: s.requirePayment, docs: { receipt: { template: !!s.docs.receipt.template }, invoice: { template: !!s.docs.invoice.template }, paid: { template: !!s.docs.paid.template } } });
+  return NextResponse.json(auth.user.role === "admin" ? s : { prefix: s.prefix, terms: s.terms, warrantyDays: s.warrantyDays, requirePayment: s.requirePayment, deviceTypes: s.deviceTypes, brands: s.brands, brandsOnly: s.brandsOnly, itemLabel: s.itemLabel, docs: { receipt: { template: !!s.docs.receipt.template }, invoice: { template: !!s.docs.invoice.template }, paid: { template: !!s.docs.paid.template } } });
 }
 
 export async function POST(req: NextRequest) {
@@ -39,6 +39,10 @@ export async function POST(req: NextRequest) {
   }
   if (b.deliveredStage !== undefined) out[KEYS.deliveredStage] = typeof b.deliveredStage === "string" && db.stage.findById(b.deliveredStage) ? b.deliveredStage : "";
   if (b.requirePayment !== undefined) out[KEYS.requirePayment] = b.requirePayment ? "1" : "0";
+  if (b.deviceTypes !== undefined) { const t = listOf(b.deviceTypes); if (!t.length) return NextResponse.json({ error: "Add at least one type of item you repair" }, { status: 400 }); out["repair.types"] = t.join("\n"); }
+  if (b.brands !== undefined) out["repair.brands"] = listOf(b.brands, 200).join("\n");
+  if (b.brandsOnly !== undefined) out["repair.brandsOnly"] = b.brandsOnly ? "1" : "0";
+  if (typeof b.itemLabel === "string") out["repair.itemLabel"] = b.itemLabel.trim().slice(0, 30) || "Device";
   const tpl = (v: unknown) => { const o = (v ?? {}) as { template?: unknown; lang?: unknown; auto?: unknown }; return { template: typeof o.template === "string" ? o.template.slice(0, 120) : "", lang: typeof o.lang === "string" ? o.lang.slice(0, 10) : "en", auto: !!o.auto }; };
   if (b.review !== undefined) out["repair.review"] = JSON.stringify(tpl(b.review));
   if (typeof b.reviewUrl === "string") out["repair.reviewUrl"] = /^https:\/\//.test(b.reviewUrl.trim()) ? b.reviewUrl.trim().slice(0, 300) : "";

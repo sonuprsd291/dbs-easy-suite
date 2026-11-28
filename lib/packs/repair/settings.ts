@@ -1,16 +1,22 @@
 /** Repair pack settings (Settings table, keys repair.*). */
 import db from "@/lib/db";
+import { DEFAULT_BRANDS, DEVICE_TYPES, listOf } from "./shared";
 
 /** Per status: an approved template (with which value goes in each {{n}}), or a plain message used when there's no template */
 export type RepairMessage = { template: string; lang: string; params?: string[]; text?: string };
 export type RepairMessages = Record<string, RepairMessage>;
 
 export function repairSettings() {
-  const s = db.settings.getMany(["repair.prefix", "repair.terms", "repair.warrantyDays", "repair.messages", "repair.deliveredStage", "repair.requirePayment", "repair.review", "repair.reviewUrl", "repair.docs"]);
+  const s = db.settings.getMany(["repair.prefix", "repair.terms", "repair.warrantyDays", "repair.messages", "repair.deliveredStage", "repair.requirePayment", "repair.review", "repair.reviewUrl", "repair.docs", "repair.types", "repair.brands", "repair.brandsOnly", "repair.itemLabel"]);
   let messages: RepairMessages = {};
   try { const v = JSON.parse(s["repair.messages"] || "{}"); if (v && typeof v === "object") messages = v; } catch { /* none */ }
   return {
     prefix: s["repair.prefix"] || "JOB",
+    /** What this business repairs: its own types (Laptop, AC, Washing machine…) and brands, and what to call the item */
+    deviceTypes: s["repair.types"] ? listOf(s["repair.types"]) : [...DEVICE_TYPES],
+    brands: s["repair.brands"] !== undefined && s["repair.brands"] !== "" ? listOf(s["repair.brands"], 200) : s["repair.brands"] === "" ? [] : DEFAULT_BRANDS,
+    brandsOnly: s["repair.brandsOnly"] === "1",
+    itemLabel: (s["repair.itemLabel"] || "Device").slice(0, 30),
     terms: s["repair.terms"] || "Please collect your device within 30 days of being told it is ready. We are not responsible for data on the device; keep a backup. Repairs carry a 90-day warranty on the work done.",
     warrantyDays: Number(s["repair.warrantyDays"]) || 90,
     /** WhatsApp template per job status: {{1}} first name, {{2}} job number, {{3}} device, {{4}} link */

@@ -39,7 +39,12 @@ export const DEFAULT_VALUES = ["name", "code", "device", "link"];
 export const statusOf = (id: string) => JOB_STATUSES.find((s) => s.id === id) ?? JOB_STATUSES[0];
 export const isStatus = (v: unknown): v is JobStatus => typeof v === "string" && JOB_STATUSES.some((s) => s.id === v);
 
+/** Defaults only: each business sets its own lists in CRM settings → Repair jobs */
 export const DEVICE_TYPES = ["Laptop", "Desktop", "MacBook", "Printer", "Monitor", "Tablet", "Phone", "Other"] as const;
+export const DEFAULT_BRANDS = ["Dell", "HP", "Lenovo", "Apple", "Asus", "Acer", "MSI", "Samsung", "Canon", "Epson", "Brother"];
+/** "Laptop, Desktop\nPrinter" → ["Laptop", "Desktop", "Printer"] */
+export const listOf = (v: unknown, max = 80): string[] =>
+  [...new Set((Array.isArray(v) ? v.join("\n") : typeof v === "string" ? v : "").split(/[\n,]+/).map((x) => x.trim().slice(0, 40)).filter(Boolean))].slice(0, max);
 export const WARRANTY = [
   { id: "none", label: "No warranty" },
   { id: "manufacturer", label: "Under manufacturer warranty" },

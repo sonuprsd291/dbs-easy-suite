@@ -5,7 +5,7 @@ import { canSeeLead } from "@/lib/access";
 import { notify } from "@/lib/notifications";
 import { repairDb } from "./db";
 import { canSeeJob, repairRole, TECH_FIELDS, technicians } from "./access";
-import { DEFAULT_VALUES, DEVICE_TYPES, PAYMENT_MODES, POWER, SERVICE_TYPES, TIME_SLOTS, WARRANTY, deviceName, isStatus, statusOf, type JobPart, type JobView, type RepairJob } from "./shared";
+import { DEFAULT_VALUES, PAYMENT_MODES, POWER, SERVICE_TYPES, TIME_SLOTS, WARRANTY, deviceName, isStatus, statusOf, type JobPart, type JobView, type RepairJob } from "./shared";
 import { repairSettings } from "./settings";
 import { getInvoice } from "@/lib/invoice-db";
 import { getBranch } from "@/lib/branches";
@@ -32,8 +32,18 @@ function cleanParts(v: unknown): JobPart[] | undefined {
 export function cleanJobInput(body: Record<string, unknown>, who: PublicUser, creating: boolean): Partial<RepairJob> | { error: string } {
   const out: Partial<RepairJob> = {};
   const set = <K extends keyof RepairJob>(k: K, v: RepairJob[K] | undefined) => { if (k in body && v !== undefined) out[k] = v; };
-  set("deviceType", (DEVICE_TYPES as readonly string[]).includes(body.deviceType as string) ? (body.deviceType as string) : creating ? "Laptop" : undefined);
-  set("brand", str(body.brand, 60)); set("model", str(body.model, 80)); set("serial", str(body.serial, 80));
+  const cfg = repairSettings();
+  // Types and brands come from the business's own lists (CRM settings → Repair jobs)
+  if ("deviceType" in body && body.deviceType) {
+    const t = typeof body.deviceType === "string" ? cfg.deviceTypes.find((x) => x.toLowerCase() === (body.deviceType as string).trim().toLowerCase()) : undefined;
+    if (!t && creating) return { error: `Pick a ${cfg.itemLabel.toLowerCase()} type from the list` };
+    if (t) out.deviceType = t;
+  } else if (creating) out.deviceType = cfg.deviceTypes[0] ?? "Other";
+  if ("brand" in body) {
+    const b = str(body.brand, 60);
+    if (b && cfg.brandsOnly && cfg.brands.length && !cfg.brands.some((x) => x.toLowerCase() === b.toLowerCase())) return { error: "Pick a brand from the list" };
+    out.brand = b && cfg.brands.find((x) => x.toLowerCase() === b.toLowerCase()) || b;
+  } set("model", str(body.model, 80)); set("serial", str(body.serial, 80));
   set("issue", str(body.issue, 2000) ?? ""); set("accessories", str(body.accessories, 300)); set("condition", str(body.condition, 300));
   set("warranty", WARRANTY.some((w) => w.id === body.warranty) ? (body.warranty as string) : undefined);
   set("estimate", "estimate" in body ? money(body.estimate) : undefined);

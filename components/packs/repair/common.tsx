@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { DEVICE_TYPES, POWER, SERVICE_TYPES, TIME_SLOTS, WARRANTY, statusOf, type JobPart, type JobView } from "@/lib/packs/repair/shared";
+import { DEFAULT_BRANDS, DEVICE_TYPES, POWER, SERVICE_TYPES, TIME_SLOTS, WARRANTY, statusOf, type JobPart, type JobView } from "@/lib/packs/repair/shared";
 
 export type Tech = { id: string; name: string; technician: boolean; role?: string };
 export type JobsResponse = { jobs: JobView[]; role: "manager" | "technician" | "sales"; technicians: Tech[] };
@@ -45,6 +45,22 @@ export function useJobs(query: string) {
   return { data, error, reload: load };
 }
 
+/** This business's own item types, brands and what it calls the item (CRM settings → Repair jobs); shared by every screen. */
+/** "a laptop", "an AC", "an appliance" */
+export const aOr = (word: string) => (/^[aeiou]/i.test(word) || /^[A-Z]{2}/.test(word) && /^[AEFHILMNORSX]/.test(word) ? "an" : "a");
+export type RepairConfig = { deviceTypes: string[]; brands: string[]; brandsOnly: boolean; itemLabel: string };
+const DEFAULT_CONFIG: RepairConfig = { deviceTypes: [...DEVICE_TYPES], brands: DEFAULT_BRANDS, brandsOnly: false, itemLabel: "Device" };
+let configP: Promise<RepairConfig> | null = null;
+export const reloadRepairConfig = () => { configP = null; };
+export function useRepairConfig(): RepairConfig {
+  const [c, setC] = useState<RepairConfig>(DEFAULT_CONFIG);
+  useEffect(() => {
+    configP ??= api<RepairConfig>("/api/repair/settings").then((r) => (r.ok && r.data.deviceTypes ? { ...DEFAULT_CONFIG, ...r.data } : DEFAULT_CONFIG));
+    let on = true; void configP.then((x) => { if (on) setC(x); }); return () => { on = false; };
+  }, []);
+  return c;
+}
+
 export const announceChange = () => window.dispatchEvent(new Event("repair:changed"));
 
 export type JobDraft = {
@@ -54,7 +70,7 @@ export type JobDraft = {
   serviceType: string; slotDate: string; slot: string; urgent: string; power: string; liquid: string; physical: string; diagCharge: string; onsiteAgreed: string;
   errorMsg: string;
 };
-export const EMPTY_DRAFT: JobDraft = { deviceType: "Laptop", brand: "", model: "", serial: "", issue: "", accessories: "", condition: "", warranty: "none", technicianId: "", estimate: "", promisedAt: "",
+export const EMPTY_DRAFT: JobDraft = { deviceType: "", brand: "", model: "", serial: "", issue: "", accessories: "", condition: "", warranty: "none", technicianId: "", estimate: "", promisedAt: "",
   serviceType: "store", slotDate: "", slot: "", urgent: "", power: "", liquid: "", physical: "", diagCharge: "", onsiteAgreed: "", errorMsg: "" };
 
 /** How the device reaches us, when, and what state it's in. Shared by "Book in a device" and the job page. */
@@ -96,30 +112,41 @@ export function IntakeFields({ v, set, disabled, idPrefix = "j" }: { v: JobDraft
 /** The device + problem fields, shared by "Book in a device" and the job page. */
 export function DeviceFields({ v, set, techs, disabled, idPrefix = "j" }: { v: JobDraft; set: (k: keyof JobDraft, val: string) => void; techs: Tech[]; disabled?: boolean; idPrefix?: string }) {
   const f = (k: keyof JobDraft) => `${idPrefix}-${k}`;
+  const cfg = useRepairConfig();
+  // Keep an old value that's no longer in the list, so editing a job doesn't change it silently
+  const types = cfg.deviceTypes.includes(v.deviceType) || !v.deviceType ? cfg.deviceTypes : [v.deviceType, ...cfg.deviceTypes];
   return (
     <div className="grid gap-4 sm:grid-cols-6">
-      <div className="sm:col-span-2"><label htmlFor={f("deviceType")} className={lbl}>Device</label>
-        <select id={f("deviceType")} disabled={disabled} value={v.deviceType} onChange={(e) => set("deviceType", e.target.value)} className={inp}>
-          {DEVICE_TYPES.map((t) => <option key={t}>{t}</option>)}
+      <div className="sm:col-span-2"><label htmlFor={f("deviceType")} className={lbl}>{cfg.itemLabel}</label>
+        <select id={f("deviceType")} disabled={disabled} value={v.deviceType || types[0]} onChange={(e) => set("deviceType", e.target.value)} className={inp}>
+          {types.map((t) => <option key={t}>{t}</option>)}
         </select></div>
       <div className="sm:col-span-2"><label htmlFor={f("brand")} className={lbl}>Brand</label>
-        <input id={f("brand")} disabled={disabled} list="repair-brands" value={v.brand} onChange={(e) => set("brand", e.target.value)} placeholder="Dell" maxLength={60} className={inp} />
-        <datalist id="repair-brands">{["Dell", "HP", "Lenovo", "Apple", "Asus", "Acer", "MSI", "Samsung", "Canon", "Epson", "Brother"].map((b) => <option key={b} value={b} />)}</datalist></div>
+        {cfg.brandsOnly && cfg.brands.length ? (
+          <select id={f("brand")} disabled={disabled} value={v.brand} onChange={(e) => set("brand", e.target.value)} className={inp}>
+            <option value="">Pick a brand</option>
+            {v.brand && !cfg.brands.includes(v.brand) && <option>{v.brand}</option>}
+            {cfg.brands.map((b) => <option key={b}>{b}</option>)}
+          </select>
+        ) : (<>
+          <input id={f("brand")} disabled={disabled} list={`${idPrefix}-brands`} value={v.brand} onChange={(e) => set("brand", e.target.value)} placeholder={cfg.brands[0] ?? "Brand"} maxLength={60} className={inp} />
+          <datalist id={`${idPrefix}-brands`}>{cfg.brands.map((b) => <option key={b} value={b} />)}</datalist>
+        </>)}</div>
       <div className="sm:col-span-2"><label htmlFor={f("model")} className={lbl}>Model</label>
-        <input id={f("model")} disabled={disabled} value={v.model} onChange={(e) => set("model", e.target.value)} placeholder="Latitude 5490" maxLength={80} className={inp} /></div>
+        <input id={f("model")} disabled={disabled} value={v.model} onChange={(e) => set("model", e.target.value)} placeholder="Model" maxLength={80} className={inp} /></div>
       <div className="sm:col-span-6"><label htmlFor={f("issue")} className={lbl}>Problem <span className="text-red-500">*</span></label>
         <textarea id={f("issue")} disabled={disabled} value={v.issue} onChange={(e) => set("issue", e.target.value)} rows={3} maxLength={2000}
-          placeholder="No display, fan noise; customer says it fell from the table." className={`${inp} h-auto py-2 resize-y`} /></div>
+          placeholder="What's wrong, in the customer's words" className={`${inp} h-auto py-2 resize-y`} /></div>
       <div className="sm:col-span-3"><label htmlFor={f("serial")} className={lbl}>Serial / service tag</label>
-        <input id={f("serial")} disabled={disabled} value={v.serial} onChange={(e) => set("serial", e.target.value)} placeholder="5CD1234XYZ" maxLength={80} className={inp} /></div>
+        <input id={f("serial")} disabled={disabled} value={v.serial} onChange={(e) => set("serial", e.target.value)} placeholder="Serial number" maxLength={80} className={inp} /></div>
       <div className="sm:col-span-3"><label htmlFor={f("warranty")} className={lbl}>Warranty</label>
         <select id={f("warranty")} disabled={disabled} value={v.warranty} onChange={(e) => set("warranty", e.target.value)} className={inp}>
           {WARRANTY.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}
         </select></div>
       <div className="sm:col-span-3"><label htmlFor={f("accessories")} className={lbl}>Received with</label>
-        <input id={f("accessories")} disabled={disabled} value={v.accessories} onChange={(e) => set("accessories", e.target.value)} placeholder="Charger, bag" maxLength={300} className={inp} /></div>
+        <input id={f("accessories")} disabled={disabled} value={v.accessories} onChange={(e) => set("accessories", e.target.value)} placeholder="Accessories, cables, cover" maxLength={300} className={inp} /></div>
       <div className="sm:col-span-3"><label htmlFor={f("condition")} className={lbl}>Condition</label>
-        <input id={f("condition")} disabled={disabled} value={v.condition} onChange={(e) => set("condition", e.target.value)} placeholder="Scratches on lid, one key missing" maxLength={300} className={inp} /></div>
+        <input id={f("condition")} disabled={disabled} value={v.condition} onChange={(e) => set("condition", e.target.value)} placeholder="Marks, damage, missing parts" maxLength={300} className={inp} /></div>
       <div className="sm:col-span-2"><label htmlFor={f("technicianId")} className={lbl}>Technician</label>
         <select id={f("technicianId")} disabled={disabled} value={v.technicianId} onChange={(e) => set("technicianId", e.target.value)} className={inp}>
           <option value="">Not given yet</option>

@@ -142,7 +142,7 @@ export function renderReceiptPdf(job: RepairJob): Promise<Buffer> {
   if (logo) { try { doc.image(logo, L, y, { fit: [90, 44] }); x = L + 100; } catch { /* unreadable */ } }
   t(seller.name || getBrand().name, x, y, { size: 13, bold: true, color: "#0f172a", w: W * 0.6 - (x - L) });
   t([seller.address, [seller.phone, seller.email].filter(Boolean).join("  ·  "), seller.gstin && `GSTIN ${seller.gstin}`].filter(Boolean).join("\n"), x, y + 18, { size: 8, w: W * 0.6 - (x - L) });
-  t("DEVICE RECEIPT", R - 200, y, { size: 16, color: accent, w: 200, align: "right" });
+  t(`${repairSettings().itemLabel.toUpperCase()} RECEIPT`, R - 200, y, { size: 16, color: accent, w: 200, align: "right" });
   t(job.code, R - 200, y + 22, { size: 11, bold: true, color: "#0f172a", w: 200, align: "right" });
   t(new Date(job.receivedAt).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }), R - 200, y + 38, { size: 8, w: 200, align: "right" });
   y = Math.max(doc.y, y + 60) + 14;
@@ -155,7 +155,8 @@ export function renderReceiptPdf(job: RepairJob): Promise<Buffer> {
   };
   const half = W / 2 - 10;
   const y1 = block("Customer", [["Name", lead?.name], ["Phone", lead?.phone], ["Email", lead?.email], ["Address", [lead?.address, lead?.city, lead?.zip].filter(Boolean).join(", ")]], L, half, y);
-  const y2 = block("Device", [["Device", `${job.deviceType}: ${deviceName(job)}`], ["Serial", job.serial], ["Received with", job.accessories],
+  const item = repairSettings().itemLabel;
+  const y2 = block(item, [[item, `${job.deviceType}: ${deviceName(job)}`], ["Serial", job.serial], ["Received with", job.accessories],
     ["Condition", [job.condition, job.liquid && "Liquid damage", job.physical && "Physical damage"].filter(Boolean).join(", ")],
     ["Power", POWER.find((p) => p.id && p.id === job.power)?.label], ["Service", job.serviceType !== "store" ? SERVICE_TYPES.find((s) => s.id === job.serviceType)?.label : null]], L + W / 2 + 10, half, y);
   y = Math.max(y1, y2) + 8;

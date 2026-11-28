@@ -53,9 +53,9 @@ async function Inner({ params }: { params: Promise<{ token: string }> }) {
         </section>
 
         <section className="rounded-2xl border bg-card p-5">
-          <h2 className="font-semibold mb-2">Your device</h2>
+          <h2 className="font-semibold mb-2">Your {repairSettings().itemLabel.toLowerCase()}</h2>
           <dl className="text-sm">
-            {row("Device", deviceName(job))}
+            {row(repairSettings().itemLabel, deviceName(job))}
             {row("Serial number", job.serial)}
             {row("Problem", job.issue)}
             {row("Error shown", job.errorMsg)}

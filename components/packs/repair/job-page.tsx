@@ -7,7 +7,7 @@ import { ArrowLeft, ArrowRight, Camera, Check, Copy, ExternalLink, FileText, Loa
 import { Sidebar } from "@/components/layout/sidebar";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { flowFor, JOB_STATUSES, OPEN_STATUSES, PAYMENT_MODES, POWER, SERVICE_TYPES, WARRANTY_DAYS, deviceName, partsTotal, statusOf, WARRANTY } from "@/lib/packs/repair/shared";
-import { DeviceFields, IntakeFields, StatusChip, api, bodyOf, btn, btnPrimary, draftOf, inp, lbl, rupees, shortDate, type JobDraft, type JobPart, type JobView, type Tech } from "./common";
+import { useRepairConfig, DeviceFields, IntakeFields, StatusChip, api, bodyOf, btn, btnPrimary, draftOf, inp, lbl, rupees, shortDate, type JobDraft, type JobPart, type JobView, type Tech } from "./common";
 
 type DocStates = Partial<Record<"receipt" | "invoice" | "paid", { status: string; error: string | null; at: string }>>;
 type Resp = { job: JobView; role: "manager" | "technician" | "sales"; technicians: Tech[] };
@@ -25,6 +25,7 @@ export function RepairJobPage({ id }: { id: string }) {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState("");
   const [err, setErr] = useState("");
+  const { itemLabel } = useRepairConfig();
   const [hand, setHand] = useState({ work: "", warrantyDays: "0", paymentMode: "" });
   const [photoV, setPhotoV] = useState(0);
   const [customW, setCustomW] = useState(false);
@@ -205,7 +206,7 @@ export function RepairJobPage({ id }: { id: string }) {
                 const d = docs[k];
                 return (
                   <div key={k} className="flex items-center gap-2">
-                    <span className="flex-1 min-w-0">{{ receipt: "Device receipt", invoice: "Invoice", paid: "Paid invoice" }[k]}
+                    <span className="flex-1 min-w-0">{{ receipt: `${itemLabel} receipt`, invoice: "Invoice", paid: "Paid invoice" }[k]}
                       <span className={`block text-xs ${d?.status === "failed" ? "text-red-600" : "text-muted-foreground"}`}>{!d ? "Not sent" : d.status === "sent" ? `Sent ${shortDate(d.at)}` : d.status === "queued" ? `Sending… ${d.error ? `(retrying: ${d.error})` : ""}` : `Failed: ${d.error ?? ""}`}</span></span>
                     <button className={btn} onClick={() => void sendDoc(k)} disabled={saving === `doc-${k}`}>{saving === `doc-${k}` ? <Loader2 className="w-4 h-4 animate-spin" /> : null}{d ? "Resend" : "Send"}</button>
                   </div>
@@ -224,7 +225,7 @@ export function RepairJobPage({ id }: { id: string }) {
             </section>
           )}
           <section className="rounded-2xl border bg-card p-4 text-sm space-y-2">
-            <h2 className="text-sm font-semibold flex items-center gap-2"><Camera className="w-4 h-4 text-indigo-600" /> Device photo</h2>
+            <h2 className="text-sm font-semibold flex items-center gap-2"><Camera className="w-4 h-4 text-indigo-600" /> {itemLabel} photo</h2>
             {job.photoId && <img src={`/api/repair/jobs/${job.id}/file?kind=photo&v=${photoV}`} alt="Device as received" className="rounded-lg border w-full max-h-56 object-cover" />}
             <label className={`${btn} cursor-pointer`}>{saving === "photo" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />} {job.photoId ? "Replace photo" : "Add photo"}
               <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => void upload("photo", e.target.files?.[0])} /></label>
@@ -241,7 +242,7 @@ export function RepairJobPage({ id }: { id: string }) {
 
         <div className="space-y-4 min-w-0">
           <section className="rounded-2xl border bg-card p-4 md:p-5 space-y-4">
-            <h2 className="font-semibold">Device and problem</h2>
+            <h2 className="font-semibold">{itemLabel} and problem</h2>
             {tech ? (
               <div className="grid gap-3 sm:grid-cols-2 text-sm">
                 <p><span className="text-muted-foreground">Problem: </span>{job.issue}</p>

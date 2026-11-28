@@ -4,10 +4,11 @@ import { useEffect, useState } from "react";
 import { Printer } from "lucide-react";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { POWER, SERVICE_TYPES, WARRANTY, deviceName, partsTotal, warrantyLabel } from "@/lib/packs/repair/shared";
-import { api, rupees, type JobView } from "./common";
+import { api, rupees, type JobView, useRepairConfig } from "./common";
 
 /** Printable job sheet: what the customer signs when handing the device over (and on collection). */
 export function JobSheet({ id }: { id: string }) {
+  const { itemLabel } = useRepairConfig();
   const { brandName, logoUrl } = usePublicConfig();
   const [job, setJob] = useState<JobView | null>(null);
   const [terms, setTerms] = useState("");
@@ -36,8 +37,8 @@ export function JobSheet({ id }: { id: string }) {
           <section><h2 className="font-semibold mb-1">Customer</h2><table><tbody>
             {row("Name", job.customer?.name)}{row("Company", job.customer?.company)}{row("Phone", job.customer?.phone)}{row("Email", job.customer?.email)}
           </tbody></table></section>
-          <section><h2 className="font-semibold mb-1">Device</h2><table><tbody>
-            {row("Device", `${job.deviceType}: ${deviceName(job)}`)}{row("Serial", job.serial)}{row("Warranty", WARRANTY.find((w) => w.id === job.warranty)?.label)}{row("Received with", job.accessories)}{row("Condition", [job.condition, job.liquid && "Liquid damage", job.physical && "Physical damage"].filter(Boolean).join(", "))}{row("Power", POWER.find((p) => p.id === job.power && p.id)?.label)}{row("Service", job.serviceType !== "store" ? `${SERVICE_TYPES.find((x) => x.id === job.serviceType)?.label}${job.slotDate ? `, ${job.slotDate}${job.slot ? ` ${job.slot}` : ""}` : ""}` : null)}
+          <section><h2 className="font-semibold mb-1">{itemLabel}</h2><table><tbody>
+            {row(itemLabel, `${job.deviceType}: ${deviceName(job)}`)}{row("Serial", job.serial)}{row("Warranty", WARRANTY.find((w) => w.id === job.warranty)?.label)}{row("Received with", job.accessories)}{row("Condition", [job.condition, job.liquid && "Liquid damage", job.physical && "Physical damage"].filter(Boolean).join(", "))}{row("Power", POWER.find((p) => p.id === job.power && p.id)?.label)}{row("Service", job.serviceType !== "store" ? `${SERVICE_TYPES.find((x) => x.id === job.serviceType)?.label}${job.slotDate ? `, ${job.slotDate}${job.slot ? ` ${job.slot}` : ""}` : ""}` : null)}
           </tbody></table></section>
         </div>
         <section className="py-4 border-b"><h2 className="font-semibold mb-1">Problem reported</h2><p className="whitespace-pre-wrap">{job.issue}</p>

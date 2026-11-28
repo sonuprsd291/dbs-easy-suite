@@ -6,12 +6,13 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, Loader2, Plus, Search, Wrench, X } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { JOB_STATUSES, OPEN_STATUSES, deviceName } from "@/lib/packs/repair/shared";
-import { DeviceFields, IntakeFields, EMPTY_DRAFT, StatusChip, api, bodyOf, btn, btnPrimary, inp, lbl, rupees, shortDate, useJobs, type JobDraft, type JobView, type Tech } from "./common";
+import { aOr, useRepairConfig, DeviceFields, IntakeFields, EMPTY_DRAFT, StatusChip, api, bodyOf, btn, btnPrimary, inp, lbl, rupees, shortDate, useJobs, type JobDraft, type JobView, type Tech } from "./common";
 
 type Filter = "open" | "all" | (typeof JOB_STATUSES)[number]["id"];
 
 /** Repair jobs: every device in the workshop, by status, with search and "Book in". */
 export function RepairJobsPage() {
+  const L = useRepairConfig().itemLabel, lc = L.toLowerCase();
   const [filter, setFilter] = useState<Filter>("open");
   const [techFilter, setTechFilter] = useState("");
   const [q, setQ] = useState("");
@@ -41,9 +42,9 @@ export function RepairJobsPage() {
           <header className="flex flex-wrap items-end gap-3">
             <div className="mr-auto">
               <h1 className="text-2xl font-bold">{tech ? "My repair jobs" : "Repair jobs"}</h1>
-              <p className="text-sm text-muted-foreground">{tech ? "Devices given to you. Update the work and status as you go." : "Every device in the workshop, from booking in to handing back."}</p>
+              <p className="text-sm text-muted-foreground">{tech ? `${L}s given to you. Update the work and status as you go.` : `Every ${lc} in the workshop, from booking in to handing back.`}</p>
             </div>
-            {!tech && <button className={btnPrimary} onClick={() => setBooking(true)}><Plus className="w-4 h-4" /> Book in a device</button>}
+            {!tech && <button className={btnPrimary} onClick={() => setBooking(true)}><Plus className="w-4 h-4" /> Book in {aOr(lc)} {lc}</button>}
           </header>
 
           <div className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 md:mx-0 md:px-0 [scrollbar-width:none]" role="tablist" aria-label="Status">
@@ -63,7 +64,7 @@ export function RepairJobsPage() {
           <div className="flex flex-wrap gap-2">
             <div className="relative flex-1 min-w-56">
               <Search className="w-4 h-4 absolute left-3 top-3 text-muted-foreground" />
-              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search job no., device, serial, customer, phone" className={`${inp} pl-9`} aria-label="Search jobs" />
+              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search job no., ${lc}, serial, customer, phone`} className={`${inp} pl-9`} aria-label="Search jobs" />
             </div>
             {!tech && (
               <select aria-label="Technician" value={techFilter} onChange={(e) => setTechFilter(e.target.value)} className={`${inp} w-auto`}>
@@ -78,8 +79,8 @@ export function RepairJobsPage() {
             : shown.length === 0 ? (
               <div className="rounded-2xl border bg-card p-10 text-center">
                 <Wrench className="w-8 h-8 mx-auto text-muted-foreground" />
-                <p className="mt-2 font-medium">{data.jobs.length ? "No jobs match" : tech ? "No jobs given to you yet" : "No devices booked in yet"}</p>
-                {!data.jobs.length && !tech && <p className="text-sm text-muted-foreground">Book in a device from here or from a lead&apos;s Devices tab.</p>}
+                <p className="mt-2 font-medium">{data.jobs.length ? "No jobs match" : tech ? "No jobs given to you yet" : `No ${lc}s booked in yet`}</p>
+                {!data.jobs.length && !tech && <p className="text-sm text-muted-foreground">Book in {aOr(lc)} {lc} from here or from a lead&apos;s Devices tab.</p>}
               </div>
             ) : (
               <ul className="rounded-2xl border bg-card divide-y overflow-hidden">
@@ -116,6 +117,7 @@ export function RepairJobsPage() {
 
 /** Front desk: find the customer by phone (or add them), then the device. */
 function BookInDialog({ techs, onClose, onDone }: { techs: Tech[]; onClose: () => void; onDone: () => void }) {
+  const L = useRepairConfig().itemLabel, lc = L.toLowerCase();
   const router = useRouter();
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
@@ -156,7 +158,7 @@ function BookInDialog({ techs, onClose, onDone }: { techs: Tech[]; onClose: () =
     <div className="fixed inset-0 z-50 bg-black/50 grid place-items-center p-4 overflow-y-auto" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-labelledby="book-title" className="pop-in w-full max-w-3xl rounded-2xl bg-card shadow-xl my-8" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-2 px-5 py-4 border-b">
-          <Wrench className="w-5 h-5 text-indigo-600" /><h2 id="book-title" className="font-semibold mr-auto">Book in a device</h2>
+          <Wrench className="w-5 h-5 text-indigo-600" /><h2 id="book-title" className="font-semibold mr-auto">Book in {aOr(lc)} {lc}</h2>
           <button onClick={onClose} aria-label="Close" className="p-1.5 rounded hover:bg-muted"><X className="w-4 h-4" /></button>
         </div>
         <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="p-5 space-y-5">
@@ -179,7 +181,7 @@ function BookInDialog({ techs, onClose, onDone }: { techs: Tech[]; onClose: () =
             )}
             {matches && matches.length === 0 && <p className="text-xs text-muted-foreground">New customer: they&apos;ll be added to the CRM as a lead.</p>}
           </fieldset>
-          <fieldset><legend className="text-sm font-semibold mb-2">Device</legend>
+          <fieldset><legend className="text-sm font-semibold mb-2">{L}</legend>
             <DeviceFields v={draft} set={(k, val) => setDraft((d) => ({ ...d, [k]: val }))} techs={techs} idPrefix="b" />
             <details className="rounded-lg border px-3 py-2"><summary className="text-sm font-medium cursor-pointer">Booking and condition</summary><div className="pt-3"><IntakeFields v={draft} set={(k, val) => setDraft((d) => ({ ...d, [k]: val }))} idPrefix="bi" /></div></details>
           </fieldset>

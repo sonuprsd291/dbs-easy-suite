@@ -5,10 +5,11 @@ import Link from "next/link";
 import { ChevronRight, Loader2, Plus, Wrench } from "lucide-react";
 import { deviceName } from "@/lib/packs/repair/shared";
 import type { SlotLead } from "@/components/packs/registry";
-import { DeviceFields, IntakeFields, EMPTY_DRAFT, StatusChip, announceChange, api, bodyOf, btn, btnPrimary, rupees, shortDate, useJobs, type JobDraft, type JobView } from "./common";
+import { aOr, useRepairConfig, DeviceFields, IntakeFields, EMPTY_DRAFT, StatusChip, announceChange, api, bodyOf, btn, btnPrimary, rupees, shortDate, useJobs, type JobDraft, type JobView } from "./common";
 
 /** Lead page → Devices tab: the customer's devices and "Book in a device". */
 export function LeadDevicesTab({ lead, onChanged }: { lead: SlotLead; onChanged: () => void }) {
+  const lc = useRepairConfig().itemLabel.toLowerCase();
   const { data, error } = useJobs(`leadId=${encodeURIComponent(lead.id)}&status=all`);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState<JobDraft>(EMPTY_DRAFT);
@@ -30,13 +31,13 @@ export function LeadDevicesTab({ lead, onChanged }: { lead: SlotLead; onChanged:
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="mr-auto text-sm text-muted-foreground">{data.jobs.length ? `${data.jobs.length} device${data.jobs.length === 1 ? "" : "s"} from ${lead.name}` : "No devices booked in for this customer yet."}</p>
-        {canBook && !adding && <button className={btnPrimary} onClick={() => setAdding(true)}><Plus className="w-4 h-4" /> Book in a device</button>}
+        <p className="mr-auto text-sm text-muted-foreground">{data.jobs.length ? `${data.jobs.length} ${lc}${data.jobs.length === 1 ? "" : "s"} from ${lead.name}` : "No devices booked in for this customer yet."}</p>
+        {canBook && !adding && <button className={btnPrimary} onClick={() => setAdding(true)}><Plus className="w-4 h-4" /> Book in {aOr(lc)} {lc}</button>}
       </div>
 
       {adding && (
         <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="rounded-xl border bg-muted/20 p-4 space-y-4">
-          <h3 className="font-semibold flex items-center gap-2"><Wrench className="w-4 h-4 text-indigo-600" /> Book in a device</h3>
+          <h3 className="font-semibold flex items-center gap-2"><Wrench className="w-4 h-4 text-indigo-600" /> Book in {aOr(lc)} {lc}</h3>
           <DeviceFields v={draft} set={(k, val) => setDraft((d) => ({ ...d, [k]: val }))} techs={data.technicians} idPrefix="d" />
           <details className="rounded-lg border px-3 py-2"><summary className="text-sm font-medium cursor-pointer">Booking and condition</summary><div className="pt-3"><IntakeFields v={draft} set={(k, val) => setDraft((d) => ({ ...d, [k]: val }))} idPrefix="di" /></div></details>
           {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
@@ -70,13 +71,14 @@ export function LeadDevicesTab({ lead, onChanged }: { lead: SlotLead; onChanged:
 
 /** Lead header badge: "2 devices in repair". */
 export function LeadRepairBadge({ lead }: { lead: SlotLead }) {
+  const lc = useRepairConfig().itemLabel.toLowerCase();
   const { data } = useJobs(`leadId=${encodeURIComponent(lead.id)}&status=open`);
   const n = data?.jobs.length ?? 0;
   if (!n) return null;
   const ready = data!.jobs.filter((j) => j.status === "ready").length;
   return (
     <span className={`inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded-full ${ready ? "bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300" : "bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300"}`}>
-      <Wrench className="w-3 h-3" />{ready ? `${ready} ready for pickup` : `${n} device${n === 1 ? "" : "s"} in repair`}
+      <Wrench className="w-3 h-3" />{ready ? `${ready} ready for pickup` : `${n} ${lc}${n === 1 ? "" : "s"} in repair`}
     </span>
   );
 }

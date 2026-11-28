@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowRight, Loader2, Wrench } from "lucide-react";
 import { JOB_STATUSES, OPEN_STATUSES } from "@/lib/packs/repair/shared";
 import { WaTemplateSelect } from "@/components/settings/wa-template-select";
-import { StatusChip, api, btnPrimary, inp, lbl } from "./common";
+import { StatusChip, api, btnPrimary, inp, lbl, reloadRepairConfig } from "./common";
 import { DEFAULT_VALUES, MESSAGE_VALUES } from "@/lib/packs/repair/shared";
 
 type Summary = { role: string; open: number; byStatus: Record<string, number>; overdue: number; unassigned: number; mine: number };
@@ -43,7 +43,9 @@ export function RepairHomeCard() {
 type Msg = { template: string; lang: string; params?: string[]; text?: string };
 type Doc = { template: string; lang: string; auto: boolean };
 type RS = { prefix: string; terms: string; warrantyDays: number; messages: Record<string, Msg>; deliveredStage: string; requirePayment: boolean;
-  review: { template: string; lang: string }; reviewUrl: string; docs: { receipt: Doc; invoice: Doc; paid: Doc } };
+  review: { template: string; lang: string }; reviewUrl: string; docs: { receipt: Doc; invoice: Doc; paid: Doc };
+  itemLabel: string; deviceTypes: string[] | string; brands: string[] | string; brandsOnly: boolean };
+const lines = (v: string[] | string) => (Array.isArray(v) ? v.join("\n") : v);
 
 /** One status's WhatsApp: a template with a value for each {{n}}, or a plain message. */
 function StatusMessage({ id, label, m, set }: { id: string; label: string; m: Msg | undefined; set: (m: Msg) => void }) {
@@ -90,10 +92,26 @@ export function RepairSettingsCard() {
     setBusy(true); setMsg("");
     const r = await api("/api/repair/settings", { method: "POST", body: JSON.stringify(v) });
     setBusy(false); setMsg(r.ok ? "Saved" : r.error);
+    if (r.ok) reloadRepairConfig();
   }
   return (
     <div className="rounded-xl border bg-card p-6 space-y-5">
       <div><h2 className="text-base font-semibold">Repair jobs</h2><p className="text-sm text-muted-foreground mt-0.5">Job numbers and what the printed job sheet says. Give people the Technician role in Team to send them repair work.</p></div>
+      <section className="space-y-3 rounded-lg border p-4">
+        <div><h3 className="text-sm font-semibold">What you repair</h3>
+          <p className="text-xs text-muted-foreground mt-0.5">Your own lists, used on every job, form and receipt. A phone shop, an AC service centre and a laptop workshop each set theirs.</p></div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div><label htmlFor="r-label" className={lbl}>Call each item a</label>
+            <input id="r-label" value={v.itemLabel} onChange={(e) => setV({ ...v, itemLabel: e.target.value })} maxLength={30} placeholder="Device" className={inp} />
+            <p className="text-xs text-muted-foreground mt-1">Device, Product, Appliance, Vehicle…</p></div>
+          <div><label htmlFor="r-types" className={lbl}>Types</label>
+            <textarea id="r-types" rows={6} value={lines(v.deviceTypes)} onChange={(e) => setV({ ...v, deviceTypes: e.target.value })} placeholder={"Laptop\nPrinter\nDesktop"} className={`${inp} h-auto py-2`} />
+            <p className="text-xs text-muted-foreground mt-1">One per line. The first is the default.</p></div>
+          <div><label htmlFor="r-brands" className={lbl}>Brands</label>
+            <textarea id="r-brands" rows={6} value={lines(v.brands)} onChange={(e) => setV({ ...v, brands: e.target.value })} placeholder={"Dell\nHP\nLenovo"} className={`${inp} h-auto py-2`} />
+            <label className="flex items-center gap-2 text-xs mt-1"><input type="checkbox" className="accent-indigo-600" checked={v.brandsOnly} onChange={(e) => setV({ ...v, brandsOnly: e.target.checked })} /> Only these brands (otherwise they&apos;re suggestions)</label></div>
+        </div>
+      </section>
       <div className="grid gap-4 sm:grid-cols-2">
         <div><label htmlFor="r-prefix" className={lbl}>Job number prefix</label><input id="r-prefix" value={v.prefix} onChange={(e) => setV({ ...v, prefix: e.target.value.toUpperCase() })} maxLength={8} className={inp} />
           <p className="text-xs text-muted-foreground mt-1">Jobs are numbered {v.prefix || "JOB"}-0001, {v.prefix || "JOB"}-0002…</p></div>
