@@ -4,6 +4,7 @@
  * into other modules; the customer fields here are a snapshot printed on the document.
  * Money is whole paise (see lib/gst.ts).
  */
+import { getBranch } from "@/lib/branches";
 import crypto from "crypto";
 import { createId } from "@paralleldrive/cuid2";
 import { getDb, settings } from "@/lib/db";
@@ -22,6 +23,25 @@ export interface Seller {
   bigTurnover?: boolean;
   /** E-invoicing applies: B2B invoices need an IRN from the IRP */
   einvoice?: boolean;
+  /** A branch's own stamp / signature image (data: URL), printed instead of the business one */
+  stamp?: string;
+  /** Which branch issued it */
+  branch?: string;
+}
+
+/** The business details, with a branch's own ones on top (Core settings → Branches → Receipts and invoices). */
+export function sellerFor(branchId?: string | null): Seller {
+  const base = getSeller();
+  const b = branchId ? getBranch(branchId) : null;
+  if (!b) return base;
+  const x = b.details;
+  const pick = (v: string | undefined, d: string) => (v && v.trim() ? v.trim() : d);
+  return {
+    ...base, branch: b.name,
+    name: pick(x.displayName, base.name), address: pick(x.address, base.address), phone: pick(x.phone, base.phone), email: pick(x.email, base.email),
+    gstin: pick(x.gstin, base.gstin), bankName: pick(x.bankName, base.bankName), accountNo: pick(x.accountNo, base.accountNo), ifsc: pick(x.ifsc, base.ifsc),
+    upi: pick(x.upi, base.upi), ...(x.stamp ? { stamp: x.stamp } : {}),
+  };
 }
 
 export interface InvoiceItemRow {
@@ -51,6 +71,7 @@ export interface InvoiceRow {
   recurringId?: string | null;
   /** Delivery address when it isn't the billing address (Rule 46) */
   shipTo: string | null;
+  branchId?: string | null;
   poNumber: string | null;
   /** Tax payable on reverse charge (printed Yes/No on every tax invoice) */
   reverseCharge: boolean;
@@ -128,7 +149,7 @@ function d() {
     if (!payCols.includes("tds")) db.exec("ALTER TABLE InvoicePayment ADD COLUMN tds INTEGER NOT NULL DEFAULT 0");
     if (!payCols.includes("accountId")) db.exec("ALTER TABLE InvoicePayment ADD COLUMN accountId TEXT");
     const invCols = (db.prepare("PRAGMA table_info(Invoice)").all() as { name: string }[]).map((c) => c.name);
-    for (const [c, t] of [["shipTo", "TEXT"], ["poNumber", "TEXT"], ["reverseCharge", "INTEGER NOT NULL DEFAULT 0"], ["irn", "TEXT"], ["ackNo", "TEXT"], ["ackDate", "TEXT"], ["einvoiceQr", "TEXT"], ["opening", "INTEGER NOT NULL DEFAULT 0"]])
+    for (const [c, t] of [["shipTo", "TEXT"], ["poNumber", "TEXT"], ["reverseCharge", "INTEGER NOT NULL DEFAULT 0"], ["irn", "TEXT"], ["ackNo", "TEXT"], ["ackDate", "TEXT"], ["einvoiceQr", "TEXT"], ["opening", "INTEGER NOT NULL DEFAULT 0"], ["branchId", "TEXT"]])
       if (!invCols.includes(c)) db.exec(`ALTER TABLE Invoice ADD COLUMN ${c} ${t}`);
     ready = true;
   }
@@ -298,6 +319,8 @@ export interface InvoiceInput {
   irn?: string | null; ackNo?: string | null; ackDate?: string | null; einvoiceQr?: string | null;
   /** A number of their own; undefined = the next number in the series. */
   number?: string;
+  /** The branch issuing it: its details print on the invoice */
+  branchId?: string | null;
 }
 
 const clean = (v: unknown, max = 500) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
@@ -320,7 +343,8 @@ function writeItems(invoiceId: string, items: ItemInput[]) {
  */
 export function createInvoice(input: InvoiceInput, userId: string | null, extra: { convertedFromId?: string; status?: InvoiceStatus; number?: string; opening?: boolean } = {}): InvoiceFull {
   const db = d();
-  const seller = getSeller();
+  const seller = sellerFor(input.branchId);
+  if (!input.terms && input.branchId) input = { ...input, terms: getBranch(input.branchId)?.details.terms || input.terms };
   const { mode, t } = totalsFor(input, seller);
   const id = createId(), now = new Date().toISOString();
   db.transaction(() => {
@@ -343,7 +367,7 @@ export function createInvoice(input: InvoiceInput, userId: string | null, extra:
 }
 
 /** Ship-to, PO number, reverse charge and e-invoice details. Undefined fields are left as they are. */
-function writeExtras(id: string, input: Pick<InvoiceInput, "shipTo" | "poNumber" | "reverseCharge" | "irn" | "ackNo" | "ackDate" | "einvoiceQr">) {
+function writeExtras(id: string, input: Pick<InvoiceInput, "shipTo" | "poNumber" | "reverseCharge" | "irn" | "ackNo" | "ackDate" | "einvoiceQr" | "branchId">) {
   const sets: string[] = [], vals: unknown[] = [];
   const put = (col: string, v: unknown) => { sets.push(`${col} = ?`); vals.push(v); };
   if (input.shipTo !== undefined) put("shipTo", clean(input.shipTo, 500));
@@ -353,6 +377,7 @@ function writeExtras(id: string, input: Pick<InvoiceInput, "shipTo" | "poNumber"
   if (input.ackNo !== undefined) put("ackNo", clean(input.ackNo, 30));
   if (input.ackDate !== undefined) put("ackDate", clean(input.ackDate, 30));
   if (input.einvoiceQr !== undefined) put("einvoiceQr", clean(input.einvoiceQr, 4000));
+  if (input.branchId !== undefined) put("branchId", input.branchId && getBranch(input.branchId) ? input.branchId : null);
   if (sets.length) d().prepare(`UPDATE Invoice SET ${sets.join(", ")} WHERE id = ?`).run(...vals, id);
 }
 
@@ -370,7 +395,7 @@ export function updateInvoice(id: string, input: InvoiceInput): InvoiceFull | nu
     writeExtras(id, { irn: input.irn, ackNo: input.ackNo, ackDate: input.ackDate, einvoiceQr: input.einvoiceQr });
     return getInvoice(id);
   }
-  const seller = getSeller();
+  const seller = sellerFor(input.branchId);
   const { mode, t } = totalsFor(input, seller);
   db.transaction(() => {
     db.prepare(`UPDATE Invoice SET contactId=?, companyId=?, leadId=?, customerName=?, customerGstin=?, customerAddress=?, customerPhone=?, customerEmail=?,

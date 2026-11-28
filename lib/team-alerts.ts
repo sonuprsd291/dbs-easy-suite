@@ -76,6 +76,6 @@ export async function runWaitingAlerts() {
     if (!lead) continue;
     const to = lead.assignedTo ? [lead.assignedTo] : getBranch(lead.branchId)?.members.length ? getBranch(lead.branchId)!.members : db.user.findAll().filter((u) => u.active && u.role === "admin").map((u) => u.id);
     void notify(to, { kind: "message", title: `${lead.name} is waiting for a reply`, body: `No reply for ${cfg.waitingMin}+ minutes on WhatsApp`, url: "/crm/inbox", group: `wait:${r.conversationId}` });
-    if (cfg.waiting) for (const u of to) await sendTemplate(u, cfg.waiting, cfg.waitingLang, [lead.name]);
+    if (cfg.waiting) for (const u of to) await sendTemplate(u, cfg.waiting, cfg.waitingLang, [lead.name, String(cfg.waitingMin)]);
   }
 }

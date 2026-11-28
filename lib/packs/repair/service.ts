@@ -5,7 +5,7 @@ import { canSeeLead } from "@/lib/access";
 import { notify } from "@/lib/notifications";
 import { repairDb } from "./db";
 import { canSeeJob, repairRole, TECH_FIELDS, technicians } from "./access";
-import { DEVICE_TYPES, PAYMENT_MODES, POWER, SERVICE_TYPES, TIME_SLOTS, WARRANTY, deviceName, isStatus, statusOf, type JobPart, type JobView, type RepairJob } from "./shared";
+import { DEFAULT_VALUES, DEVICE_TYPES, PAYMENT_MODES, POWER, SERVICE_TYPES, TIME_SLOTS, WARRANTY, deviceName, isStatus, statusOf, type JobPart, type JobView, type RepairJob } from "./shared";
 import { repairSettings } from "./settings";
 import { getInvoice } from "@/lib/invoice-db";
 import { getBranch } from "@/lib/branches";
@@ -45,7 +45,7 @@ export function cleanJobInput(body: Record<string, unknown>, who: PublicUser, cr
   set("power", POWER.some((x) => x.id === body.power) ? (body.power as string) : undefined);
   for (const k of ["urgent", "liquid", "physical", "onsiteAgreed"] as const) set(k, k in body ? !!body[k] : undefined);
   set("diagCharge", "diagCharge" in body ? money(body.diagCharge) : undefined);
-  set("work", str(body.work, 3000));
+  set("work", str(body.work, 3000)); set("errorMsg", str(body.errorMsg, 300));
   set("warrantyDays", "warrantyDays" in body ? Math.min(3650, Math.max(0, Math.round(Number(body.warrantyDays) || 0))) : undefined);
   set("paymentMode", (PAYMENT_MODES as readonly string[]).includes(body.paymentMode as string) ? (body.paymentMode as string) : "paymentMode" in body ? null : undefined);
   for (const k of ["photoId", "paymentProofId"] as const) set(k, typeof body[k] === "string" && (body[k] as string).length <= 40 ? (body[k] as string) || null : body[k] === null ? null : undefined);
@@ -68,7 +68,8 @@ export function toView(job: RepairJob, who: PublicUser): JobView {
   const inv = job.invoiceId ? getInvoice(job.invoiceId) : null;
   return {
     ...job,
-    invoice: inv ? { id: inv.id, number: inv.number, status: inv.displayStatus, total: inv.total, paid: inv.paid } : null,
+    // invoices keep paise; the repair screens work in rupees
+    invoice: inv ? { id: inv.id, number: inv.number, status: inv.displayStatus, total: inv.total / 100, paid: inv.paid / 100 } : null,
     branch: getBranch(lead?.branchId)?.name ?? null,
     customer: lead ? { name: lead.name, company: lead.company, phone: lead.phone, email: lead.email, city: (lead.city as string | null) ?? null } : null,
     technicianName: tech?.name ?? null,
@@ -118,22 +119,60 @@ export function afterChange(before: RepairJob | null, after: RepairJob, who: Pub
 /** Public page for the customer: their job receipt and status */
 export const jobLink = (job: RepairJob) => `${appBase()}/r/${job.publicToken}`;
 
+/** The value for one {{n}} of a status message (see MESSAGE_VALUES). */
+function messageValue(key: string, job: RepairJob, lead: NonNullable<ReturnType<typeof db.lead.findById>>): string {
+  const inv = job.invoiceId ? getInvoice(job.invoiceId) : null;
+  const tech = job.technicianId ? db.user.findById(job.technicianId) : null;
+  const branch = getBranch(lead.branchId);
+  switch (key) {
+    case "name": return (lead.name ?? "").trim().split(/\s+/)[0] || "there";
+    case "code": return job.code;
+    case "device": return deviceName(job);
+    case "link": return inv && ["ready", "out", "delivered"].includes(job.status) ? publicLink(inv) : jobLink(job);
+    case "tech": return tech?.name ?? "our technician";
+    case "techPhone": return tech?.phone ?? branch?.supportPhone ?? "";
+    case "visit": return [job.slotDate ? new Date(`${job.slotDate}T12:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "soon", job.slot].filter(Boolean).join(", ");
+    case "charge": return `₹${(job.diagCharge || 0).toLocaleString("en-IN")}`;
+    case "total": return inv ? `₹${(inv.total / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : "";
+    case "branch": return branch?.name ?? "";
+    case "review": return branch?.details.reviewUrl || repairSettings().reviewUrl;
+    default: return "";
+  }
+}
+
 /**
- * WhatsApp the customer when a job reaches a status that has a template (CRM settings → Repair jobs).
- * Values: {{1}} first name, {{2}} job number, {{3}} device, {{4}} link (the invoice once there is one, otherwise the job receipt).
+ * WhatsApp the customer when a job reaches a status that has a message (CRM settings → Repair jobs):
+ * an approved template with the values chosen for each {{n}}, or else the plain message (delivered only within 24 hours of their last message).
+ * Delivered can also send the Google review request; Received can send the receipt PDF.
  */
 async function tellCustomer(job: RepairJob, lead: ReturnType<typeof db.lead.findById>) {
   try {
-    const m = repairSettings().messages[job.status];
-    if (!m?.template || !lead?.phone) return;
-    const inv = job.invoiceId ? getInvoice(job.invoiceId) : null;
-    const link = inv && ["ready", "delivered"].includes(job.status) ? publicLink(inv) : jobLink(job);
-    const first = (lead.name ?? "").trim().split(/\s+/)[0] || "there";
-    const params = await fitParams(m.template, m.lang, [first, job.code, deviceName(job), link]);
-    const r = await sendWhatsAppText(lead.phone, "", { name: m.template, language: m.lang, params }, lead.id, "auto");
-    db.leadNote.add(lead.id, null, r.ok ? `WhatsApp sent: ${job.code} ${statusOf(job.status).label}` : `WhatsApp for ${job.code} failed: ${r.error}`, "system");
+    if (!lead?.phone) return;
+    const cfg = repairSettings();
+    const m = cfg.messages[job.status];
+    if (m?.template) {
+      const keys = m.params?.length ? m.params : DEFAULT_VALUES;
+      const params = await fitParams(m.template, m.lang, keys.map((k) => messageValue(k, job, lead)));
+      const r = await sendWhatsAppText(lead.phone, "", { name: m.template, language: m.lang, params }, lead.id, "auto");
+      db.leadNote.add(lead.id, null, r.ok ? `WhatsApp sent: ${job.code} ${statusOf(job.status).label}` : `WhatsApp for ${job.code} failed: ${r.error}`, "system");
+    } else if (m?.text) {
+      const body = m.text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_x, k: string) => messageValue(k, job, lead));
+      const r = await sendWhatsAppText(lead.phone, body, undefined, lead.id, "auto");
+      if (!r.ok) db.leadNote.add(lead.id, null, `WhatsApp for ${job.code} failed: ${r.error}`, "system");
+    }
+    // The device is with us: its receipt as a PDF
+    if (job.status === "received" && cfg.docs.receipt.auto && cfg.docs.receipt.template) void import("./docs").then((d) => d.queueDoc(job, "receipt")).catch(() => {});
+    // Delivered: ask for a review (once per customer visit)
+    const reviewUrl = messageValue("review", job, lead);
+    if (job.status === "delivered" && cfg.review.template && reviewUrl && !reviewedRecently(lead.id)) {
+      const params = await fitParams(cfg.review.template, cfg.review.lang, [messageValue("name", job, lead), reviewUrl]);
+      const r = await sendWhatsAppText(lead.phone, "", { name: cfg.review.template, language: cfg.review.lang, params }, lead.id, "auto");
+      db.leadNote.add(lead.id, null, r.ok ? "Asked for a Google review on WhatsApp" : `Review request failed: ${r.error}`, "system");
+    }
   } catch (e) { console.warn("[repair] tellCustomer", e); }
 }
+/** Several devices delivered together: one review request is enough */
+const reviewedRecently = (leadId: string) => !!db.query<{ x: number }>("SELECT 1 AS x FROM LeadNote WHERE leadId = ? AND body = 'Asked for a Google review on WhatsApp' AND createdAt > ? LIMIT 1", leadId, new Date(Date.now() - 6 * 3600e3).toISOString())[0];
 
 /** Can this job be marked delivered? With "paid before delivery" on, it needs a paid invoice or a payment mode. */
 export function deliveryBlock(job: RepairJob): string | null {

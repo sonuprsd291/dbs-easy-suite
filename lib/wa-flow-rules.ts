@@ -1,7 +1,8 @@
 /** WhatsApp question flow: types, defaults and answer checks (pure, safe in the browser). */
 export type FlowSave = "name" | "email" | "zip" | "city" | "address" | "company" | "note" | `custom:${string}`;
 export type FlowKind = "text" | "pin" | "email" | "choice";
-export type FlowStep = { id: string; ask: string; save: FlowSave; kind: FlowKind; options: string[]; optional: boolean };
+/** inArea: a PIN must fall in one of your branches (otherwise it's asked again with `notServed`) */
+export type FlowStep = { id: string; ask: string; save: FlowSave; kind: FlowKind; options: string[]; optional: boolean; inArea?: boolean };
 export type FlowConfig = {
   on: boolean;
   /** "new": only people messaging for the first time; "unanswered": also known leads with a step still empty */
@@ -12,7 +13,11 @@ export type FlowConfig = {
   pinFix: boolean;
   nudge: { on: boolean; after: number; max: number; text: string };
   /** Leads from your website or Meta forms: start the questions with an approved template */
-  invite: { on: boolean; template: string; pinTemplate: string; lang: string };
+  /** value1: what goes in the template's {{1}} ({{name}}, or a lead field like {{brand}} Service Center); fallback when that field is empty.
+   *  answers: the step their reply to the welcome answers (e.g. "what's the problem?"), or "" to ask the first open question */
+  invite: { on: boolean; template: string; pinTemplate: string; lang: string; value1: string; fallback: string; answers: string };
+  /** Sent when a PIN isn't in any branch's area */
+  notServed: string;
 };
 
 export const sid = () => Math.random().toString(36).slice(2, 10);
@@ -29,7 +34,8 @@ export const DEFAULT_FLOW: FlowConfig = {
   doneNoBranch: "Thank you {{name}}! Our team will call you shortly.",
   pinFix: true,
   nudge: { on: true, after: 30, max: 2, text: "Hi {{name}}, just checking in. We need one more detail to help you:" },
-  invite: { on: false, template: "", pinTemplate: "", lang: "en" },
+  invite: { on: false, template: "", pinTemplate: "", lang: "en", value1: "{{name}}", fallback: "there", answers: "" },
+  notServed: "We couldn't match that PIN code to one of our service areas. Could you please check it and send it again?",
 };
 
 export function parseFlow(raw: string | null | undefined): FlowConfig {
@@ -38,7 +44,8 @@ export function parseFlow(raw: string | null | undefined): FlowConfig {
     if (!v || typeof v !== "object") return DEFAULT_FLOW;
     return {
       ...DEFAULT_FLOW, ...v,
-      steps: Array.isArray(v.steps) ? v.steps.filter((s) => s && typeof s.ask === "string").map((s) => ({ ...s, options: Array.isArray(s.options) ? s.options.map(String) : [], optional: !!s.optional })) : DEFAULT_FLOW.steps,
+      steps: Array.isArray(v.steps) ? v.steps.filter((s) => s && typeof s.ask === "string").map((s) => ({ ...s, options: Array.isArray(s.options) ? s.options.map(String) : [], optional: !!s.optional, inArea: !!s.inArea })) : DEFAULT_FLOW.steps,
+      notServed: typeof v.notServed === "string" && v.notServed.trim() ? v.notServed : DEFAULT_FLOW.notServed,
       nudge: { ...DEFAULT_FLOW.nudge, ...(v.nudge ?? {}) },
       invite: { ...DEFAULT_FLOW.invite, ...(v.invite ?? {}) },
     };
@@ -94,4 +101,15 @@ export function fillFlow(text: string, v: { name?: string | null; business: stri
     .replace(/\{\{\s*support_name\s*\}\}/g, v.supportName ?? "Our team")
     .replace(/\{\{\s*support_phone\s*\}\}/g, v.supportPhone ?? "")
     .replace(/[ \t]{2,}/g, " ").trim();
+}
+
+/** The welcome template's {{1}}: "{{name}}" or text with lead fields ("{{brand}} Service Center"). Any empty field → the fallback. */
+export function inviteValue(tpl: string, name: string | null | undefined, field: (key: string) => string, fallback: string) {
+  let empty = false;
+  const out = (tpl || "{{name}}").replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_m, k: string) => {
+    const v = k === "name" || k === "first_name" ? (name ?? "").trim().split(/\s+/)[0] : field(k);
+    if (!v) empty = true;
+    return v ?? "";
+  }).trim();
+  return empty || !out ? fallback || "there" : out;
 }

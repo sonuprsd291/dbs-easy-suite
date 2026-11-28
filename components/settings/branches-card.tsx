@@ -4,7 +4,17 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2, MapPin, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { useTeam } from "@/components/auth/use-team";
 
-type Branch = { id: string; name: string; pins: string[]; members: string[]; supportName: string | null; supportPhone: string | null; leads: number };
+type Details = Partial<Record<"displayName" | "address" | "phone" | "email" | "gstin" | "bankName" | "accountNo" | "ifsc" | "bankBranch" | "upi" | "upiQr" | "stamp" | "terms" | "reviewUrl", string>>;
+type Branch = { id: string; name: string; pins: string[]; members: string[]; supportName: string | null; supportPhone: string | null; leads: number; onlyField: string | null; onlyValue: string | null; details: Details };
+type Field = { key: string; label: string; options?: string[] };
+
+/** A picked image as a data: URL (kept small: receipts only need a QR or a stamp) */
+function readImage(f: File | undefined, done: (url: string) => void, fail: (m: string) => void) {
+  if (!f) return;
+  if (!/^image\/(png|jpeg)$/.test(f.type)) return fail("Use a PNG or JPG image");
+  if (f.size > 400_000) return fail("Keep the image under 400 KB");
+  const r = new FileReader(); r.onload = () => done(String(r.result)); r.readAsDataURL(f);
+}
 type Settings = { stageId: string | null; task: boolean; email: boolean; reassign: boolean; owner: "turns" | "branch" };
 type Stage = { id: string; name: string; type?: string };
 const inp = "w-full h-10 rounded-lg border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500";
@@ -26,6 +36,8 @@ export function BranchesCard({ part = "core" }: { part?: "core" | "crm" }) {
   const [err, setErr] = useState("");
   const [test, setTest] = useState("");
   const [testResult, setTestResult] = useState<string | null>(null);
+  const [fields, setFields] = useState<Field[]>([]);
+  useEffect(() => { if (part === "core") fetch("/api/custom-fields").then((r) => (r.ok ? r.json() : [])).then((f) => setFields(Array.isArray(f) ? f : [])).catch(() => {}); }, [part]);
 
   const load = useCallback(async () => {
     const r = await fetch("/api/branches", { cache: "no-store" }).then((x) => x.json()).catch(() => null);
@@ -82,7 +94,7 @@ export function BranchesCard({ part = "core" }: { part?: "core" | "crm" }) {
                 <MapPin className="w-4 h-4 mt-0.5 text-indigo-600 shrink-0" />
                 <div className="min-w-0 flex-1">
                   <p className="font-medium">{b.name} <span className="text-xs font-normal text-muted-foreground">· {b.leads} lead{b.leads === 1 ? "" : "s"}</span></p>
-                  <p className="text-xs text-muted-foreground break-words">PIN {b.pins.length ? b.pins.map((p) => `${p}${"x".repeat(Math.max(0, 6 - p.length))}`).join(", ") : "none yet"}</p>
+                  <p className="text-xs text-muted-foreground break-words">PIN {b.pins.length ? b.pins.map((p) => p.includes("-") ? p : `${p}${"x".repeat(Math.max(0, 6 - p.length))}`).join(", ") : "none yet"}{b.onlyField ? ` · only when ${fields.find((f) => f.key === b.onlyField)?.label ?? b.onlyField} is ${b.onlyValue}` : ""}</p>
                   <p className="text-xs text-muted-foreground">{b.members.length ? b.members.map(nameOf).join(", ") : "Nobody yet: leads stay unassigned"}{b.supportName ? ` · Support: ${b.supportName}${b.supportPhone ? ` ${b.supportPhone}` : ""}` : ""}</p>
                 </div>
                 <button className="p-1.5 rounded hover:bg-muted text-muted-foreground" aria-label={`Edit ${b.name}`} onClick={() => { setEdit({ ...b, pinsText: b.pins.join(", ") }); setErr(""); }}><Pencil className="w-4 h-4" /></button>
@@ -129,7 +141,18 @@ export function BranchesCard({ part = "core" }: { part?: "core" | "crm" }) {
             <div><label htmlFor="br-name" className="block text-[13px] font-medium mb-1.5">Name</label><input id="br-name" autoFocus value={edit.name ?? ""} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="Delhi" maxLength={60} className={inp} /></div>
             <div><label htmlFor="br-pins" className="block text-[13px] font-medium mb-1.5">PIN codes it covers</label>
               <textarea id="br-pins" value={edit.pinsText ?? ""} onChange={(e) => setEdit({ ...edit, pinsText: e.target.value })} rows={3} placeholder="110, 1220, 201301" className={`${inp} h-auto py-2`} />
-              <p className="text-xs text-muted-foreground mt-1">Full PINs or their first digits, separated by commas. &quot;110&quot; covers every PIN starting 110; a longer match wins.</p></div>
+              <p className="text-xs text-muted-foreground mt-1">Separate with commas: the first digits (&quot;110&quot; = every PIN starting 110), a full PIN, or a range like 400001-400104. The closest match wins.</p></div>
+            <div><span className="block text-[13px] font-medium mb-1.5">Only for some leads <span className="font-normal text-muted-foreground">(optional)</span></span>
+              <div className="flex gap-2">
+                <select aria-label="Only when field" value={edit.onlyField ?? ""} onChange={(e) => setEdit({ ...edit, onlyField: e.target.value || null, onlyValue: e.target.value ? edit.onlyValue ?? "" : null })} className={inp}>
+                  <option value="">Every lead</option>
+                  {fields.map((f) => <option key={f.key} value={f.key}>When {f.label} is…</option>)}
+                </select>
+                {edit.onlyField && (fields.find((f) => f.key === edit.onlyField)?.options?.length
+                  ? <select aria-label="Value" value={edit.onlyValue ?? ""} onChange={(e) => setEdit({ ...edit, onlyValue: e.target.value })} className={inp}><option value="">Pick…</option>{fields.find((f) => f.key === edit.onlyField)!.options!.map((o) => <option key={o}>{o}</option>)}</select>
+                  : <input aria-label="Value" value={edit.onlyValue ?? ""} onChange={(e) => setEdit({ ...edit, onlyValue: e.target.value })} placeholder="Printer" className={inp} />)}
+              </div>
+              <p className="text-xs text-muted-foreground mt-1">E.g. a printer branch that shares PINs with the laptop branches: leads with Device = Printer go here, the rest go to the usual branch.</p></div>
             <fieldset><legend className="block text-[13px] font-medium mb-1.5">Team (they take turns to own new leads)</legend>
               <div className="max-h-48 overflow-y-auto rounded-lg border divide-y">
                 {team.map((t) => (
@@ -142,6 +165,28 @@ export function BranchesCard({ part = "core" }: { part?: "core" | "crm" }) {
               <div><label htmlFor="br-sphone" className="block text-[13px] font-medium mb-1.5">Support phone</label><input id="br-sphone" type="tel" value={edit.supportPhone ?? ""} onChange={(e) => setEdit({ ...edit, supportPhone: e.target.value })} placeholder="+91 98xxxxxx" className={inp} /></div>
             </div>
             <p className="text-xs text-muted-foreground -mt-2">Shared with customers by the WhatsApp question flow once their PIN is known.</p>
+            <details className="rounded-lg border px-3 py-2">
+              <summary className="text-sm font-medium cursor-pointer">Receipts and invoices <span className="font-normal text-muted-foreground">(optional: what this branch prints)</span></summary>
+              <div className="grid grid-cols-2 gap-3 pt-3">
+                {([["displayName", "Business name", "Sharma Repairs", 2], ["address", "Address", "", 2], ["phone", "Phone", "", 1], ["email", "Email", "", 1], ["gstin", "GSTIN", "", 1], ["upi", "UPI ID", "name@bank", 1],
+                  ["bankName", "Bank", "", 1], ["accountNo", "Account no.", "", 1], ["ifsc", "IFSC", "", 1], ["bankBranch", "Bank branch", "", 1], ["reviewUrl", "Google review link", "https://g.page/r/…/review", 2]] as const).map(([k, label, ph, span]) => (
+                  <div key={k} className={span === 2 ? "col-span-2" : ""}><label htmlFor={`brd-${k}`} className="block text-[13px] font-medium mb-1.5">{label}</label>
+                    {k === "address" ? <textarea id={`brd-${k}`} rows={2} value={edit.details?.[k] ?? ""} onChange={(e) => setEdit({ ...edit, details: { ...edit.details, [k]: e.target.value } })} className={`${inp} h-auto py-2`} />
+                      : <input id={`brd-${k}`} value={edit.details?.[k] ?? ""} placeholder={ph} onChange={(e) => setEdit({ ...edit, details: { ...edit.details, [k]: e.target.value } })} className={inp} />}</div>
+                ))}
+                {(["upiQr", "stamp"] as const).map((k) => (
+                  <div key={k}><span className="block text-[13px] font-medium mb-1.5">{k === "upiQr" ? "UPI QR code" : "Stamp / signature"}</span>
+                    <div className="flex items-center gap-2">
+                      {edit.details?.[k] && <img src={edit.details[k]} alt="" className="h-12 w-12 object-contain rounded border bg-white" />}
+                      <label className={`${btn} cursor-pointer`}>{edit.details?.[k] ? "Replace" : "Add"}<input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={(e) => readImage(e.target.files?.[0], (url) => setEdit({ ...edit, details: { ...edit.details, [k]: url } }), setErr)} /></label>
+                      {edit.details?.[k] && <button type="button" className="text-xs text-muted-foreground hover:text-red-600" onClick={() => setEdit({ ...edit, details: { ...edit.details, [k]: "" } })}>Remove</button>}
+                    </div></div>
+                ))}
+                <div className="col-span-2"><label htmlFor="brd-terms" className="block text-[13px] font-medium mb-1.5">Terms</label>
+                  <textarea id="brd-terms" rows={3} value={edit.details?.terms ?? ""} onChange={(e) => setEdit({ ...edit, details: { ...edit.details, terms: e.target.value } })} className={`${inp} h-auto py-2`} /></div>
+              </div>
+              <p className="text-xs text-muted-foreground pt-2">Empty fields use your business details from Invoicing settings.</p>
+            </details>
             {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
             <div className="flex justify-end gap-2"><button type="button" className={btn} onClick={() => setEdit(null)}>Cancel</button><button className={btnP} disabled={busy}>{busy && <Loader2 className="w-4 h-4 animate-spin" />} Save</button></div>
           </form>

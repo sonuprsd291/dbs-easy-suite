@@ -8,9 +8,20 @@ import { notify } from "@/lib/notifications";
 import { isMailConfigured, sendMail, escapeHtml } from "@/lib/mailer";
 import { getEmailPrefs } from "@/lib/notify";
 
+/** What prints on this branch's receipts and invoices (empty = the business's own details) */
+export type BranchDetails = {
+  displayName?: string; address?: string; phone?: string; email?: string; gstin?: string;
+  bankName?: string; accountNo?: string; ifsc?: string; bankBranch?: string; upi?: string;
+  upiQr?: string; stamp?: string; terms?: string; reviewUrl?: string;
+};
+export const DETAIL_KEYS = ["displayName", "address", "phone", "email", "gstin", "bankName", "accountNo", "ifsc", "bankBranch", "upi", "upiQr", "stamp", "terms", "reviewUrl"] as const;
+
 export type Branch = {
   id: string; name: string; pins: string[]; members: string[];
   supportName: string | null; supportPhone: string | null; position: number;
+  /** Only for leads where this field has this value (e.g. device = Printer); such a branch wins over a general one */
+  onlyField: string | null; onlyValue: string | null;
+  details: BranchDetails;
 };
 /** owner "turns": the branch's team take turns to own new leads; "branch": nobody owns them, the whole branch team gets them (branch managers see them) */
 export type BranchSettings = { stageId: string | null; task: boolean; email: boolean; reassign: boolean; owner: "turns" | "branch" };
@@ -23,40 +34,67 @@ function d() {
       id TEXT PRIMARY KEY, name TEXT NOT NULL, pins TEXT NOT NULL DEFAULT '[]', members TEXT NOT NULL DEFAULT '[]',
       supportName TEXT, supportPhone TEXT, position INTEGER NOT NULL DEFAULT 0, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL)`);
     g.exec("CREATE INDEX IF NOT EXISTS idx_lead_branch ON Lead(branchId)");
+    const cols = (g.prepare("PRAGMA table_info(Branch)").all() as { name: string }[]).map((c) => c.name);
+    for (const c of ["onlyField", "onlyValue", "details"]) if (!cols.includes(c)) g.exec(`ALTER TABLE Branch ADD COLUMN ${c} TEXT`);
     ready = true;
   }
   return g;
 }
 
 let cache: Branch[] | null = null;
+const obj = (s: string | null): BranchDetails => { try { const v = JSON.parse(s || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; } };
 const arr = (s: string) => { try { const v = JSON.parse(s); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } };
 
 export function listBranches(): Branch[] {
   if (cache) return cache;
-  const rows = d().prepare("SELECT * FROM Branch ORDER BY position, name").all() as (Omit<Branch, "pins" | "members"> & { pins: string; members: string })[];
-  cache = rows.map((r) => ({ ...r, pins: arr(r.pins), members: arr(r.members) }));
+  const rows = d().prepare("SELECT * FROM Branch ORDER BY position, name").all() as (Omit<Branch, "pins" | "members" | "details"> & { pins: string; members: string; details: string | null })[];
+  cache = rows.map((r) => ({ ...r, pins: arr(r.pins), members: arr(r.members), details: obj(r.details) }));
   return cache;
 }
 export const getBranch = (id: string | null | undefined) => (id ? listBranches().find((b) => b.id === id) ?? null : null);
 
-/** "110, 1220 201301" → ["110", "1220", "201301"]: digit prefixes of a 6-digit PIN */
+/**
+ * "110, 1220 201301 400001-400104" → ["110", "1220", "201301", "400001-400104"]:
+ * the start of a PIN (110 = every PIN starting 110), a full PIN, or a range of full PINs.
+ */
 export function cleanPins(v: unknown): string[] {
   const raw = Array.isArray(v) ? v.join(",") : typeof v === "string" ? v : "";
-  return [...new Set(raw.split(/[\s,;]+/).map((p) => p.replace(/\D/g, "")).filter((p) => p.length >= 1 && p.length <= 6))].slice(0, 500);
+  const out = raw.split(/[\s,;]+/).flatMap((p) => {
+    const r = p.match(/^(\d{6})\s*[-–]\s*(\d{6})$/);
+    if (r) { const [a, b] = [r[1], r[2]].sort(); return [`${a}-${b}`]; }
+    const d = p.replace(/\D/g, "");
+    return d.length >= 1 && d.length <= 6 ? [d] : [];
+  });
+  return [...new Set(out)].slice(0, 1000);
 }
 
-export function saveBranch(input: { id?: string; name: string; pins: string[]; members: string[]; supportName?: string | null; supportPhone?: string | null }): Branch {
+/** How closely a PIN rule fits (bigger = more specific), or 0 when it doesn't */
+function pinScore(rule: string, pin: string): number {
+  const r = rule.match(/^(\d{6})-(\d{6})$/);
+  if (r) { const n = Number(pin); return pin.length === 6 && n >= Number(r[1]) && n <= Number(r[2]) ? 6 - Math.log10(Number(r[2]) - Number(r[1]) + 1) : 0; }
+  return pin.startsWith(rule) ? rule.length : 0;
+}
+
+/** A lead's value for a field (a lead column or a custom field), for "only for" branches */
+export function leadValue(lead: Record<string, unknown> | null | undefined, field: string): string {
+  if (!lead || !field) return "";
+  // A custom field first (it's what "only for" branches are usually about), then a lead column
+  try { const c = typeof lead.custom === "string" ? JSON.parse(lead.custom) : lead.custom; const v = c?.[field]; if (v != null && v !== "") return String(v); } catch { /* no custom values */ }
+  return typeof lead[field] === "string" ? String(lead[field]) : "";
+}
+
+export function saveBranch(input: { id?: string; name: string; pins: string[]; members: string[]; supportName?: string | null; supportPhone?: string | null; onlyField?: string | null; onlyValue?: string | null; details?: BranchDetails }): Branch {
   const g = d(), now = new Date().toISOString();
   const active = new Set(db.user.findAll().filter((u) => u.active).map((u) => u.id));
   const members = [...new Set(input.members.filter((m) => active.has(m)))];
   if (input.id && getBranch(input.id)) {
-    g.prepare("UPDATE Branch SET name = ?, pins = ?, members = ?, supportName = ?, supportPhone = ?, updatedAt = ? WHERE id = ?")
-      .run(input.name, JSON.stringify(input.pins), JSON.stringify(members), input.supportName ?? null, input.supportPhone ?? null, now, input.id);
+    g.prepare("UPDATE Branch SET name = ?, pins = ?, members = ?, supportName = ?, supportPhone = ?, onlyField = ?, onlyValue = ?, details = ?, updatedAt = ? WHERE id = ?")
+      .run(input.name, JSON.stringify(input.pins), JSON.stringify(members), input.supportName ?? null, input.supportPhone ?? null, input.onlyField || null, input.onlyValue || null, JSON.stringify(input.details ?? {}), now, input.id);
   } else {
     const pos = ((g.prepare("SELECT MAX(position) AS p FROM Branch").get() as { p: number | null }).p ?? -1) + 1;
     input.id = createId();
-    g.prepare("INSERT INTO Branch (id, name, pins, members, supportName, supportPhone, position, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?,?,?)")
-      .run(input.id, input.name, JSON.stringify(input.pins), JSON.stringify(members), input.supportName ?? null, input.supportPhone ?? null, pos, now, now);
+    g.prepare("INSERT INTO Branch (id, name, pins, members, supportName, supportPhone, onlyField, onlyValue, details, position, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
+      .run(input.id, input.name, JSON.stringify(input.pins), JSON.stringify(members), input.supportName ?? null, input.supportPhone ?? null, input.onlyField || null, input.onlyValue || null, JSON.stringify(input.details ?? {}), pos, now, now);
   }
   cache = null;
   return getBranch(input.id)!;
@@ -80,12 +118,22 @@ export function saveBranchSettings(v: Partial<BranchSettings>) {
   db.settings.setMany(out);
 }
 
-/** The branch for a PIN code: the longest matching prefix wins (so "1100" beats "110"). */
-export function branchForPin(pin: string | null | undefined): Branch | null {
+/**
+ * The branch for a PIN code: the most specific rule wins (a full PIN beats a range, "1100" beats "110").
+ * A branch that is only for some leads (device = Printer) wins over a general one when the lead fits, and is skipped when it doesn't.
+ */
+export function branchForPin(pin: string | null | undefined, lead?: Record<string, unknown> | null): Branch | null {
   const digits = String(pin ?? "").replace(/\D/g, "");
   if (digits.length < 3) return null;
-  let best: Branch | null = null, len = 0;
-  for (const b of listBranches()) for (const p of b.pins) if (p.length > len && digits.startsWith(p)) { best = b; len = p.length; }
+  let best: Branch | null = null, top = 0;
+  for (const b of listBranches()) {
+    let bonus = 0;
+    if (b.onlyField && b.onlyValue) {
+      if (leadValue(lead, b.onlyField).trim().toLowerCase() !== b.onlyValue.trim().toLowerCase()) continue;
+      bonus = 10;
+    }
+    for (const p of b.pins) { const sc = pinScore(p, digits); if (sc > 0 && sc + bonus > top) { best = b; top = sc + bonus; } }
+  }
   return best;
 }
 
@@ -111,7 +159,7 @@ function nextInBranch(b: Branch): string | null {
  */
 export function routeBranch(lead: FullLead, opts: { branchId?: string | null; by?: string | null; why?: string } = {}): FullLead {
   if (!listBranches().length) return lead;
-  const target = opts.branchId !== undefined ? getBranch(opts.branchId) : branchForPin(lead.zip as string | null);
+  const target = opts.branchId !== undefined ? getBranch(opts.branchId) : branchForPin(lead.zip as string | null, lead as unknown as Record<string, unknown>);
   if (opts.branchId === undefined && !target) return lead; // unknown PIN: leave as it is
   if ((target?.id ?? null) === (lead.branchId ?? null) && (lead.assignedTo || !target)) return lead;
 

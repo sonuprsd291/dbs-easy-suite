@@ -78,6 +78,10 @@ export function InvoiceEditor({ id }: { id?: string }) {
   const [shipTo, setShipTo] = useState("");
   const [otherShip, setOtherShip] = useState(false);
   const [poNumber, setPoNumber] = useState("");
+  // Branch issuing the invoice (its own name, address, bank, UPI and stamp print on it)
+  const [branchId, setBranchId] = useState<string>("");
+  const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => { fetch("/api/branches").then((r) => (r.ok ? r.json() : { branches: [] })).then((d) => setBranches(d.branches ?? [])).catch(() => {}); }, []);
   const [number, setNumber] = useState("");
   const [discOn, setDiscOn] = useState(false);
   const [nextNo, setNextNo] = useState<{ invoice: string; quote: string }>({ invoice: "", quote: "" });
@@ -100,7 +104,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
     setCustomerPhone(d.customerPhone ?? ""); setCustomerEmail(d.customerEmail ?? ""); setContactId(d.contactId); setCompanyId(d.companyId); setKind(d.companyId ? "business" : "person"); setLeadId(d.leadId);
     setPlace(d.placeOfSupply ?? ""); setIssueDate(d.issueDate); setDueDate(d.dueDate ?? ""); setNotes(d.notes ?? ""); setTerms(d.terms ?? "");
     setItems(toItems(d));
-    setShipTo(d.shipTo ?? ""); setOtherShip(!!d.shipTo); setPoNumber(d.poNumber ?? ""); setReverseCharge(!!d.reverseCharge); setNumber(d.number);
+    setShipTo(d.shipTo ?? ""); setOtherShip(!!d.shipTo); setPoNumber(d.poNumber ?? ""); setReverseCharge(!!d.reverseCharge); setNumber(d.number); setBranchId((d as { branchId?: string | null }).branchId ?? "");
     setEinv({ irn: d.irn ?? "", ackNo: d.ackNo ?? "", ackDate: d.ackDate ?? "", einvoiceQr: d.einvoiceQr ?? "" });
   }, []);
 
@@ -160,8 +164,8 @@ export function InvoiceEditor({ id }: { id?: string }) {
         }
         const lid = sp.get("leadId");
         if (lid) {
-          const l = await api<{ name: string; company: string | null; phone: string | null; email: string | null; contactId?: string | null }>(`/api/leads/${lid}`);
-          if (l.ok) { setCustomerName(l.data.company || l.data.name); setCustomerPhone(l.data.phone ?? ""); setCustomerEmail(l.data.email ?? ""); setContactId(l.data.contactId ?? null); }
+          const l = await api<{ name: string; company: string | null; phone: string | null; email: string | null; contactId?: string | null; branchId?: string | null }>(`/api/leads/${lid}`);
+          if (l.ok) { setCustomerName(l.data.company || l.data.name); setCustomerPhone(l.data.phone ?? ""); setCustomerEmail(l.data.email ?? ""); setContactId(l.data.contactId ?? null); if (l.data.branchId) setBranchId(l.data.branchId); }
         }
       }
       setReady(true);
@@ -203,8 +207,8 @@ export function InvoiceEditor({ id }: { id?: string }) {
   const body = useCallback(() => ({
     type, contactId, companyId, customerKind: kind, leadId, customerName, customerGstin, customerAddress, customerPhone, customerEmail, placeOfSupply, issueDate, dueDate: dueDate || null, notes, terms,
     items: items.map((i) => ({ description: i.description, hsn: i.hsn, qty: Number(i.qty), unit: i.unit, rate: parseRupees(i.rate) ?? 0, discountPct: Number(i.discountPct) || 0, gstRate: Number(i.gstRate) || 0 })),
-    shipTo: otherShip ? shipTo : "", poNumber, reverseCharge, ...einv, number: number.trim(),
-  }), [number, type, contactId, companyId, kind, leadId, customerName, customerGstin, customerAddress, customerPhone, customerEmail, placeOfSupply, issueDate, dueDate, notes, terms, items, otherShip, shipTo, poNumber, reverseCharge, einv]);
+    shipTo: otherShip ? shipTo : "", poNumber, reverseCharge, ...einv, number: number.trim(), branchId: branchId || null,
+  }), [branchId, number, type, contactId, companyId, kind, leadId, customerName, customerGstin, customerAddress, customerPhone, customerEmail, placeOfSupply, issueDate, dueDate, notes, terms, items, otherShip, shipTo, poNumber, reverseCharge, einv]);
 
   // Unsaved changes: compare with what was last loaded or saved
   const snapshot = JSON.stringify(body());
@@ -395,6 +399,11 @@ export function InvoiceEditor({ id }: { id?: string }) {
                     </select>
                   </L>
                   <L label="Order / PO number"><input className={field} value={poNumber} onChange={(e) => setPoNumber(e.target.value)} maxLength={60} placeholder="Optional" /></L>
+                  {branches.length > 0 && (
+                    <L label="Branch"><select className={field} value={branchId} onChange={(e) => setBranchId(e.target.value)} aria-label="Branch">
+                      <option value="">Main business</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                    </select></L>
+                  )}
                 </div>
                 {canEdit && seller?.registered !== false && (
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">

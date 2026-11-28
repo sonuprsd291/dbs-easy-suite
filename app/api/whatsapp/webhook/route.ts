@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import db from "@/lib/db";
 import { getWAConfig } from "@/lib/config";
-import { downloadMedia, ensureLeadForConversation } from "@/lib/whatsapp";
+import { downloadMedia, ensureLeadForConversation, waNumber } from "@/lib/whatsapp";
 import { runAutoReplies } from "@/lib/wa-auto";
 import { onReply, onStatus } from "@/lib/broadcast";
 import { handleEchoes, handleHistory, handleStateSync, parseContent, type WAContact, type WAMessage, type WAStatus } from "@/lib/wa-sync";
@@ -82,6 +82,11 @@ export async function POST(req: NextRequest) {
   }
 }
 
+/** True when this WhatsApp number belongs to an active team member (their phone in Team). */
+function staffPhone(waId: string) {
+  return db.user.findAll().some((u) => u.active && u.phone && waNumber(u.phone) === waId);
+}
+
 async function handleInbound(msg: WAMessage, contact?: WAContact) {
   if (db.message.existsByWaId(msg.id)) return; // Meta retries
   // An emoji on an earlier message: show it on that message (an empty emoji removes it)
@@ -106,8 +111,11 @@ async function handleInbound(msg: WAMessage, contact?: WAContact) {
     replyToWaId: msg.context?.id ?? null,
   });
 
+  // Someone on your own team messaging the business number: keep the chat, but it's not a lead
+  if (staffPhone(waId)) { if (mediaId) downloadMedia(saved.id).catch(() => {}); return; }
+
   // The person becomes a lead (or is matched to the lead they already are)
-  const result = ensureLeadForConversation(conv, { name, referral: msg.referral });
+  const result = ensureLeadForConversation(conv, { name, referral: msg.referral, text });
   const who = result?.lead.name ?? name ?? `+${waId}`;
   const preview = text || ({ image: "📷 Photo", video: "🎥 Video", audio: "🎤 Voice message", document: "📄 Document", sticker: "Sticker" } as Record<string, string>)[type] || "New message";
   if (result?.created) {

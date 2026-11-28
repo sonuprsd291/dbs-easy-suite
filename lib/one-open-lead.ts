@@ -3,13 +3,20 @@
  * already has an open lead (not in a won or lost stage) goes onto that lead instead of creating a second one.
  */
 import db, { type FullLead } from "@/lib/db";
+import { leadHasOpenWork } from "@/lib/packs/hooks";
 
 export const oneOpenLeadOn = () => db.settings.get("leads.oneOpen") === "1";
+
+/** Won or lost: the conversation with this customer is over */
+export function isClosed(lead: FullLead): boolean {
+  const t = db.stage.findById(lead.stageId)?.type;
+  return (t === "won" || t === "lost") && !leadHasOpenWork(lead.id);
+}
 
 export function openLeadForPhone(phone: string | null | undefined): FullLead | null {
   if (!phone || phone.replace(/\D/g, "").length < 7) return null;
   const closed = new Set(db.stage.findMany().filter((s) => s.type === "won" || s.type === "lost").map((s) => s.id));
-  return db.lead.findDuplicates(phone).filter((l) => !closed.has(l.stageId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
+  return db.lead.findDuplicates(phone).filter((l) => !closed.has(l.stageId) || leadHasOpenWork(l.id)).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
 }
 
 /** Fold a repeat enquiry into the open lead: fill what's empty, keep a note of what they asked this time. */

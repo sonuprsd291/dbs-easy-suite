@@ -96,6 +96,7 @@ export function parseInvoiceBody(body: Record<string, unknown>, fallbackType?: "
       terms: body.terms === undefined ? undefined : str(body.terms, 2000) || null,
       items,
       shipTo: opt(body.shipTo, 500), poNumber: opt(body.poNumber, 60),
+      ...(body.branchId !== undefined ? { branchId: typeof body.branchId === "string" && body.branchId ? body.branchId.slice(0, 40) : null } : {}),
       reverseCharge: body.reverseCharge === undefined ? undefined : body.reverseCharge === true,
       irn: opt(body.irn, 64), ackNo: opt(body.ackNo, 30), ackDate: opt(body.ackDate, 30), einvoiceQr: opt(body.einvoiceQr, 4000),
     },

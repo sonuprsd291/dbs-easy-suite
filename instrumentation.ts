@@ -70,6 +70,9 @@ export async function register() {
   const { runWaitingAlerts } = await import("@/lib/team-alerts");
   const waiting = () => Promise.resolve().then(() => { if (enabledModules().includes("crm")) return runWaitingAlerts(); }).catch((e) => console.warn("[team-alerts] failed:", e));
   setInterval(waiting, 60_000).unref();
+  // Repair pack: retry WhatsApp PDFs and send paid invoices
+  const docs = () => Promise.resolve().then(async () => { if (enabledModules().includes("repair")) return (await import("@/lib/packs/repair/docs")).runDocQueue(); }).catch((e) => console.warn("[repair-docs] failed:", e));
+  setInterval(docs, 60_000).unref();
 
   // Invoicing and Core (cross-app) automations: their own engine, same 30-second rhythm
   const { runSuiteAutomations } = await import("@/lib/suite-automations");

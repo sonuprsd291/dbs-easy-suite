@@ -92,6 +92,7 @@ export function WhatsAppFlowCard() {
                   </select>
                 </label>
                 <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-indigo-600" checked={s.optional} onChange={(e) => setStep(s.id, { optional: e.target.checked })} /> They can reply SKIP</label>
+                {s.kind === "pin" && <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-indigo-600" checked={!!s.inArea} onChange={(e) => setStep(s.id, { inArea: e.target.checked })} /> Must be in one of your branches&apos; areas</label>}
               </div>
               {s.kind === "choice" && (
                 <div className="pl-7 space-y-1">
@@ -103,6 +104,10 @@ export function WhatsAppFlowCard() {
             </li>
           ))}
         </ol>
+        {cfg.steps.some((s) => s.kind === "pin" && s.inArea) && (
+          <div className="space-y-1"><p className="text-sm">When the PIN isn&apos;t in any branch&apos;s area</p>
+            <textarea rows={2} maxLength={400} aria-label="PIN not served message" className={field + " w-full resize-y"} value={cfg.notServed} onChange={(e) => set({ notServed: e.target.value })} /></div>
+        )}
         {cfg.steps.length < 10 && <button onClick={() => set({ steps: [...cfg.steps, { id: sid(), ask: "", save: "note", kind: "text", options: [], optional: false }] })} className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium hover:bg-muted"><Plus className="w-3.5 h-3.5" /> Add question</button>}
         <p className="text-xs text-muted-foreground">Questions the lead has already answered (say, an email from a Meta form) are skipped. A wrong PIN or email is asked again twice, then kept as a note.</p>
 
@@ -120,7 +125,17 @@ export function WhatsAppFlowCard() {
           {cfg.invite.on && (
             <div className="pl-6 space-y-3">
               <p className="text-xs text-muted-foreground">These people haven&apos;t messaged you, so WhatsApp needs an approved template first. When they reply, the questions carry on.</p>
-              <div><p className="text-sm mb-1">Welcome template</p><WaTemplateSelect label="Welcome template" name={cfg.invite.template} language={cfg.invite.lang} onChange={(n, l) => set({ invite: { ...cfg.invite, template: n, lang: l } })} hint="{{1}} is their first name." /></div>
+              <div><p className="text-sm mb-1">Welcome template</p><WaTemplateSelect label="Welcome template" name={cfg.invite.template} language={cfg.invite.lang} onChange={(n, l) => set({ invite: { ...cfg.invite, template: n, lang: l } })} /></div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div><p className="text-sm mb-1">Its {"{{1}}"}</p><input aria-label="Welcome value 1" className={field + " w-full"} value={cfg.invite.value1} onChange={(e) => set({ invite: { ...cfg.invite, value1: e.target.value } })} placeholder="{{name}}" />
+                  <p className="text-xs text-muted-foreground mt-1">{"{{name}}"} for their first name, or a field: {"{{brand}} Service Center"}.</p></div>
+                <div><p className="text-sm mb-1">If that field is empty</p><input aria-label="Welcome value fallback" className={field + " w-full"} value={cfg.invite.fallback} onChange={(e) => set({ invite: { ...cfg.invite, fallback: e.target.value } })} placeholder="our Service Center" /></div>
+              </div>
+              <div><p className="text-sm mb-1">Their reply to the welcome answers</p>
+                <select aria-label="Welcome reply answers" className={field} value={cfg.invite.answers} onChange={(e) => set({ invite: { ...cfg.invite, answers: e.target.value } })}>
+                  <option value="">Nothing: then ask the first open question</option>
+                  {cfg.steps.map((s, i) => <option key={s.id} value={s.id}>Question {i + 1}: {s.ask.slice(0, 50)}</option>)}
+                </select></div>
               <div><p className="text-sm mb-1">When their PIN code is missing or wrong</p><WaTemplateSelect label="PIN request template" name={cfg.invite.pinTemplate} language={cfg.invite.lang} onChange={(n, l) => set({ invite: { ...cfg.invite, pinTemplate: n, lang: l } })} hint="Should ask for their 6-digit PIN: their reply is taken as the PIN." /></div>
             </div>
           )}

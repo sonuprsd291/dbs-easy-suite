@@ -6,7 +6,7 @@ import { getInvoice } from "@/lib/invoice-db";
 import { publicLink } from "@/lib/invoice-send";
 import { repairDb } from "@/lib/packs/repair/db";
 import { repairSettings } from "@/lib/packs/repair/settings";
-import { JOB_STATUSES, OPEN_STATUSES, SERVICE_TYPES, deviceName, statusOf, warrantyLabel } from "@/lib/packs/repair/shared";
+import { SERVICE_TYPES, flowFor, deviceName, statusOf, warrantyLabel } from "@/lib/packs/repair/shared";
 
 export const metadata = { title: "Repair status", robots: { index: false, follow: false } };
 
@@ -26,7 +26,7 @@ async function Inner({ params }: { params: Promise<{ token: string }> }) {
   const branch = getBranch(lead?.branchId);
   const inv = job.invoiceId ? getInvoice(job.invoiceId) : null;
   const st = statusOf(job.status);
-  const steps = JOB_STATUSES.filter((s) => (OPEN_STATUSES as string[]).includes(s.id) || s.id === "delivered");
+  const steps = flowFor(job.serviceType).map((id) => statusOf(id));
   const at = steps.findIndex((s) => s.id === job.status);
   const terms = repairSettings().terms;
   const row = (k: string, v: React.ReactNode) => v ? <div className="flex justify-between gap-4 py-1.5 border-b last:border-0"><dt className="text-muted-foreground">{k}</dt><dd className="text-right font-medium min-w-0 break-words">{v}</dd></div> : null;
@@ -58,6 +58,7 @@ async function Inner({ params }: { params: Promise<{ token: string }> }) {
             {row("Device", deviceName(job))}
             {row("Serial number", job.serial)}
             {row("Problem", job.issue)}
+            {row("Error shown", job.errorMsg)}
             {row("Accessories", job.accessories)}
             {row("Condition", [job.condition, job.liquid && "Liquid damage", job.physical && "Physical damage"].filter(Boolean).join(", "))}
             {row("Service", SERVICE_TYPES.find((x) => x.id === job.serviceType)?.label)}
@@ -74,7 +75,7 @@ async function Inner({ params }: { params: Promise<{ token: string }> }) {
         {inv && (
           <a href={publicLink(inv, "")} className="block rounded-2xl border bg-card p-5 hover:bg-muted/50">
             <p className="font-semibold">Invoice {inv.number}</p>
-            <p className="text-sm text-muted-foreground">{rupees(inv.total)} · {inv.paid >= inv.total ? "Paid" : `${rupees(inv.total - inv.paid)} to pay`} · View and pay</p>
+            <p className="text-sm text-muted-foreground">{rupees(inv.total / 100)} · {inv.paid >= inv.total ? "Paid" : `${rupees((inv.total - inv.paid) / 100)} to pay`} · View and pay</p>
           </a>
         )}
 

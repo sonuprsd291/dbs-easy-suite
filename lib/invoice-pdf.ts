@@ -33,7 +33,8 @@ export async function renderInvoicePdf(inv: InvoiceFull, opts: { color?: string 
   const intra = inv.taxMode === "intra";
   const title = isQuote ? "QUOTATION" : gstOn && s.gstin ? "TAX INVOICE" : s.gstin ? "BILL OF SUPPLY" : "INVOICE";
   const assets = getInvoiceAssets();
-  const logo = assets.logo ? dataImage(assets.logo) : null, sign = assets.signature ? dataImage(assets.signature) : null;
+  const logo = assets.logo ? dataImage(assets.logo) : null;
+  const sign = s.stamp ? dataImage(s.stamp) : assets.signature ? dataImage(assets.signature) : null;
   const due = Math.max(0, inv.total - inv.paid);
 
   const doc = new PDFDocument({ size: "A4", margin: 36, bufferPages: true, font: FONT, info: { Title: `${title} ${inv.number}`, Author: s.name || "DBS Easy Invoice" } });

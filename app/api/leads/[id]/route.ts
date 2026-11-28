@@ -9,7 +9,7 @@ import { requireAdmin, requireUser } from "@/lib/auth";
 import { fireStageConversions } from "@/lib/conversions";
 import { notify } from "@/lib/notifications";
 import { cleanTags } from "@/lib/tags";
-import { getBranch, routeBranch } from "@/lib/branches";
+import { getBranch, listBranches, routeBranch } from "@/lib/branches";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = requireUser(req);
@@ -67,7 +67,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (body.custom && typeof body.custom === "object") {
     const allowed = new Set(db.customField.findAll().map((f) => f.key));
     const values = Object.fromEntries(Object.entries(body.custom as Record<string, unknown>).filter(([k]) => allowed.has(k)));
-    if (Object.keys(values).length) db.lead.setCustom(id, values);
+    if (Object.keys(values).length) {
+      const upd = db.lead.setCustom(id, values);
+      // A field that decides the branch (e.g. device = Printer) changed: route again
+      if (upd?.zip && listBranches().some((b) => b.onlyField && b.onlyField in values)) routeBranch(upd, { by: auth.user.id });
+    }
   }
 
   if (body.assignedTo !== undefined && lead.assignedTo !== before.assignedTo) {

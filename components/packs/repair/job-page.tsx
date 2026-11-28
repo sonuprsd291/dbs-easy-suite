@@ -6,9 +6,10 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Camera, Check, Copy, ExternalLink, FileText, Loader2, MessageCircle, Phone, Plus, Printer, Send, Trash2, User, Wrench, X } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { usePublicConfig } from "@/components/auth/use-public-config";
-import { JOB_STATUSES, OPEN_STATUSES, PAYMENT_MODES, POWER, SERVICE_TYPES, WARRANTY_DAYS, deviceName, partsTotal, statusOf, WARRANTY } from "@/lib/packs/repair/shared";
+import { flowFor, JOB_STATUSES, OPEN_STATUSES, PAYMENT_MODES, POWER, SERVICE_TYPES, WARRANTY_DAYS, deviceName, partsTotal, statusOf, WARRANTY } from "@/lib/packs/repair/shared";
 import { DeviceFields, IntakeFields, StatusChip, api, bodyOf, btn, btnPrimary, draftOf, inp, lbl, rupees, shortDate, type JobDraft, type JobPart, type JobView, type Tech } from "./common";
 
+type DocStates = Partial<Record<"receipt" | "invoice" | "paid", { status: string; error: string | null; at: string }>>;
 type Resp = { job: JobView; role: "manager" | "technician" | "sales"; technicians: Tech[] };
 const newPart = (kind: JobPart["kind"] = "part"): JobPart => ({ id: Math.random().toString(36).slice(2, 10), kind, name: "", qty: 1, rate: 0 });
 
@@ -21,11 +22,13 @@ export function RepairJobPage({ id }: { id: string }) {
   const [draft, setDraft] = useState<JobDraft | null>(null);
   const [parts, setParts] = useState<JobPart[]>([]);
   const [diagnosis, setDiagnosis] = useState("");
-  const [hand, setHand] = useState({ work: "", warrantyDays: "0", paymentMode: "" });
-  const [photoV, setPhotoV] = useState(0);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState("");
   const [err, setErr] = useState("");
+  const [hand, setHand] = useState({ work: "", warrantyDays: "0", paymentMode: "" });
+  const [photoV, setPhotoV] = useState(0);
+  const [customW, setCustomW] = useState(false);
+  const [docs, setDocs] = useState<DocStates>({});
 
   const load = useCallback(async () => {
     const r = await api<Resp>(`/api/repair/jobs/${id}`);
@@ -34,6 +37,13 @@ export function RepairJobPage({ id }: { id: string }) {
     setHand({ work: r.data.job.work ?? "", warrantyDays: String(r.data.job.warrantyDays ?? 0), paymentMode: r.data.job.paymentMode ?? "" });
   }, [id]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void api<DocStates>(`/api/repair/jobs/${id}/docs`).then((r) => r.ok && setDocs(r.data)); }, [id, data]);
+  async function sendDoc(kind: "receipt" | "invoice" | "paid") {
+    setSaving(`doc-${kind}`); setErr("");
+    const r = await api<DocStates>(`/api/repair/jobs/${id}/docs`, { method: "POST", body: JSON.stringify({ kind }) });
+    setSaving("");
+    if (!r.ok) setErr(r.error); else setDocs(r.data);
+  }
 
   const job = data?.job;
   const tech = data?.role === "technician";
@@ -62,7 +72,8 @@ export function RepairJobPage({ id }: { id: string }) {
       const tag = all.length > 1 ? ` (${j.code})` : "";
       for (const p of ps.filter((x) => x.name.trim())) lines.push({ description: `${p.name}${tag}`, qty: p.qty, rate: p.rate });
       if (!ps.some((x) => x.name.trim()) && j.estimate) lines.push({ description: `Repair: ${deviceName(j)} (${j.code})`, qty: 1, rate: j.estimate });
-      if (j.diagCharge) lines.push({ description: `Diagnostic charges${tag}`, qty: 1, rate: j.diagCharge });
+      // Diagnostic charges are billed only when nothing else was done on the device
+      if (j.diagCharge && !ps.some((x) => x.name.trim()) && !j.estimate) lines.push({ description: `Diagnostic charges${tag}`, qty: 1, rate: j.diagCharge });
     }
     const notes = all.map((j) => `Repair job ${j.code}: ${deviceName(j)}${j.serial ? `, S/N ${j.serial}` : ""}`).join("\n");
     try { sessionStorage.setItem("invoice.prefill", JSON.stringify({ lines, notes, linkUrl: `/api/repair/jobs/link?ids=${all.map((j) => j.id).join(",")}` })); } catch { /* fine: the editor just starts empty */ }
@@ -100,8 +111,9 @@ export function RepairJobPage({ id }: { id: string }) {
   if (!job || !draft) return shell(<div className="max-w-6xl mx-auto p-4 md:p-6 space-y-4"><div className="skeleton h-32 rounded-2xl" /><div className="skeleton h-96 rounded-2xl" /></div>);
 
   const st = statusOf(job.status);
-  const idx = OPEN_STATUSES.indexOf(job.status);
-  const next = idx >= 0 && idx < OPEN_STATUSES.length - 1 ? statusOf(OPEN_STATUSES[idx + 1]) : job.status === "ready" ? statusOf("delivered") : null;
+  const steps = flowFor(job.serviceType);
+  const idx = steps.indexOf(job.status);
+  const next = idx >= 0 && idx < steps.length - 1 ? statusOf(steps[idx + 1]) : null;
   const overdue = job.promisedAt && OPEN_STATUSES.includes(job.status) && job.status !== "ready" && Date.parse(job.promisedAt) < Date.now();
   const phoneDigits = (job.customer?.phone ?? "").replace(/\D/g, "");
 
@@ -148,8 +160,8 @@ export function RepairJobPage({ id }: { id: string }) {
               </button>
             )}
             <div className="flex flex-1 min-w-48 gap-1 items-center" aria-hidden>
-              {OPEN_STATUSES.concat("delivered").map((s, i) => {
-                const pos = job.status === "delivered" ? OPEN_STATUSES.length : idx;
+              {steps.map((s, i) => {
+                const pos = idx;
                 return <span key={s} title={statusOf(s).label} className="flex-1 h-1.5 rounded-full" style={{ backgroundColor: i <= pos && job.status !== "cancelled" ? statusOf(s).color : "var(--muted)" }} />;
               })}
             </div>
@@ -182,8 +194,23 @@ export function RepairJobPage({ id }: { id: string }) {
                 <span className={job.invoice.paid >= job.invoice.total ? "text-emerald-600 font-medium" : "text-amber-600 font-medium"}>{job.invoice.paid >= job.invoice.total ? "Paid" : job.invoice.paid > 0 ? `${rupees(job.invoice.total - job.invoice.paid)} due` : job.invoice.status === "draft" ? "Draft" : "Unpaid"}</span></p>
               <div className="flex flex-wrap gap-2 pt-1">
                 <Link href={`/invoicing/invoices/${job.invoice.id}`} className={btn}><ExternalLink className="w-4 h-4" /> Open</Link>
-                {!tech && <button className={btn} onClick={() => void sendInvoice()} disabled={saving === "send"}>{saving === "send" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} {sent ? "Sent" : "WhatsApp it"}</button>}
+                {!tech && <button className={btn} onClick={() => void sendInvoice()} disabled={saving === "send"}>{saving === "send" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} {sent ? "Link sent" : "Send link"}</button>}
               </div>
+            </section>
+          )}
+          {!tech && (
+            <section className="rounded-2xl border bg-card p-4 text-sm space-y-2">
+              <h2 className="text-sm font-semibold flex items-center gap-2"><Send className="w-4 h-4 text-green-600" /> PDFs on WhatsApp</h2>
+              {(["receipt", "invoice", "paid"] as const).filter((k) => k === "receipt" || (job.invoice && (k === "invoice" || job.invoice.paid >= job.invoice.total))).map((k) => {
+                const d = docs[k];
+                return (
+                  <div key={k} className="flex items-center gap-2">
+                    <span className="flex-1 min-w-0">{{ receipt: "Device receipt", invoice: "Invoice", paid: "Paid invoice" }[k]}
+                      <span className={`block text-xs ${d?.status === "failed" ? "text-red-600" : "text-muted-foreground"}`}>{!d ? "Not sent" : d.status === "sent" ? `Sent ${shortDate(d.at)}` : d.status === "queued" ? `Sending… ${d.error ? `(retrying: ${d.error})` : ""}` : `Failed: ${d.error ?? ""}`}</span></span>
+                    <button className={btn} onClick={() => void sendDoc(k)} disabled={saving === `doc-${k}`}>{saving === `doc-${k}` ? <Loader2 className="w-4 h-4 animate-spin" /> : null}{d ? "Resend" : "Send"}</button>
+                  </div>
+                );
+              })}
             </section>
           )}
           {!tech && (
@@ -284,10 +311,13 @@ export function RepairJobPage({ id }: { id: string }) {
             {!tech && (
               <div className="grid gap-4 sm:grid-cols-3">
                 <div><label htmlFor="j-warrantyDays" className={lbl}>Repair warranty</label>
-                  <select id="j-warrantyDays" value={hand.warrantyDays} onChange={(e) => { setHand({ ...hand, warrantyDays: e.target.value }); setDirty(true); }} className={inp}>
-                    {!WARRANTY_DAYS.some((w) => String(w.d) === hand.warrantyDays) && <option value={hand.warrantyDays}>{hand.warrantyDays} days</option>}
-                    {WARRANTY_DAYS.map((w) => <option key={w.d} value={w.d}>{w.label}</option>)}
-                  </select></div>
+                  <div className="flex gap-2">
+                    <select id="j-warrantyDays" value={WARRANTY_DAYS.some((w) => String(w.d) === hand.warrantyDays) && !customW ? hand.warrantyDays : "custom"} onChange={(e) => { if (e.target.value === "custom") setCustomW(true); else { setCustomW(false); setHand({ ...hand, warrantyDays: e.target.value }); } setDirty(true); }} className={inp}>
+                      {WARRANTY_DAYS.map((w) => <option key={w.d} value={w.d}>{w.label}</option>)}
+                      <option value="custom">Custom…</option>
+                    </select>
+                    {(customW || !WARRANTY_DAYS.some((w) => String(w.d) === hand.warrantyDays)) && <input aria-label="Warranty days" inputMode="numeric" value={hand.warrantyDays} onChange={(e) => { setHand({ ...hand, warrantyDays: e.target.value.replace(/\D/g, "").slice(0, 4) }); setDirty(true); }} className={`${inp} w-24 tabular-nums`} placeholder="days" />}
+                  </div></div>
                 <div><label htmlFor="j-paymentMode" className={lbl}>Payment mode</label>
                   <select id="j-paymentMode" value={hand.paymentMode} onChange={(e) => { setHand({ ...hand, paymentMode: e.target.value }); setDirty(true); }} className={inp}>
                     <option value="">Not paid yet</option>{PAYMENT_MODES.map((m) => <option key={m}>{m}</option>)}

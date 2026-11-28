@@ -1,10 +1,12 @@
 /** Repair pack settings (Settings table, keys repair.*). */
 import db from "@/lib/db";
 
-export type RepairMessages = Record<string, { template: string; lang: string }>;
+/** Per status: an approved template (with which value goes in each {{n}}), or a plain message used when there's no template */
+export type RepairMessage = { template: string; lang: string; params?: string[]; text?: string };
+export type RepairMessages = Record<string, RepairMessage>;
 
 export function repairSettings() {
-  const s = db.settings.getMany(["repair.prefix", "repair.terms", "repair.warrantyDays", "repair.messages", "repair.deliveredStage", "repair.requirePayment"]);
+  const s = db.settings.getMany(["repair.prefix", "repair.terms", "repair.warrantyDays", "repair.messages", "repair.deliveredStage", "repair.requirePayment", "repair.review", "repair.reviewUrl", "repair.docs"]);
   let messages: RepairMessages = {};
   try { const v = JSON.parse(s["repair.messages"] || "{}"); if (v && typeof v === "object") messages = v; } catch { /* none */ }
   return {
@@ -17,5 +19,16 @@ export function repairSettings() {
     deliveredStage: s["repair.deliveredStage"] || "",
     /** A job can't be delivered until it's paid (invoice paid, or payment mode recorded) */
     requirePayment: s["repair.requirePayment"] === "1",
+    /** After delivery: ask for a Google review ({{1}} name, {{2}} the branch's review link, or this one) */
+    review: parse<{ template: string; lang: string }>(s["repair.review"], { template: "", lang: "en" }),
+    reviewUrl: s["repair.reviewUrl"] || "",
+    /** PDFs on WhatsApp: a document template for each, sent automatically at these moments */
+    docs: parse<RepairDocs>(s["repair.docs"], { receipt: { template: "", lang: "en", auto: true }, invoice: { template: "", lang: "en", auto: false }, paid: { template: "", lang: "en", auto: true } }),
   };
+}
+
+export type DocSetting = { template: string; lang: string; auto: boolean };
+export type RepairDocs = { receipt: DocSetting; invoice: DocSetting; paid: DocSetting };
+function parse<T>(raw: string | undefined, def: T): T {
+  try { const v = JSON.parse(raw || ""); return v && typeof v === "object" ? { ...def, ...v } : def; } catch { return def; }
 }

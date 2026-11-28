@@ -5,7 +5,7 @@
 import { createId } from "@paralleldrive/cuid2";
 import { randomBytes } from "crypto";
 import db, { getDb } from "@/lib/db";
-import { jobCode, type JobPart, type JobStatus, type RepairJob } from "./shared";
+import { firstStatus, jobCode, type JobPart, type JobStatus, type RepairJob } from "./shared";
 
 let ready = false;
 function d() {
@@ -39,7 +39,7 @@ const EXTRA_COLS: [string, string][] = [
   ["serviceType", "TEXT NOT NULL DEFAULT 'store'"], ["slotDate", "TEXT"], ["slot", "TEXT"], ["urgent", "INTEGER NOT NULL DEFAULT 0"],
   ["power", "TEXT NOT NULL DEFAULT ''"], ["liquid", "INTEGER NOT NULL DEFAULT 0"], ["physical", "INTEGER NOT NULL DEFAULT 0"], ["photoId", "TEXT"],
   ["diagCharge", "REAL NOT NULL DEFAULT 0"], ["onsiteAgreed", "INTEGER NOT NULL DEFAULT 0"], ["work", "TEXT"], ["warrantyDays", "INTEGER NOT NULL DEFAULT 0"],
-  ["paymentMode", "TEXT"], ["paymentProofId", "TEXT"], ["publicToken", "TEXT"],
+  ["paymentMode", "TEXT"], ["paymentProofId", "TEXT"], ["publicToken", "TEXT"], ["errorMsg", "TEXT"],
 ];
 const BOOL = ["urgent", "liquid", "physical", "onsiteAgreed"] as const;
 const token = () => randomBytes(18).toString("base64url");
@@ -89,9 +89,9 @@ export const repairDb = {
       const n = ((g.prepare("SELECT MAX(number) AS n FROM RepairJob").get() as { n: number | null }).n ?? 0) + 1;
       g.prepare(`INSERT INTO RepairJob (id, number, leadId, deviceType, brand, model, serial, issue, accessories, condition, warranty, status,
         technicianId, estimate, diagnosis, parts, promisedAt, receivedAt, createdBy, createdAt, updatedAt, publicToken)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'received', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(id, n, data.leadId, data.deviceType ?? "Laptop", data.brand ?? null, data.model ?? null, data.serial ?? null, data.issue ?? "",
-          data.accessories ?? null, data.condition ?? null, data.warranty ?? "none", data.technicianId ?? null, data.estimate ?? 0,
+          data.accessories ?? null, data.condition ?? null, data.warranty ?? "none", data.status ?? firstStatus(data.serviceType), data.technicianId ?? null, data.estimate ?? 0,
           data.diagnosis ?? null, JSON.stringify(data.parts ?? []), data.promisedAt ?? null, now, data.createdBy, now, now, token());
     }).immediate();
     const extra = Object.fromEntries(EXTRA_COLS.map(([c]) => c).filter((c) => c !== "publicToken" && c in data).map((c) => [c, (data as Record<string, unknown>)[c]]));
@@ -101,7 +101,7 @@ export const repairDb = {
     const cols = ["deviceType", "brand", "model", "serial", "issue", "accessories", "condition", "warranty", "status", "technicianId",
       "estimate", "diagnosis", "parts", "promisedAt", "readyAt", "deliveredAt", "invoiceId",
       "serviceType", "slotDate", "slot", "urgent", "power", "liquid", "physical", "photoId", "diagCharge", "onsiteAgreed", "work", "warrantyDays",
-      "paymentMode", "paymentProofId"] as const;
+      "paymentMode", "paymentProofId", "errorMsg"] as const;
     const sets: string[] = [], args: unknown[] = [];
     for (const c of cols) {
       if (!(c in patch)) continue;

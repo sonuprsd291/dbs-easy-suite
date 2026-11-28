@@ -111,13 +111,18 @@ export async function fitParams(name: string, language: string, values: string[]
 export const MAX_HEADER_BYTES: Record<string, number> = { IMAGE: 5 * 1024 * 1024, VIDEO: 16 * 1024 * 1024, DOCUMENT: 16 * 1024 * 1024 };
 
 /** Everything needed to send a template: Graph components, the text to show in the chat, and any header file to keep with the message. */
-export async function buildTemplateSend(t: { name: string; language: string; params: string[] }): Promise<{
+export async function buildTemplateSend(t: { name: string; language: string; params: string[]; document?: { buf: Buffer; name: string } }): Promise<{
   components: unknown[]; text: string; media: { buf: Buffer; mime: string; name: string; kind: "image" | "video" | "document" } | null;
 }> {
   const tpl = await findTemplate(t.name, t.language);
   const components: unknown[] = [];
   let media: { buf: Buffer; mime: string; name: string; kind: "image" | "video" | "document" } | null = null;
-  if (tpl && ["IMAGE", "VIDEO", "DOCUMENT"].includes(tpl.headerFormat)) {
+  if (t.document) {
+    // A file made for this message (e.g. this customer's invoice PDF) goes in the template's document header
+    const id = await uploadMedia(t.document.buf, "application/pdf", t.document.name);
+    components.push({ type: "header", parameters: [{ type: "document", document: { id, filename: t.document.name } }] });
+    media = { buf: t.document.buf, mime: "application/pdf", name: t.document.name, kind: "document" };
+  } else if (tpl && ["IMAGE", "VIDEO", "DOCUMENT"].includes(tpl.headerFormat)) {
     const saved = getTemplateMedia(t.name, t.language);
     if (!saved) {
       throw new Error(`The ${tpl.headerFormat === "DOCUMENT" ? "PDF" : tpl.headerFormat.toLowerCase()} for ${t.name} (${t.language}) is missing or unreadable. Upload it in Core settings → WhatsApp → WhatsApp templates.`);

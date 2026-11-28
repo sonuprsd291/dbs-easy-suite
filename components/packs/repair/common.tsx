@@ -52,9 +52,10 @@ export type JobDraft = {
   warranty: string; technicianId: string; estimate: string; promisedAt: string;
   // Booking and intake ("1" = yes for the tick boxes)
   serviceType: string; slotDate: string; slot: string; urgent: string; power: string; liquid: string; physical: string; diagCharge: string; onsiteAgreed: string;
+  errorMsg: string;
 };
 export const EMPTY_DRAFT: JobDraft = { deviceType: "Laptop", brand: "", model: "", serial: "", issue: "", accessories: "", condition: "", warranty: "none", technicianId: "", estimate: "", promisedAt: "",
-  serviceType: "store", slotDate: "", slot: "", urgent: "", power: "", liquid: "", physical: "", diagCharge: "", onsiteAgreed: "" };
+  serviceType: "store", slotDate: "", slot: "", urgent: "", power: "", liquid: "", physical: "", diagCharge: "", onsiteAgreed: "", errorMsg: "" };
 
 /** How the device reaches us, when, and what state it's in. Shared by "Book in a device" and the job page. */
 export function IntakeFields({ v, set, disabled, idPrefix = "j" }: { v: JobDraft; set: (k: keyof JobDraft, val: string) => void; disabled?: boolean; idPrefix?: string }) {
@@ -80,6 +81,8 @@ export function IntakeFields({ v, set, disabled, idPrefix = "j" }: { v: JobDraft
         <select id={f("power")} disabled={disabled} value={v.power} onChange={(e) => set("power", e.target.value)} className={inp}>
           {POWER.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
         </select></div>
+      <div className="sm:col-span-2"><label htmlFor={f("errorMsg")} className={lbl}>Error shown</label>
+        <input id={f("errorMsg")} disabled={disabled} value={v.errorMsg} onChange={(e) => set("errorMsg", e.target.value)} placeholder="BIOS beep, 3 short" maxLength={300} className={inp} /></div>
       <div className="sm:col-span-2"><label htmlFor={f("diagCharge")} className={lbl}>Diagnostic charges (₹)</label>
         <input id={f("diagCharge")} disabled={disabled} inputMode="decimal" value={v.diagCharge} onChange={(e) => set("diagCharge", e.target.value.replace(/[^\d.]/g, ""))} placeholder="0" className={`${inp} tabular-nums`} /></div>
       <div className="sm:col-span-6 flex flex-wrap gap-x-6 gap-y-2">
@@ -136,6 +139,7 @@ export const draftOf = (j: JobView): JobDraft => ({
   promisedAt: j.promisedAt ? j.promisedAt.slice(0, 10) : "",
   serviceType: j.serviceType || "store", slotDate: j.slotDate ?? "", slot: j.slot ?? "", urgent: j.urgent ? "1" : "", power: j.power ?? "",
   liquid: j.liquid ? "1" : "", physical: j.physical ? "1" : "", diagCharge: j.diagCharge ? String(j.diagCharge) : "", onsiteAgreed: j.onsiteAgreed ? "1" : "",
+  errorMsg: j.errorMsg ?? "",
 });
 export const bodyOf = (v: JobDraft) => ({
   ...v, estimate: Number(v.estimate) || 0, technicianId: v.technicianId || null,

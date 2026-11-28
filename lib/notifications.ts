@@ -6,8 +6,17 @@ import { ensurePushKeys, getPushConfig } from "@/lib/config";
 export type NotifyInput = { kind: "lead" | "message" | "assigned" | "task" | "team-chat"; title: string; body?: string; url?: string; group?: string };
 
 /** Who should hear about a lead: its owner if it has one, otherwise the admins (members only see their own leads). */
-export function leadAudience(lead: { assignedTo?: string | null }): string[] | "all" {
-  return lead.assignedTo ? [lead.assignedTo] : db.user.findAll().filter((u) => u.active && u.role === "admin").map((u) => u.id);
+export function leadAudience(lead: { assignedTo?: string | null; branchId?: string | null }): string[] | "all" {
+  if (lead.assignedTo) return [lead.assignedTo];
+  // No owner but in a branch: that branch's team
+  if (lead.branchId) {
+    try {
+      const row = db.query<{ members: string }>("SELECT members FROM Branch WHERE id = ?", lead.branchId)[0];
+      const m = JSON.parse(row?.members ?? "[]");
+      if (Array.isArray(m) && m.length) return m.map(String);
+    } catch { /* no branches table yet */ }
+  }
+  return db.user.findAll().filter((u) => u.active && u.role === "admin").map((u) => u.id);
 }
 
 /**

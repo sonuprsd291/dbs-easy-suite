@@ -6,6 +6,7 @@ import { ArrowRight, Loader2, Wrench } from "lucide-react";
 import { JOB_STATUSES, OPEN_STATUSES } from "@/lib/packs/repair/shared";
 import { WaTemplateSelect } from "@/components/settings/wa-template-select";
 import { StatusChip, api, btnPrimary, inp, lbl } from "./common";
+import { DEFAULT_VALUES, MESSAGE_VALUES } from "@/lib/packs/repair/shared";
 
 type Summary = { role: string; open: number; byStatus: Record<string, number>; overdue: number; unassigned: number; mine: number };
 
@@ -39,7 +40,41 @@ export function RepairHomeCard() {
   );
 }
 
-type RS = { prefix: string; terms: string; warrantyDays: number; messages: Record<string, { template: string; lang: string }>; deliveredStage: string; requirePayment: boolean };
+type Msg = { template: string; lang: string; params?: string[]; text?: string };
+type Doc = { template: string; lang: string; auto: boolean };
+type RS = { prefix: string; terms: string; warrantyDays: number; messages: Record<string, Msg>; deliveredStage: string; requirePayment: boolean;
+  review: { template: string; lang: string }; reviewUrl: string; docs: { receipt: Doc; invoice: Doc; paid: Doc } };
+
+/** One status's WhatsApp: a template with a value for each {{n}}, or a plain message. */
+function StatusMessage({ id, label, m, set }: { id: string; label: string; m: Msg | undefined; set: (m: Msg) => void }) {
+  const [vars, setVars] = useState(0);
+  const cur: Msg = m ?? { template: "", lang: "en" };
+  const params = cur.params?.length ? cur.params : DEFAULT_VALUES;
+  return (
+    <div className="grid sm:grid-cols-[12rem_minmax(0,1fr)] gap-2 items-start border-b last:border-0 pb-3">
+      <span className="text-sm pt-1.5"><StatusChip status={id} /></span>
+      <div className="space-y-2 min-w-0">
+        <WaTemplateSelect label={`Template for ${label}`} name={cur.template} language={cur.lang} onVars={setVars}
+          onChange={(n, l) => set({ ...cur, template: n, lang: l })} />
+        {cur.template && vars > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {Array.from({ length: vars }, (_, i) => (
+              <label key={i} className="flex items-center gap-1 text-xs">{`{{${i + 1}}}`}
+                <select aria-label={`Value ${i + 1} for ${label}`} value={params[i] ?? ""} className="rounded-md border bg-background px-1.5 py-1 text-xs"
+                  onChange={(e) => { const p = Array.from({ length: vars }, (_, j) => params[j] ?? DEFAULT_VALUES[j] ?? "name"); p[i] = e.target.value; set({ ...cur, params: p }); }}>
+                  {MESSAGE_VALUES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+                </select></label>
+            ))}
+          </div>
+        )}
+        {!cur.template && (
+          <input aria-label={`Plain message for ${label}`} value={cur.text ?? ""} onChange={(e) => set({ ...cur, text: e.target.value })} maxLength={1000}
+            placeholder="Or a plain message, e.g. Hi {{name}}, your {{device}} is ready ({{code}})" className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-sm" />
+        )}
+      </div>
+    </div>
+  );
+}
 
 /** CRM settings → Repair jobs: numbering, warranty, the job sheet's terms, WhatsApp per status, and what delivery does. */
 export function RepairSettingsCard() {
@@ -49,6 +84,7 @@ export function RepairSettingsCard() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   useEffect(() => { void api<RS>("/api/repair/settings").then((r) => r.ok && setV({ ...r.data, messages: r.data.messages ?? {}, deliveredStage: r.data.deliveredStage ?? "", requirePayment: !!r.data.requirePayment })); }, []);
+  const setDoc = (k: keyof RS["docs"], p: Partial<Doc>) => setV((x) => (x ? { ...x, docs: { ...x.docs, [k]: { ...x.docs[k], ...p } } } : x));
   if (!v) return <div className="skeleton h-48 rounded-xl" />;
   async function save() {
     setBusy(true); setMsg("");
@@ -68,16 +104,31 @@ export function RepairSettingsCard() {
 
       <section className="space-y-3">
         <div><h3 className="text-sm font-semibold">WhatsApp the customer</h3>
-          <p className="text-xs text-muted-foreground mt-0.5">Pick an approved template for each status you want to message about. Values: {"{{1}}"} first name, {"{{2}}"} job number, {"{{3}}"} device, {"{{4}}"} link (the job receipt; the invoice once there is one, at Ready and Delivered). Every job status change also notifies the lead owner, the technician and the branch team in the app.</p></div>
+          <p className="text-xs text-muted-foreground mt-0.5">For each status: an approved template (then pick what goes in each {"{{n}}"}), or a plain message, which WhatsApp only delivers within 24 hours of the customer&apos;s last message. Every status change also notifies the lead owner, the technician and the branch team in the app. Pickup and onsite jobs start at Technician assigned; store jobs start at Received.</p></div>
         <div className="space-y-3">
-          {JOB_STATUSES.map((st) => (
-            <div key={st.id} className="grid sm:grid-cols-[12rem_minmax(0,1fr)] gap-2 items-start">
-              <span className="text-sm pt-1.5"><StatusChip status={st.id} /></span>
-              <WaTemplateSelect label={`Template for ${st.label}`} name={v.messages[st.id]?.template ?? ""} language={v.messages[st.id]?.lang ?? "en"}
-                onChange={(n, l) => setV({ ...v, messages: { ...v.messages, [st.id]: { template: n, lang: l } } })} />
-            </div>
-          ))}
+          {JOB_STATUSES.map((st) => <StatusMessage key={st.id} id={st.id} label={st.label} m={v.messages[st.id]} set={(m) => setV({ ...v, messages: { ...v.messages, [st.id]: m } })} />)}
         </div>
+      </section>
+
+      <section className="space-y-3">
+        <div><h3 className="text-sm font-semibold">PDFs on WhatsApp</h3>
+          <p className="text-xs text-muted-foreground mt-0.5">Approved templates with a document header. The PDF goes in the header; {"{{1}}"} is the job or invoice number, {"{{2}}"} the first name, {"{{3}}"} the amount. A failed send is retried for a few minutes, then the lead gets a note. You can also send or resend from the job.</p></div>
+        {([["receipt", "Device receipt", "Send when the device is received"], ["invoice", "Invoice", ""], ["paid", "Paid invoice", "Send when the invoice is fully paid"]] as const).map(([k, label, auto]) => (
+          <div key={k} className="grid sm:grid-cols-[12rem_minmax(0,1fr)] gap-2 items-start">
+            <span className="text-sm pt-1.5 font-medium">{label}</span>
+            <div className="space-y-1.5">
+              <WaTemplateSelect label={`${label} template`} name={v.docs[k].template} language={v.docs[k].lang} onChange={(n, l) => setDoc(k, { template: n, lang: l })} />
+              {auto && <label className="flex items-center gap-2 text-xs"><input type="checkbox" className="accent-indigo-600" checked={v.docs[k].auto} onChange={(e) => setDoc(k, { auto: e.target.checked })} /> {auto}</label>}
+            </div>
+          </div>
+        ))}
+      </section>
+
+      <section className="space-y-3">
+        <div><h3 className="text-sm font-semibold">Ask for a Google review</h3>
+          <p className="text-xs text-muted-foreground mt-0.5">Sent once when a device is delivered: {"{{1}}"} first name, {"{{2}}"} the review link of the lead&apos;s branch (Core settings → Branches), or this one.</p></div>
+        <WaTemplateSelect label="Review request template" name={v.review.template} language={v.review.lang} onChange={(n, l) => setV({ ...v, review: { template: n, lang: l } })} />
+        <input aria-label="Default review link" value={v.reviewUrl} onChange={(e) => setV({ ...v, reviewUrl: e.target.value })} placeholder="https://g.page/r/…/review" className={inp} />
       </section>
 
       <section className="space-y-3">

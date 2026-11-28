@@ -3,17 +3,39 @@
  * A repair job is one device brought in by a customer (a CRM lead): its details, the work, the parts and the status.
  */
 export const JOB_STATUSES = [
+  { id: "visit", label: "Technician assigned", color: "#0891b2", hint: "Visit or pickup booked" },
+  { id: "picked", label: "Picked up", color: "#0d9488", hint: "On its way to the workshop" },
   { id: "received", label: "Received", color: "#6366f1", hint: "Device is with us" },
   { id: "diagnosing", label: "Diagnosing", color: "#0ea5e9", hint: "Finding the fault" },
   { id: "approval", label: "Waiting for approval", color: "#f59e0b", hint: "Estimate sent to the customer" },
   { id: "parts", label: "Waiting for parts", color: "#f97316", hint: "Parts ordered" },
   { id: "repair", label: "In repair", color: "#8b5cf6", hint: "Technician working on it" },
   { id: "ready", label: "Ready for pickup", color: "#10b981", hint: "Customer can collect" },
+  { id: "out", label: "Out for delivery", color: "#22c55e", hint: "On its way back to the customer" },
   { id: "delivered", label: "Delivered", color: "#64748b", hint: "Handed back" },
   { id: "cancelled", label: "Returned unrepaired", color: "#ef4444", hint: "Not repaired" },
 ] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number]["id"];
-export const OPEN_STATUSES: JobStatus[] = ["received", "diagnosing", "approval", "parts", "repair", "ready"];
+export const OPEN_STATUSES: JobStatus[] = ["visit", "picked", "received", "diagnosing", "approval", "parts", "repair", "ready", "out"];
+
+/** The steps a job goes through, by how the device reaches us: a store visit skips the visit, pickup and delivery steps. */
+export function flowFor(serviceType: string | null | undefined): JobStatus[] {
+  const work: JobStatus[] = ["received", "diagnosing", "approval", "parts", "repair", "ready"];
+  if (serviceType === "pickup") return ["visit", "picked", ...work, "out", "delivered"];
+  if (serviceType === "onsite") return ["visit", ...work, "delivered"];
+  return [...work, "delivered"];
+}
+/** Where a new job starts */
+export const firstStatus = (serviceType: string | null | undefined): JobStatus => (serviceType === "pickup" || serviceType === "onsite" ? "visit" : "received");
+
+/** Values a WhatsApp template can carry, picked per {{n}} in Settings */
+export const MESSAGE_VALUES = [
+  { id: "name", label: "Customer's first name" }, { id: "code", label: "Job number" }, { id: "device", label: "Device" },
+  { id: "link", label: "Link (receipt, or invoice when ready)" }, { id: "tech", label: "Technician's name" }, { id: "techPhone", label: "Technician's phone" },
+  { id: "visit", label: "Visit / pickup time" }, { id: "charge", label: "Diagnostic charges" }, { id: "total", label: "Invoice total" },
+  { id: "branch", label: "Branch" }, { id: "review", label: "Google review link" },
+] as const;
+export const DEFAULT_VALUES = ["name", "code", "device", "link"];
 export const statusOf = (id: string) => JOB_STATUSES.find((s) => s.id === id) ?? JOB_STATUSES[0];
 export const isStatus = (v: unknown): v is JobStatus => typeof v === "string" && JOB_STATUSES.some((s) => s.id === v);
 
@@ -48,6 +70,7 @@ export type RepairJob = {
   // Money and hand-over
   diagCharge: number; onsiteAgreed: boolean; work: string | null; warrantyDays: number;
   paymentMode: string | null; paymentProofId: string | null; publicToken: string;
+  errorMsg: string | null;
 };
 
 /** A job with what the screens show next to it: the customer and the technician's name. */

@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { autoAssign } from "./assign";
 import { applyFieldRules } from "./field-rules";
+import { isClosed, oneOpenLeadOn, openLeadForPhone } from "./one-open-lead";
 import db, { UPLOAD_DIR, type Conversation, type FullLead } from "./db";
 import { DEFAULT_COUNTRY_CODE, getWAConfig, META_GRAPH_VERSION } from "./config";
 import { buildTemplateSend } from "./wa-templates";
@@ -81,13 +82,18 @@ export interface Referral { source_url?: string; source_id?: string; headline?: 
  */
 export function ensureLeadForConversation(
   conv: Conversation,
-  opts: { name?: string | null; referral?: Referral | null } = {}
+  opts: { name?: string | null; referral?: Referral | null; text?: string | null } = {}
 ): { lead: FullLead; created: boolean } | null {
+  // One open lead per phone: a chat on a won or lost lead starts a fresh one ("returning customer")
+  const oneOpen = oneOpenLeadOn();
+  let previous: FullLead | null = null;
   if (conv.leadId) {
     const l = db.lead.findById(conv.leadId);
-    if (l) return { lead: l, created: false };
+    if (l && !(oneOpen && isClosed(l))) return { lead: l, created: false };
+    if (l) previous = l;
   }
-  const existing = db.lead.findByPhone(conv.phone);
+  const existing = oneOpen ? openLeadForPhone(conv.phone) : db.lead.findByPhone(conv.phone);
+  if (oneOpen && !previous) previous = db.lead.findDuplicates(conv.phone).find(isClosed) ?? null;
   if (existing) {
     db.conversation.linkLead(conv.id, existing.id);
     db.leadNote.add(existing.id, null, "WhatsApp chat linked to this lead", "system");
@@ -102,6 +108,8 @@ export function ensureLeadForConversation(
     source: "whatsapp",
     stageId: stage.id,
     formName: "WhatsApp",
+    // "Hi, I saw your ad…" without Meta's ad details still counts as a paid ad lead
+    ...(!ref && /\b(saw|seen|see) (your|the) (ad|advert|advertisement)\b|\bfrom your ad\b/i.test(opts.text ?? "") ? { utmSource: "meta", utmMedium: "paid-ad" } : {}),
     ...(ref ? {
       utmSource: "meta", utmMedium: "click-to-whatsapp",
       landingPage: ref.source_url ?? null,
@@ -110,6 +118,7 @@ export function ensureLeadForConversation(
   })));
   db.conversation.linkLead(conv.id, lead.id);
   db.leadNote.add(lead.id, null, ref?.headline ? `Started a WhatsApp chat from the ad “${ref.headline}”` : "Started a WhatsApp chat", "system");
+  if (previous) db.leadNote.add(lead.id, null, `Returning customer. Previous lead: ${previous.name} (${db.stage.findById(previous.stageId)?.name ?? "closed"})`, "system");
   return { lead, created: true };
 }
 
@@ -125,7 +134,7 @@ export function waNumber(phone: string): string {
  * Meta only delivers free-form text within 24 hours of the person's last message to you;
  * outside that window use an approved template (pass `template`). Otherwise the API error is returned so it shows up in the automation log.
  */
-export async function sendWhatsAppText(phone: string, text: string, template?: { name: string; language: string; params: string[] }, leadId?: string, sentBy?: string): Promise<{ ok: true; waMessageId: string | null } | { ok: false; error: string; beforeMessageRequest: boolean }> {
+export async function sendWhatsAppText(phone: string, text: string, template?: { name: string; language: string; params: string[]; document?: { buf: Buffer; name: string } }, leadId?: string, sentBy?: string): Promise<{ ok: true; waMessageId: string | null } | { ok: false; error: string; beforeMessageRequest: boolean }> {
   const { phoneNumberId, accessToken } = getWAConfig();
   if (!phoneNumberId || !accessToken) return { ok: false, error: "WhatsApp isn't connected yet. An admin can add it in Core settings → WhatsApp.", beforeMessageRequest: true };
   const waId = waNumber(phone);

@@ -51,7 +51,7 @@ export function WhatsAppTeamAlertsCard() {
             When a customer&apos;s WhatsApp has no reply for
             <input type="number" min={2} max={120} aria-label="Minutes without a reply" className="rounded-lg border bg-background px-2 py-1 text-sm w-16 tabular-nums" value={s.waitingMin} onChange={(e) => set({ waitingMin: Number(e.target.value) })} /> minutes
           </label>
-          {s.waitingOn && <div className="pl-6"><WaTemplateSelect label="Customer waiting template" name={s.waiting} language={s.waitingLang} onChange={(n, l) => set({ waiting: n, waitingLang: l })} hint="The lead's owner (or the admins) get an app notification, and this template if you pick one. Once per unanswered message." /></div>}
+          {s.waitingOn && <div className="pl-6"><WaTemplateSelect label="Customer waiting template" name={s.waiting} language={s.waitingLang} onChange={(n, l) => set({ waiting: n, waitingLang: l })} hint="The lead's owner (or the branch team, or the admins) get an app notification, and this template if you pick one: {{1}} the lead's name, {{2}} the minutes. Once per unanswered message." /></div>}
         </section>
         <div className="flex items-center gap-3">
           <button onClick={save} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground px-3.5 py-2 text-sm font-medium disabled:opacity-60">{busy && <Loader2 className="w-4 h-4 animate-spin" />} Save</button>

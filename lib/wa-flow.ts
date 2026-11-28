@@ -8,9 +8,9 @@ import db, { getDb, type FullLead } from "@/lib/db";
 import { getBrand, getSetting } from "@/lib/config";
 import { sendWhatsAppText, waNumber } from "@/lib/whatsapp";
 import { fitParams } from "@/lib/wa-templates";
-import { getBranch, routeBranch } from "@/lib/branches";
+import { branchForPin, getBranch, leadValue, listBranches, routeBranch } from "@/lib/branches";
 import { notify, leadAudience } from "@/lib/notifications";
-import { askText, checkAnswer, fillFlow, loosePin, parseFlow, type FlowConfig, type FlowStep } from "@/lib/wa-flow-rules";
+import { askText, checkAnswer, fillFlow, inviteValue, loosePin, parseFlow, type FlowConfig, type FlowStep } from "@/lib/wa-flow-rules";
 
 type FlowRow = { conversationId: string; leadId: string; step: number; tries: number; status: "active" | "invited" | "done" | "stalled" | "human"; askedAt: string; nudges: number; startedAt: string };
 
@@ -50,7 +50,12 @@ function nextStep(cfg: FlowConfig, lead: FullLead, i: number) {
 
 function save(lead: FullLead, s: FlowStep, value: string): FullLead {
   if (s.save === "note") { db.leadNote.add(lead.id, null, `On WhatsApp, "${s.ask.slice(0, 80)}": ${value}`, "system"); return lead; }
-  if (s.save.startsWith("custom:")) return db.lead.setCustom(lead.id, { [s.save.slice(7)]: value }) ?? lead;
+  if (s.save.startsWith("custom:")) {
+    const key = s.save.slice(7);
+    const upd = db.lead.setCustom(lead.id, { [key]: value }) ?? lead;
+    // e.g. "Laptop or Printer?" can change the branch
+    return upd.zip && listBranches().some((b) => b.onlyField === key) ? routeBranch(upd, { by: null }) : upd;
+  }
   const upd = db.lead.update(lead.id, { [s.save]: value } as never) ?? lead;
   return s.save === "zip" ? routeBranch(upd, { by: null }) : upd;
 }
@@ -73,7 +78,7 @@ const humanJoined = (convId: string, since: string) => !!db.query<{ x: number }>
 export async function handleFlow(conv: { id: string; phone: string }, o: { text: string | null; leadId: string | null; firstMessage: boolean; welcome?: string | null }): Promise<boolean> {
   const cfg = flowConfig();
   if (!o.leadId) return false;
-  let lead = db.lead.findById(o.leadId);
+  const lead = db.lead.findById(o.leadId);
   if (!lead) return false;
   const send = (body: string) => sendWhatsAppText(conv.phone, body, undefined, lead!.id, "auto");
   const now = () => new Date().toISOString();
@@ -96,6 +101,14 @@ export async function handleFlow(conv: { id: string; phone: string }, o: { text:
   // A website / Meta lead answering our welcome template: now ask the first open question
   if (row.status === "invited") {
     if (!cfg.on) return false;
+    // The welcome asked a question itself (e.g. "what's the problem?"): their reply is that answer
+    const ans = cfg.invite.answers ? cfg.steps.findIndex((s) => s.id === cfg.invite.answers) : -1;
+    if (ans >= 0 && o.text && !current(lead, cfg.steps[ans])) {
+      row = { ...row, step: ans, tries: 0, status: "active" };
+      put(row);
+      db.leadNote.add(lead.id, null, "Started the WhatsApp questions", "system");
+      return answer(cfg, row, lead, o.text, send);
+    }
     const i = nextStep(cfg, lead, 0);
     if (i < 0) { put({ ...row, status: "done" }); return false; }
     put({ ...row, step: i, tries: 0, status: "active", askedAt: now(), nudges: 0 });
@@ -109,9 +122,18 @@ export async function handleFlow(conv: { id: string; phone: string }, o: { text:
   if (row.status !== "active") return pinFix(cfg, conv, lead, o.text, row, send);
   if (!o.text) return true; // a photo or voice note mid-flow: wait for a typed answer
 
+  return answer(cfg, row, lead, o.text, send);
+}
+
+/** One answer to the current question: check it, save it, ask the next one (or finish). */
+async function answer(cfg: FlowConfig, row: FlowRow, lead: FullLead, text: string, send: (b: string) => Promise<unknown>): Promise<boolean> {
+  const now = () => new Date().toISOString();
+  const o = { text };
   const step = cfg.steps[row.step];
   if (!step) { put({ ...row, status: "done" }); return false; }
-  const r = checkAnswer(step, o.text);
+  let r = checkAnswer(step, o.text);
+  // A PIN outside every branch: ask again
+  if (r.ok && r.value && step.kind === "pin" && step.inArea && listBranches().length && !branchForPin(r.value, lead as unknown as Record<string, unknown>)) r = { ok: false, error: cfg.notServed };
   const vars = { name: lead.name, business: getBrand().name || "us" };
   if (!r.ok) {
     if (row.tries >= 2) {
@@ -119,7 +141,7 @@ export async function handleFlow(conv: { id: string; phone: string }, o: { text:
       db.leadNote.add(lead.id, null, `On WhatsApp, "${step.ask.slice(0, 80)}": ${o.text.slice(0, 300)} (not a valid answer)`, "system");
     } else {
       put({ ...row, tries: row.tries + 1, askedAt: now() });
-      await send(`${r.error} ${fillFlow(askText(step), vars)}`);
+      await send(r.error === cfg.notServed ? r.error : `${r.error} ${fillFlow(askText(step), vars)}`);
       return true;
     }
   } else if (r.value) lead = save(lead, step, r.value);
@@ -152,8 +174,8 @@ export async function inviteToFlow(lead: FullLead) {
   const badPin = pinStep >= 0 && !/^\d{6}$/.test(String(lead.zip ?? "").trim());
   const template = badPin && inv.pinTemplate ? inv.pinTemplate : inv.template;
   if (!template) return;
-  const first = (lead.name ?? "").trim().split(/\s+/)[0] || "there";
-  const r = await sendWhatsAppText(lead.phone, "", { name: template, language: inv.lang || "en", params: await fitParams(template, inv.lang || "en", [first]) }, lead.id, "auto");
+  const v1 = template === inv.template ? inviteValue(inv.value1, lead.name, (k) => leadValue(lead as unknown as Record<string, unknown>, k), inv.fallback) : (lead.name ?? "").trim().split(/\s+/)[0] || "there";
+  const r = await sendWhatsAppText(lead.phone, "", { name: template, language: inv.lang || "en", params: await fitParams(template, inv.lang || "en", [v1]) }, lead.id, "auto");
   if (!r.ok) { db.leadNote.add(lead.id, null, `Could not send the WhatsApp welcome: ${r.error}`, "system"); return; }
   const conv = db.conversation.findByWaId(waId);
   if (!conv) return;
