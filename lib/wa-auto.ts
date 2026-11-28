@@ -1,14 +1,16 @@
 /**
  * WhatsApp auto-replies, run for every new customer message. At most one reply per message, in this order:
  *   1. STOP / START: opt the person out of (or back into) broadcasts, and confirm.
- *   2. Keyword replies: "price" → your price list. Each rule answers a chat at most once an hour.
- *   3. Welcome: the first time someone ever messages you.
- *   4. Away: outside working hours (lib/ooo.ts).
+ *   2. The question flow (lib/wa-flow.ts), when it's on.
+ *   3. Keyword replies: "price" → your price list. Each rule answers a chat at most once an hour.
+ *   4. Welcome: the first time someone ever messages you.
+ *   5. Away: outside working hours (lib/ooo.ts).
  * Every reply is free-form text, which WhatsApp allows because the customer has just written.
  */
 import db from "./db";
 import { getBrand } from "./config";
 import { maybeAutoReply } from "./ooo";
+import { handleFlow } from "./wa-flow";
 import { sendWhatsAppText } from "./whatsapp";
 import { DEFAULT_OPT_IN, DEFAULT_OPT_OUT, DEFAULT_WELCOME, fillAuto, matchRule, norm, type KeywordRule } from "./wa-auto-rules";
 
@@ -38,7 +40,7 @@ function recentlySent(conversationId: string, body: string) {
   )[0];
 }
 
-export async function runAutoReplies(conv: { id: string; phone: string; leadId?: string | null }, o: { text: string | null; name: string | null; leadId: string | null; firstMessage: boolean }): Promise<"optout" | "optin" | "keyword" | "welcome" | "away" | null> {
+export async function runAutoReplies(conv: { id: string; phone: string; leadId?: string | null }, o: { text: string | null; name: string | null; leadId: string | null; firstMessage: boolean }): Promise<"optout" | "optin" | "flow" | "keyword" | "welcome" | "away" | null> {
   try {
     const c = autoConfig();
     const leadId = o.leadId ?? conv.leadId ?? undefined;
@@ -57,6 +59,9 @@ export async function runAutoReplies(conv: { id: string; phone: string; leadId?:
       await send(DEFAULT_OPT_IN);
       return "optin";
     }
+    // The question flow (PIN, email…) runs before keyword replies and takes the place of the welcome
+    const welcome = c.welcome && o.firstMessage ? fillAuto(c.welcomeText, o.name, c.business) : null;
+    if (await handleFlow(conv, { text: o.text, leadId: leadId ?? null, firstMessage: o.firstMessage, welcome })) return "flow";
     const rule = o.text ? matchRule(o.text, c.rules) : null;
     if (rule) {
       const body = fillAuto(rule.reply, o.name, c.business);

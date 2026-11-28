@@ -11,8 +11,12 @@ const inp = "w-full h-10 rounded-lg border border-input bg-background px-3 text-
 const btn = "inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border text-sm font-medium hover:bg-muted disabled:opacity-60";
 const btnP = "inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 disabled:opacity-60";
 
-/** CRM settings → Branches: outlets, the PIN codes they cover, who works there, and what happens when a lead arrives. */
-export function BranchesCard() {
+/**
+ * Branches are part of Core, so every app can use them.
+ * part="core" (Core settings → Branches): the branches, the PIN codes they cover, who works there, their support contact.
+ * part="crm" (CRM settings → Branch routing): what happens when a branch gets a lead.
+ */
+export function BranchesCard({ part = "core" }: { part?: "core" | "crm" }) {
   const team = useTeam();
   const [list, setList] = useState<Branch[] | null>(null);
   const [cfg, setCfg] = useState<Settings | null>(null);
@@ -27,7 +31,7 @@ export function BranchesCard() {
     const r = await fetch("/api/branches", { cache: "no-store" }).then((x) => x.json()).catch(() => null);
     if (r) { setList(r.branches); setCfg(r.settings); }
   }, []);
-  useEffect(() => { void load(); fetch("/api/stages").then((r) => r.json()).then(setStages).catch(() => {}); }, [load]);
+  useEffect(() => { void load(); if (part === "crm") fetch("/api/stages").then((r) => r.json()).then(setStages).catch(() => {}); }, [load, part]);
   useEffect(() => {
     const pin = test.replace(/\D/g, "");
     if (pin.length < 3) { setTestResult(null); return; }
@@ -56,10 +60,10 @@ export function BranchesCard() {
 
   return (
     <div className="space-y-6">
-      <div className="rounded-xl border bg-card p-6 space-y-4">
+      {part === "core" && <div className="rounded-xl border bg-card p-6 space-y-4">
         <div className="flex flex-wrap items-start gap-3">
           <div className="mr-auto"><h2 className="text-base font-semibold">Branches</h2>
-            <p className="text-sm text-muted-foreground mt-0.5">A lead goes to the branch that covers its PIN code; that branch&apos;s team take turns to own it. Give people the CRM role <b>Branch manager</b> so they see all their branch&apos;s leads.</p></div>
+            <p className="text-sm text-muted-foreground mt-0.5">Your outlets, the PIN codes each one covers and who works there. Every app uses them: in the CRM a lead goes to the branch that covers its PIN and that branch&apos;s team take turns to own it, and people with the CRM role <b>Branch manager</b> see all their branch&apos;s leads.</p></div>
           <button className={btnP} onClick={() => { setEdit({ name: "", pinsText: "", members: [] }); setErr(""); }}><Plus className="w-4 h-4" /> Add branch</button>
         </div>
 
@@ -87,9 +91,16 @@ export function BranchesCard() {
             ))}
           </ul>
         )}
-      </div>
+      </div>}
 
-      {cfg && (
+      {part === "crm" && (
+        <div className="rounded-xl border bg-card p-6 space-y-2">
+          <h2 className="text-base font-semibold">Branches</h2>
+          <p className="text-sm text-muted-foreground">{list === null ? "Loading…" : list.length ? `${list.length} branch${list.length === 1 ? "" : "es"}: ${list.map((b) => b.name).join(", ")}.` : "No branches yet. Without branches, leads follow the Lead assignment rules as before."} Add or change branches, their PIN codes and teams in <a href="/settings#branches" className="text-indigo-600 hover:underline">Core settings → Branches</a>.</p>
+        </div>
+      )}
+
+      {part === "crm" && cfg && (
         <div className="rounded-xl border bg-card p-6 space-y-4">
           <div><h2 className="text-base font-semibold">When a branch gets a lead</h2><p className="text-sm text-muted-foreground mt-0.5">Happens for new leads with a known PIN, and when a lead moves to another branch.</p></div>
           <label className="flex items-center justify-between gap-3 text-sm"><span>Move new leads to stage</span>

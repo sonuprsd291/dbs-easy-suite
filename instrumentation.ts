@@ -62,6 +62,11 @@ export async function register() {
   setTimeout(auto, 20_000);
   setInterval(auto, 30_000).unref();
 
+  // WhatsApp question flow: nudge chats waiting on an answer
+  const { runFlowNudges } = await import("@/lib/wa-flow");
+  const nudge = () => Promise.resolve().then(() => { if (enabledModules().includes("crm")) return runFlowNudges(); }).catch((e) => console.warn("[wa-flow] nudges failed:", e));
+  setInterval(nudge, 60_000).unref();
+
   // Invoicing and Core (cross-app) automations: their own engine, same 30-second rhythm
   const { runSuiteAutomations } = await import("@/lib/suite-automations");
   const suite = () => runSuiteAutomations().catch((e) => console.warn("[suite-automations] run failed:", e));
