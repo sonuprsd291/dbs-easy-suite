@@ -6,6 +6,7 @@ import { upiLink } from "@/lib/invoice-pdf";
 import { canSeeInvoice, invoiceModuleOn } from "@/lib/invoice-api";
 import { getSessionUser } from "@/lib/auth";
 import { toPublicUser } from "@/lib/db";
+import { invoiceExtras } from "@/lib/packs/hooks";
 
 type Ctx = { params: Promise<{ token: string }> };
 
@@ -13,7 +14,7 @@ function shape(inv: NonNullable<ReturnType<typeof getByToken>>) {
   // No internal ids, no creator, no lead link
   const { contactId, companyId, leadId, createdBy, ...rest } = inv;
   void contactId; void companyId; void leadId; void createdBy;
-  return { ...rest, upi: upiLink(inv), assets: getInvoiceAssets() };
+  return { ...rest, upi: upiLink(inv), assets: getInvoiceAssets(), extras: invoiceExtras(inv) };
 }
 
 export async function GET(req: NextRequest, { params }: Ctx) {

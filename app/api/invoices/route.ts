@@ -1,3 +1,4 @@
+import { defaultBranchId, getBranch } from "@/lib/branches";
 import { NextRequest, NextResponse } from "next/server";
 import { requireInvoiceUser, canSeeInvoice, invoiceRole, parseInvoiceBody } from "@/lib/invoice-api";
 import { visibleLead } from "@/lib/access";
@@ -47,7 +48,8 @@ export async function POST(req: NextRequest) {
     const days = input.type === "invoice" ? defaults.dueDays : defaults.quoteDays;
     input.dueDate = new Date(Date.parse(input.issueDate) + days * 864e5).toISOString().slice(0, 10);
   }
-  if (input.terms === undefined) input.terms = defaults.terms || null;
+  // The branch's own terms first (the main branch when none is picked), then the business default
+  if (input.terms === undefined) input.terms = getBranch(input.branchId || defaultBranchId())?.details.terms || defaults.terms || null;
   if (input.notes === undefined) input.notes = defaults.notes || null;
   // Save the customer (and their GSTIN / billing address) to Contacts for next time
   try {

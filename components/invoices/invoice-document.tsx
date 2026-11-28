@@ -4,8 +4,9 @@ import { useEffect, useState } from "react";
 import { amountInWords, calcLine, formatINR, stateName } from "@/lib/gst";
 import type { InvoiceFull } from "@/lib/invoice-db";
 import { cleanUnit } from "@/lib/units";
+import type { InvoiceExtras } from "@/lib/packs/hooks";
 
-type Doc = Omit<InvoiceFull, "contactId" | "companyId" | "leadId" | "createdBy"> & Partial<Pick<InvoiceFull, "contactId" | "companyId" | "leadId" | "createdBy">>;
+type Doc = Omit<InvoiceFull, "contactId" | "companyId" | "leadId" | "createdBy"> & Partial<Pick<InvoiceFull, "contactId" | "companyId" | "leadId" | "createdBy">> & { extras?: InvoiceExtras | null };
 export type InvoiceAssets = { logo: string; signature: string };
 
 const fmt = (s: string | null | undefined) => (s ? new Date(s + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "");
@@ -65,7 +66,10 @@ export function InvoiceDocument({ doc, assets, upi, ribbon = true, accent = "#25
     ...(doc.poNumber ? [["P.O. number", doc.poNumber]] as [string, string][] : []),
     ...(doc.placeOfSupply ? [["Place of supply", `${stateName(doc.placeOfSupply)} (${doc.placeOfSupply})`]] as [string, string][] : []),
     ...(!isQuote && gstOn ? [["Reverse charge", doc.reverseCharge ? "Yes" : "No"]] as [string, string][] : []),
+    ...(!isQuote && doc.status !== "draft" && doc.status !== "cancelled" ? [["Status", due > 0 ? `Outstanding ${formatINR(due)}` : "Paid"]] as [string, string][] : []),
   ];
+  const ex = doc.extras;
+  const sign = s.stamp || assets?.signature;
   const th = "px-2 py-2 font-semibold text-[11px] uppercase tracking-wide";
   const party = (label: string, name: string, address: string | null, extra: (string | null | false)[]) => (
     <div className="min-w-0 space-y-0.5">
@@ -91,10 +95,12 @@ export function InvoiceDocument({ doc, assets, upi, ribbon = true, accent = "#25
             {assets?.logo && <img src={assets.logo} alt="" className="h-14 w-auto max-w-[120px] object-contain shrink-0" />}
             <div className="min-w-0 space-y-0.5">
               <p className="text-lg font-bold text-slate-900">{s.name || "Your business"}</p>
+              {s.tagline && <p className="text-slate-600">{s.tagline}</p>}
               {s.address && <p className="text-slate-600 whitespace-pre-line">{s.address}</p>}
               {s.state && <p className="text-slate-600">State: {stateName(s.state)} ({s.state})</p>}
               {s.gstin && <p className="text-slate-700">GSTIN <span className="font-semibold">{s.gstin}</span>{s.pan ? ` · PAN ${s.pan}` : ""}</p>}
               {(s.phone || s.email) && <p className="text-slate-600 break-words">{[s.phone, s.email].filter(Boolean).join(" · ")}</p>}
+              {s.website && <p className="text-slate-600 break-words">{s.website}</p>}
             </div>
           </div>
           <div className="text-left sm:text-right space-y-1">
@@ -112,6 +118,22 @@ export function InvoiceDocument({ doc, assets, upi, ribbon = true, accent = "#25
             {meta.map(([k, v]) => <div key={k} className="contents"><dt className="text-slate-500">{k}</dt><dd className="font-medium text-slate-900 sm:text-right">{v}</dd></div>)}
           </dl>
         </div>
+
+        {/* What a pack adds, e.g. the devices repaired */}
+        {ex && (
+          <div className="space-y-2">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{ex.title}</p>
+            <div className="overflow-x-auto -mx-1 px-1">
+              <table className="w-full min-w-[560px] text-[12.5px] border border-slate-200">
+                <thead className="bg-slate-50 text-slate-600"><tr className="text-left">{ex.head.map((h) => <th key={h} className="px-2 py-1.5 font-semibold">{h}</th>)}</tr></thead>
+                <tbody>{ex.rows.map((r, i) => <tr key={i} className="border-t border-slate-200 align-top">{r.map((c, j) => <td key={j} className="px-2 py-1.5">{c}</td>)}</tr>)}</tbody>
+              </table>
+            </div>
+            <dl className="grid grid-cols-[auto_1fr] sm:grid-cols-[auto_1fr_auto_1fr] gap-x-4 gap-y-1 text-[12.5px]">
+              {ex.facts.map(([k, v]) => <div key={k} className="contents"><dt className="text-slate-500">{k}</dt><dd className="font-medium text-slate-900">{v}</dd></div>)}
+            </dl>
+          </div>
+        )}
 
         {/* Items */}
         <div className="overflow-x-auto -mx-1 px-1">
@@ -192,12 +214,12 @@ export function InvoiceDocument({ doc, assets, upi, ribbon = true, accent = "#25
         {/* Payment, terms, signature */}
         <div className="grid gap-6 sm:grid-cols-[1fr_auto] items-end border-t border-slate-200 pt-5">
           <div className="space-y-4 min-w-0">
-            {!isQuote && (s.accountNo || s.upi) && doc.status !== "cancelled" && (
+            {!isQuote && (s.accountNo || s.upi || s.upiQr) && doc.status !== "cancelled" && (
               <div className="flex gap-4 items-start">
-                {upiQr && <img src={upiQr} alt="UPI QR code to pay" className="w-24 h-24 shrink-0 rounded border border-slate-200 p-1" />}
+                {(upiQr || (due > 0 && s.upiQr)) && <img src={upiQr || s.upiQr} alt="UPI QR code to pay" className="w-24 h-24 shrink-0 rounded border border-slate-200 p-1 object-contain" />}
                 <div className="min-w-0 space-y-0.5 text-[12.5px]">
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Payment details</p>
-                  {s.accountNo && <><p className="text-slate-700">{s.accountName || s.name}</p><p className="text-slate-700">{s.bankName} · A/c {s.accountNo}</p><p className="text-slate-700">IFSC {s.ifsc}</p></>}
+                  {s.accountNo && <><p className="text-slate-700">{s.accountName || s.name}</p><p className="text-slate-700">{s.bankName} · A/c {s.accountNo}</p><p className="text-slate-700">IFSC {s.ifsc}</p>{s.bankBranch && <p className="text-slate-700">Branch {s.bankBranch}</p>}</>}
                   {s.upi && <p className="text-slate-700">UPI {s.upi}{upiQr ? " · scan to pay" : ""}</p>}
                 </div>
               </div>
@@ -207,7 +229,7 @@ export function InvoiceDocument({ doc, assets, upi, ribbon = true, accent = "#25
           {!isQuote && (
             <div className="text-center sm:text-right space-y-1 min-w-[180px]">
               <p className="text-[12px] text-slate-600">For {s.name || "the business"}</p>
-              {assets?.signature ? <img src={assets.signature} alt="Signature" className="h-14 w-auto max-w-[200px] object-contain inline-block" /> : <div className="h-12" />}
+              {sign ? <img src={sign} alt="Signature" className="h-14 w-auto max-w-[200px] object-contain inline-block" /> : <div className="h-12" />}
               <p className="border-t border-slate-300 pt-1 text-[12px] font-medium text-slate-800">{s.signatory || "Authorised signatory"}</p>
               {s.designation && <p className="text-[11px] text-slate-500">{s.designation}</p>}
             </div>
@@ -222,6 +244,13 @@ export function InvoiceDocument({ doc, assets, upi, ribbon = true, accent = "#25
               <p className="break-all"><span className="text-slate-500">IRN</span> {doc.irn}</p>
               {(doc.ackNo || doc.ackDate) && <p>Ack no. {doc.ackNo} {doc.ackDate ? `· ${doc.ackDate}` : ""}</p>}
             </div>
+          </div>
+        )}
+        {(ex?.note || s.footer || (s.reviewUrl && !isQuote)) && (
+          <div className="border-t border-slate-200 pt-4 text-center text-[12px] text-slate-600 space-y-1">
+            {ex?.note && <p>{ex.note}</p>}
+            {s.reviewUrl && !isQuote && <p>Happy with our service? <a href={s.reviewUrl} target="_blank" rel="noreferrer" className="font-medium underline" style={{ color: accent }}>Rate us on Google</a></p>}
+            {s.footer && <p className="text-slate-500 whitespace-pre-line">{s.footer}</p>}
           </div>
         )}
         <p className="text-center text-[11px] text-slate-400">{doc.irn ? "This is a digitally signed e-invoice." : "This is a computer-generated document."}</p>

@@ -24,6 +24,13 @@ export function InvoicePreview({ invoice, onClose, onChanged }: { invoice: Previ
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [v, setV] = useState(0);
+  // A document without the business name / address looks unfinished: say where to fill them in
+  const [noSeller, setNoSeller] = useState(false);
+  useEffect(() => {
+    let on = true;
+    api<{ seller?: { name?: string; address?: string } }>(`/api/invoices/${invoice.id}`).then((r) => { if (on && r.ok) setNoSeller(!r.data.seller?.name?.trim() || !r.data.seller?.address?.trim()); });
+    return () => { on = false; };
+  }, [invoice.id, v]);
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
 
   async function send() {
@@ -57,6 +64,12 @@ export function InvoicePreview({ invoice, onClose, onChanged }: { invoice: Previ
           <button className="p-1.5 rounded hover:bg-muted" onClick={onClose} aria-label="Close"><X className="w-4 h-4" /></button>
         </div>
         {msg && <p role="status" className={`px-4 py-2 text-sm border-b ${msg.ok ? "text-emerald-700 bg-emerald-50 dark:bg-emerald-950/30" : "text-red-700 bg-red-50 dark:bg-red-950/30"}`}>{msg.text}</p>}
+        {noSeller && (
+          <div role="alert" className="px-4 py-2.5 text-sm border-b bg-amber-50 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="mr-auto">Your business name or address is missing. Add it to the branch in <a href="/settings#branches" target="_blank" className="font-medium underline">Settings → Branches → Receipts and invoices</a>{" "}or in <a href="/invoicing/settings" target="_blank" className="font-medium underline">Invoicing settings</a>.</span>
+            <button className="font-medium underline" onClick={() => setV((x) => x + 1)}>Check again</button>
+          </div>
+        )}
         {/* The page the customer opens from WhatsApp (works everywhere, unlike a PDF inside a frame) */}
         <iframe key={v} title={`Invoice ${invoice.number}`} src={invoice.token ? `/i/${invoice.token}` : `/api/invoices/${invoice.id}/pdf`} className="flex-1 w-full bg-muted" />
         <div className="border-t px-4 py-2 text-xs text-muted-foreground flex items-center gap-3">

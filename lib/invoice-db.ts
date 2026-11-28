@@ -4,7 +4,7 @@
  * into other modules; the customer fields here are a snapshot printed on the document.
  * Money is whole paise (see lib/gst.ts).
  */
-import { getBranch } from "@/lib/branches";
+import { defaultBranchId, getBranch } from "@/lib/branches";
 import crypto from "crypto";
 import { createId } from "@paralleldrive/cuid2";
 import { getDb, settings } from "@/lib/db";
@@ -27,6 +27,8 @@ export interface Seller {
   stamp?: string;
   /** Which branch issued it */
   branch?: string;
+  /** From the branch: a line under the name, the website, bank branch, a closing line, the review link and an uploaded UPI QR */
+  tagline?: string; website?: string; bankBranch?: string; footer?: string; reviewUrl?: string; upiQr?: string;
 }
 
 /** The business details, with a branch's own ones on top (Core settings → Branches → Receipts and invoices). */
@@ -40,7 +42,11 @@ export function sellerFor(branchId?: string | null): Seller {
     ...base, branch: b.name,
     name: pick(x.displayName, base.name), address: pick(x.address, base.address), phone: pick(x.phone, base.phone), email: pick(x.email, base.email),
     gstin: pick(x.gstin, base.gstin), bankName: pick(x.bankName, base.bankName), accountNo: pick(x.accountNo, base.accountNo), ifsc: pick(x.ifsc, base.ifsc),
+    // The branch's own account is in the branch's name
+    accountName: x.accountNo?.trim() ? pick(x.displayName, base.accountName || base.name) : base.accountName,
     upi: pick(x.upi, base.upi), ...(x.stamp ? { stamp: x.stamp } : {}),
+    tagline: x.tagline?.trim() || undefined, website: x.website?.trim() || undefined, bankBranch: x.bankBranch?.trim() || undefined,
+    footer: x.footer?.trim() || undefined, reviewUrl: x.reviewUrl?.trim() || undefined, upiQr: x.upiQr || undefined,
   };
 }
 
@@ -256,10 +262,15 @@ export function displayStatus(r: Pick<InvoiceRow, "type" | "status" | "dueDate" 
 
 function full(row: InvoiceRow): InvoiceFull {
   const db = d();
+  // A draft isn't issued yet, so it shows the business / branch details as they are now (fixing them fixes the draft)
+  if (row.status === "draft") row = { ...row, seller: { ...sellerFor(row.branchId ?? defaultBranchId()), ...pickTax(row.seller) } };
   const items = db.prepare("SELECT * FROM InvoiceItem WHERE invoiceId = ? ORDER BY position").all(row.id) as InvoiceItemRow[];
   const payments = db.prepare("SELECT * FROM InvoicePayment WHERE invoiceId = ? ORDER BY paidOn, createdAt").all(row.id) as PaymentRow[];
   return { ...row, items, payments, displayStatus: displayStatus(row) };
 }
+
+/** Tax settings stay as the draft was worked out with (they decide its totals) */
+const pickTax = (s: Seller) => ({ registered: !!s.registered, state: s.state ?? "", gstin: s.gstin ?? "", pan: s.pan ?? "", bigTurnover: s.bigTurnover, einvoice: s.einvoice });
 
 export function getInvoice(id: string): InvoiceFull | null {
   const r = d().prepare("SELECT * FROM Invoice WHERE id = ?").get(id) as RawRow | undefined;
@@ -343,6 +354,8 @@ function writeItems(invoiceId: string, items: ItemInput[]) {
  */
 export function createInvoice(input: InvoiceInput, userId: string | null, extra: { convertedFromId?: string; status?: InvoiceStatus; number?: string; opening?: boolean } = {}): InvoiceFull {
   const db = d();
+  // No branch picked (the lead has none): the main branch, so its details print
+  if (!input.branchId) { const def = defaultBranchId(); if (def) input = { ...input, branchId: def }; }
   const seller = sellerFor(input.branchId);
   if (!input.terms && input.branchId) input = { ...input, terms: getBranch(input.branchId)?.details.terms || input.terms };
   const { mode, t } = totalsFor(input, seller);

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { repairRole } from "@/lib/packs/repair/access";
 import { visibleJob } from "@/lib/packs/repair/service";
-import { docStates, queueDoc, type DocKind } from "@/lib/packs/repair/docs";
+import { docStates, queueDoc, renderReceiptPdf, type DocKind } from "@/lib/packs/repair/docs";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -12,6 +12,11 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   if ("error" in auth) return auth.error;
   const job = visibleJob(auth.user, (await params).id);
   if (!job) return NextResponse.json({ error: "Job not found" }, { status: 404 });
+  // ?pdf=receipt: the device receipt to download or print
+  if (req.nextUrl.searchParams.get("pdf") === "receipt") {
+    const pdf = await renderReceiptPdf(job);
+    return new NextResponse(new Uint8Array(pdf), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="Receipt-${job.code.replace(/[^\w-]+/g, "-")}.pdf"`, "Cache-Control": "private, no-store" } });
+  }
   return NextResponse.json(docStates(job.id));
 }
 

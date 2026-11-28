@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
     if (typeof v !== "string" || !v.trim()) continue;
     if (k === "upiQr" || k === "stamp") { if (/^data:image\/(png|jpeg);base64,/.test(v) && v.length < 600_000) details[k] = v; continue; }
     if (k === "reviewUrl" && !/^https:\/\//.test(v.trim())) continue;
-    details[k] = v.trim().slice(0, k === "terms" ? 4000 : k === "address" ? 400 : 120);
+    details[k] = v.trim().slice(0, k === "terms" ? 4000 : k === "address" || k === "footer" ? 400 : 120);
   }
   const saved = saveBranch({ id: typeof b.id === "string" ? b.id : undefined, name, pins, members: Array.isArray(b.members) ? b.members.map(String) : [], supportName: str(b.supportName, 60), supportPhone: str(b.supportPhone, 20), onlyField: onlyField || null, onlyValue: onlyValue || null, details });
   audit(auth.user.id, "branch.save", saved.name);

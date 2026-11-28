@@ -13,8 +13,10 @@ export type BranchDetails = {
   displayName?: string; address?: string; phone?: string; email?: string; gstin?: string;
   bankName?: string; accountNo?: string; ifsc?: string; bankBranch?: string; upi?: string;
   upiQr?: string; stamp?: string; terms?: string; reviewUrl?: string;
+  /** A line under the name ("Multi-brand Laptop & Printer Repair Specialists"), the website, and a closing line at the bottom (e.g. cities served) */
+  tagline?: string; website?: string; footer?: string;
 };
-export const DETAIL_KEYS = ["displayName", "address", "phone", "email", "gstin", "bankName", "accountNo", "ifsc", "bankBranch", "upi", "upiQr", "stamp", "terms", "reviewUrl"] as const;
+export const DETAIL_KEYS = ["displayName", "tagline", "address", "phone", "email", "website", "gstin", "bankName", "accountNo", "ifsc", "bankBranch", "upi", "upiQr", "stamp", "terms", "reviewUrl", "footer"] as const;
 
 export type Branch = {
   id: string; name: string; pins: string[]; members: string[];
@@ -24,7 +26,7 @@ export type Branch = {
   details: BranchDetails;
 };
 /** owner "turns": the branch's team take turns to own new leads; "branch": nobody owns them, the whole branch team gets them (branch managers see them) */
-export type BranchSettings = { stageId: string | null; task: boolean; email: boolean; reassign: boolean; owner: "turns" | "branch" };
+export type BranchSettings = { stageId: string | null; task: boolean; email: boolean; reassign: boolean; owner: "turns" | "branch"; defaultId: string | null };
 
 let ready = false;
 function d() {
@@ -108,13 +110,25 @@ export function deleteBranch(id: string) {
 
 export function branchSettings(): BranchSettings {
   const s = db.settings.getAll();
-  return { stageId: s["branchcfg.stage"] || null, task: s["branchcfg.task"] !== "0", email: s["branchcfg.email"] !== "0", reassign: s["branchcfg.reassign"] !== "0", owner: s["branchcfg.owner"] === "branch" ? "branch" : "turns" };
+  return { stageId: s["branchcfg.stage"] || null, task: s["branchcfg.task"] !== "0", email: s["branchcfg.email"] !== "0", reassign: s["branchcfg.reassign"] !== "0", owner: s["branchcfg.owner"] === "branch" ? "branch" : "turns", defaultId: s["branchcfg.default"] || null };
+}
+
+/**
+ * The branch that prints on a document when the lead has none: the one chosen as the main branch,
+ * or the only branch when there is just one. null = the business details from Invoicing settings.
+ */
+export function defaultBranchId(): string | null {
+  const all = listBranches();
+  const id = branchSettings().defaultId;
+  if (id && all.some((b) => b.id === id)) return id;
+  return all.length === 1 ? all[0].id : null;
 }
 export function saveBranchSettings(v: Partial<BranchSettings>) {
   const out: Record<string, string> = {};
   if (v.stageId !== undefined) out["branchcfg.stage"] = v.stageId && db.stage.findById(v.stageId) ? v.stageId : "";
   for (const k of ["task", "email", "reassign"] as const) if (v[k] !== undefined) out[`branchcfg.${k}`] = v[k] ? "1" : "0";
   if (v.owner !== undefined) out["branchcfg.owner"] = v.owner === "branch" ? "branch" : "turns";
+  if (v.defaultId !== undefined) out["branchcfg.default"] = v.defaultId && listBranches().some((b) => b.id === v.defaultId) ? v.defaultId : "";
   db.settings.setMany(out);
 }
 

@@ -11,7 +11,7 @@ import { notify, leadAudience } from "@/lib/notifications";
 import { getInvoice, getInvoiceAssets, sellerFor } from "@/lib/invoice-db";
 import { renderInvoicePdf } from "@/lib/invoice-pdf";
 import { getBrand } from "@/lib/config";
-import { getBranch } from "@/lib/branches";
+import { defaultBranchId, getBranch } from "@/lib/branches";
 import { sendWhatsAppText } from "@/lib/whatsapp";
 import { fitParams } from "@/lib/wa-templates";
 import { repairDb } from "./db";
@@ -139,66 +139,133 @@ const BOLD = path.join(process.cwd(), "public", "fonts", "DejaVuSans-Bold.ttf");
 const dataImage = (u?: string) => { const m = u?.match(/^data:image\/(png|jpeg);base64,(.+)$/); return m ? Buffer.from(m[2], "base64") : null; };
 const rupees = (n: number) => `₹${(Number(n) || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
-/** The device receipt (job sheet) as a PDF, with the branch's own details when it has them. */
+/**
+ * The device receipt (acknowledgement of handover) as a PDF, with the branch's own details when it has them:
+ * who handed what over, the devices with serial and complaint, what came with them, who received them,
+ * the diagnosis charges, stamp, both signatures and the terms.
+ */
 export function renderReceiptPdf(input: RepairJob | RepairJob[]): Promise<Buffer> {
   const jobs = Array.isArray(input) ? input : [input];
   const job = jobs[0];
-  const lead = db.lead.findById(job.leadId);
-  const seller = sellerFor(lead?.branchId);
-  const branch = getBranch(lead?.branchId);
+  const lead = db.lead.findById(job.leadId) as (ReturnType<typeof db.lead.findById> & { state?: string | null }) | null;
+  const seller = sellerFor(lead?.branchId ?? defaultBranchId());
+  const branch = getBranch(lead?.branchId ?? defaultBranchId());
   const terms = branch?.details.terms || repairSettings().terms;
   const assets = getInvoiceAssets();
   const logo = dataImage(assets.logo), stamp = dataImage(seller.stamp) ?? dataImage(assets.signature);
   const accent = /^#[0-9a-f]{6}$/i.test(getBrand().color) ? getBrand().color : "#2563eb";
+  const name = seller.name || getBrand().name;
+  const item = repairSettings().itemLabel;
 
-  const doc = new PDFDocument({ size: "A4", margin: 40, font: FONT, info: { Title: `Device receipt ${job.code}` } });
+  const doc = new PDFDocument({ size: "A4", margin: 40, bufferPages: true, font: FONT, info: { Title: `${item} receipt ${jobs.map((j) => j.code).join(", ")}`, Author: name } });
   doc.registerFont("R", FONT); doc.registerFont("B", BOLD);
   const chunks: Buffer[] = [];
   doc.on("data", (c: Buffer) => chunks.push(c));
   const done = new Promise<Buffer>((res, rej) => { doc.on("end", () => res(Buffer.concat(chunks))); doc.on("error", rej); });
-  const L = 40, R = doc.page.width - 40, W = R - L;
-  const t = (s: string, x: number, y: number, o: { w?: number; size?: number; bold?: boolean; color?: string; align?: "left" | "right" } = {}) =>
-    doc.font(o.bold ? "B" : "R").fontSize(o.size ?? 9).fillColor(o.color ?? "#334155").text(s, x, y, { width: o.w, align: o.align ?? "left" });
+  const L = 40, R = doc.page.width - 40, W = R - L, BOTTOM = doc.page.height - 50;
+  const INK = "#0f172a", BODY = "#334155", MUTED = "#64748b", LINE = "#e2e8f0";
+  const t = (s: string, x: number, y: number, o: { w?: number; size?: number; bold?: boolean; color?: string; align?: "left" | "right" | "center" } = {}) =>
+    doc.font(o.bold ? "B" : "R").fontSize(o.size ?? 9).fillColor(o.color ?? BODY).text(s, x, y, { width: o.w, align: o.align ?? "left", lineGap: (o.size ?? 9) * 0.25 });
+  const h = (s: string, w: number, size = 8.5, bold = false) => { doc.font(bold ? "B" : "R").fontSize(size); return doc.heightOfString(s || " ", { width: w, lineGap: size * 0.25 }); };
+  const rule = (y: number) => doc.moveTo(L, y).lineTo(R, y).strokeColor(LINE).lineWidth(0.7).stroke();
+  const label = (s: string, x: number, y: number, w?: number) => t(s.toUpperCase(), x, y, { size: 7, bold: true, color: MUTED, w });
+  const room = (need: number, y: number) => (y + need > BOTTOM ? (doc.addPage(), 50) : y);
+  const fmt = (d: string, time = false) => new Date(d).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", ...(time ? { hour: "numeric", minute: "2-digit" } : {}) });
 
+  // ── Header: the branch (or business) on the left, the badge on the right
   doc.rect(L, 30, W, 3).fill(accent);
   let y = 44, x = L;
   if (logo) { try { doc.image(logo, L, y, { fit: [90, 44] }); x = L + 100; } catch { /* unreadable */ } }
-  t(seller.name || getBrand().name, x, y, { size: 13, bold: true, color: "#0f172a", w: W * 0.6 - (x - L) });
-  t([seller.address, [seller.phone, seller.email].filter(Boolean).join("  ·  "), seller.gstin && `GSTIN ${seller.gstin}`].filter(Boolean).join("\n"), x, y + 18, { size: 8, w: W * 0.6 - (x - L) });
-  t(`${repairSettings().itemLabel.toUpperCase()} RECEIPT`, R - 200, y, { size: 16, color: accent, w: 200, align: "right" });
-  t(jobs.map((j) => j.code).join(", "), R - 200, y + 22, { size: 11, bold: true, color: "#0f172a", w: 200, align: "right" });
-  t(new Date(job.receivedAt).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }), R - 200, y + 38, { size: 8, w: 200, align: "right" });
-  y = Math.max(doc.y, y + 60) + 14;
-  doc.moveTo(L, y).lineTo(R, y).strokeColor("#e2e8f0").lineWidth(0.7).stroke(); y += 12;
+  const hw = W * 0.6 - (x - L);
+  t(name, x, y, { size: 14, bold: true, color: INK, w: hw });
+  let hy = y + h(name, hw, 14, true) + 2;
+  const contact = [seller.tagline, seller.address, [seller.phone && `Mobile: ${seller.phone}`, seller.email].filter(Boolean).join("  |  "), seller.website, seller.gstin && `GSTIN ${seller.gstin}`].filter(Boolean).join("\n");
+  if (contact) { t(contact, x, hy, { size: 8, w: hw }); hy += h(contact, hw, 8); }
+  doc.roundedRect(R - 190, y, 190, 40, 4).fill(accent);
+  t(`${item.toUpperCase()} RECEIPT`, R - 190, y + 7, { size: 11, bold: true, color: "#ffffff", w: 190, align: "center" });
+  t("Acknowledgement of handover", R - 190, y + 23, { size: 7.5, color: "#ffffff", w: 190, align: "center" });
+  y = Math.max(hy, y + 48) + 12;
+  rule(y); y += 12;
 
-  const block = (title: string, rows: [string, string | null | undefined][], bx: number, bw: number, by: number) => {
-    t(title.toUpperCase(), bx, by, { size: 7, bold: true, color: "#64748b" }); by += 12;
-    for (const [k, v] of rows) { if (!v) continue; t(k, bx, by, { size: 8.5, color: "#64748b", w: 90 }); t(v, bx + 92, by, { size: 8.5, w: bw - 92 }); by = Math.max(doc.y, by + 12) + 2; }
-    return by;
+  // ── Received from / receipt details
+  const cw = W / 2 - 12;
+  const via = SERVICE_TYPES.find((s) => s.id === job.serviceType)?.label ?? "Store visit";
+  const from = [lead?.phone, lead?.email, lead?.address, [lead?.city, lead?.state, lead?.zip].filter(Boolean).join(", ")].filter(Boolean).join("\n");
+  label("Received from", L, y, cw);
+  t(lead?.name || "Customer", L, y + 12, { size: 10, bold: true, color: INK, w: cw });
+  let ly = y + 12 + h(lead?.name || "Customer", cw, 10, true);
+  if (from) { t(from, L, ly, { size: 8.5, w: cw }); ly += h(from, cw, 8.5); }
+  const rx = L + W / 2 + 12;
+  label("Receipt details", rx, y, cw);
+  let ry = y + 12;
+  for (const [k, v] of [["Reference no.", jobs.map((j) => j.code).join(", ")], ["Date", fmt(job.receivedAt, true)], ["Branch", seller.branch], ["Received via", via]] as [string, string | undefined][]) {
+    if (!v) continue;
+    t(k, rx, ry, { size: 8.5, color: MUTED, w: 80 }); t(v, rx + 82, ry, { size: 8.5, bold: true, color: INK, w: cw - 82 });
+    ry += Math.max(h(v, cw - 82, 8.5, true), 12) + 2;
+  }
+  y = Math.max(ly, ry) + 14;
+
+  // ── Tables: devices, then what came with them
+  const table = (title: string, head: string[], widths: number[], rows: string[][]) => {
+    y = room(50, y);
+    label(title, L, y); y += 12;
+    const xs = widths.reduce<number[]>((a, w, i) => [...a, i ? a[i - 1] + widths[i - 1] : L], []);
+    doc.rect(L, y, W, 17).fill("#f1f5f9");
+    head.forEach((hd, i) => t(hd, xs[i] + 5, y + 4.5, { size: 7.5, bold: true, color: MUTED, w: widths[i] - 10 }));
+    y += 17;
+    for (const r of rows) {
+      const rh = Math.max(...r.map((c, i) => h(c, widths[i] - 10, 8.5))) + 10;
+      y = room(rh, y);
+      r.forEach((c, i) => t(c, xs[i] + 5, y + 5, { size: 8.5, color: i === 1 ? INK : BODY, w: widths[i] - 10 }));
+      y += rh; rule(y);
+    }
+    y += 12;
   };
-  const item = repairSettings().itemLabel;
-  y = block("Customer", [["Name", lead?.name], ["Phone", lead?.phone], ["Email", lead?.email], ["Address", [lead?.address, lead?.city, lead?.zip].filter(Boolean).join(", ")]], L, W, y) + 6;
-  // One section per item handed over
-  jobs.forEach((j, i) => {
-    if (y > doc.page.height - 200) { doc.addPage(); y = 50; }
-    doc.moveTo(L, y).lineTo(R, y).strokeColor("#e2e8f0").lineWidth(0.7).stroke(); y += 10;
-    const title = `${jobs.length > 1 ? `${i + 1}. ` : ""}${j.deviceType}: ${deviceName(j)} (${j.code})`;
-    t(title, L, y, { size: 10, bold: true, color: "#0f172a", w: W }); y = doc.y + 6;
-    y = block(item, [["Serial", j.serial], ["Problem", j.issue], ["Error shown", j.errorMsg], ["Received with", j.accessories],
-      ["Condition", [j.condition, j.liquid && "Liquid damage", j.physical && "Physical damage"].filter(Boolean).join(", ")],
-      ["Power", POWER.find((p) => p.id && p.id === j.power)?.label], ["Service", j.serviceType !== "store" ? SERVICE_TYPES.find((x) => x.id === j.serviceType)?.label : null],
-      ["Estimate", j.estimate ? `${rupees(j.estimate)} (final amount after diagnosis)` : null], ["Diagnostic charges", j.diagCharge ? rupees(j.diagCharge) : null],
-      ["Ready by", j.promisedAt ? new Date(j.promisedAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" }) : null]], L, W, y) + 4;
-    if (j.onsiteAgreed) { t("Customer agreed to onsite checking charges.", L, y, { size: 8.5, w: W }); y = doc.y + 6; }
-  });
-  y += 6;
-  if (terms) { t("TERMS", L, y, { size: 7, bold: true, color: "#64748b" }); y += 11; t(terms, L, y, { size: 7.5, color: "#64748b", w: W }); y = doc.y + 18; }
-  if (stamp) { try { doc.image(stamp, R - 140, y, { fit: [140, 50] }); } catch { /* unreadable */ } }
-  y += 56;
-  doc.moveTo(L, y).lineTo(L + 200, y).strokeColor("#cbd5e1").stroke();
-  doc.moveTo(R - 200, y).lineTo(R, y).stroke();
-  t("Customer signature", L, y + 4, { size: 8, color: "#64748b" });
-  t(`For ${seller.name || getBrand().name}`, R - 200, y + 4, { size: 8, color: "#64748b", w: 200, align: "right" });
+  const n = 22;
+  table(`${item} details`, ["#", item, "Serial no.", "Complaint"], [n, (W - n) * 0.34, (W - n) * 0.22, (W - n) * 0.44],
+    jobs.map((j, i) => [String(i + 1), [j.deviceType, deviceName(j) !== j.deviceType ? deviceName(j) : ""].filter(Boolean).join(" · "), j.serial || "–", [j.issue, j.errorMsg && `Error: ${j.errorMsg}`].filter(Boolean).join("\n") || "–"]));
+  table("Intake record", ["#", "Accessories received", "Condition", "Power"], [n, (W - n) * 0.4, (W - n) * 0.4, (W - n) * 0.2],
+    jobs.map((j, i) => [String(i + 1), j.accessories || "None", [j.condition, j.liquid && "Liquid damage", j.physical && "Physical damage"].filter(Boolean).join(", ") || "–", POWER.find((p) => p.id && p.id === j.power)?.label ?? "–"]));
+
+  // ── Received by, ready by, charges
+  y = room(70, y);
+  const by = [...new Set(jobs.map((j) => j.technicianId || j.createdBy).filter((v): v is string => !!v))].map((id) => db.user.findById(id)?.name).filter(Boolean).join(", ");
+  const facts: [string, string][] = [];
+  if (by) facts.push(["Received by", by]);
+  const ready = jobs.map((j) => j.promisedAt).filter((v): v is string => !!v).sort().at(-1);
+  if (ready) facts.push(["Ready by", fmt(ready)]);
+  const est = jobs.reduce((a, j) => a + (j.estimate || 0), 0);
+  if (est) facts.push(["Estimate", `${rupees(est)} (final amount after diagnosis)`]);
+  for (const [k, v] of facts) { t(k, L, y, { size: 8.5, color: MUTED, w: 90 }); t(v, L + 92, y, { size: 8.5, bold: true, color: INK, w: W - 92 }); y += 14; }
+  const diag = jobs.reduce((a, j) => a + (j.diagCharge || 0), 0);
+  y += 4;
+  doc.roundedRect(L, y, W, 30, 4).fill("#f8fafc");
+  t(diag ? `Diagnosis charges ${rupees(diag)}` : "Diagnosis charges to be advised", L + 10, y + 6, { size: 9, bold: true, color: INK, w: W - 20 });
+  if (diag) t("Adjustable in your final repair bill if you go ahead with the repair.", L + 10, y + 18, { size: 7.5, color: MUTED, w: W - 20 });
+  y += 38;
+  if (jobs.some((j) => j.onsiteAgreed)) { t("The customer agreed to the onsite checking charges.", L, y, { size: 8.5, w: W }); y += 14; }
+
+  // ── Stamp and signatures
+  y = room(90, y + 6);
+  if (stamp) { try { doc.image(stamp, R - 150, y, { fit: [150, 50], align: "right" }); } catch { /* unreadable */ } }
+  y += 58;
+  doc.moveTo(L, y).lineTo(L + 190, y).strokeColor("#94a3b8").lineWidth(0.6).stroke();
+  doc.moveTo(R - 190, y).lineTo(R, y).stroke();
+  t("Customer signature", L, y + 4, { size: 8, color: MUTED, w: 190 });
+  t(`Authorised signatory for ${name}`, R - 190, y + 4, { size: 8, color: MUTED, w: 190, align: "right" });
+  y += 26;
+
+  // ── Terms, closing line, acknowledgement
+  if (terms) {
+    y = room(h(terms, W, 7.5) + 20, y);
+    label("Terms and conditions", L, y); y += 11;
+    t(terms, L, y, { size: 7.5, color: MUTED, w: W }); y += h(terms, W, 7.5) + 12;
+  }
+  const ack = `By signing, the customer confirms handing over the ${item.toLowerCase()}(s) and accessories listed above in the condition described, and accepts the terms. Please bring this receipt (or quote the reference number) when collecting.`;
+  const tail = [seller.footer, ack].filter(Boolean).join("\n");
+  y = room(h(tail, W, 7.5) + 14, y);
+  rule(y); y += 8;
+  t(tail, L, y, { size: 7.5, color: MUTED, w: W, align: "center" });
   doc.end();
   return done;
 }

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2, MapPin, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { useTeam } from "@/components/auth/use-team";
 
-type Details = Partial<Record<"displayName" | "address" | "phone" | "email" | "gstin" | "bankName" | "accountNo" | "ifsc" | "bankBranch" | "upi" | "upiQr" | "stamp" | "terms" | "reviewUrl", string>>;
+type Details = Partial<Record<"displayName" | "address" | "phone" | "email" | "gstin" | "bankName" | "accountNo" | "ifsc" | "bankBranch" | "upi" | "upiQr" | "stamp" | "terms" | "reviewUrl" | "tagline" | "website" | "footer", string>>;
 type Branch = { id: string; name: string; pins: string[]; members: string[]; supportName: string | null; supportPhone: string | null; leads: number; onlyField: string | null; onlyValue: string | null; details: Details };
 type Field = { key: string; label: string; options?: string[] };
 
@@ -15,7 +15,7 @@ function readImage(f: File | undefined, done: (url: string) => void, fail: (m: s
   if (f.size > 400_000) return fail("Keep the image under 400 KB");
   const r = new FileReader(); r.onload = () => done(String(r.result)); r.readAsDataURL(f);
 }
-type Settings = { stageId: string | null; task: boolean; email: boolean; reassign: boolean; owner: "turns" | "branch" };
+type Settings = { stageId: string | null; task: boolean; email: boolean; reassign: boolean; owner: "turns" | "branch"; defaultId: string | null };
 type Stage = { id: string; name: string; type?: string };
 const inp = "w-full h-10 rounded-lg border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500";
 const btn = "inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border text-sm font-medium hover:bg-muted disabled:opacity-60";
@@ -103,6 +103,15 @@ export function BranchesCard({ part = "core" }: { part?: "core" | "crm" }) {
             ))}
           </ul>
         )}
+        {cfg && list && list.length > 1 && (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <label htmlFor="br-default" className="font-medium">Main branch</label>
+            <select id="br-default" className={`${inp} w-56`} value={cfg.defaultId ?? ""} onChange={(e) => saveCfg({ defaultId: e.target.value || null })}>
+              <option value="">None</option>{list.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+            <span className="text-xs text-muted-foreground">Its details print on receipts and invoices for leads with no branch.</span>
+          </div>
+        )}
       </div>}
 
       {part === "crm" && (
@@ -168,10 +177,10 @@ export function BranchesCard({ part = "core" }: { part?: "core" | "crm" }) {
             <details className="rounded-lg border px-3 py-2">
               <summary className="text-sm font-medium cursor-pointer">Receipts and invoices <span className="font-normal text-muted-foreground">(optional: what this branch prints)</span></summary>
               <div className="grid grid-cols-2 gap-3 pt-3">
-                {([["displayName", "Business name", "Sharma Repairs", 2], ["address", "Address", "", 2], ["phone", "Phone", "", 1], ["email", "Email", "", 1], ["gstin", "GSTIN", "", 1], ["upi", "UPI ID", "name@bank", 1],
-                  ["bankName", "Bank", "", 1], ["accountNo", "Account no.", "", 1], ["ifsc", "IFSC", "", 1], ["bankBranch", "Bank branch", "", 1], ["reviewUrl", "Google review link", "https://g.page/r/…/review", 2]] as const).map(([k, label, ph, span]) => (
+                {([["displayName", "Business name", "Sharma Repairs", 2], ["tagline", "Line under the name", "Multi-brand Laptop & Printer Repair Specialists", 2], ["address", "Address", "", 2], ["phone", "Phone", "", 1], ["email", "Email", "", 1], ["website", "Website", "www.example.com", 1], ["gstin", "GSTIN", "", 1], ["upi", "UPI ID", "name@bank", 1],
+                  ["bankName", "Bank", "", 1], ["accountNo", "Account no.", "", 1], ["ifsc", "IFSC", "", 1], ["bankBranch", "Bank branch", "", 1], ["reviewUrl", "Google review link", "https://g.page/r/…/review", 2], ["footer", "Closing line (bottom of every page)", "We work in: Delhi NCR | Mumbai | Pune", 2]] as const).map(([k, label, ph, span]) => (
                   <div key={k} className={span === 2 ? "col-span-2" : ""}><label htmlFor={`brd-${k}`} className="block text-[13px] font-medium mb-1.5">{label}</label>
-                    {k === "address" ? <textarea id={`brd-${k}`} rows={2} value={edit.details?.[k] ?? ""} onChange={(e) => setEdit({ ...edit, details: { ...edit.details, [k]: e.target.value } })} className={`${inp} h-auto py-2`} />
+                    {k === "address" || k === "footer" ? <textarea id={`brd-${k}`} rows={2} value={edit.details?.[k] ?? ""} onChange={(e) => setEdit({ ...edit, details: { ...edit.details, [k]: e.target.value } })} className={`${inp} h-auto py-2`} />
                       : <input id={`brd-${k}`} value={edit.details?.[k] ?? ""} placeholder={ph} onChange={(e) => setEdit({ ...edit, details: { ...edit.details, [k]: e.target.value } })} className={inp} />}</div>
                 ))}
                 {(["upiQr", "stamp"] as const).map((k) => (

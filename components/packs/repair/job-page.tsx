@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Camera, Check, Copy, ExternalLink, FileText, Loader2, MessageCircle, Phone, Plus, Printer, Send, Trash2, User, Wrench, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Camera, Check, Copy, Download, ExternalLink, FileText, Loader2, MessageCircle, Phone, Plus, Printer, Send, Trash2, User, Wrench, X } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { flowFor, JOB_STATUSES, OPEN_STATUSES, PAYMENT_MODES, POWER, SERVICE_TYPES, WARRANTY_DAYS, deviceName, partsTotal, statusOf, WARRANTY } from "@/lib/packs/repair/shared";
@@ -158,7 +158,7 @@ export function RepairJobPage({ id }: { id: string }) {
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Link href={`/crm/repair/${job.id}/print`} target="_blank" className={btn}><Printer className="w-4 h-4" /> Job sheet</Link>
+              <a href={`/api/repair/jobs/${job.id}/docs?pdf=receipt`} target="_blank" rel="noreferrer" className={btn}><Printer className="w-4 h-4" /> Print receipt</a>
               {!tech && modules.includes("invoice") && !job.invoice && <button className={btn} onClick={() => void makeInvoice()} disabled={saving === "invoice"}>{saving === "invoice" ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />} Make invoice</button>}
               {!tech && job.invoice && <button className={btn} onClick={() => setPreview({ id: job.invoice!.id, number: job.invoice!.number, status: job.invoice!.status, token: job.invoice!.token })}><FileText className="w-4 h-4" /> Invoice</button>}
               {data!.role === "manager" && (
@@ -227,6 +227,7 @@ export function RepairJobPage({ id }: { id: string }) {
                   <div key={k} className="flex items-center gap-2">
                     <span className="flex-1 min-w-0">{{ receipt: `${itemLabel} receipt`, invoice: "Invoice", paid: "Paid invoice" }[k]}
                       <span className={`block text-xs ${d?.status === "failed" ? "text-red-600" : "text-muted-foreground"}`}>{!d ? "Not sent" : d.status === "sent" ? `Sent ${shortDate(d.at)}` : d.status === "queued" ? `Sending… ${d.error ? `(retrying: ${d.error})` : ""}` : `Failed: ${d.error ?? ""}`}</span></span>
+                    <a className={btn} href={k === "receipt" ? `/api/repair/jobs/${job.id}/docs?pdf=receipt` : `/api/invoices/${job.invoice!.id}/pdf`} target="_blank" rel="noreferrer" aria-label={`Download ${k} PDF`}><Download className="w-4 h-4" /></a>
                     <button className={btn} onClick={() => void sendDoc(k)} disabled={saving === `doc-${k}`}>{saving === `doc-${k}` ? <Loader2 className="w-4 h-4 animate-spin" /> : null}{d ? "Resend" : "Send"}</button>
                   </div>
                 );

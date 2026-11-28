@@ -1,3 +1,4 @@
+import { invoiceExtras } from "@/lib/packs/hooks";
 import { NextRequest, NextResponse } from "next/server";
 import { visibleLead } from "@/lib/access";
 import { syncCustomer } from "@/lib/invoice-customers";
@@ -12,7 +13,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   if ("error" in auth) return auth.error;
   const inv = getInvoice((await params).id);
   if (!inv || !canSeeInvoice(auth.user, inv)) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  return NextResponse.json(inv);
+  return NextResponse.json({ ...inv, extras: invoiceExtras(inv) });
 }
 
 export async function PATCH(req: NextRequest, { params }: Ctx) {

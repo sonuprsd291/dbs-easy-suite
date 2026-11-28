@@ -13,6 +13,7 @@ import { amountInWords, calcLine, formatINR, stateName } from "@/lib/gst";
 import { getInvoiceAssets, type InvoiceFull } from "@/lib/invoice-db";
 import { upiLink } from "@/lib/upi";
 import { cleanUnit } from "@/lib/units";
+import { invoiceExtras } from "@/lib/packs/hooks";
 
 export { upiLink } from "@/lib/upi";
 
@@ -74,7 +75,7 @@ export async function renderInvoicePdf(inv: InvoiceFull, opts: { color?: string 
   const sw = W * 0.58 - (sx - L);
   t(s.name || "Your business", sx, y, { size: 13, bold: true, color: INK, w: sw });
   let sy = y + h(s.name || "Your business", sw, 13, true) + 1;
-  const sellerLines = [s.address, s.state && `State: ${stateName(s.state)} (${s.state})`, s.gstin && `GSTIN: ${s.gstin}${s.pan ? `   PAN: ${s.pan}` : ""}`, [s.phone, s.email].filter(Boolean).join("  ·  ")].filter(Boolean) as string[];
+  const sellerLines = [s.tagline, s.address, s.state && `State: ${stateName(s.state)} (${s.state})`, s.gstin && `GSTIN: ${s.gstin}${s.pan ? `   PAN: ${s.pan}` : ""}`, [s.phone, s.email].filter(Boolean).join("  ·  "), s.website].filter(Boolean) as string[];
   const st = sellerLines.join("\n");
   t(st, sx, sy, { size: 8, w: sw });
   sy += h(st, sw, 8);
@@ -100,6 +101,7 @@ export async function renderInvoicePdf(inv: InvoiceFull, opts: { color?: string 
   if (inv.poNumber) meta.push(["P.O. number", inv.poNumber]);
   if (inv.placeOfSupply) meta.push(["Place of supply", `${stateName(inv.placeOfSupply)} (${inv.placeOfSupply})`]);
   if (!isQuote && gstOn) meta.push(["Reverse charge", inv.reverseCharge ? "Yes" : "No"]);
+  if (!isQuote && inv.status !== "draft" && inv.status !== "cancelled") meta.push(["Status", due > 0 ? `Outstanding ${money(due)}` : "Paid"]);
   const metaW = 190, colW = inv.shipTo ? (W - metaW - 20) / 2 - 8 : W - metaW - 20;
   const partyBlock = (heading: string, x: number, lines: string[]) => {
     label(heading, x, y, colW);
@@ -116,6 +118,31 @@ export async function renderInvoicePdf(inv: InvoiceFull, opts: { color?: string 
   const mx = R - metaW;
   for (const [k, v] of meta) { t(k, mx, my, { size: 8, color: MUTED, w: 82 }); t(v, mx + 82, my, { size: 8, bold: true, color: INK, w: metaW - 82, align: "right" }); my += 13; }
   y = Math.max(billEnd, shipEnd, my) + SECTION;
+
+  // ── What a pack adds, e.g. the devices repaired
+  const ex = invoiceExtras(inv);
+  if (ex) {
+    label(ex.title, L, y); y += 12;
+    const n = ex.head.length, first = 18, rest = (W - first) / (n - 1);
+    const colX = (i: number) => (i === 0 ? L : L + first + (i - 1) * rest), colW2 = (i: number) => (i === 0 ? first : rest) - 6;
+    doc.rect(L, y, W, 16).fill("#f8fafc"); rule(y); rule(y + 16);
+    ex.head.forEach((hd, i) => t(hd.toUpperCase(), colX(i) + 4, y + 4.5, { size: 6.8, bold: true, color: MUTED, w: colW2(i) }));
+    y += 16;
+    for (const r of ex.rows) {
+      const rh = Math.max(...r.map((c, i) => h(c, colW2(i), 8))) + 10;
+      if (y + rh > BOTTOM - 40) y = newPage();
+      r.forEach((c, i) => t(c, colX(i) + 4, y + 5, { size: 8, color: i === 1 ? INK : BODY, w: colW2(i) }));
+      y += rh; rule(y);
+    }
+    y += 8;
+    const fw = W / 2;
+    ex.facts.forEach(([k, v], i) => {
+      const fx = L + (i % 2) * fw;
+      t(k, fx, y, { size: 8, color: MUTED, w: 70 }); t(v, fx + 72, y, { size: 8, bold: true, color: INK, w: fw - 80 });
+      if (i % 2 === 1 || i === ex.facts.length - 1) y += 13;
+    });
+    y += SECTION - 4;
+  }
 
   // ── Items
   const cw = { n: 18, hsn: gstOn ? 50 : 0, q: 48, r: 64, tax: gstOn ? (intra ? 116 : 70) : 0, a: 70, d: 0 };
@@ -214,14 +241,14 @@ export async function renderInvoicePdf(inv: InvoiceFull, opts: { color?: string 
 
   // ── Payment details and QR (left), signature (right), terms
   const link = isQuote || inv.status === "cancelled" ? null : upiLink(inv);
-  const qr = link ? await QRCode.toBuffer(link, { margin: 0, width: 220 }) : null;
-  const bank = !isQuote && inv.status !== "cancelled" ? [s.accountNo && (s.accountName || s.name), s.accountNo && `${s.bankName} · A/c ${s.accountNo}`, s.ifsc && `IFSC ${s.ifsc}`, s.upi && `UPI ${s.upi}`].filter(Boolean) as string[] : [];
+  const qr = link ? await QRCode.toBuffer(link, { margin: 0, width: 220 }) : !isQuote && due > 0 && s.upiQr ? dataImage(s.upiQr) : null;
+  const bank = !isQuote && inv.status !== "cancelled" ? [s.accountNo && (s.accountName || s.name), s.accountNo && `${s.bankName} · A/c ${s.accountNo}`, s.ifsc && `IFSC ${s.ifsc}`, s.bankBranch && `Branch ${s.bankBranch}`, s.upi && `UPI ${s.upi}`].filter(Boolean) as string[] : [];
   const termsH = inv.terms ? h(inv.terms, W - 210, 7.5) + 14 : 0;
   const blockH = Math.max(bank.length || qr ? 80 : 0, isQuote ? 0 : 76) + termsH;
   if (y + blockH > BOTTOM) y = newPage();
   const by = y;
   let px = L;
-  if (qr) { doc.image(qr, L, y, { width: 66, height: 66 }); t("Scan to pay", L, y + 69, { size: 6.5, color: MUTED, w: 66, align: "center" }); px = L + 80; }
+  if (qr) { try { doc.image(qr, L, y, { fit: [66, 66] }); } catch { /* unreadable image */ } t("Scan to pay", L, y + 69, { size: 6.5, color: MUTED, w: 66, align: "center" }); px = L + 80; }
   if (bank.length) { label("Payment details", px, y); t(bank.join("\n"), px, y + 12, { size: 8, w: W - 210 - (px - L) }); }
   let py = by + (bank.length || qr ? 80 + SECTION : 0);
   if (inv.terms) { label("Terms & conditions", L, py); t(inv.terms, L, py + 12, { size: 7.5, color: MUTED, w: W - 210 }); py += termsH; }
@@ -234,6 +261,16 @@ export async function renderInvoicePdf(inv: InvoiceFull, opts: { color?: string 
     if (s.designation) t(s.designation, sx2, by + 77, { size: 7, color: MUTED, w: 180, align: "right" });
   }
   y = Math.max(py, by + (isQuote ? 0 : 90)) + SECTION;
+
+  // ── Closing lines: keep-this note, review link, the branch's own line
+  const closing = [ex?.note, !isQuote && s.reviewUrl ? `Happy with our service? Rate us on Google: ${s.reviewUrl}` : "", s.footer].filter(Boolean) as string[];
+  if (closing.length) {
+    const ct = closing.join("\n");
+    if (y + h(ct, W, 7.5) + 20 > BOTTOM) y = newPage();
+    rule(y); y += 10;
+    t(ct, L, y, { size: 7.5, color: MUTED, w: W, align: "center" });
+    y += h(ct, W, 7.5) + SECTION;
+  }
 
   // ── E-invoice: IRN and the signed QR code from the IRP
   if (inv.irn) {
