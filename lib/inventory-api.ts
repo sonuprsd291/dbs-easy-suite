@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { userHasApp } from "@/lib/apps";
 import { enabledModules } from "@/lib/licence";
 import { notify } from "@/lib/notifications";
-import type { ItemWithStock, LowHit } from "@/lib/inventory-db";
+import { emitInvEvent, type ItemWithStock, type LowHit } from "@/lib/inventory-db";
 import { featureOn } from "@/lib/features";
 import { listBranches } from "@/lib/branches";
 
@@ -43,7 +43,9 @@ export const lowAlertsOn = () => db.settings.get("inventory.lowAlerts") !== "0";
 
 /** Tell inventory managers (and admins) when items fall to their reorder level. The person who did it is told too. */
 export function alertLow(hits: LowHit[]) {
-  if (!hits.length || !lowAlertsOn()) return;
+  if (!hits.length) return;
+  for (const h of hits) emitInvEvent("low", h.id, `${h.name}: ${h.qty}${h.unit ? " " + h.unit : ""} left`);
+  if (!lowAlertsOn()) return;
   const to = db.user.findAll().filter((u) => u.active).map(toPublicUser).filter((u) => userHasApp(u, "inventory") && inventoryRole(u) === "manager").map((u) => u.id);
   const one = hits[0];
   const title = hits.length === 1 ? `Low stock: ${one.name}` : `${hits.length} items are low on stock`;
@@ -87,4 +89,18 @@ export async function runExpiryAlerts() {
     body: due.slice(0, 4).map((b) => `${b.itemName} ${b.batchNo}: ${Math.round(b.qty * 1000) / 1000}${b.unit ? " " + b.unit : ""}, ${fmt(b.expiry)}`).join(" · "),
   });
   tracking.markAlerted(due.map((b) => b.id));
+}
+
+/** A PO above the approval limit: tell the admins */
+export function askApproval(ref: string, id: string, total: number, by: string) {
+  const admins = db.user.findAll().filter((u) => u.active && u.role === "admin").map((u) => u.id);
+  void notify(admins, { kind: "stock", title: `Approve ${ref}?`, body: `${by} wants to order ₹${Math.round(total / 100).toLocaleString("en-IN")}`, url: `/inventory/purchases/${id}` });
+}
+
+/** Manufacturing screens: Inventory on and the Manufacturing feature switched on */
+export function requireMaking(req: NextRequest, need: "read" | "record" | "manage") {
+  const a = requireInventory(req, need);
+  if ("error" in a) return a;
+  if (!featureOn("manufacturing")) return { error: NextResponse.json({ error: "Manufacturing is switched off (Core settings → Features)" }, { status: 404 }) };
+  return a;
 }

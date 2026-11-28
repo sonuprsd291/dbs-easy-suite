@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart } from "lucide-react";
+import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -22,7 +22,7 @@ import { APPS, appOf, appsForUser, userHasApp, type AppId } from "@/lib/apps";
 import { useRouter } from "next/navigation";
 import { PACKS, easyFor, packMobileBar, packRoleHome, useApplyWords } from "@/components/packs/registry";
 
-export type NavItem = { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string; app?: AppId; roles?: string[]; group?: string; packRole?: string };
+export type NavItem = { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string; app?: AppId; roles?: string[]; group?: string; packRole?: string; feature?: string };
 const BASE_NAV: NavItem[] = [
   { icon: House, label: "Home", href: "/apps", admin: false },
   { icon: CalendarCheck, label: "Today", href: "/crm/today", admin: false, module: "crm", app: "crm" },
@@ -66,6 +66,7 @@ const BASE_NAV: NavItem[] = [
   { icon: Boxes, label: "Items", href: "/inventory/items", admin: false, module: "inventory", app: "inventory" },
   { icon: ArrowLeftRight, label: "Record stock", href: "/inventory/stock", admin: false, module: "inventory", app: "inventory", roles: ["manager", "staff"] },
   { icon: ShoppingCart, label: "Purchases", href: "/inventory/purchases", admin: false, module: "inventory", app: "inventory" },
+  { icon: Factory, label: "Production", href: "/inventory/production", admin: false, module: "inventory", app: "inventory", feature: "manufacturing" },
   { icon: History, label: "Stock history", href: "/inventory/history", admin: false, more: true, module: "inventory", app: "inventory" },
   { icon: Truck, label: "Suppliers", href: "/inventory/suppliers", admin: false, more: true, module: "inventory", app: "inventory" },
   { icon: SlidersHorizontal, label: "Inventory settings", href: "/inventory/settings", admin: false, more: true, module: "inventory", app: "inventory", roles: ["manager"] },
@@ -165,7 +166,7 @@ export function Sidebar() {
   useApplyWords();
   const pathname = usePathname();
   const [notifState, setNotifState] = useState<"default" | "granted" | "denied" | "unsupported">("default");
-  const { brandName, brandColor, logoUrl, vapidPublicKey, whatsappEnabled, modules, loaded, easy } = usePublicConfig();
+  const { brandName, brandColor, logoUrl, vapidPublicKey, whatsappEnabled, modules, loaded, easy, features } = usePublicConfig();
   const { user, isAdmin } = useCurrentUser();
   const [menuOpen, setMenuOpen] = useState(false);
   const notifs = useNotifications();
@@ -178,7 +179,7 @@ export function Sidebar() {
   useAppGuard(pathname, modules, loaded ? user : null);
   const chatAvailable = appsForUser(modules, user).length > 0;
   const multiApp = appsForUser(modules, user).length > 1;
-  const navItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
+  const navItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.feature || !!features?.[n.feature]) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
   const activeIdx = pendingIdx >= 0 ? pendingIdx : navItems.findIndex((n) => isOn(n.href));
@@ -363,7 +364,7 @@ function MobileNav({
   notifs: ReturnType<typeof useNotifications>; pathname: string; isAdmin: boolean; user: { name?: string; role?: string } | null | undefined;
   brandColor: string; brandName: string; whatsappEnabled: boolean; notifState: NotifState; enableNotifications: () => void;
 }) {
-  const { modules, easy, mobileMenu } = usePublicConfig();
+  const { modules, easy, mobileMenu, features } = usePublicConfig();
   const [portal, setPortal] = useState<HTMLElement | null>(null);
   useEffect(() => { setPortal(document.body); }, []);
   const [open, setOpen] = useState(false);
@@ -384,7 +385,7 @@ function MobileNav({
   const app = useCurrentApp(pathname);
   const { user: me } = useCurrentUser();
   const myApps = appsForUser(modules, me);
-  const appNav = navFor(app).filter((n) => packRoleOk(n, modules, me as never) && easyOk(n, modules, easy, me as never) && (n.href !== "/apps" || myApps.length > 1) && (n.href !== "/team-chat" || myApps.length > 0) && (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me));
+  const appNav = navFor(app).filter((n) => packRoleOk(n, modules, me as never) && easyOk(n, modules, easy, me as never) && (n.href !== "/apps" || myApps.length > 1) && (n.href !== "/team-chat" || myApps.length > 0) && (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me) && (!n.feature || !!features?.[n.feature]));
   // The bottom bar and More list: the business's own arrangement (Core settings → Mobile menu), or the built-in one
   const usable = appNav.filter((n) => moduleOn(modules, n.module) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   const packBar = packMobileBar(modules, app);

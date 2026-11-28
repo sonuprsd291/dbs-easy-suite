@@ -8,9 +8,9 @@
 import { createId } from "@paralleldrive/cuid2";
 import db, { getDb } from "@/lib/db";
 import { accounts, vendors, type Vendor } from "@/lib/accounts-db";
-import { items, listMoves, locations, recordMove, type LowHit } from "@/lib/inventory-db";
+import { emitInvEvent, items, listMoves, locations, recordMove, type LowHit } from "@/lib/inventory-db";
 
-export type POStatus = "draft" | "ordered" | "partial" | "received" | "cancelled" | "closed";
+export type POStatus = "draft" | "pending" | "ordered" | "partial" | "received" | "cancelled" | "closed";
 export type POLine = { id: string; itemId: string; name: string; unit: string | null; qty: number; rate: number; gstRate: number; received: number; billed: number };
 export type PO = {
   id: string; number: number; ref: string; vendorId: string; vendorName: string; vendorGstin: string | null; date: string; expectedDate: string | null; locationId: string;
@@ -93,7 +93,7 @@ function writeLines(poId: string, lines: POInput["lines"]) {
 export const purchases = {
   list(f: { status?: string; vendorId?: string; itemId?: string; q?: string } = {}): POFull[] {
     const where: string[] = [], args: string[] = [];
-    if (f.status === "open") where.push("status IN ('draft','ordered','partial')");
+    if (f.status === "open") where.push("status IN ('draft','pending','ordered','partial')");
     else if (f.status) { where.push("status = ?"); args.push(f.status); }
     if (f.vendorId) { where.push("vendorId = ?"); args.push(f.vendorId); }
     if (f.itemId) { where.push("id IN (SELECT poId FROM InvPOLine WHERE itemId = ?)"); args.push(f.itemId); }
@@ -104,7 +104,7 @@ export const purchases = {
     const r = d().prepare("SELECT * FROM InvPO WHERE id = ?").get(id) as PORow | undefined;
     return r ? full(r) : null;
   },
-  create(v: POInput, vendor: Vendor, status: "draft" | "ordered", userId: string | null): POFull {
+  create(v: POInput, vendor: Vendor, status: "draft" | "ordered" | "pending", userId: string | null): POFull {
     const g = d(), id = createId(), now = new Date().toISOString();
     g.transaction(() => {
       const number = ((g.prepare("SELECT max(number) n FROM InvPO").get() as { n: number | null }).n ?? 0) + 1;
@@ -118,7 +118,7 @@ export const purchases = {
   update(id: string, v: POInput, vendor: Vendor): POFull | string {
     const cur = purchases.get(id);
     if (!cur) return "Not found";
-    if (!["draft", "ordered"].includes(cur.status) || cur.lines.some((l) => l.received > 0)) return "Goods have already arrived on this order, so it can't be changed. Close it and make a new one.";
+    if (!["draft", "pending", "ordered"].includes(cur.status) || cur.lines.some((l) => l.received > 0)) return "Goods have already arrived on this order, so it can't be changed. Close it and make a new one.";
     d().transaction(() => {
       d().prepare("UPDATE InvPO SET vendorId=?, vendorName=?, vendorGstin=?, date=?, expectedDate=?, locationId=?, notes=?, updatedAt=? WHERE id=?")
         .run(vendor.id, vendor.name, vendor.gstin, v.date, v.expectedDate, v.locationId, v.notes, new Date().toISOString(), id);
@@ -126,14 +126,15 @@ export const purchases = {
     })();
     return purchases.get(id)!;
   },
-  setStatus(id: string, to: "ordered" | "cancelled" | "closed" | "draft"): POFull | string {
+  setStatus(id: string, to: "ordered" | "cancelled" | "closed" | "draft" | "pending"): POFull | string {
     const cur = purchases.get(id);
     if (!cur) return "Not found";
     const got = cur.lines.some((l) => l.received > 0);
-    if (to === "ordered" && cur.status !== "draft") return "Only a draft can be marked as ordered";
-    if (to === "draft" && cur.status !== "ordered") return "Only an ordered PO can go back to draft";
+    if (to === "pending" && cur.status !== "draft") return "Only a draft can be sent for approval";
+    if (to === "ordered" && cur.status !== "draft" && cur.status !== "pending") return "Only a draft can be marked as ordered";
+    if (to === "draft" && cur.status !== "ordered" && cur.status !== "pending") return "Only an ordered PO can go back to draft";
     if (to === "draft" && got) return "Goods have already arrived";
-    if (to === "cancelled" && (got || !["draft", "ordered"].includes(cur.status))) return got ? "Goods have already arrived: close it instead" : "This order is already finished";
+    if (to === "cancelled" && (got || !["draft", "pending", "ordered"].includes(cur.status))) return got ? "Goods have already arrived: close it instead" : "This order is already finished";
     if (to === "closed" && cur.status !== "partial") return "Only a part-received order can be closed";
     d().prepare("UPDATE InvPO SET status = ?, updatedAt = ? WHERE id = ?").run(to, new Date().toISOString(), id);
     return purchases.get(id)!;
@@ -164,6 +165,7 @@ export const purchases = {
         const after = purchases.get(id)!;
         const all = after.lines.every((l) => l.received >= l.qty - 1e-9);
         g.prepare("UPDATE InvPO SET status = ?, updatedAt = ? WHERE id = ?").run(all ? "received" : "partial", new Date().toISOString(), id);
+        emitInvEvent("received", id, `${poRef(cur.number)} · ${cur.vendorName}${all ? "" : " (part)"}`);
         return { po: purchases.get(id)!, number: mv.number, low: mv.low };
       })();
     } catch (e) {
@@ -192,7 +194,7 @@ export const purchases = {
     return Object.fromEntries(rows.map((r) => [r.itemId, r.vendorId]));
   },
   counts() {
-    const r = d().prepare(`SELECT sum(status = 'draft') drafts, sum(status IN ('ordered','partial')) open, sum(status IN ('ordered','partial') AND expectedDate IS NOT NULL AND expectedDate < ?) late FROM InvPO`).get(today()) as { drafts: number | null; open: number | null; late: number | null };
+    const r = d().prepare(`SELECT sum(status IN ('draft','pending')) drafts, sum(status IN ('ordered','partial')) open, sum(status IN ('ordered','partial') AND expectedDate IS NOT NULL AND expectedDate < ?) late FROM InvPO`).get(today()) as { drafts: number | null; open: number | null; late: number | null };
     return { drafts: r.drafts ?? 0, open: r.open ?? 0, late: r.late ?? 0 };
   },
 };
@@ -219,3 +221,21 @@ export function stockAccountId(): string | null {
 }
 
 export const purchaseSettings = () => ({ terms: db.settings.get("inventory.poTerms") || "" });
+
+/** Purchase orders above this total (paise) need an admin's approval before they go to the supplier; 0 = no approval */
+export const approvalLimit = () => Math.max(0, Number(db.settings.get("inventory.poApproveAbove")) || 0);
+
+/** Automation: a draft PO for one low item, from its usual (or last) supplier, unless one is already open for it */
+export function draftPOForItem(itemId: string): { ref: string } | { error: string } {
+  const plan = reorderPlan().find((x) => x.id === itemId);
+  const it = items.get(itemId);
+  if (!it) return { error: "Item not found" };
+  if (purchases.list({ itemId, status: "open" }).length) return { error: "An order for it is already open" };
+  const supplierId = plan?.supplierId ?? it.supplierId;
+  const vendor = supplierId ? vendors.get(supplierId) : null;
+  if (!vendor) return { error: `No usual supplier set for ${it.name}` };
+  const qty = Math.max(1, plan?.suggest ?? 0);
+  const po = purchases.create({ vendorId: vendor.id, date: today(), expectedDate: null, locationId: locations.list()[0].id, notes: "Drafted automatically: low stock",
+    lines: [{ itemId, qty, rate: it.costRate, gstRate: it.gstRate }] }, vendor, "draft", null);
+  return { ref: po.ref };
+}

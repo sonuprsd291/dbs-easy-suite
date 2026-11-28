@@ -22,7 +22,8 @@ export type Move = {
 };
 export type Meta = {
   role: Role; seesCost: boolean; canBill: boolean; locations: Location[]; categories: string[]; uses: { serial: number; batch: number };
-  settings: { allowNegative: boolean; lowAlerts: boolean; poTerms: string; expiryDays: number }; branches: { id: string; name: string }[] | null;
+  settings: { allowNegative: boolean; lowAlerts: boolean; poTerms: string; expiryDays: number; poApproveAbove: number; links: { invoices: boolean; jobs: boolean; accounts: boolean } };
+  apps: { invoice: boolean; repair: boolean; accounts: boolean }; making: boolean; admin: boolean; mail: boolean; branches: { id: string; name: string }[] | null;
 };
 export type Msg = { ok: boolean; text: string; link?: string } | null;
 
@@ -174,7 +175,7 @@ export function downloadCsv(name: string, rows: (string | number | null | undefi
 }
 
 export type Supplier = { id: string; name: string; gstin: string | null; phone: string | null; email: string | null; address: string | null; state: string | null; openOrders: number };
-export type POStatus = "draft" | "ordered" | "partial" | "received" | "cancelled" | "closed";
+export type POStatus = "draft" | "pending" | "ordered" | "partial" | "received" | "cancelled" | "closed";
 export type POLine = { id: string; itemId: string; name: string; unit: string | null; qty: number; rate: number; gstRate: number; received: number; billed: number };
 export type PO = {
   id: string; number: number; ref: string; vendorId: string; vendorName: string; vendorGstin: string | null; date: string; expectedDate: string | null; locationId: string; locationName: string;
@@ -182,6 +183,7 @@ export type PO = {
 };
 export const PO_STATUS: Record<POStatus, { label: string; cls: string }> = {
   draft: { label: "Draft", cls: "bg-muted text-muted-foreground" },
+  pending: { label: "Waiting for approval", cls: "bg-violet-500/10 text-violet-700 dark:text-violet-300" },
   ordered: { label: "Ordered", cls: "bg-blue-500/10 text-blue-700 dark:text-blue-400" },
   partial: { label: "Part received", cls: "bg-amber-500/15 text-amber-700 dark:text-amber-300" },
   received: { label: "Received", cls: "bg-green-500/10 text-green-700 dark:text-green-400" },
@@ -277,4 +279,12 @@ export function SerialPicker({ available, value, onChange, label }: { available:
       {available.length > 1 && <div className="flex gap-3 text-xs"><button type="button" className="text-indigo-600 hover:underline" onClick={() => onChange([...available])}>All {available.length}</button><button type="button" className="text-muted-foreground hover:underline" onClick={() => onChange([])}>None</button></div>}
     </div>
   );
+}
+
+/** Where a movement came from, as a link (invoice, repair job, purchase order, work order) */
+export function RefLink({ m }: { m: Pick<Move, "refType" | "refId"> }) {
+  if (!m.refType || !m.refId) return null;
+  const [href, label] = m.refType === "invoice" ? [`/invoicing/invoices/${m.refId}`, "Invoice"] : m.refType === "job" ? [`/crm/repair/${m.refId}`, "Repair job"]
+    : m.refType === "po" ? [`/inventory/purchases/${m.refId}`, "Purchase order"] : m.refType === "wo" ? [`/inventory/production/${m.refId}`, "Work order"] : ["", ""];
+  return href ? <Link href={href} className="text-xs text-indigo-600 hover:underline">{label}</Link> : null;
 }

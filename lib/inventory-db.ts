@@ -42,7 +42,9 @@ function d() {
     CREATE TABLE IF NOT EXISTS InvBatch (
       id TEXT PRIMARY KEY, itemId TEXT NOT NULL, batchNo TEXT NOT NULL COLLATE NOCASE, expiry TEXT, alertedAt TEXT, createdAt TEXT NOT NULL, UNIQUE (itemId, batchNo)
     );
-    CREATE TABLE IF NOT EXISTS InvBatchStock (batchId TEXT NOT NULL, locationId TEXT NOT NULL, qty REAL NOT NULL DEFAULT 0, PRIMARY KEY (batchId, locationId));`);
+    CREATE TABLE IF NOT EXISTS InvBatchStock (batchId TEXT NOT NULL, locationId TEXT NOT NULL, qty REAL NOT NULL DEFAULT 0, PRIMARY KEY (batchId, locationId));
+    CREATE TABLE IF NOT EXISTS InvEvent (id TEXT PRIMARY KEY, kind TEXT NOT NULL, refId TEXT NOT NULL, title TEXT NOT NULL, createdAt TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_invevent ON InvEvent(kind, createdAt);`);
   const mcols = (g.prepare("PRAGMA table_info(InvMove)").all() as { name: string }[]).map((c) => c.name);
   if (!mcols.includes("batchId")) g.exec("ALTER TABLE InvMove ADD COLUMN batchId TEXT");
   if (!mcols.includes("serials")) g.exec("ALTER TABLE InvMove ADD COLUMN serials TEXT");
@@ -296,7 +298,7 @@ function batchFor(it: Item, ln: MoveLine, create: boolean): string {
  * Record one movement (many lines) atomically.
  * in/opening/purchase: +qty · out: −qty · adjust: qty is the counted quantity, the difference is booked · transfer: −qty here, +qty at toLocationId.
  */
-export function recordMove(v: MoveInput, userId: string | null): { groupId: string; number: number; low: LowHit[] } | { error: string } {
+export function recordMove(v: MoveInput, userId: string | null, opts: { force?: boolean } = {}): { groupId: string; number: number; low: LowHit[] } | { error: string } {
   const g = d();
   const loc = locations.get(v.locationId);
   if (!loc?.active) return { error: "Pick a location" };
@@ -307,7 +309,7 @@ export function recordMove(v: MoveInput, userId: string | null): { groupId: stri
     return g.transaction(() => {
       const groupId = createId();
       const number = ((g.prepare("SELECT max(number) n FROM InvMove").get() as { n: number | null }).n ?? 0) + 1;
-      const ctx = newCtx(groupId, number, v.date, v.refType ?? null, v.refId ?? null, v.note ?? null, userId);
+      const ctx = newCtx(groupId, number, v.date, v.refType ?? null, v.refId ?? null, v.note ?? null, userId, !!opts.force);
       const now = ctx.now;
       const into = v.kind === "in" || v.kind === "opening" || v.kind === "purchase";
       let booked = 0;
@@ -383,9 +385,9 @@ export function recordMove(v: MoveInput, userId: string | null): { groupId: stri
 }
 
 /** The bookkeeping shared by a movement and its undo: balances, batch stock, serial status, the history row. */
-function newCtx(groupId: string, number: number, date: string, refType: string | null, refId: string | null, note: string | null, userId: string | null) {
+function newCtx(groupId: string, number: number, date: string, refType: string | null, refId: string | null, note: string | null, userId: string | null, force = false) {
   const g = d();
-  const neg = allowNegative();
+  const neg = allowNegative() || force;
   const now = new Date().toISOString();
   const ins = g.prepare(`INSERT INTO InvMove (id, groupId, number, date, kind, itemId, locationId, qty, balance, costRate, refType, refId, note, userId, createdAt, batchId, serials) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
   const before = new Map<string, { it: Item; qty: number }>();
@@ -500,4 +502,9 @@ export function overview() {
     expiring: tracking.expiring(expiryCutoff()).map(({ alertedAt, ...b }) => ({ ...b, qty: round(b.qty), expired: b.expiry < istToday() })), // eslint-disable-line @typescript-eslint/no-unused-vars
     uses: tracking.usedBy(),
   };
+}
+
+/** Something automations can react to (Core settings → Cross-app automations): low, received, wo_done */
+export function emitInvEvent(kind: "low" | "received" | "wo_done", refId: string, title: string) {
+  try { d().prepare("INSERT INTO InvEvent (id, kind, refId, title, createdAt) VALUES (?,?,?,?,?)").run(createId(), kind, refId, title, new Date().toISOString()); } catch (e) { console.warn("[inventory] event", e); }
 }

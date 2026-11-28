@@ -20,7 +20,7 @@ const btnGhost = `${btn} border hover:bg-muted`;
 
 const PLACEHOLDERS: Record<App, string> = {
   invoice: "{{customer}} {{number}} {{total}} {{balance}} {{due_date}} {{link}} {{business}}",
-  core: "{{lead}} {{stage}} {{customer}} {{number}} {{total}} {{link}} {{business}}",
+  core: "{{lead}} {{stage}} {{customer}} {{number}} {{total}} {{link}} {{business}} · stock events: {{item}}",
 };
 
 /** Ready-made rules people can start from. */
@@ -101,6 +101,7 @@ const blankAction = (type: string): Action => {
   if (type === "email_customer") return { type, subject: "", body: "", attachPdf: true };
   if (type === "notify_team") return { type, to: "creator", message: "" };
   if (type === "create_document") return { type, docType: "quote", itemText: "Services as discussed", gstRate: 18 };
+  if (type === "draft_po") return { type };
   return { type, stageId: "" };
 };
 

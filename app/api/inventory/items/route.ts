@@ -1,3 +1,4 @@
+import { runInventoryLinks } from "@/lib/inventory-links";
 import { NextRequest, NextResponse, connection } from "next/server";
 import { audit } from "@/lib/audit";
 import { cleanItem, items, locations, recordMove } from "@/lib/inventory-db";
@@ -8,6 +9,7 @@ export async function GET(req: NextRequest) {
   await connection();
   const auth = requireInventory(req, "read");
   if ("error" in auth) return auth.error;
+  await runInventoryLinks();
   const sp = req.nextUrl.searchParams;
   const list = items.list({ all: sp.get("all") === "1", q: sp.get("q") ?? "" });
   return NextResponse.json({ items: list.map((i) => shapeItem(i, auth.role)), untracked: items.untrackedCount(), onOrder: purchases.onOrder() });

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Download, History as HistoryIcon, Undo2 } from "lucide-react";
 import { EmptyState } from "@/components/ui/stat-card";
 import { groupMoves } from "./overview";
-import { KIND, KindChip, Page, PageHead, Toast, TrackText, api, btnGhost, card, downloadCsv, fmtDate, inr, qtyText, useConfirm, useInvMeta, type Move, type Msg } from "./shared";
+import { KIND, KindChip, Page, PageHead, RefLink, Toast, TrackText, api, btnGhost, card, downloadCsv, fmtDate, inr, qtyText, useConfirm, useInvMeta, type Move, type Msg } from "./shared";
 
 export function StockHistory() {
   const sp = useSearchParams();
@@ -81,6 +81,7 @@ export function StockHistory() {
                   <Link href={`/inventory/history?group=${h.groupId}`} className="font-semibold tabular-nums hover:underline">#{h.number}</Link><KindChip kind={h.kind} />
                   <span className="text-sm text-muted-foreground mr-auto">{fmtDate(h.date)} · {where}{h.userName ? ` · ${h.userName}` : ""}{h.reversedBy ? " · undone" : ""}</span>
                   {meta?.seesCost && value !== 0 && <span className="text-sm tabular-nums text-muted-foreground">{inr(Math.round(Math.abs(value)))}</span>}
+                  <RefLink m={h} />
                   {canUndo && <button className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground" onClick={() => undo(g)}><Undo2 className="w-4 h-4" /> Undo</button>}
                 </header>
                 {h.note && <p className="px-4 text-sm text-muted-foreground">{h.note}</p>}

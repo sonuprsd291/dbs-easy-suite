@@ -137,12 +137,13 @@ export function CsvButton({ onClick }: { onClick: () => void }) {
 
 export const KIND_LABEL: Record<string, string> = {
   invoice: "Invoice", receipt: "Payment received", bill: "Bill", expense: "Expense", payment: "Bill payment", manual: "Journal",
-  transfer: "Transfer", opening: "Opening balance", bank: "Bank entry", gst: "GST payment", tds: "TDS deposit",
+  transfer: "Transfer", opening: "Opening balance", stock: "Stock", bank: "Bank entry", gst: "GST payment", tds: "TDS deposit",
 };
 /** Where an entry came from, as a link when it has a page. */
 export function sourceHref(j: { refType: string | null; refId: string | null; id?: string; journalId?: string }) {
   if (j.refType === "invoice") return `/invoicing/invoices/${j.refId}`;
   if (j.refType === "bill") return `/accounts/expenses/${j.refId}`;
+  if (j.refType === "stock") return `/inventory/history?group=${j.refId}`;
   return `/accounts/journals/${j.journalId ?? j.id}`;
 }
 export function EntryLink({ j, children }: { j: Parameters<typeof sourceHref>[0]; children: React.ReactNode }) {

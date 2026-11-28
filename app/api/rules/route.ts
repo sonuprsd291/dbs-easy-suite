@@ -19,7 +19,8 @@ export async function GET(req: NextRequest) {
   const app = appParam(req.nextUrl.searchParams.get("app"));
   if (!app || !appOn(app)) return NextResponse.json({ error: "Unknown app" }, { status: 404 });
   return NextResponse.json({
-    rules: rules.list(app), triggers: RULE_TRIGGERS[app], actions: RULE_ACTIONS[app],
+    rules: rules.list(app), triggers: RULE_TRIGGERS[app].filter((t) => !t.module || enabledModules().includes(t.module as never)),
+    actions: RULE_ACTIONS[app].filter((t) => !t.module || enabledModules().includes(t.module as never)),
     stages: db.stage.findMany().map((s) => ({ id: s.id, name: s.name })),
     team: db.user.findAll().filter((u) => u.active).map((u) => ({ id: u.id, name: u.name })),
     channels: { email: isMailConfigured(), whatsapp: !!(getWAConfig().phoneNumberId && getWAConfig().accessToken) },

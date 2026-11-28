@@ -34,6 +34,8 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   if (!after) return notFound();
   afterChange(before, after, auth.user);
   logJobEdits(before, after, auth.user.id);
+  // Parts from stock leave Inventory straight away (the minute job catches anything missed)
+  await import("@/lib/inventory-links").then((m) => m.runInventoryLinks()).catch(() => {});
   return NextResponse.json(toView(repairDb.get(after.id)!, auth.user));
 }
 

@@ -11,6 +11,10 @@ export function InventorySettings() {
   if (meta.role !== "manager") return <Page><p className="text-sm text-muted-foreground">Only an inventory manager can change these settings.</p></Page>;
   const say = (m: Msg) => { setMsg(m); void refresh(); };
 
+  async function link(k: "invoices" | "jobs" | "accounts", v: boolean) {
+    const r = await api("/api/inventory/settings", { method: "POST", body: JSON.stringify({ links: { [k]: v } }) });
+    say(r.ok ? { ok: true, text: "Saved" } : { ok: false, text: r.data.error ?? "Couldn't save" });
+  }
   async function toggle(k: "allowNegative" | "lowAlerts", v: boolean) {
     const r = await api("/api/inventory/settings", { method: "POST", body: JSON.stringify({ [k]: v }) });
     say(r.ok ? { ok: true, text: "Saved" } : { ok: false, text: r.data.error ?? "Couldn't save" });
@@ -31,6 +35,19 @@ export function InventorySettings() {
           </div>
         )}
         <Switch id="inv-neg" label="Allow stock below zero" hint="Off: you can't take out more than you have, which catches typing mistakes. Turn on only if goods sometimes go out before they're booked in." checked={meta.settings.allowNegative} onChange={(v) => toggle("allowNegative", v)} />
+      </section>
+      {(meta.apps.invoice || meta.apps.repair || meta.apps.accounts) && (
+        <section className={`${card} p-5 space-y-4`}>
+          <div><h2 className="font-semibold">Connected apps</h2><p className="text-sm text-muted-foreground">Stock moves by itself when your other apps sell or use it. Items are matched by name. Each link starts from the day it&apos;s first on, so older documents aren&apos;t touched.</p></div>
+          {meta.apps.invoice && <Switch id="ln-inv" label="Invoices take stock out" hint="An issued invoice takes its items out of stock (from the branch's location, else the main one). Cancelling it or changing a line puts the difference back. Items with serial numbers are picked by hand in Record stock." checked={meta.settings.links.invoices} onChange={(v) => link("invoices", v)} />}
+          {meta.apps.repair && <Switch id="ln-job" label="Repair jobs use parts from stock" hint="Parts on a repair job come out of stock when the job is saved; a cancelled job puts them back. Invoices made from repair jobs don't take stock again." checked={meta.settings.links.jobs} onChange={(v) => link("jobs", v)} />}
+          {meta.apps.accounts && <Switch id="ln-acc" label="Post stock value to Accounts" hint="Sales and use post Cost of Goods Sold against Inventory Asset at cost; counts and manual stock in adjust Inventory Asset; opening stock goes to Opening Balance Offset. Goods received on a PO are booked by its supplier bill." checked={meta.settings.links.accounts} onChange={(v) => link("accounts", v)} />}
+        </section>
+      )}
+      <section className={`${card} p-5 space-y-3`}>
+        <div><h2 className="font-semibold">Purchase order approval</h2><p className="text-sm text-muted-foreground">Orders above this total need an admin&apos;s approval before they can go to the supplier. Admins&apos; own orders don&apos;t. 0 = no approval.</p></div>
+        <label className="flex items-center gap-2 text-sm">Above ₹<input type="number" min={0} aria-label="Approval limit in rupees" className="w-32 rounded-lg border bg-background px-2 py-1.5 text-sm text-right" defaultValue={meta.settings.poApproveAbove ? meta.settings.poApproveAbove / 100 : 0}
+          onBlur={(e) => { const n = Math.max(0, Math.round(Number(e.target.value) * 100)); if (Number.isFinite(n) && n !== meta.settings.poApproveAbove) void api("/api/inventory/settings", { method: "POST", body: JSON.stringify({ poApproveAbove: n }) }).then((r) => say(r.ok ? { ok: true, text: "Saved" } : { ok: false, text: "Couldn't save" })); }} /></label>
       </section>
       <TermsCard initial={meta.settings.poTerms} onMsg={say} />
       <Toast msg={msg} onClose={() => setMsg(null)} />

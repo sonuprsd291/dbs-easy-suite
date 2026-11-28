@@ -171,6 +171,7 @@ export function emitInvoiceEvent(kind: InvoiceEventKind, invoiceId: string, deta
       .run(createId(), kind, invoiceId, detail ?? null, new Date().toISOString());
   } catch (e) { console.warn("[invoice-event]", e); }
   // Industry packs react too (e.g. a repair moves to Payment received)
+  if (kind === "sent") void import("@/lib/inventory-links").then((m) => m.runInventoryLinks()).catch(() => {});
   if (kind === "paid") void import("@/lib/packs/hooks").then((h) => h.invoicePaid(invoiceId)).catch((e) => console.warn("[invoice-event] pack", e));
 }
 

@@ -22,7 +22,7 @@ export type RuleApp = "invoice" | "core";
 type Obj = Record<string, unknown>;
 
 /** What can start a rule, per app. `days` = the trigger takes a number of days. */
-export const RULE_TRIGGERS: Record<RuleApp, { id: string; label: string; days?: "before" | "after"; daysText?: string; stage?: boolean }[]> = {
+export const RULE_TRIGGERS: Record<RuleApp, { id: string; label: string; days?: "before" | "after"; daysText?: string; stage?: boolean; module?: string }[]> = {
   invoice: [
     { id: "invoice_sent", label: "An invoice is sent" },
     { id: "invoice_due_soon", label: "An invoice is due soon", days: "before" },
@@ -39,11 +39,14 @@ export const RULE_TRIGGERS: Record<RuleApp, { id: string; label: string; days?: 
     { id: "lead_stage_changed", label: "CRM: a lead moves to a stage", stage: true },
     { id: "quote_accepted", label: "Invoicing: a customer accepts a quote" },
     { id: "invoice_paid", label: "Invoicing: an invoice is fully paid" },
+    { id: "inv_low", label: "Inventory: an item falls to its reorder level", module: "inventory" },
+    { id: "inv_received", label: "Inventory: goods arrive on a purchase order", module: "inventory" },
+    { id: "inv_wo_done", label: "Inventory: a work order is finished", module: "inventory" },
   ],
 };
 
 /** What a rule can do, per app. */
-export const RULE_ACTIONS: Record<RuleApp, { id: string; label: string }[]> = {
+export const RULE_ACTIONS: Record<RuleApp, { id: string; label: string; module?: string }[]> = {
   invoice: [
     { id: "whatsapp_customer", label: "WhatsApp the customer" },
     { id: "email_customer", label: "Email the customer" },
@@ -52,6 +55,7 @@ export const RULE_ACTIONS: Record<RuleApp, { id: string; label: string }[]> = {
   core: [
     { id: "create_document", label: "Invoicing: create a draft quote or invoice for the lead" },
     { id: "move_lead", label: "CRM: move the lead to a stage" },
+    { id: "draft_po", label: "Inventory: draft a purchase order for the item (low stock)", module: "inventory" },
     { id: "notify_team", label: "Notify the team" },
   ],
 };
@@ -179,6 +183,9 @@ export function cleanRule(app: RuleApp, b: Obj): { error: string } | { name: str
       const gst = Number(a.gstRate ?? 18);
       if (!Number.isFinite(gst) || gst < 0 || gst > 28) return { error: "GST must be between 0 and 28" };
       actions.push({ type, docType, itemText: str(a.itemText, 200) || "Services as discussed", gstRate: gst });
+    } else if (type === "draft_po") {
+      if (b.trigger !== "inv_low") return { error: "A purchase order can only be drafted when an item falls low" };
+      actions.push({ type });
     } else if (type === "move_lead") {
       const stageId = str(a.stageId, 60);
       if (!stageId || !db.stage.findById(stageId)) return { error: "Choose the stage to move the lead to" };
@@ -190,7 +197,8 @@ export function cleanRule(app: RuleApp, b: Obj): { error: string } | { name: str
 
 // ── finding events ───────────────────────────────────────────────────────────
 
-type Ev = { key: string; invoiceId: string | null; leadId: string | null };
+type Ev = { key: string; invoiceId: string | null; leadId: string | null; inv?: { kind: string; refId: string; title: string } };
+const INV_TRIGGER: Record<string, string> = { inv_low: "low", inv_received: "received", inv_wo_done: "wo_done" };
 const BATCH = 25;
 const today = () => new Date().toISOString().slice(0, 10);
 const addDays = (date: string, n: number) => new Date(Date.parse(date + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
@@ -205,6 +213,13 @@ const EVENT_KIND: Record<string, { kind: string; type: "invoice" | "quote" }> = 
 function findEvents(r: Rule): Ev[] {
   const g = d();
   if (!r.enabledAt) return [];
+  if (INV_TRIGGER[r.trigger]) {
+    try {
+      return (g.prepare(`SELECT id, kind, refId, title FROM InvEvent WHERE kind = ? AND createdAt > ? AND ${notLogged("'inv:'||InvEvent.id")} ORDER BY createdAt LIMIT ${BATCH}`)
+        .all(INV_TRIGGER[r.trigger], r.enabledAt, r.id) as { id: string; kind: string; refId: string; title: string }[])
+        .map((x) => ({ key: `inv:${x.id}`, invoiceId: null, leadId: null, inv: { kind: x.kind, refId: x.refId, title: x.title } }));
+    } catch { return []; }
+  }
   const ev = EVENT_KIND[r.trigger];
   if (ev) {
     return (g.prepare(`SELECT e.id, e.invoiceId, i.leadId FROM InvoiceEvent e JOIN Invoice i ON i.id = e.invoiceId
@@ -277,10 +292,26 @@ function render(tpl: string, inv: InvoiceFull | null, lead: { name: string; comp
   return tpl.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k: string) => vars[k] ?? "");
 }
 
-async function runAction(a: Obj, r: Rule, inv: InvoiceFull | null, leadId: string | null): Promise<Step> {
+async function runAction(a: Obj, r: Rule, inv: InvoiceFull | null, leadId: string | null, stock?: Ev["inv"]): Promise<Step> {
   const t = String(a.type);
   const lead = leadId ? db.lead.findById(leadId) : null;
   try {
+    if (stock) {
+      const url = stock.kind === "low" ? `/inventory/items/${stock.refId}` : stock.kind === "received" ? `/inventory/purchases/${stock.refId}` : `/inventory/production/${stock.refId}`;
+      const text = (s: string) => s.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k: string) => (k === "item" || k === "detail" ? stock.title : k === "business" ? getBrand().name : ""));
+      if (t === "notify_team") {
+        const admins = db.user.findAll().filter((u) => u.active && u.role === "admin").map((u) => u.id);
+        const to = a.to === "admins" || a.to === "creator" ? admins : [String(a.to)];
+        await notify(to, { kind: "stock", title: r.name, body: text(String(a.message)) || stock.title, url });
+        return { ok: true, msg: "Team notified" };
+      }
+      if (t === "draft_po") {
+        const { draftPOForItem } = await import("@/lib/inventory-purchase");
+        const res = draftPOForItem(stock.refId);
+        return "error" in res ? { ok: "skip", msg: res.error } : { ok: true, msg: `Draft ${res.ref} made` };
+      }
+      return { ok: "skip", msg: "Not available for stock events" };
+    }
     if (t === "whatsapp_customer") {
       if (!inv?.customerPhone) return { ok: "skip", msg: "WhatsApp skipped (no customer phone)" };
       const params = Array.isArray(a.params) ? (a.params as unknown[]).map((x) => render(String(x), inv, lead)) : [];
@@ -360,7 +391,7 @@ async function execute(r: Rule, ev: Ev) {
   const lead = ev.leadId ? db.lead.findById(ev.leadId) : null;
   if ((lead as { isDemo?: number } | null)?.isDemo) { finish("skipped", "Skipped: sample lead"); return; }
   const steps: Step[] = [];
-  for (const a of r.actions) steps.push(await withTimeout(runAction(a, r, inv, ev.leadId), String(a.type)));
+  for (const a of r.actions) steps.push(await withTimeout(runAction(a, r, inv, ev.leadId, ev.inv), String(a.type)));
   const failed = steps.some((s) => s.ok === false), none = steps.every((s) => s.ok === "skip");
   finish(failed ? "failed" : none ? "skipped" : "ok", steps.map((s) => s.msg).join(" · "));
 }
@@ -374,7 +405,7 @@ export async function runSuiteAutomations() {
     const modules = enabledModules();
     for (const r of rules.list()) {
       if (!r.enabled) continue;
-      const source = r.trigger === "lead_stage_changed" ? "crm" : "invoice";
+      const source = r.trigger === "lead_stage_changed" ? "crm" : INV_TRIGGER[r.trigger] ? "inventory" : "invoice";
       if (!modules.includes(source)) continue;
       if (r.actions.some((a) => a.type === "move_lead" && !modules.includes("crm")
         || a.type === "create_document" && !modules.includes("invoice"))) continue;

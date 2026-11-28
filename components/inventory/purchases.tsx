@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, CheckCircle2, ClipboardList, PackageCheck, Pencil, Plus, Printer, ReceiptText, Send, ShoppingCart, Trash2, Truck } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ClipboardList, Mail, MessageCircle, PackageCheck, Pencil, Plus, Printer, ReceiptText, Send, ShoppingCart, Trash2, Truck } from "lucide-react";
 import { EmptyState } from "@/components/ui/stat-card";
 import { SupplierSelect } from "./suppliers";
 import {
@@ -255,11 +255,16 @@ export function POPage({ id }: { id: string }) {
   const open = p.status === "ordered" || p.status === "partial";
   const nothingIn = p.lines.every((l) => l.received === 0);
 
+  async function sendEmail() {
+    const r = await api<{ to: string }>(`/api/inventory/purchases/${id}/send`, { method: "POST", body: JSON.stringify({}) });
+    setMsg(r.ok ? { ok: true, text: `Emailed to ${r.data.to}` } : { ok: false, text: r.data.error ?? "Couldn't send" });
+  }
   async function status(to: "ordered" | "cancelled" | "closed" | "draft", ask?: { title: string; body: string; action: string; danger?: boolean }) {
     if (ask && !(await confirm(ask))) return;
     const r = await api(`/api/inventory/purchases/${id}`, { method: "PATCH", body: JSON.stringify({ status: to }) });
     if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Couldn't change it" }); return; }
-    setMsg({ ok: true, text: to === "ordered" ? "Marked as ordered" : to === "cancelled" ? "Cancelled" : to === "closed" ? "Closed: nothing more expected" : "Back to draft" });
+    const st = (r.data as { status?: string }).status;
+    setMsg({ ok: true, text: st === "pending" ? "Sent to an admin for approval" : st === "ordered" ? "Ordered" : st === "cancelled" ? "Cancelled" : st === "closed" ? "Closed: nothing more expected" : "Back to draft" });
     void load();
   }
 
@@ -277,6 +282,10 @@ export function POPage({ id }: { id: string }) {
       <nav aria-label="Actions" className="flex flex-wrap gap-2">
         {open && meta.role !== "viewer" && <button className={btnPrimary} onClick={() => setPanel(panel === "receive" ? "" : "receive")}><PackageCheck className="w-4 h-4" /> Receive goods</button>}
         {manager && p.status === "draft" && <button className={btnPrimary} onClick={() => status("ordered")}><Send className="w-4 h-4" /> Mark as ordered</button>}
+        {meta.admin && p.status === "pending" && <><button className={btnPrimary} onClick={() => status("approve" as "ordered")}><CheckCircle2 className="w-4 h-4" /> Approve</button><button className={btnGhost} onClick={() => status("reject" as "draft")}>Send back</button></>}
+        {!meta.admin && p.status === "pending" && <span className="text-sm text-violet-700 dark:text-violet-300 self-center">Waiting for an admin to approve</span>}
+        {manager && (p.status === "ordered" || p.status === "partial") && meta.mail && <button className={btnGhost} onClick={sendEmail}><Mail className="w-4 h-4" /> Email supplier</button>}
+        {manager && p.status !== "draft" && p.status !== "pending" && d.vendor?.phone && <a className={btnGhost} target="_blank" rel="noreferrer" href={`https://wa.me/${waNumber(d.vendor.phone)}?text=${encodeURIComponent(waText(p))}`}><MessageCircle className="w-4 h-4" /> WhatsApp supplier</a>}
         {manager && d.canBill && p.toBill > 0 && <button className={open ? btnGhost : btnPrimary} onClick={() => setPanel(panel === "bill" ? "" : "bill")}><ReceiptText className="w-4 h-4" /> Make bill · {inr(p.toBill)}</button>}
         <a className={btnGhost} href={`/inventory/purchases/${id}/print`} target="_blank" rel="noreferrer"><Printer className="w-4 h-4" /> Print / PDF</a>
         {manager && (p.status === "draft" || p.status === "ordered") && nothingIn && <Link className={btnGhost} href={`/inventory/purchases/${id}/edit`}><Pencil className="w-4 h-4" /> Edit</Link>}
@@ -338,6 +347,9 @@ export function POPage({ id }: { id: string }) {
     </Page>
   );
 }
+
+const waNumber = (p: string) => { const d = p.replace(/\D/g, ""); return d.length === 10 ? `91${d}` : d; };
+const waText = (p: PO) => `Purchase order ${p.ref}\n${p.lines.map((l) => `• ${l.name} × ${l.qty}${l.unit ? " " + l.unit : ""}`).join("\n")}${p.expectedDate ? `\nPlease deliver by ${fmtDate(p.expectedDate)}` : ""}\nDeliver to: ${p.locationName}`;
 
 function groupReceipts(ms: Move[]) {
   const out: { groupId: string; number: number; date: string; location: string; user: string | null; lines: Move[] }[] = [];

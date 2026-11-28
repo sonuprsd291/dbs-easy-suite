@@ -63,6 +63,9 @@ export function RepairJobPage({ id }: { id: string }) {
   const job = data?.job;
   const tech = data?.role === "technician";
   const total = useMemo(() => partsTotal(parts), [parts]);
+  // Inventory on: part names come from stock, and using them takes them out of stock
+  const [stockParts, setStockParts] = useState<{ name: string; rate: number; qty: number; unit: string | null; serial: boolean }[]>([]);
+  useEffect(() => { if (modules.includes("inventory")) void fetch("/api/repair/parts").then((r) => r.json()).then((d) => setStockParts(d.parts ?? [])).catch(() => {}); }, [modules]);
 
   async function patch(body: Record<string, unknown>, label: string) {
     setSaving(label); setErr("");
@@ -308,7 +311,10 @@ export function RepairJobPage({ id }: { id: string }) {
                       return (
                         <tr key={p.id}>
                           <td className="p-1"><select aria-label="Type" value={p.kind} onChange={(e) => upd({ kind: e.target.value as JobPart["kind"] })} className={`${inp} h-9 px-2`}><option value="part">Part</option><option value="service">Service</option></select></td>
-                          <td className="p-1"><input aria-label="Item" value={p.name} onChange={(e) => upd({ name: e.target.value })} placeholder={p.kind === "part" ? "Display panel 14\"" : "Labour"} className={`${inp} h-9`} /></td>
+                          <td className="p-1"><input aria-label="Item" value={p.name} list={p.kind === "part" && stockParts.length ? "stock-parts" : undefined}
+                            onChange={(e) => { const sp = stockParts.find((x) => x.name.toLowerCase() === e.target.value.trim().toLowerCase()); upd({ name: e.target.value, ...(sp && !p.rate ? { rate: sp.rate } : {}) }); }}
+                            placeholder={p.kind === "part" ? "Display panel 14\"" : "Labour"} className={`${inp} h-9`} />
+                            {p.kind === "part" && (() => { const sp = stockParts.find((x) => x.name.toLowerCase() === p.name.trim().toLowerCase()); return sp ? <span className={`block text-[11px] mt-0.5 ${sp.qty <= 0 ? "text-red-600" : "text-muted-foreground"}`}>{sp.serial ? "Pick its serial number in Inventory → Record stock" : `${sp.qty} ${sp.unit ?? ""} in stock · comes out of stock when saved`}</span> : null; })()}</td>
                           <td className="p-1"><input aria-label="Qty" inputMode="decimal" value={p.qty} onChange={(e) => upd({ qty: Number(e.target.value.replace(/[^\d.]/g, "")) || 0 })} className={`${inp} h-9 tabular-nums`} /></td>
                           <td className="p-1"><input aria-label="Rate" inputMode="decimal" value={p.rate || ""} onChange={(e) => upd({ rate: Number(e.target.value.replace(/[^\d.]/g, "")) || 0 })} className={`${inp} h-9 tabular-nums`} /></td>
                           <td className="p-1 text-right tabular-nums">{rupees(p.qty * p.rate)}</td>
@@ -319,6 +325,7 @@ export function RepairJobPage({ id }: { id: string }) {
                   </tbody>
                 </table>
               </div>
+              {stockParts.length > 0 && <datalist id="stock-parts">{stockParts.map((x) => <option key={x.name} value={x.name}>{`${x.qty} in stock`}</option>)}</datalist>}
               <div className="flex flex-wrap items-center gap-2">
                 <button className={btn} onClick={() => { setParts((l) => [...l, newPart("part")]); setDirty(true); }}><Plus className="w-4 h-4" /> Part</button>
                 <button className={btn} onClick={() => { setParts((l) => [...l, newPart("service")]); setDirty(true); }}><Plus className="w-4 h-4" /> Service</button>

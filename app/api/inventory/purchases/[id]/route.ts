@@ -2,11 +2,11 @@ import { NextRequest, NextResponse, connection } from "next/server";
 import db from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { bills, vendors } from "@/lib/accounts-db";
-import { cleanPO, purchases } from "@/lib/inventory-purchase";
+import { approvalLimit, cleanPO, purchases } from "@/lib/inventory-purchase";
 import { locations } from "@/lib/inventory-db";
 import { defaultBranchId } from "@/lib/branches";
 import { sellerFor } from "@/lib/invoice-db";
-import { bad, canBill, requireInventory, seesCost, shapePO } from "@/lib/inventory-api";
+import { askApproval, bad, canBill, requireInventory, seesCost, shapePO } from "@/lib/inventory-api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -32,9 +32,19 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const id = (await params).id;
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   if (typeof b.status === "string" && Object.keys(b).length === 1) {
-    if (!["ordered", "draft", "cancelled", "closed"].includes(b.status)) return bad("Unknown status");
-    const r = purchases.setStatus(id, b.status as "ordered");
+    if (!["ordered", "draft", "cancelled", "closed", "approve", "reject"].includes(b.status)) return bad("Unknown status");
+    const cur = purchases.get(id);
+    if (!cur) return bad("Purchase order not found", 404);
+    let to = b.status as "ordered" | "draft" | "cancelled" | "closed" | "pending";
+    if (b.status === "approve" || b.status === "reject") {
+      if (auth.user.role !== "admin") return bad("Only an admin can approve purchase orders", 403);
+      if (cur.status !== "pending") return bad("This order isn't waiting for approval");
+      to = b.status === "approve" ? "ordered" : "draft";
+    } else if (b.status === "ordered" && cur.status === "pending") return bad("This order is waiting for an admin's approval");
+    else if (b.status === "ordered" && auth.user.role !== "admin" && approvalLimit() > 0 && cur.total > approvalLimit()) to = "pending";
+    const r = purchases.setStatus(id, to);
     if (typeof r === "string") return bad(r);
+    if (to === "pending") askApproval(r.ref, r.id, r.total, auth.user.name);
     audit(auth.user.id, `inventory.po.${b.status}`, r.ref);
     return NextResponse.json(r);
   }
