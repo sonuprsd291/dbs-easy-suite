@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Sparkles } from "lucide-react";
+import { FileSpreadsheet, Sparkles } from "lucide-react";
 import { NoAccess, Page, PageHead, ROLE_LABEL, Toast, api, btnGhost, btnPrimary, card, field, inr, rupeesIn, toRupees, usePlantMeta, type Meta } from "./shared";
 
 type Msg = { ok: boolean; text: string } | null;
@@ -21,7 +21,7 @@ export function PlantSetup() {
   };
   return (
     <Page wide>
-      <PageHead title="Plant setup" sub="Master data. Every entry picks from these lists, so names are never typed twice." />
+      <PageHead title="Plant setup" sub="Master data. Every entry picks from these lists, so names are never typed twice."><Link href="/inventory/plant/import" className={btnGhost}><FileSpreadsheet className="w-4 h-4" /> Import from Excel</Link></PageHead>
       <nav className="flex flex-wrap gap-2 text-sm">{["Brands", "Materials", "Pack formats", "Products", ...(meta.role === "owner" ? ["Rules", "People"] : []), "Plants"].map((x) => <a key={x} href={`#${x.toLowerCase().replace(" ", "-")}`} className="rounded-full border px-3 py-1 hover:bg-muted">{x}</a>)}</nav>
       <Brands meta={meta} post={post} />
       <Materials meta={meta} post={post} />
@@ -61,11 +61,12 @@ function Materials({ meta, post }: P) {
   const [edit, setEdit] = useState<Record<string, { reorderLevel: string; supplierId: string }>>({});
   const groups = [["sleeve", "Sleeves (brand + size)"], ["cap", "Caps (by cap type)"], ["box", "Boxes"], ["other", "Other materials"]] as const;
   return (
-    <Sec id="materials" title="Materials" sub="One SKU per physical material. Sleeves are per brand and size, caps per cap type, boxes per pack format. Set a reorder level and the usual supplier so low stock and shortfalls raise purchase orders.">
+    <Sec id="materials" title="Materials" sub="One SKU per physical material. Sleeves are per brand and size, caps per cap type, boxes per pack format. Set a reorder level and the usual supplier so low stock and shortfalls raise purchase orders. Material a client sends you is their stock: tick “Client supplies it” and it's kept apart, never bought or valued as yours.">
       <div className="flex flex-wrap gap-2 items-end">
         <L label="Kind"><select className={field} value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}><option value="sleeve">Sleeve</option><option value="cap">Cap</option><option value="box">Box</option><option value="other">Other (preform, shrink film…)</option></select></L>
         {f.kind === "sleeve" && <><L label="Brand"><select className={field} value={f.brandId} onChange={(e) => setF({ ...f, brandId: e.target.value })}><option value="">Choose…</option>{meta.brands.filter((b) => b.active).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></L>
           <L label="Size"><select className={field} value={f.sizeMl} onChange={(e) => setF({ ...f, sizeMl: e.target.value })}><option value="">Choose…</option>{meta.settings.sizes.map((s) => <option key={s} value={s}>{s} ml</option>)}</select></L></>}
+        {f.kind !== "sleeve" && f.clientSupplied && <L label="Client's brand"><select className={field} value={f.brandId} onChange={(e) => setF({ ...f, brandId: e.target.value })}><option value="">Choose…</option>{meta.brands.filter((b) => b.active && b.party).map((b) => <option key={b.id} value={b.id}>{b.name} · {b.party}</option>)}</select></L>}
         {f.kind === "cap" && <L label="Cap type"><select className={field} value={f.capType} onChange={(e) => setF({ ...f, capType: e.target.value })}><option value="">Choose…</option>{meta.settings.capTypes.map((c) => <option key={c}>{c}</option>)}</select></L>}
         {(f.kind === "box" || f.kind === "other") && <L label="Name"><input className={field} value={f.name} placeholder={f.kind === "box" ? "Box – Generic 250 ml × 24" : "Preform 12 g"} onChange={(e) => setF({ ...f, name: e.target.value })} /></L>}
         <label className="flex items-center gap-1.5 text-sm pb-2"><input type="checkbox" checked={f.clientSupplied} onChange={(e) => setF({ ...f, clientSupplied: e.target.checked })} /> Client supplies it</label>
@@ -79,7 +80,7 @@ function Materials({ meta, post }: P) {
             <ul className="divide-y rounded-xl border text-sm">
               {ms.map((m) => { const e = edit[m.itemId]; return (
                 <li key={m.itemId} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                  <Link href={`/inventory/items/${m.itemId}`} className="mr-auto hover:underline">{m.name}{m.clientSupplied && <span className="text-[10px] text-muted-foreground"> · client&apos;s</span>}</Link>
+                  <Link href={`/inventory/items/${m.itemId}`} className="mr-auto hover:underline">{m.name}{m.clientSupplied && <span className="text-[10px] text-amber-700 dark:text-amber-300"> · {meta.brands.find((b) => b.id === m.brandId)?.party ?? "client"}&apos;s</span>}</Link>
                   {e ? <>
                     <input className={`${field} !w-24`} aria-label={`Reorder level for ${m.name}`} placeholder="Reorder at" inputMode="numeric" value={e.reorderLevel} onChange={(x) => setEdit({ ...edit, [m.itemId]: { ...e, reorderLevel: x.target.value } })} />
                     <select className={`${field} !w-40`} aria-label={`Supplier for ${m.name}`} value={e.supplierId} onChange={(x) => setEdit({ ...edit, [m.itemId]: { ...e, supplierId: x.target.value } })}><option value="">Usual supplier…</option>{meta.suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>

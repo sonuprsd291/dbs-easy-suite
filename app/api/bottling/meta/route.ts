@@ -2,7 +2,7 @@ import { NextRequest, NextResponse, connection } from "next/server";
 import db from "@/lib/db";
 import { vendors } from "@/lib/accounts-db";
 import { enabledModules } from "@/lib/licence";
-import { brands, materials, packs, plantSettings, plants, products } from "@/lib/packs/bottling/db";
+import { brands, clientParties, materials, packs, plantSettings, plants, products } from "@/lib/packs/bottling/db";
 import { SEES, can, requirePlant, seesPrices } from "@/lib/packs/bottling/access";
 
 /** Everything the plant screens need: role, what it may do, masters and settings */
@@ -21,6 +21,7 @@ export async function GET(req: NextRequest) {
     allPlants: a.role === "owner" ? plants.list() : undefined,
     brands: brands.list(true), materials: materials.list(), packs: packs.list(),
     products: products.list().map((p) => (prices ? p : { ...p, mrp: 0 })),
+    clients: clientParties(),
     suppliers: vendors.list().filter((v) => !v.archived).map((v) => ({ id: v.id, name: v.name })),
     users: a.role === "owner" ? db.user.findAll().filter((u) => u.active && u.role !== "admin").map((u) => ({ id: u.id, name: u.name, plants: plants.forUser(u.id) })) : undefined,
   }, { headers: { "Cache-Control": "private, no-store" } });

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse, connection } from "next/server";
 import { audit } from "@/lib/audit";
 import { alertLow } from "@/lib/inventory-api";
 import { dispatches, orders, products } from "@/lib/packs/bottling/db";
+import { plantFiles } from "@/lib/packs/bottling/files";
 import { backdateError, bad, inPlant, int, isDate, requirePlant } from "@/lib/packs/bottling/access";
 
 export async function GET(req: NextRequest) {
@@ -10,7 +11,8 @@ export async function GET(req: NextRequest) {
   if ("error" in a) return a.error;
   const sp = req.nextUrl.searchParams;
   const list = dispatches.list({ locationIds: a.scope, from: isDate(sp.get("from")) ? sp.get("from")! : undefined, to: isDate(sp.get("to")) ? sp.get("to")! : undefined });
-  return NextResponse.json({ dispatches: list.map((x) => { const p = products.get(x.productId); return { ...x, product: p?.name ?? "", perBox: p?.perBox ?? 1, order: x.orderId ? orders.get(x.orderId)?.ref ?? null : null, party: x.orderId ? orders.get(x.orderId)?.party ?? null : null }; }) });
+  const photos = plantFiles.byRefs("disp");
+  return NextResponse.json({ dispatches: list.map((x) => { const p = products.get(x.productId); return { ...x, photos: (photos.get(x.id) ?? []).map((f) => ({ id: f.id, kind: f.kind })), product: p?.name ?? "", perBox: p?.perBox ?? 1, order: x.orderId ? orders.get(x.orderId)?.ref ?? null : null, party: x.orderId ? orders.get(x.orderId)?.party ?? null : null }; }) });
 }
 
 export async function POST(req: NextRequest) {

@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/lib/session";
 
 // Reachable without signing in
-const PUBLIC_PAGES = ["/login", "/setup", "/form", "/crm-track.js", "/i", "/r"];
+const PUBLIC_PAGES = ["/login", "/setup", "/form", "/crm-track.js", "/i", "/r", "/p"];
 const PUBLIC_API = [
   "/api/auth/login",
   "/api/auth/logout",
@@ -17,6 +17,7 @@ const PUBLIC_API = [
   "/api/calendar", // private .ics feed (the secret link is the credential)
   "/api/brand", // logo image (shown on the login page and as the favicon)
   "/api/pub-invoice", // customer view of an invoice/quote (the secret link is the credential)
+  "/api/pub-plant", // client portal of the Bottling Plant pack (the secret link is the credential; read-only)
 ];
 // Signed in, admin role only
 const ADMIN_PAGES = ["/settings", "/users", "/crm/automations", "/crm/settings", "/crm/team-performance", "/invoicing/settings", "/invoicing/automations", "/projects/settings"];

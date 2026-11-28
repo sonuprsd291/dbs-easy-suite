@@ -1,7 +1,7 @@
 /** Bottling Plant pack: live dashboard, alerts and reports. Every number comes from the stock ledger and the entries. */
 import { getDb } from "@/lib/db";
 import { items, listMoves } from "@/lib/inventory-db";
-import { brands, dispatches, grns, istToday, materials, orders, plants, products, r3, reserved, runs, type Order, type Run } from "./db";
+import { brands, dispatches, grns, istToday, materialOwner, materials, orders, plants, products, r3, reserved, runs, sameParty, type Order, type Run } from "./db";
 
 const inScope = (scope: string[], loc: string) => !scope.length || scope.includes(loc);
 const daysAgo = (n: number) => new Date(Date.parse(istToday()) - n * 864e5).toISOString().slice(0, 10);
@@ -68,12 +68,12 @@ export function trackerRow(o: Order) {
 }
 
 /** Per material and plant for a period: opening + received − used − wasted ± adjusted = closing */
-export function reconciliation(scope: string[], plant: string | null, from: string, to: string) {
+export function reconciliation(scope: string[], plant: string | null, from: string, to: string, only?: (m: ReturnType<typeof materials.list>[number]) => boolean) {
   const ps = plants.list().filter((p) => inScope(scope, p.id) && (!plant || p.id === plant));
   const g = getDb();
-  const out: { name: string; kind: string; plant: string; opening: number; received: number; used: number; wasted: number; adjusted: number; closing: number }[] = [];
+  const out: { itemId: string; name: string; kind: string; plant: string; opening: number; received: number; used: number; wasted: number; adjusted: number; closing: number }[] = [];
   const rs = runs.list({ status: "approved", from, to });
-  for (const m of materials.list()) {
+  for (const m of materials.list().filter((x) => !only || only(x))) {
     for (const p of ps) {
       const sumQ = (sql: string, ...a: unknown[]) => (g.prepare(`SELECT COALESCE(sum(qty),0) q FROM InvMove WHERE itemId = ? AND locationId = ? ${sql}`).get(m.itemId, p.id, ...a) as { q: number }).q;
       const opening = sumQ("AND date < ?", from);
@@ -85,7 +85,7 @@ export function reconciliation(scope: string[], plant: string | null, from: stri
       const used = r3(prodMoves - wasted);
       const adjusted = r3(closing - opening - received + prodMoves);
       if (!opening && !received && !prodMoves && !closing) continue;
-      out.push({ name: m.name, kind: m.kind, plant: p.name, opening: r3(opening), received: r3(received), used, wasted, adjusted, closing: r3(closing) });
+      out.push({ itemId: m.itemId, name: m.name, kind: m.kind, plant: p.name, opening: r3(opening), received: r3(received), used, wasted, adjusted, closing: r3(closing) });
     }
   }
   return out;
@@ -113,4 +113,11 @@ export function traceBatch(batchNo: string) {
     lots: moves.filter((m) => m.qty < 0 && m.batchNo).map((m) => ({ name: m.itemName, lot: m.batchNo!, grn: grns.list().find((x) => x.lines.some((l) => l.itemId === m.itemId && l.lot === m.batchNo))?.ref ?? null })),
     shipped: out.map((x) => ({ date: x.date, boxes: -x.qty, note: x.note, dispatchId: x.refType === "btldisp" ? x.refId : null })),
   };
+}
+
+/** Client-supplied material held for each client: received from them, used, wasted, balance (it's their stock, not ours) */
+export function clientStatement(scope: string[], plant: string | null, from: string, to: string, party?: string | null) {
+  const owner = new Map(materials.list().filter((m) => m.clientSupplied).map((m) => [m.itemId, materialOwner(m)]));
+  return reconciliation(scope, plant, from, to, (m) => owner.has(m.itemId) && (!party || sameParty(owner.get(m.itemId), party)))
+    .map((r) => ({ party: owner.get(r.itemId) ?? "", ...r })).sort((a, b) => a.party.localeCompare(b.party) || a.name.localeCompare(b.name));
 }

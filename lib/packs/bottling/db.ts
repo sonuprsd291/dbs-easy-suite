@@ -102,18 +102,30 @@ export const materials = {
     const brand = v.brandId ? brands.get(v.brandId) : null;
     if (v.kind === "sleeve" && (!brand || !v.sizeMl)) return "A sleeve needs its brand and bottle size";
     if (v.kind === "cap" && !v.capType) return "A cap needs its cap type";
+    if (v.clientSupplied && !brand?.party) return "Client-supplied material needs the client's brand (with its party)";
     const label = { sleeve: "Sleeve", cap: "Cap", box: "Box", other: "Material" }[v.kind];
-    const name = (v.name?.trim() || [label, v.kind === "cap" ? v.capType : brand?.name, v.sizeMl ? `${v.sizeMl} ml` : null].filter(Boolean).join(" – ")).slice(0, 200);
+    const name = (v.name?.trim() || [label, v.kind === "cap" ? v.capType : brand?.name, v.kind === "cap" && v.clientSupplied ? brand?.name : null, v.sizeMl ? `${v.sizeMl} ml` : null].filter(Boolean).join(" – ")).slice(0, 200);
     if (items.list({ all: true }).some((i) => i.name.toLowerCase() === name.toLowerCase())) {
       const ex = items.list({ all: true }).find((i) => i.name.toLowerCase() === name.toLowerCase())!;
       if (materials.get(ex.id)) return `${name} already exists`;
     }
-    const it = items.create({ name, description: null, sku: null, hsn: null, unit: v.kind === "box" ? "nos" : "pcs", category: label + "s", barcode: null, rate: 0, costRate: v.costRate ?? 0, gstRate: 18,
-      reorderLevel: v.reorderLevel ?? 0, trackStock: true, supplierId: null, tracking: plantSettings().lots ? "batch" : "none" });
+    const it = items.create({ name, description: null, sku: null, hsn: null, unit: v.kind === "box" ? "nos" : "pcs", category: label + "s", barcode: null, rate: 0, costRate: v.clientSupplied ? 0 : v.costRate ?? 0, gstRate: 18,
+      reorderLevel: v.clientSupplied ? 0 : v.reorderLevel ?? 0, trackStock: true, supplierId: null, tracking: plantSettings().lots ? "batch" : "none" });
     bd().prepare("INSERT INTO BtlMaterial (itemId, kind, brandId, sizeMl, capType, clientSupplied) VALUES (?,?,?,?,?,?)").run(it.id, v.kind, brand?.id ?? null, v.sizeMl ?? null, v.capType ?? null, v.clientSupplied ? 1 : 0);
     return materials.get(it.id)!;
   },
 };
+
+/** Who owns a client-supplied material: its brand's party */
+export const materialOwner = (m: Pick<Material, "brandId" | "clientSupplied">) => (m.clientSupplied && m.brandId ? brands.get(m.brandId)?.party?.trim() || null : null);
+export const sameParty = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+/** Clients (parties) known from brands and orders */
+export function clientParties(): string[] {
+  const all = [...brands.list(true).map((b) => b.party), ...(bd().prepare("SELECT DISTINCT party FROM BtlOrder").all() as { party: string }[]).map((r) => r.party)].filter((x): x is string => !!x?.trim()).map((x) => x.trim());
+  const seen = new Map<string, string>();
+  for (const x of all) if (!seen.has(x.toLowerCase())) seen.set(x.toLowerCase(), x);
+  return [...seen.values()].sort((a, b) => a.localeCompare(b));
+}
 
 export const packs = {
   list(): Pack[] {
@@ -271,7 +283,8 @@ export function materialCheck(o: Pick<Order, "id" | "productId" | "bottles" | "l
     const it = items.get(b.itemId);
     const stock = it?.byLocation[o.locationId] ?? 0;
     const free = r3(stock - (res.get(`${o.locationId}|${b.itemId}`) ?? 0));
-    return { itemId: b.itemId, name: it?.name ?? "", kind: b.kind, need: b.qty, stock, free, short: Math.max(0, r3(b.qty - Math.max(0, free))), supplierId: it?.supplierId ?? null };
+    const mat = materials.get(b.itemId);
+    return { itemId: b.itemId, name: it?.name ?? "", kind: b.kind, need: b.qty, stock, free, short: Math.max(0, r3(b.qty - Math.max(0, free))), supplierId: it?.supplierId ?? null, client: mat ? materialOwner(mat) : null };
   });
   return { lines, short: lines.filter((l) => l.short > 0) };
 }
@@ -450,7 +463,8 @@ export const grns = {
   duplicate(vendorId: string, invoiceNo: string) { return !!bd().prepare("SELECT 1 FROM BtlGrn WHERE vendorId = ? AND invoiceNo = ? COLLATE NOCASE AND status = 'done'").get(vendorId, invoiceNo.trim()); },
   /** Stock goes up by received − rejected. With a PO, it's received against that PO. */
   create(v: { date: string; locationId: string; vendorId: string; vendorName: string; invoiceNo: string; poId: string | null; photoId: string | null; lines: { itemId: string; received: number; rejected: number; lot: string | null; poLineId?: string | null }[] }, userId: string): { grn: Grn; low: LowHit[] } | { error: string } {
-    if (!v.invoiceNo.trim()) return { error: "Enter the supplier's invoice number" };
+    const fromClient = v.vendorId.startsWith("client:");
+    if (!v.invoiceNo.trim()) return { error: fromClient ? "Enter the client's challan number" : "Enter the supplier's invoice number" };
     if (grns.duplicate(v.vendorId, v.invoiceNo)) return { error: `Invoice ${v.invoiceNo} from ${v.vendorName} is already received` };
     const ls = v.lines.filter((l) => l.received > 0);
     if (!ls.length) return { error: "Enter what arrived" };
@@ -458,6 +472,9 @@ export const grns = {
       if (!Number.isFinite(l.received) || !Number.isFinite(l.rejected) || l.rejected < 0 || l.rejected > l.received) return { error: "Rejected can't be more than received" };
       const it = items.get(l.itemId);
       if (!it) return { error: "Unknown material" };
+      const mat = materials.get(l.itemId);
+      if (fromClient && (!mat?.clientSupplied || !sameParty(materialOwner(mat), v.vendorName))) return { error: `${it.name} isn't ${v.vendorName}'s material` };
+      if (!fromClient && mat?.clientSupplied) return { error: `${it.name} is supplied by the client: receive it as material from the client` };
       if (it.tracking === "batch" && !l.lot?.trim()) return { error: `Enter the lot no. for ${it.name}` };
     }
     const g = bd();
@@ -468,6 +485,7 @@ export const grns = {
         let groupId: string | null = null; let low: LowHit[] = [];
         const good = ls.filter((l) => l.received - l.rejected > 0);
         if (good.length) {
+          if (v.poId && fromClient) throw new Error("Client material isn't received on a purchase order");
           if (v.poId) {
             const po = purchases.get(v.poId);
             if (!po) throw new Error("Purchase order not found");
@@ -476,7 +494,7 @@ export const grns = {
             groupId = (g.prepare("SELECT groupId FROM InvMove WHERE refType = 'po' AND refId = ? ORDER BY createdAt DESC LIMIT 1").get(v.poId) as { groupId: string }).groupId;
             low = r.low;
           } else {
-            const m = recordMove({ kind: "in", date: v.date, locationId: v.locationId, refType: "btlgrn", refId: id, note: `${grnRef(n)} · ${v.vendorName} · invoice ${v.invoiceNo}`,
+            const m = recordMove({ kind: "in", date: v.date, locationId: v.locationId, refType: "btlgrn", refId: id, note: `${grnRef(n)} · ${v.vendorName} · ${fromClient ? "client challan" : "invoice"} ${v.invoiceNo}`,
               lines: good.map((l) => ({ itemId: l.itemId, qty: l.received - l.rejected, batchNo: l.lot })) }, userId);
             if ("error" in m) throw new Error(m.error);
             groupId = m.groupId; low = m.low;

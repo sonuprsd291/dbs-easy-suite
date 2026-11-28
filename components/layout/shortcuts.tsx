@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
 const GO: Record<string, [string, string]> = { t: ["/crm/today", "Today"], d: ["/crm/dashboard", "Dashboard"], p: ["/crm/pipeline", "Pipeline"], k: ["/crm/tasks", "Tasks"], w: ["/crm/inbox", "WhatsApp"] };
-const SKIP = ["/login", "/form", "/setup"];
+const SKIP = ["/login", "/form", "/setup", "/i", "/p"];
 
 /** Keyboard shortcuts for people who live in the CRM all day. Press ? to see them. */
 export function KeyboardShortcuts() {

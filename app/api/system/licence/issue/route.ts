@@ -23,7 +23,9 @@ export async function POST(req: NextRequest) {
   const client = typeof b.client === "string" ? b.client.trim() : "";
   if (!client) return NextResponse.json({ error: "Enter the client's name" }, { status: 400 });
   const ids = MODULES.filter((m) => !m.core && m.available).map((m) => m.id);
-  const apps = (Array.isArray(b.apps) ? b.apps : []).filter((a: unknown): a is ModuleId => ids.includes(a as ModuleId));
+  const picked: ModuleId[] = (Array.isArray(b.apps) ? b.apps : []).filter((a: unknown): a is ModuleId => ids.includes(a as ModuleId));
+  // A pack only works inside its app, so the licence carries both
+  const apps: ModuleId[] = [...new Set(picked.flatMap((a): ModuleId[] => [a, ...(MODULES.find((m) => m.id === a)?.pack ? [MODULES.find((m) => m.id === a)!.pack!.requires] : [])]))];
   if (!apps.length) return NextResponse.json({ error: "Pick at least one app" }, { status: 400 });
   const expires = b.expires;
   if (expires !== undefined) {

@@ -5,8 +5,8 @@ import { useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import { Page, PageHead, PlantSelect, api, btnGhost, btnPrimary, card, downloadCsv, field, fmtDate, qtyText, today, usePlantMeta } from "./shared";
 
-type Tab = "production" | "wastage" | "reconciliation" | "orders" | "dispatch" | "grn" | "trace";
-const TABS: [Tab, string][] = [["production", "Daily production"], ["wastage", "Wastage"], ["reconciliation", "Material reconciliation"], ["orders", "Order status"], ["dispatch", "Dispatch register"], ["grn", "GRN register"], ["trace", "Batch traceability"]];
+type Tab = "production" | "wastage" | "reconciliation" | "client" | "orders" | "dispatch" | "grn" | "trace";
+const TABS: [Tab, string][] = [["production", "Daily production"], ["wastage", "Wastage"], ["reconciliation", "Material reconciliation"], ["client", "Client material statement"], ["orders", "Order status"], ["dispatch", "Dispatch register"], ["grn", "GRN register"], ["trace", "Batch traceability"]];
 type Data = Record<string, unknown> & { rows?: Record<string, unknown>[] };
 
 export function PlantReports() {
@@ -27,6 +27,7 @@ export function PlantReports() {
     production: { head: ["Run", "Date", "Shift", "Product", "Batch", "Filled", "Boxes", "Loose", "Sleeve waste", "Cap waste", "Box waste", "Sleeve %", "Cap %", "Box %"],
       row: (r) => { const m = r.maths as Record<string, number>; return [Number(r.number), String(r.date), (r.shift as string) ?? "", String(r.product), String(r.batchNo), Number(r.filled), Number(r.boxes), Number(r.looseLeft), Number(r.sleeveWaste), Number(r.capWaste), Number(r.boxWaste), m.sleevePct, m.capPct, m.boxPct]; } },
     reconciliation: { head: ["Material", "Plant", "Opening", "Received", "Used", "Wasted", "Adjusted", "Closing"], row: (r) => [String(r.name), String(r.plant), Number(r.opening), Number(r.received), Number(r.used), Number(r.wasted), Number(r.adjusted), Number(r.closing)] },
+    client: { head: ["Client", "Material", "Plant", "Opening", "Received from client", "Used", "Wasted", "Adjusted / returned", "Balance held"], row: (r) => [String(r.party), String(r.name), String(r.plant), Number(r.opening), Number(r.received), Number(r.used), Number(r.wasted), Number(r.adjusted), Number(r.closing)] },
     orders: { head: ["Order", "Party", "Product", "Status", "Due", "Bottles", "Boxes", "Packed", "Dispatched", "Pending bottles"], row: (r) => [String(r.ref), String(r.party), String(r.product), String(r.status), (r.requiredDate as string) ?? "", Number(r.bottles), Number(r.orderedBoxes), Number(r.packed), Number(r.dispatched), Number(r.pendingBottles)] },
     dispatch: { head: ["Challan", "Date", "Order", "Party", "Product", "Boxes", "Replacement", "Vehicle", "Driver", "Invoice", "Status"], row: (r) => [String(r.challan), String(r.date), (r.order as string) ?? "", (r.party as string) ?? "", String(r.product), Number(r.boxes), Number(r.damaged), (r.vehicle as string) ?? "", (r.driver as string) ?? "", (r.invoiceNo as string) ?? "", String(r.status)] },
     grn: { head: ["GRN", "Date", "Supplier", "Invoice", "Lines", "Status"], row: (r) => [String(r.ref), String(r.date), String(r.vendorName), String(r.invoiceNo), (r.lines as { name: string; received: number; rejected: number }[]).map((l) => `${l.name} ${l.received - l.rejected}`).join("; "), String(r.status)] },
@@ -50,7 +51,7 @@ export function PlantReports() {
       )}
       {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
       {tab !== "trace" && !d && !err && <div className="skeleton h-64 rounded-2xl" />}
-      {t && d && (rows.length === 0 ? <p className="text-sm text-muted-foreground">Nothing in this period.</p> : (
+      {t && d && (rows.length === 0 ? <p className="text-sm text-muted-foreground">{tab === "client" ? "No client-supplied material in this period. Tick “Client supplies it” on a material in Plant setup, then receive it from the client in Goods inward." : "Nothing in this period."}</p> : (
         <div className={`${card} overflow-x-auto`}><table className="w-full text-sm min-w-[640px]"><thead><tr className="text-left text-xs text-muted-foreground border-b">{t.head.map((h) => <th key={h} className="px-3 py-2 font-medium whitespace-nowrap">{h}</th>)}</tr></thead>
           <tbody className="divide-y">{rows.map((r, i) => <tr key={i}>{t.row(r).map((c, j) => <td key={j} className={`px-3 py-1.5 whitespace-nowrap ${typeof c === "number" ? "text-right tabular-nums" : ""}`}>{typeof c === "number" ? qtyText(c) : c}</td>)}</tr>)}</tbody></table></div>
       ))}

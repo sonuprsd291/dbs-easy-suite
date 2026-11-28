@@ -13,7 +13,9 @@ export function raisePurchase(o: Order, userId: string) {
   const { short } = materialCheck(o);
   const bySupplier = new Map<string, typeof short>();
   const noSupplier: string[] = [];
+  const clientSends: string[] = [];
   for (const s of short) {
+    if (s.client) { clientSends.push(`${s.name} ${Math.ceil(s.short)}`); continue; }
     const open = purchases.list({ itemId: s.itemId, status: "open" }).reduce((n, po) => n + po.lines.filter((l) => l.itemId === s.itemId).reduce((x, l) => x + Math.max(0, l.qty - l.received), 0), 0);
     const need = Math.max(0, s.short - open);
     if (!need) continue;
@@ -27,11 +29,11 @@ export function raisePurchase(o: Order, userId: string) {
       lines: ls.map((l) => ({ itemId: l.itemId, qty: Math.ceil(l.short), rate: items.get(l.itemId)?.costRate ?? 0, gstRate: items.get(l.itemId)?.gstRate ?? 18 })) }, v, "draft", userId);
     made.push(po.ref);
   }
-  if (made.length || noSupplier.length) {
+  if (made.length || noSupplier.length || clientSends.length) {
     const to = db.user.findAll().filter((u) => u.active).map(toPublicUser).filter((u) => userHasApp(u, "inventory") && ["owner", "procurement", "head"].includes(plantRole(u))).map((u) => u.id);
-    void notify(to, { kind: "stock", title: `Material short for ${o.ref} (${o.party})`, body: [made.length ? `Draft ${made.join(", ")} made` : "", noSupplier.length ? `No usual supplier: ${noSupplier.join(", ")}` : ""].filter(Boolean).join(" · "), url: "/inventory/purchases?status=open" });
+    void notify(to, { kind: "stock", title: `Material short for ${o.ref} (${o.party})`, body: [made.length ? `Draft ${made.join(", ")} made` : "", noSupplier.length ? `No usual supplier: ${noSupplier.join(", ")}` : "", clientSends.length ? `Ask ${o.party} to send: ${clientSends.join(", ")}` : ""].filter(Boolean).join(" · "), url: "/inventory/purchases?status=open" });
   }
-  return { made, noSupplier };
+  return { made, noSupplier, clientSends };
 }
 
 export function confirmOrder(id: string, userId: string) {

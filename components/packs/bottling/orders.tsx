@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeft, ClipboardList, Plus, ShoppingCart, Truck, X } from "lucide-react";
+import { ArrowLeft, ClipboardList, Link2, Plus, ShoppingCart, Truck, X } from "lucide-react";
 import { EmptyState } from "@/components/ui/stat-card";
+import { PortalLinks } from "./portal-admin";
 import { Chip, NoAccess, NumField, Page, PageHead, PlantSelect, RUN_STATUS, Toast, api, btnGhost, btnPrimary, card, field, fmtDate, inr, qtyText, rupeesIn, today, useConfirm, usePlant, usePlantMeta, type Meta } from "./shared";
 
 type Track = { orderedBoxes: number; packed: number; dispatched: number; pendingBottles: number; late: boolean };
@@ -18,6 +19,7 @@ export function OrdersPage() {
   const [rows, setRows] = useState<Order[] | null>(null);
   const [status, setStatus] = useState("open");
   const [adding, setAdding] = useState(!!sp.get("new"));
+  const [links, setLinks] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
   useEffect(() => { setRows(null); void api<{ orders: Order[] }>(`/api/bottling/orders${status ? `?status=${status}` : ""}`).then((r) => setRows(r.ok ? r.data.orders : [])); }, [status]);
   if (!meta) return <Page><div className="skeleton h-96 rounded-2xl" /></Page>;
@@ -25,8 +27,10 @@ export function OrdersPage() {
   return (
     <Page wide>
       <PageHead title="Sales orders" sub="What clients ordered, whether the material is there, and how far it's got">
+        {meta.can.order && <button className={btnGhost} onClick={() => setLinks((x) => !x)}><Link2 className="w-4 h-4" /> Client links</button>}
         {meta.can.order && <button className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "New order"}</button>}
       </PageHead>
+      {links && <PortalLinks onMsg={setMsg} />}
       {adding && <OrderForm meta={meta} onDone={(id, t) => { setMsg({ ok: true, text: t }); router.push(`/inventory/plant/orders/${id}`); }} onCancel={() => setAdding(false)} />}
       <div role="tablist" className="flex flex-wrap gap-1.5">
         {[["open", "Open"], ["draft", "Draft"], ["dispatched", "Dispatched"], ["closed", "Closed"], ["", "All"]].map(([id, label]) => (
@@ -103,7 +107,7 @@ function OrderForm({ meta, initial, onDone, onCancel }: { meta: Meta; initial?: 
   );
 }
 
-type Detail = { order: Order; track: Track & { perBox?: number }; check: { lines: { itemId: string; name: string; kind: string; need: number; stock: number; free: number; short: number }[]; short: unknown[] };
+type Detail = { order: Order; track: Track & { perBox?: number }; check: { lines: { itemId: string; name: string; kind: string; need: number; stock: number; free: number; short: number; client: string | null }[]; short: unknown[] };
   runs: { id: string; number: number; date: string; filled: number; boxes: number; status: string; batchNo: string }[]; dispatches: { id: string; challan: string; date: string; boxes: number; damaged: number; status: string; invoiceNo: string | null }[] };
 
 export function OrderPage({ id }: { id: string }) {
@@ -118,10 +122,10 @@ export function OrderPage({ id }: { id: string }) {
   const o = d.order, p = meta.products.find((x) => x.id === o.productId);
   async function act(action: string, ask?: string) {
     if (ask && !(await confirm({ title: ask, action: "Yes", danger: action === "cancel" }))) return;
-    const r = await api<{ made?: string[]; noSupplier?: string[]; purchase?: { made: string[] } }>(`/api/bottling/orders/${id}`, { method: "PATCH", body: JSON.stringify({ action }) });
+    const r = await api<{ made?: string[]; noSupplier?: string[]; clientSends?: string[]; purchase?: { made: string[] } }>(`/api/bottling/orders/${id}`, { method: "PATCH", body: JSON.stringify({ action }) });
     if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Couldn't do that" }); return; }
     const made = r.data.made ?? r.data.purchase?.made ?? [];
-    setMsg({ ok: true, text: action === "raise_po" ? (made.length ? `Draft ${made.join(", ")} made` : r.data.noSupplier?.length ? `Set a usual supplier for: ${r.data.noSupplier.join(", ")}` : "Nothing more to order") : "Done" });
+    setMsg({ ok: true, text: action === "raise_po" ? ([made.length ? `Draft ${made.join(", ")} made` : "", r.data.noSupplier?.length ? `Set a usual supplier for: ${r.data.noSupplier.join(", ")}` : "", r.data.clientSends?.length ? `Ask ${o.party} to send: ${r.data.clientSends.join(", ")}` : ""].filter(Boolean).join(" · ") || "Nothing more to order") : "Done" });
     void load();
   }
   const open = !["closed", "cancelled", "dispatched"].includes(o.status);
@@ -157,7 +161,7 @@ export function OrderPage({ id }: { id: string }) {
             <thead><tr className="text-left text-xs text-muted-foreground border-b"><th className="px-4 py-2 font-medium">Material</th><th className="px-2 py-2 font-medium text-right">Needed</th><th className="px-2 py-2 font-medium text-right">In stock</th><th className="px-2 py-2 font-medium text-right">Free</th><th className="px-4 py-2 font-medium text-right">Short</th></tr></thead>
             <tbody className="divide-y">{d.check.lines.map((l) => (
               <tr key={l.itemId}><td className="px-4 py-2"><Link className="hover:underline" href={`/inventory/items/${l.itemId}`}>{l.name}</Link></td><td className="px-2 py-2 text-right tabular-nums">{qtyText(l.need)}</td><td className="px-2 py-2 text-right tabular-nums">{qtyText(l.stock)}</td>
-                <td className="px-2 py-2 text-right tabular-nums">{qtyText(l.free)}</td><td className={`px-4 py-2 text-right tabular-nums font-medium ${l.short ? "text-red-600" : "text-green-700"}`}>{l.short ? qtyText(l.short) : "OK"}</td></tr>
+                <td className="px-2 py-2 text-right tabular-nums">{qtyText(l.free)}</td><td className={`px-4 py-2 text-right tabular-nums font-medium ${l.short ? (l.client ? "text-amber-700" : "text-red-600") : "text-green-700"}`}>{l.short ? <>{qtyText(l.short)}{l.client && <span className="block text-[10px] font-normal">client sends</span>}</> : "OK"}</td></tr>
             ))}</tbody></table></div>
         </section>
       )}

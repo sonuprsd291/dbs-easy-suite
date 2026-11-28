@@ -12,7 +12,7 @@ import { ChatSurface } from "./team-chat";
 import { useChatViewport } from "./use-chat-viewport";
 
 const ChatLauncher = createContext<((record: ChatRecord) => void) | null>(null);
-const PUBLIC_PAGES = ["/login", "/setup", "/form", "/i"];
+const PUBLIC_PAGES = ["/login", "/setup", "/form", "/i", "/p"];
 
 export const useChatLauncher = () => useContext(ChatLauncher);
 

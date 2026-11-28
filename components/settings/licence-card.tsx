@@ -207,7 +207,10 @@ function IssuerCard({ st, reload }: { st: State; reload: () => Promise<void> }) 
           <span className="font-medium">Apps</span>
           <div className="flex flex-wrap gap-1.5">
             {SELLABLE.map((m) => { const on = apps.includes(m.id); return (
-              <button key={m.id} type="button" aria-pressed={on} onClick={() => setApps(on ? apps.filter((a) => a !== m.id) : [...apps, m.id])}
+              <button key={m.id} type="button" aria-pressed={on} onClick={() => setApps(on
+                ? apps.filter((a) => a !== m.id && MODULES.find((x) => x.id === a)?.pack?.requires !== m.id) // an app off takes its packs with it
+                : [...new Set([...apps, m.id, ...(m.pack ? [m.pack.requires] : [])])])} // a pack brings the app it plugs into
+                title={m.pack ? `${m.pack.business} · needs ${appName(m.pack.requires)}` : undefined}
                 className={`rounded-full border px-3 py-1 text-xs ${on ? "bg-indigo-600 border-indigo-600 text-white" : "hover:bg-muted"}`}>{appName(m.id)}</button>
             ); })}
           </div>

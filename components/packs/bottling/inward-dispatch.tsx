@@ -5,10 +5,11 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { FileText, PackageCheck, Plus, Trash2, Truck, Undo2, X } from "lucide-react";
 import { EmptyState } from "@/components/ui/stat-card";
+import { PhotoPicker, PhotoStrip, uploadPhoto, type Photo } from "./photos";
 import { NoAccess, NumField, Page, PageHead, PlantSelect, Toast, api, btnGhost, btnPrimary, card, downloadCsv, field, fmtDate, today, useConfirm, usePlant, usePlantMeta, type Meta } from "./shared";
 
 type Msg = { ok: boolean; text: string } | null;
-type Grn = { id: string; ref: string; date: string; locationId: string; vendorName: string; invoiceNo: string; poId: string | null; status: string; by: string | null; lines: { itemId: string; name: string; received: number; rejected: number; lot: string | null }[] };
+type Grn = { id: string; ref: string; date: string; locationId: string; vendorName: string; invoiceNo: string; poId: string | null; status: string; by: string | null; fromClient: boolean; photos: Photo[]; lines: { itemId: string; name: string; received: number; rejected: number; lot: string | null }[] };
 type PO = { id: string; ref: string; vendorId: string; status: string; locationId: string; lines: { id: string; itemId: string; name: string; qty: number; received: number }[] };
 
 // ── Goods inward (GRN) ──────────────────────────────────────────────────────
@@ -35,13 +36,14 @@ export function InwardPage() {
         {meta.can.grn && <button className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "Goods receipt"}</button>}
       </PageHead>
       {adding && <GrnForm meta={meta} onDone={(t) => { setAdding(false); setMsg({ ok: true, text: t }); void load(); }} onCancel={() => setAdding(false)} />}
-      {rows === null ? <div className="skeleton h-64 rounded-2xl" /> : rows.length === 0 ? <div className={card}><EmptyState icon={PackageCheck} title="No receipts yet" text="Every truck of material gets a goods receipt: supplier, their invoice number, and what came in. The same invoice can't be entered twice." /></div> : (
+      {rows === null ? <div className="skeleton h-64 rounded-2xl" /> : rows.length === 0 ? <div className={card}><EmptyState icon={PackageCheck} title="No receipts yet" text="Every truck of material gets a goods receipt: supplier (or the client, for their own material), their invoice or challan number, and what came in. The same number can't be entered twice." /></div> : (
         <ul className="space-y-3">
           {rows.map((g) => (
             <li key={g.id} className={`${card} p-4 ${g.status === "reversed" ? "opacity-60" : ""}`}>
               <div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{g.ref}</span>{g.status === "reversed" && <span className="text-xs text-muted-foreground">reversed</span>}
-                <span className="text-sm mr-auto">{g.vendorName} · invoice {g.invoiceNo}</span><span className="text-xs text-muted-foreground">{fmtDate(g.date)}{g.by ? ` · ${g.by}` : ""}</span></div>
+                <span className="text-sm mr-auto">{g.fromClient ? <><span className="rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 px-1.5 py-0.5 text-[10px] font-medium mr-1">Client&apos;s material</span>{g.vendorName} · challan {g.invoiceNo}</> : <>{g.vendorName} · invoice {g.invoiceNo}</>}</span><span className="text-xs text-muted-foreground">{fmtDate(g.date)}{g.by ? ` · ${g.by}` : ""}</span></div>
               <ul className="mt-2 text-sm divide-y">{g.lines.map((l) => <li key={l.itemId + (l.lot ?? "")} className="flex gap-2 py-1"><span className="mr-auto">{l.name}{l.lot ? <span className="text-xs text-muted-foreground"> · lot {l.lot}</span> : null}</span><span className="tabular-nums">{(l.received - l.rejected).toLocaleString("en-IN")}</span>{l.rejected ? <span className="text-xs text-red-600">{l.rejected} rejected</span> : null}</li>)}</ul>
+              <PhotoStrip refType="grn" id={g.id} photos={g.photos ?? []} canAdd={meta.can.grn && g.status === "done"} onChanged={load} onError={(t) => setMsg({ ok: false, text: t })} />
               {meta.can.approve && g.status === "done" && !g.poId && <button className="mt-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground" onClick={() => reverse(g)}><Undo2 className="w-4 h-4" /> Reverse</button>}
             </li>
           ))}
@@ -57,6 +59,8 @@ function GrnForm({ meta, onDone, onCancel }: { meta: Meta; onDone: (t: string) =
   const [plant, setPlant] = usePlant(meta);
   const [date, setDate] = useState(today());
   const [vendorId, setVendorId] = useState("");
+  const [client, setClient] = useState<string | null>(null);
+  const [photos, setPhotos] = useState<{ kind: string; file: File }[]>([]);
   const [invoiceNo, setInvoiceNo] = useState("");
   const [dup, setDup] = useState(false);
   const [pos, setPos] = useState<PO[]>([]);
@@ -65,7 +69,10 @@ function GrnForm({ meta, onDone, onCancel }: { meta: Meta; onDone: (t: string) =
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   useEffect(() => { void api<{ orders: PO[] }>("/api/inventory/purchases?status=open").then((r) => r.ok && setPos(r.data.orders.filter((p) => p.status === "ordered" || p.status === "partial"))); }, []);
-  useEffect(() => { if (!vendorId || !invoiceNo.trim()) { setDup(false); return; } const t = setTimeout(() => void api<{ duplicate: boolean }>(`/api/bottling/grn?check=${encodeURIComponent(invoiceNo.trim())}&vendorId=${vendorId}`).then((r) => setDup(!!r.data.duplicate)), 300); return () => clearTimeout(t); }, [vendorId, invoiceNo]);
+  const vid = client !== null ? (client ? `client:${client.toLowerCase()}` : "") : vendorId;
+  useEffect(() => { if (!vid || !invoiceNo.trim()) { setDup(false); return; } const t = setTimeout(() => void api<{ duplicate: boolean }>(`/api/bottling/grn?check=${encodeURIComponent(invoiceNo.trim())}&vendorId=${encodeURIComponent(vid)}`).then((r) => setDup(!!r.data.duplicate)), 300); return () => clearTimeout(t); }, [vid, invoiceNo]);
+  const owner = (m: Meta["materials"][number]) => (m.clientSupplied ? meta.brands.find((b) => b.id === m.brandId)?.party?.trim().toLowerCase() ?? "" : null);
+  const mats = meta.materials.filter((m) => (client !== null ? owner(m) === (client ?? "").toLowerCase() && !!client : !m.clientSupplied));
   const vendorPos = pos.filter((p) => p.vendorId === vendorId && (!plant || p.locationId === plant));
   function pickPo(id: string) {
     setPoId(id);
@@ -75,23 +82,33 @@ function GrnForm({ meta, onDone, onCancel }: { meta: Meta; onDone: (t: string) =
   const upd = (i: number, k: string, v: string) => setLines(lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
   async function save() {
     setBusy(true); setErr("");
-    const r = await api<{ grn: { ref: string } }>("/api/bottling/grn", { method: "POST", body: JSON.stringify({ date, locationId: plant, vendorId, invoiceNo, poId: poId || null,
+    const r = await api<{ grn: { id: string; ref: string } }>("/api/bottling/grn", { method: "POST", body: JSON.stringify({ date, locationId: plant, ...(client !== null ? { client } : { vendorId }), invoiceNo, poId: client !== null ? null : poId || null,
       lines: lines.filter((l) => l.itemId && Number(l.received) > 0).map((l) => ({ itemId: l.itemId, received: Number(l.received), rejected: Number(l.rejected || 0), lot: l.lot || null, poLineId: l.poLineId ?? null })) }) });
+    if (!r.ok) { setBusy(false); setErr(r.data.error ?? "Couldn't save"); return; }
+    let failed = 0;
+    for (const p of photos) if (await uploadPhoto("grn", r.data.grn.id, p.kind, p.file)) failed++;
     setBusy(false);
-    if (!r.ok) { setErr(r.data.error ?? "Couldn't save"); return; }
-    onDone(`${r.data.grn.ref} saved: stock updated`);
+    onDone(`${r.data.grn.ref} saved: stock updated${failed ? ` (${failed} photo${failed > 1 ? "s" : ""} didn't upload: add again from the list)` : ""}`);
   }
   return (
     <section className={`${card} p-4 md:p-5 space-y-4`}>
-      <h2 className="font-semibold">Goods receipt</h2>
+      <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold mr-auto">Goods receipt</h2>
+        {meta.materials.some((m) => m.clientSupplied) && <div role="radiogroup" aria-label="From" className="inline-flex rounded-lg border p-0.5 text-sm">
+          {([["Supplier", null], ["Client's material", ""]] as const).map(([l, v]) => <button key={l} role="radio" aria-checked={(client === null) === (v === null)} className={`px-3 h-8 rounded-md ${(client === null) === (v === null) ? "bg-foreground text-background" : ""}`} onClick={() => { setClient(v); setPoId(""); setLines([{ itemId: "", received: "", rejected: "", lot: "" }]); }}>{l}</button>)}
+        </div>}</div>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {meta.plants.length > 1 && <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Plant</span><PlantSelect meta={meta} value={plant} onChange={setPlant} /></label>}
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Date</span><input type="date" className={`${field} h-11`} value={date} max={today()} onChange={(e) => setDate(e.target.value)} /></label>
-        <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Supplier</span>
-          <select className={`${field} h-11`} value={vendorId} onChange={(e) => { setVendorId(e.target.value); setPoId(""); }}><option value="">Choose…</option>{meta.suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-        <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Supplier invoice no.</span><input className={`${field} h-11 ${dup ? "border-red-500" : ""}`} value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} />
+        {client === null ? (
+          <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Supplier</span>
+            <select className={`${field} h-11`} value={vendorId} onChange={(e) => { setVendorId(e.target.value); setPoId(""); }}><option value="">Choose…</option>{meta.suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+        ) : (
+          <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Client (their own material)</span>
+            <select className={`${field} h-11`} value={client} onChange={(e) => { setClient(e.target.value); setLines([{ itemId: "", received: "", rejected: "", lot: "" }]); }}><option value="">Choose…</option>{meta.clients.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
+        )}
+        <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">{client === null ? "Supplier invoice no." : "Client's challan no."}</span><input className={`${field} h-11 ${dup ? "border-red-500" : ""}`} value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} />
           {dup && <span className="text-[11px] text-red-600">Already received</span>}</label>
-        {vendorPos.length > 0 && <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Against purchase order</span>
+        {client === null && vendorPos.length > 0 && <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Against purchase order</span>
           <select className={`${field} h-11`} value={poId} onChange={(e) => pickPo(e.target.value)}><option value="">None</option>{vendorPos.map((p) => <option key={p.id} value={p.id}>{p.ref}</option>)}</select></label>}
       </div>
       <ul className="space-y-2">
@@ -99,7 +116,7 @@ function GrnForm({ meta, onDone, onCancel }: { meta: Meta; onDone: (t: string) =
           <li key={i} className="rounded-xl border p-3 grid grid-cols-2 sm:grid-cols-[2fr_1fr_1fr_1fr_auto] gap-2 items-end">
             <label className="block text-sm col-span-2 sm:col-span-1"><span className="block text-xs font-medium text-muted-foreground mb-1">Material</span>
               <select className={`${field} h-11`} value={l.itemId} disabled={!!poId} onChange={(e) => upd(i, "itemId", e.target.value)}><option value="">Choose…</option>
-                {(["sleeve", "cap", "box", "other"] as const).map((k) => <optgroup key={k} label={{ sleeve: "Sleeves", cap: "Caps", box: "Boxes", other: "Other" }[k]}>{meta.materials.filter((m) => m.kind === k).map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</optgroup>)}</select></label>
+                {(["sleeve", "cap", "box", "other"] as const).map((k) => <optgroup key={k} label={{ sleeve: "Sleeves", cap: "Caps", box: "Boxes", other: "Other" }[k]}>{mats.filter((m) => m.kind === k).map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</optgroup>)}</select></label>
             <NumField label="Received" value={l.received} onChange={(v) => upd(i, "received", v)} />
             <NumField label="Rejected" value={l.rejected} onChange={(v) => upd(i, "rejected", v)} />
             <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Lot no.{meta.settings.lots ? "" : " (optional)"}</span><input className={`${field} h-11`} value={l.lot} onChange={(e) => upd(i, "lot", e.target.value)} /></label>
@@ -108,8 +125,9 @@ function GrnForm({ meta, onDone, onCancel }: { meta: Meta; onDone: (t: string) =
         ))}
       </ul>
       {!poId && <button className="inline-flex items-center gap-1 text-sm text-indigo-600" onClick={() => setLines([...lines, { itemId: "", received: "", rejected: "", lot: "" }])}><Plus className="w-4 h-4" /> Another material</button>}
+      <div><p className="text-xs font-medium text-muted-foreground mb-1.5">Photos (optional)</p><PhotoPicker refType="grn" value={photos} onChange={setPhotos} /></div>
       {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
-      <div className="flex gap-2"><button className={btnPrimary} disabled={busy || dup || !vendorId || !invoiceNo.trim()} onClick={save}>{busy ? "Saving…" : "Save receipt"}</button><button className={btnGhost} onClick={onCancel}>Cancel</button></div>
+      <div className="flex gap-2"><button className={btnPrimary} disabled={busy || dup || !vid || !invoiceNo.trim()} onClick={save}>{busy ? "Saving…" : "Save receipt"}</button><button className={btnGhost} onClick={onCancel}>Cancel</button></div>
     </section>
   );
 }
@@ -117,7 +135,7 @@ function GrnForm({ meta, onDone, onCancel }: { meta: Meta; onDone: (t: string) =
 // ── Dispatch ────────────────────────────────────────────────────────────────
 
 type Disp = { id: string; challan: string; date: string; locationId: string; orderId: string | null; order: string | null; party: string | null; productId: string; product: string; perBox: number; boxes: number; damaged: number;
-  vehicle: string | null; driver: string | null; deliverTo: string | null; invoiceNo: string | null; invoiceId: string | null; status: string };
+  vehicle: string | null; driver: string | null; deliverTo: string | null; invoiceNo: string | null; invoiceId: string | null; status: string; photos: Photo[] };
 type OrderLite = { id: string; ref: string; party: string; productId: string; status: string; locationId: string; deliverTo: string | null; track: { orderedBoxes: number; dispatched: number; packed: number } };
 
 export function DispatchPage() {
@@ -156,6 +174,7 @@ export function DispatchPage() {
                 {x.status === "done" && !x.invoiceId && meta.can.invoice && x.boxes > 0 && <button className="text-indigo-600 hover:underline" onClick={() => act(x, "invoice")}>Make invoice</button>}
                 {x.status === "done" && meta.can.approve && <button className="text-muted-foreground hover:text-foreground" onClick={() => act(x, "reverse")}>Reverse</button>}
               </div>
+              <PhotoStrip refType="disp" id={x.id} photos={x.photos ?? []} canAdd={meta.can.dispatch && x.status === "done"} onChanged={load} onError={(t) => setMsg({ ok: false, text: t })} />
             </li>
           ))}
         </ul>
@@ -171,6 +190,7 @@ function DispatchForm({ meta, orderId, onDone, onCancel }: { meta: Meta; orderId
   const [orders, setOrders] = useState<OrderLite[]>([]);
   const [fg, setFg] = useState<Record<string, number>>({});
   const [f, setF] = useState({ orderId, productId: "", date: today(), boxes: "", damaged: "", vehicle: "", driver: "", deliverTo: "", invoiceNo: "" });
+  const [photos, setPhotos] = useState<{ kind: string; file: File }[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   useEffect(() => { void api<{ orders: OrderLite[] }>("/api/bottling/orders?status=open").then((r) => r.ok && setOrders(r.data.orders.filter((o) => ["production", "packed", "part_dispatched", "ready", "confirmed"].includes(o.status)))); }, []);
@@ -184,10 +204,12 @@ function DispatchForm({ meta, orderId, onDone, onCancel }: { meta: Meta; orderId
   const plantOrders = useMemo(() => orders.filter((x) => !plant || x.locationId === plant), [orders, plant]);
   async function save() {
     setBusy(true); setErr("");
-    const r = await api<{ dispatch: { challan: string } }>("/api/bottling/dispatch", { method: "POST", body: JSON.stringify({ ...f, locationId: plant, productId: product?.id, boxes: Number(f.boxes || 0), damaged: Number(f.damaged || 0) }) });
+    const r = await api<{ dispatch: { id: string; challan: string } }>("/api/bottling/dispatch", { method: "POST", body: JSON.stringify({ ...f, locationId: plant, productId: product?.id, boxes: Number(f.boxes || 0), damaged: Number(f.damaged || 0) }) });
+    if (!r.ok) { setBusy(false); setErr(r.data.error ?? "Couldn't save"); return; }
+    let failed = 0;
+    for (const p of photos) if (await uploadPhoto("disp", r.data.dispatch.id, p.kind, p.file)) failed++;
     setBusy(false);
-    if (!r.ok) { setErr(r.data.error ?? "Couldn't save"); return; }
-    onDone(`Dispatched: challan ${r.data.dispatch.challan}`);
+    onDone(`Dispatched: challan ${r.data.dispatch.challan}${failed ? ` (${failed} photo${failed > 1 ? "s" : ""} didn't upload: add again from the list)` : ""}`);
   }
   return (
     <section className={`${card} p-4 md:p-5 space-y-4`}>
@@ -206,6 +228,7 @@ function DispatchForm({ meta, orderId, onDone, onCancel }: { meta: Meta; orderId
         <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Deliver to</span><input className={`${field} h-11`} value={f.deliverTo} onChange={(e) => set("deliverTo")(e.target.value)} /></label>
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Invoice no. (if made elsewhere)</span><input className={`${field} h-11`} value={f.invoiceNo} onChange={(e) => set("invoiceNo")(e.target.value)} /></label>
       </div>
+      <div><p className="text-xs font-medium text-muted-foreground mb-1.5">Photos (optional)</p><PhotoPicker refType="disp" value={photos} onChange={setPhotos} /></div>
       {product && want > have && <p className="text-sm text-red-600">Only {have} boxes of {product.name} in finished stock here. Dispatch can&apos;t be more than that.</p>}
       {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
       <div className="flex gap-2"><button className={btnPrimary} disabled={busy || !product || !want || want > have} onClick={save}>{busy ? "Saving…" : "Save dispatch"}</button><button className={btnGhost} onClick={onCancel}>Cancel</button></div>

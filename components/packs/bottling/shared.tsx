@@ -18,7 +18,7 @@ export type Meta = {
   can: { setup: boolean; order: boolean; grn: boolean; run: boolean; approve: boolean; dispatch: boolean; invoice: boolean; purchase: boolean };
   sees: { orders: boolean; runs: boolean; dispatch: boolean; grn: boolean };
   settings: { sizes: number[]; capTypes: string[]; wasteAlertPct: number; wasteAllowPct: number; backdateDays: number; editHours: number; batchPrefix: string; lots: boolean };
-  plants: Plant[]; allPlants?: Plant[]; brands: Brand[]; materials: Material[]; packs: Pack[]; products: Product[]; suppliers: { id: string; name: string }[];
+  plants: Plant[]; allPlants?: Plant[]; brands: Brand[]; materials: Material[]; packs: Pack[]; products: Product[]; suppliers: { id: string; name: string }[]; clients: string[];
   users?: { id: string; name: string; plants: string[] }[];
 };
 export const ROLE_LABEL: Record<Role, string> = { owner: "Owner", head: "Plant head", supervisor: "Production supervisor", store: "Store keeper", dispatch: "Dispatch", sales: "Sales", procurement: "Procurement", accounts: "Accounts", auditor: "Auditor" };
