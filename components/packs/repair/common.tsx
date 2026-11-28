@@ -1,0 +1,105 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { DEVICE_TYPES, WARRANTY, statusOf, type JobPart, type JobView } from "@/lib/packs/repair/shared";
+
+export type Tech = { id: string; name: string; technician: boolean };
+export type JobsResponse = { jobs: JobView[]; role: "manager" | "technician" | "sales"; technicians: Tech[] };
+
+export const inp = "w-full h-10 rounded-lg border border-input bg-background px-3 text-sm placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-indigo-500";
+export const lbl = "block text-[13px] font-medium mb-1.5";
+export const btn = "inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg border bg-card text-sm font-medium hover:bg-muted disabled:opacity-60";
+export const btnPrimary = "inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 disabled:opacity-60";
+export const rupees = (n: number) => `₹${(Number(n) || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+export const shortDate = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "");
+
+export async function api<T>(url: string, init?: RequestInit): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
+  try {
+    const r = await fetch(url, { cache: "no-store", ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
+    const d = await r.json().catch(() => ({}));
+    return r.ok ? { ok: true, data: d as T } : { ok: false, error: (d as { error?: string }).error ?? "Something went wrong" };
+  } catch { return { ok: false, error: "Couldn't reach the server" }; }
+}
+
+export function StatusChip({ status, size = "sm" }: { status: string; size?: "sm" | "md" }) {
+  const s = statusOf(status);
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full font-medium whitespace-nowrap ${size === "md" ? "text-sm px-2.5 py-1" : "text-[11px] px-2 py-0.5"}`}
+      style={{ backgroundColor: `${s.color}1f`, color: s.color }}>
+      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: s.color }} />{s.label}
+    </span>
+  );
+}
+
+/** Jobs list with reload, for the lead tab, the jobs page and the header badge. */
+export function useJobs(query: string) {
+  const [data, setData] = useState<JobsResponse | null>(null);
+  const [error, setError] = useState("");
+  const load = useCallback(async () => {
+    const r = await api<JobsResponse>(`/api/repair/jobs?${query}`);
+    if (r.ok) { setData(r.data); setError(""); } else setError(r.error);
+  }, [query]);
+  useEffect(() => { void load(); }, [load]);
+  // Any repair change on the page (booking in, status) refreshes every list and badge showing jobs
+  useEffect(() => { const h = () => { void load(); }; window.addEventListener("repair:changed", h); return () => window.removeEventListener("repair:changed", h); }, [load]);
+  return { data, error, reload: load };
+}
+
+export const announceChange = () => window.dispatchEvent(new Event("repair:changed"));
+
+export type JobDraft = {
+  deviceType: string; brand: string; model: string; serial: string; issue: string; accessories: string; condition: string;
+  warranty: string; technicianId: string; estimate: string; promisedAt: string;
+};
+export const EMPTY_DRAFT: JobDraft = { deviceType: "Laptop", brand: "", model: "", serial: "", issue: "", accessories: "", condition: "", warranty: "none", technicianId: "", estimate: "", promisedAt: "" };
+
+/** The device + problem fields, shared by "Book in a device" and the job page. */
+export function DeviceFields({ v, set, techs, disabled, idPrefix = "j" }: { v: JobDraft; set: (k: keyof JobDraft, val: string) => void; techs: Tech[]; disabled?: boolean; idPrefix?: string }) {
+  const f = (k: keyof JobDraft) => `${idPrefix}-${k}`;
+  return (
+    <div className="grid gap-4 sm:grid-cols-6">
+      <div className="sm:col-span-2"><label htmlFor={f("deviceType")} className={lbl}>Device</label>
+        <select id={f("deviceType")} disabled={disabled} value={v.deviceType} onChange={(e) => set("deviceType", e.target.value)} className={inp}>
+          {DEVICE_TYPES.map((t) => <option key={t}>{t}</option>)}
+        </select></div>
+      <div className="sm:col-span-2"><label htmlFor={f("brand")} className={lbl}>Brand</label>
+        <input id={f("brand")} disabled={disabled} list="repair-brands" value={v.brand} onChange={(e) => set("brand", e.target.value)} placeholder="Dell" maxLength={60} className={inp} />
+        <datalist id="repair-brands">{["Dell", "HP", "Lenovo", "Apple", "Asus", "Acer", "MSI", "Samsung", "Canon", "Epson", "Brother"].map((b) => <option key={b} value={b} />)}</datalist></div>
+      <div className="sm:col-span-2"><label htmlFor={f("model")} className={lbl}>Model</label>
+        <input id={f("model")} disabled={disabled} value={v.model} onChange={(e) => set("model", e.target.value)} placeholder="Latitude 5490" maxLength={80} className={inp} /></div>
+      <div className="sm:col-span-6"><label htmlFor={f("issue")} className={lbl}>Problem <span className="text-red-500">*</span></label>
+        <textarea id={f("issue")} disabled={disabled} value={v.issue} onChange={(e) => set("issue", e.target.value)} rows={3} maxLength={2000}
+          placeholder="No display, fan noise; customer says it fell from the table." className={`${inp} h-auto py-2 resize-y`} /></div>
+      <div className="sm:col-span-3"><label htmlFor={f("serial")} className={lbl}>Serial / service tag</label>
+        <input id={f("serial")} disabled={disabled} value={v.serial} onChange={(e) => set("serial", e.target.value)} placeholder="5CD1234XYZ" maxLength={80} className={inp} /></div>
+      <div className="sm:col-span-3"><label htmlFor={f("warranty")} className={lbl}>Warranty</label>
+        <select id={f("warranty")} disabled={disabled} value={v.warranty} onChange={(e) => set("warranty", e.target.value)} className={inp}>
+          {WARRANTY.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}
+        </select></div>
+      <div className="sm:col-span-3"><label htmlFor={f("accessories")} className={lbl}>Received with</label>
+        <input id={f("accessories")} disabled={disabled} value={v.accessories} onChange={(e) => set("accessories", e.target.value)} placeholder="Charger, bag" maxLength={300} className={inp} /></div>
+      <div className="sm:col-span-3"><label htmlFor={f("condition")} className={lbl}>Condition</label>
+        <input id={f("condition")} disabled={disabled} value={v.condition} onChange={(e) => set("condition", e.target.value)} placeholder="Scratches on lid, one key missing" maxLength={300} className={inp} /></div>
+      <div className="sm:col-span-2"><label htmlFor={f("technicianId")} className={lbl}>Technician</label>
+        <select id={f("technicianId")} disabled={disabled} value={v.technicianId} onChange={(e) => set("technicianId", e.target.value)} className={inp}>
+          <option value="">Not given yet</option>
+          {techs.map((t) => <option key={t.id} value={t.id}>{t.name}{t.technician ? "" : " (manager)"}</option>)}
+        </select></div>
+      <div className="sm:col-span-2"><label htmlFor={f("estimate")} className={lbl}>Estimate (₹)</label>
+        <input id={f("estimate")} disabled={disabled} inputMode="decimal" value={v.estimate} onChange={(e) => set("estimate", e.target.value.replace(/[^\d.]/g, ""))} placeholder="2500" className={`${inp} tabular-nums`} /></div>
+      <div className="sm:col-span-2"><label htmlFor={f("promisedAt")} className={lbl}>Promised by</label>
+        <input id={f("promisedAt")} disabled={disabled} type="date" value={v.promisedAt} onChange={(e) => set("promisedAt", e.target.value)} className={inp} /></div>
+    </div>
+  );
+}
+
+export const draftOf = (j: JobView): JobDraft => ({
+  deviceType: j.deviceType, brand: j.brand ?? "", model: j.model ?? "", serial: j.serial ?? "", issue: j.issue, accessories: j.accessories ?? "",
+  condition: j.condition ?? "", warranty: j.warranty, technicianId: j.technicianId ?? "", estimate: j.estimate ? String(j.estimate) : "",
+  promisedAt: j.promisedAt ? j.promisedAt.slice(0, 10) : "",
+});
+export const bodyOf = (v: JobDraft) => ({
+  ...v, estimate: Number(v.estimate) || 0, technicianId: v.technicianId || null,
+  promisedAt: v.promisedAt ? new Date(`${v.promisedAt}T18:00:00`).toISOString() : null,
+});
+export type { JobPart, JobView };

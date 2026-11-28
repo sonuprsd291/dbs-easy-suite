@@ -1,3 +1,5 @@
+import { parentModule } from "@/lib/modules";
+
 /** The apps in the suite. Each has its own dashboard and sidebar; contacts, team and settings are shared. */
 export type AppId = "crm" | "invoice" | "projects" | "accounts";
 
@@ -21,11 +23,11 @@ export function appOf(pathname: string, fallback: AppId = "crm"): AppId {
 
 export const enabledApps = (modules: readonly string[]) => APPS.filter((a) => modules.includes(a.module));
 
-/** Can this person open an app? Admins: always. `apps` null = every app. */
+/** Can this person open an app? Admins: always. `apps` null = every app. A pack follows its app (repair → crm). */
 export function userHasApp(user: { role: string; apps?: string[] | null } | null | undefined, module: string): boolean {
   if (!user) return false;
   if (user.role === "admin" || !user.apps) return true;
-  return user.apps.includes(module);
+  return user.apps.includes(parentModule(module));
 }
 
 /** Apps that are switched on AND this person may open. */
@@ -34,6 +36,7 @@ export const appsForUser = (modules: readonly string[], user: { role: string; ap
 
 /** API areas that belong to one app. Anything not listed is shared (contacts, settings, team, notifications…). */
 const API_APP: [string, string][] = [
+  ["/api/repair", "repair"],
   ["/api/invoices", "invoice"],
   ["/api/projects", "projects"],
   ["/api/accounts", "accounts"],

@@ -19,8 +19,10 @@ import { TabTitle } from "@/components/layout/tab-title";
 import { moduleOn } from "@/lib/modules";
 import { APPS, appOf, appsForUser, userHasApp, type AppId } from "@/lib/apps";
 import { useRouter } from "next/navigation";
+import { PACKS, packRoleHome } from "@/components/packs/registry";
 
-const NAV: { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string; app?: AppId; roles?: string[]; group?: string }[] = [
+type NavItem = { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string; app?: AppId; roles?: string[]; group?: string; packRole?: string };
+const BASE_NAV: NavItem[] = [
   { icon: House, label: "Home", href: "/apps", admin: false },
   { icon: CalendarCheck, label: "Today", href: "/crm/today", admin: false, module: "crm", app: "crm" },
   { icon: LayoutDashboard, label: "Dashboard", href: "/crm/dashboard", admin: false, module: "crm", app: "crm" },
@@ -61,6 +63,23 @@ const NAV: { icon: typeof Zap; label: string; href: string; admin: boolean; more
   { icon: Percent, label: "TDS", href: "/accounts/tds", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Taxes" },
   { icon: Settings, label: "Core settings", href: "/settings", admin: true },
 ];
+
+/** Industry packs' menu items go into their app's menu, after that app's main items (CRM: after Tasks). Shown only while the pack is on. */
+const NAV: NavItem[] = (() => {
+  const out = [...BASE_NAV];
+  for (const p of PACKS) {
+    const items = (p.nav ?? []).map((n): NavItem => ({ icon: n.icon, label: n.label, href: n.href, admin: !!n.admin, module: p.id, app: p.app, packRole: n.role }));
+    const after = out.findIndex((n) => n.href === (p.app === "crm" ? "/crm/tasks" : APPS.find((a) => a.id === p.app)?.home));
+    out.splice(after >= 0 ? after + 1 : out.length, 0, ...items);
+  }
+  return out;
+})();
+
+/** A role that only exists in a pack (Technician) sees that pack's pages and Team Chat, nothing else. */
+function packRoleOk(n: NavItem, modules: string[], user: Parameters<typeof packRoleHome>[1]) {
+  const r = packRoleHome(modules, user);
+  return !r || n.packRole === r.role || n.href === "/team-chat";
+}
 
 /** Items limited to some roles inside an app (today: Accounts). Admins count as Accountant. */
 function roleOk(n: { roles?: string[]; app?: AppId }, user: { role: string; appRoles?: { accounts?: string } } | null | undefined) {
@@ -141,7 +160,7 @@ export function Sidebar() {
   useAppGuard(pathname, modules, loaded ? user : null);
   const chatAvailable = appsForUser(modules, user).length > 0;
   const multiApp = appsForUser(modules, user).length > 1;
-  const navItems = navFor(app).filter((n) => (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
+  const navItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
   const activeIdx = pendingIdx >= 0 ? pendingIdx : navItems.findIndex((n) => isOn(n.href));
@@ -347,7 +366,7 @@ function MobileNav({
   const app = useCurrentApp(pathname);
   const { user: me } = useCurrentUser();
   const myApps = appsForUser(modules, me);
-  const appNav = navFor(app).filter((n) => (n.href !== "/apps" || myApps.length > 1) && (n.href !== "/team-chat" || myApps.length > 0) && (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me));
+  const appNav = navFor(app).filter((n) => packRoleOk(n, modules, me as never) && (n.href !== "/apps" || myApps.length > 1) && (n.href !== "/team-chat" || myApps.length > 0) && (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me));
   const tabs = appNav.filter((n) => moduleOn(modules, n.module) && !n.admin && !n.more && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   const isActive = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const moreActive = appNav.filter((n) => moduleOn(modules, n.module) && (n.admin || n.more)).some((n) => pathname.startsWith(n.href)) || pathname === "/account" || pathname.startsWith("/account/");

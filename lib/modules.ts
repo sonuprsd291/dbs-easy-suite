@@ -9,7 +9,7 @@
  * To add a product: register it here, give its nav items `module: "<id>"`, and keep its
  * code under its own folders (see docs/ARCHITECTURE.md).
  */
-export type ModuleId = "core" | "crm" | "invoice" | "projects" | "accounts" | "inventory";
+export type ModuleId = "core" | "crm" | "invoice" | "projects" | "accounts" | "inventory" | "repair";
 
 export type ModuleDef = {
   id: ModuleId;
@@ -19,6 +19,12 @@ export type ModuleDef = {
   core?: boolean;
   /** Built and shippable; false = shown as "coming soon" */
   available: boolean;
+  /**
+   * Industry pack: adds features for one kind of business to an app (`requires`) instead of being an app of its
+   * own. Its pages live inside that app, its screens plug into the app's slots (see lib/packs), and it is only on
+   * when licensed and switched on: never by default.
+   */
+  pack?: { requires: ModuleId; business: string };
 };
 
 export const MODULES: ModuleDef[] = [
@@ -28,20 +34,29 @@ export const MODULES: ModuleDef[] = [
   { id: "projects", name: "DBS Easy Projects", tagline: "Clients, projects, tasks, time and retainers", available: true },
   { id: "accounts", name: "DBS Easy Accounts", tagline: "Double-entry books, expenses, banking, GST and TDS", available: true },
   { id: "inventory", name: "DBS Easy Inventory", tagline: "Products, stock and purchase orders", available: false },
+  { id: "repair", name: "Repair Service pack", tagline: "Devices, repair jobs, technicians and job sheets, inside the CRM", available: true,
+    pack: { requires: "crm", business: "Repair & service centres" } },
 ];
+
+export const isPack = (id: string) => !!MODULES.find((m) => m.id === id)?.pack;
+/** The app a pack plugs into (repair → crm); an app returns itself. */
+export const parentModule = (id: string): string => MODULES.find((m) => m.id === id)?.pack?.requires ?? id;
 
 export const MODULE_IDS = MODULES.map((m) => m.id);
 const AVAILABLE_IDS = MODULES.filter((m) => m.available).map((m) => m.id);
+/** With no saved choice, every app is on but no pack: packs are always switched on on purpose */
+const DEFAULT_IDS = MODULES.filter((m) => m.available && !m.pack).map((m) => m.id);
 
-/** Turn the stored setting into the list of enabled module ids. Core is always included. */
+/** Turn the stored setting into the list of enabled module ids. Core is always included; a pack needs its app on. */
 export function parseEnabled(raw: string | null | undefined): ModuleId[] {
-  let ids: ModuleId[] = AVAILABLE_IDS;
+  let ids: ModuleId[] = DEFAULT_IDS;
   if (raw) {
     try {
       const arr = JSON.parse(raw);
       if (Array.isArray(arr)) ids = arr.filter((x): x is ModuleId => AVAILABLE_IDS.includes(x));
     } catch { /* keep default */ }
   }
+  ids = ids.filter((id) => { const req = MODULES.find((m) => m.id === id)?.pack?.requires; return !req || ids.includes(req); });
   return Array.from(new Set<ModuleId>(["core", ...ids]));
 }
 

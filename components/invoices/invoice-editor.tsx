@@ -145,6 +145,16 @@ export function InvoiceEditor({ id }: { id?: string }) {
             setItems([{ ...blankItem(), description: r.data.project.name }]);
           }
         }
+        // Lines handed over by another screen (e.g. a repair job's parts), used once
+        if (sp.get("prefill")) {
+          try {
+            const raw = sessionStorage.getItem("invoice.prefill");
+            sessionStorage.removeItem("invoice.prefill");
+            const pre = raw ? JSON.parse(raw) as { lines?: { description: string; qty: number; rate: number; hsn?: string }[]; notes?: string } : null;
+            if (pre?.lines?.length) setItems(pre.lines.slice(0, 100).map((l) => ({ ...blankItem(), description: String(l.description).slice(0, 500), qty: String(Number(l.qty) || 1), rate: l.rate ? String(l.rate) : "", hsn: l.hsn ?? "" })));
+            if (pre?.notes) setNotes(String(pre.notes).slice(0, 1000));
+          } catch { /* nothing to pre-fill */ }
+        }
         const lid = sp.get("leadId");
         if (lid) {
           const l = await api<{ name: string; company: string | null; phone: string | null; email: string | null; contactId?: string | null }>(`/api/leads/${lid}`);

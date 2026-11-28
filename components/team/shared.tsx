@@ -1,7 +1,7 @@
 "use client";
 
 /** Team screens: shared types, labels and small pieces. */
-export type AppRoles = { crm?: "manager" | "sales"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member"; accounts?: "accountant" | "staff" | "viewer" };
+export type AppRoles = { crm?: "manager" | "sales" | "technician"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member"; accounts?: "accountant" | "staff" | "viewer" };
 export type Person = {
   id: string; name: string; email: string; role: "admin" | "user"; owner: boolean; active: boolean; totpEnabled: boolean;
   apps: string[] | null; appRoles: AppRoles; phone: string | null; title: string | null; department: string | null;
@@ -11,10 +11,11 @@ export type Person = {
 export const roleLabel = (p: Pick<Person, "role" | "owner">) => (p.owner ? "Owner" : p.role === "admin" ? "Admin" : "Member");
 
 /** Roles inside each app, keyed by the app's module id. */
-export const APP_ROLES: Record<string, { key: keyof AppRoles; options: { value: string; label: string; hint: string }[] }> = {
+export const APP_ROLES: Record<string, { key: keyof AppRoles; options: { value: string; label: string; hint: string; pack?: string }[] }> = {
   crm: { key: "crm", options: [
     { value: "manager", label: "Manager", hint: "Sees every lead, chat and task" },
     { value: "sales", label: "Sales", hint: "Sees only leads assigned to them" },
+    { value: "technician", label: "Technician", hint: "Only the repair jobs given to them", pack: "repair" },
   ] },
   projects: { key: "projects", options: [
     { value: "manager", label: "Manager", hint: "Sees and runs every project" },

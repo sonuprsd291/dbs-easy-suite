@@ -19,6 +19,7 @@ import { moduleOn } from "@/lib/modules";
 import { LeadTracking } from "@/components/pipeline/lead-tracking";
 import { LeadCustomFields } from "@/components/pipeline/lead-custom-fields";
 import { useCustomFields } from "@/components/custom-fields/custom-field-input";
+import { usePacks } from "@/components/packs/registry";
 import { SOURCE_COLORS, SOURCE_LABELS } from "@/components/pipeline/lead-card";
 import { LeadPageSkeleton } from "@/components/ui/skeletons";
 import { LeadActivity } from "./lead-activity";
@@ -38,7 +39,7 @@ type FullLead = Record<string, unknown> & {
 };
 type StageRow = { id: string; name: string; color: string; type?: string };
 type Dup = { id: string; name: string; phone: string | null; email: string | null };
-type Tab = "activity" | "details" | "whatsapp" | "email" | "tasks" | "files";
+type Tab = "activity" | "details" | "whatsapp" | "email" | "tasks" | "files" | `pack:${string}`;
 
 export function LeadPage({ id }: { id: string }) {
   const router = useRouter();
@@ -108,6 +109,7 @@ export function LeadPage({ id }: { id: string }) {
   }
 
   const team = useTeam();
+  const packs = usePacks();
   const customFields = useCustomFields();
   async function changeOwner(v: string) {
     if (!lead || (v || null) === (lead.assignedTo ?? null)) return;
@@ -204,7 +206,11 @@ export function LeadPage({ id }: { id: string }) {
     ...(lead.email ? [{ key: "email" as Tab, label: "Email", icon: Mail }] : []),
     { key: "tasks", label: "Tasks", icon: ListChecks, count: counts.tasks },
     { key: "files", label: "Files", icon: Paperclip, count: counts.files },
+    // Industry packs' tabs (e.g. Repair → Devices) sit right after Activity
   ];
+  const packTabs = packs.flatMap((p) => (p.leadTabs ?? []).map((t) => ({ ...t, key: `pack:${p.id}:${t.key}` as Tab })));
+  tabs.splice(1, 0, ...packTabs.map((t) => ({ key: t.key, label: t.label, icon: t.icon })));
+  const slotLead = { id: lead.id, name: lead.name, phone: lead.phone, email: lead.email, company: lead.company, assignedTo: lead.assignedTo };
   const openStages = stages.filter((s) => s.type !== "won" && s.type !== "lost");
   const wonStage = stages.find((s) => s.type === "won");
   const lostStage = stages.find((s) => s.type === "lost");
@@ -239,6 +245,7 @@ export function LeadPage({ id }: { id: string }) {
                 {lead.company && <span className="inline-flex items-center gap-1"><Building2 className="w-3.5 h-3.5" />{lead.company}</span>}
                 <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded-full ${SOURCE_COLORS[lead.source] ?? SOURCE_COLORS.manual}`}>{SOURCE_LABELS[lead.source] ?? lead.source}</span>
                 <span>Added {new Date(lead.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</span>
+                {packs.map((p) => p.leadHeader && <p.leadHeader key={p.id} lead={slotLead} />)}
               </div>
               {tags.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1.5">{tags.map((t) => <span key={t} className="rounded-md bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-xs font-medium px-2 py-0.5">{t}</span>)}</div>
@@ -458,6 +465,7 @@ export function LeadPage({ id }: { id: string }) {
             {tab === "email" && lead.email && <LeadEmail key={mailTo ?? lead.email} leadId={id} email={mailTo ?? lead.email} name={lead.name} onSent={() => setActivityKey((k) => k + 1)} />}
             {tab === "tasks" && <LeadTasks leadId={id} onChanged={refreshCounts} />}
             {tab === "files" && <LeadFiles leadId={id} onChanged={refreshCounts} />}
+            {packTabs.filter((t) => t.key === tab).map((t) => <t.Component key={t.key} lead={slotLead} onChanged={() => setActivityKey((k) => k + 1)} />)}
           </div>
         </section>
       </div>

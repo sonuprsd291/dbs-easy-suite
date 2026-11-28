@@ -17,6 +17,7 @@ import { SoundCard } from "@/components/settings/sound-card";
 import { ConnectionsCard } from "@/components/settings/connections-card";
 import { GstLookupCard } from "./gst-lookup-card";
 import { CrmImportCard } from "./crm-import-card";
+import { usePacks } from "@/components/packs/registry";
 import { RulesPage } from "@/components/automations/rules-page";
 import { GoalsCard } from "@/components/settings/goals-card";
 import { LeadAssignment } from "@/components/settings/lead-assignment";
@@ -41,7 +42,7 @@ interface FieldDef {
   hint?: string;
 }
 
-type TabId = "team" | "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "metaforms" | "connections" | "automations" | "gst" | "crmimport";
+type TabId = `pack:${string}` | "team" | "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "metaforms" | "connections" | "automations" | "gst" | "crmimport";
 
 export type Scope = "core" | "crm" | "invoice";
 type Group = { id: string; label: string; blurb: string; items: { id: TabId; label: string }[] };
@@ -192,7 +193,10 @@ const SECTIONS: SectionDef[] = [
 
 export function SettingsView({ scope }: { scope: Scope }) {
   const S = SCOPES[scope];
-  const GROUPS = S.groups;
+  // Industry packs add their own section to the settings of the app they plug into
+  const packs = usePacks();
+  const packItems = packs.filter((p) => p.settings?.scope === scope).map((p) => ({ group: p.settings!, items: p.settings!.items.map((i) => ({ ...i, id: `pack:${i.id}` as TabId })) }));
+  const GROUPS: Group[] = [...S.groups, ...packItems.map(({ group, items }) => ({ id: `pack-${group.group}`, label: group.group, blurb: group.blurb, items: items.map(({ id, label }) => ({ id, label })) }))];
   const TABS = GROUPS.flatMap((g) => g.items);
   const groupOf = (t: TabId) => GROUPS.find((g) => g.items.some((i) => i.id === t)) ?? GROUPS[0];
   const [values, setValues] = useState<Record<string, string>>({});
@@ -318,6 +322,7 @@ export function SettingsView({ scope }: { scope: Scope }) {
 
       <div key={tab} className="space-y-8 fade-in-fast">
         {tab === "assignment" && <><SetupGuide id="assignment" /><LeadAssignment /></>}
+        {packItems.flatMap((p) => p.items).filter((i) => i.id === tab).map((i) => <i.Component key={i.id} />)}
         {SECTIONS.filter((s) => TAB_OF[s.id] === tab).map((section) => (
           <div key={section.id} className="rounded-xl border bg-card p-6 space-y-5">
             <div>

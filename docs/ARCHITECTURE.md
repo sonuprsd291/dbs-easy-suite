@@ -26,5 +26,26 @@ key = all available modules on, so existing installs are unchanged.
 5. Link to Core records by `contactId` / `companyId`, never copy customer details.
 6. Database moves to Postgres before the second module ships (SQLite is fine for CRM alone).
 
+## Industry packs
+
+A pack adds features for one kind of business (e.g. repair centres) to an app, without changing the base.
+
+- **Registered as a module** in `lib/modules.ts` with `pack: { requires, business }`. Off by default; it turns on
+  only when the licence includes it and an admin switches it on in Core settings → Workspace → Products.
+  Switching its app off switches the pack off too. People follow the app's access (repair → CRM).
+- **Own code and data:** `lib/packs/<id>/` (tables, rules), `app/api/<id>/` (API, mapped to the pack in
+  `lib/apps.ts`), `components/packs/<id>/` (screens), pages under the app's folder (e.g. `app/crm/repair`).
+  Its tables link to base records by id (e.g. `RepairJob.leadId`); the base never reads them.
+- **Slots, not edits:** `components/packs/registry.tsx` lists what each pack adds: menu items, lead tabs,
+  lead header badges, Home cards, settings sections, and pack-only roles with their start page. Base screens
+  render whatever the switched-on packs list; with a pack off, its slots are empty.
+- **Shared services:** packs use the base's permissions (`lib/access.ts`), activity timeline (lead notes),
+  notifications, audit log and UI parts, so everything looks and behaves the same.
+- **Hand-offs between apps** use generic base features, e.g. Billing picks up lines from
+  `sessionStorage["invoice.prefill"]` when opened with `?prefill=1`.
+
+First pack: **Repair Service** (`repair`): devices booked in on a lead, job statuses, technicians
+(CRM role "Technician", sees only their jobs), parts and services, printable job sheet, invoice from a job.
+
 ## Deployment
 Existing installs keep URLs, database and Docker setup. No data migration is needed.

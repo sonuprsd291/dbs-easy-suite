@@ -11,6 +11,7 @@ import { useCurrentUser } from "@/components/auth/use-current-user";
 import { useLiveRefresh } from "@/components/layout/use-live-refresh";
 import { APPS, appsForUser, type AppId } from "@/lib/apps";
 import type { HomeData } from "@/lib/home";
+import { usePacks } from "@/components/packs/registry";
 
 const APP_ICON: Record<AppId, LucideIcon> = { crm: Kanban, invoice: FileText, projects: FolderKanban, accounts: BookOpenCheck };
 
@@ -67,6 +68,7 @@ function AppCard({ id, title, href, children, color, wide }: { id: AppId; title:
 export function HomeDashboard() {
   const { modules, licensed, loaded, brandName, brandColor } = usePublicConfig();
   const { user, loading } = useCurrentUser();
+  const packs = usePacks();
   const [data, setData] = useState<HomeData | null>(null);
   const [error, setError] = useState("");
   const [greeting, setGreeting] = useState("Welcome");
@@ -102,7 +104,9 @@ export function HomeDashboard() {
 
   const crm = data?.crm, inv = data?.invoice, prj = data?.projects, acc = data?.accounts;
   const adm = data?.admin;
-  const cardCount = [crm, inv, prj, acc].filter(Boolean).length;
+  // Industry packs' cards (e.g. Repair jobs) for people who use the app they plug into
+  const packCards = packs.filter((p) => has(p.app)).flatMap((p) => (p.homeCards ?? []).map((C, i) => ({ key: `${p.id}-${i}`, C })));
+  const cardCount = [crm, inv, prj, acc].filter(Boolean).length + packCards.length;
   // Same kind of alert in a row (e.g. several "Pipeline needs attention") shows once with a count
   const recent: { n: HomeData["notifications"][number]; more: number }[] = [];
   for (const n of data?.notifications ?? []) {
@@ -219,6 +223,7 @@ export function HomeDashboard() {
                   )}
                 </AppCard>
               )}
+              {packCards.map(({ key, C }) => <C key={key} />)}
             </div>
 
             {/* Workspace health (admins) */}

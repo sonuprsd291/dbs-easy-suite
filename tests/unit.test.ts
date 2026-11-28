@@ -154,3 +154,14 @@ test("automation filters: And binds first, Or starts a new group", () => {
   assert.equal(leadMatches({ notes: "a", city: "x" }, [{ field: "notes", op: "contains", value: "a" }, { field: "city", op: "is", value: "y" }]), false);
   assert.equal(describeConds(conds), "Notes contains any of “white labelling” and Notes contains none of “wedding”, or City is “Pune”");
 });
+
+test("industry packs: off by default, need their app, follow the app's access", async () => {
+  const { parseEnabled } = await import("../lib/modules");
+  const { userHasApp, apiApp } = await import("../lib/apps");
+  assert.equal(parseEnabled(null).includes("repair"), false); // no saved choice: apps on, packs off
+  assert.equal(parseEnabled(JSON.stringify(["crm", "repair"])).includes("repair"), true);
+  assert.equal(parseEnabled(JSON.stringify(["invoice", "repair"])).includes("repair"), false); // CRM off → pack off
+  assert.equal(apiApp("/api/repair/jobs"), "repair");
+  assert.equal(userHasApp({ role: "user", apps: ["crm"] }, "repair"), true);
+  assert.equal(userHasApp({ role: "user", apps: ["invoice"] }, "repair"), false);
+});

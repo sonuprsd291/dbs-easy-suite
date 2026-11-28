@@ -1427,12 +1427,12 @@ export interface User {
   updatedAt: string;
 }
 
-export type AppRoles = { crm?: "manager" | "sales"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member"; accounts?: "accountant" | "staff" | "viewer" };
+export type AppRoles = { crm?: "manager" | "sales" | "technician"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member"; accounts?: "accountant" | "staff" | "viewer" };
 export type PublicUser = Omit<User, "passwordHash" | "sessionVersion" | "active" | "totpSecret" | "totpEnabled" | "apps" | "appRoles" | "isOwner"> & {
   active: boolean; totpEnabled: boolean; apps: string[] | null; appRoles: AppRoles; owner: boolean;
 };
 
-export const CRM_ROLES = ["manager", "sales"] as const;
+export const CRM_ROLES = ["manager", "sales", "technician"] as const;
 export const INVOICE_ROLES = ["accountant", "sales", "viewer"] as const;
 export const PROJECT_ROLES = ["manager", "member"] as const;
 export const ACCOUNTS_ROLES = ["accountant", "staff", "viewer"] as const;

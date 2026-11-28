@@ -1,0 +1,215 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, ArrowRight, Check, FileText, Loader2, MessageCircle, Phone, Plus, Printer, Trash2, User, Wrench, X } from "lucide-react";
+import { Sidebar } from "@/components/layout/sidebar";
+import { usePublicConfig } from "@/components/auth/use-public-config";
+import { JOB_STATUSES, OPEN_STATUSES, deviceName, partsTotal, statusOf, WARRANTY } from "@/lib/packs/repair/shared";
+import { DeviceFields, StatusChip, api, bodyOf, btn, btnPrimary, draftOf, inp, lbl, rupees, shortDate, type JobDraft, type JobPart, type JobView, type Tech } from "./common";
+
+type Resp = { job: JobView; role: "manager" | "technician" | "sales"; technicians: Tech[] };
+const newPart = (kind: JobPart["kind"] = "part"): JobPart => ({ id: Math.random().toString(36).slice(2, 10), kind, name: "", qty: 1, rate: 0 });
+
+/** One repair job: what came in, who's on it, the work and parts, and moving it along. */
+export function RepairJobPage({ id }: { id: string }) {
+  const router = useRouter();
+  const { modules } = usePublicConfig();
+  const [data, setData] = useState<Resp | null>(null);
+  const [missing, setMissing] = useState(false);
+  const [draft, setDraft] = useState<JobDraft | null>(null);
+  const [parts, setParts] = useState<JobPart[]>([]);
+  const [diagnosis, setDiagnosis] = useState("");
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState("");
+  const [err, setErr] = useState("");
+
+  const load = useCallback(async () => {
+    const r = await api<Resp>(`/api/repair/jobs/${id}`);
+    if (!r.ok) { setMissing(true); return; }
+    setData(r.data); setDraft(draftOf(r.data.job)); setParts(r.data.job.parts); setDiagnosis(r.data.job.diagnosis ?? ""); setDirty(false);
+  }, [id]);
+  useEffect(() => { void load(); }, [load]);
+
+  const job = data?.job;
+  const tech = data?.role === "technician";
+  const total = useMemo(() => partsTotal(parts), [parts]);
+
+  async function patch(body: Record<string, unknown>, label: string) {
+    setSaving(label); setErr("");
+    const r = await api<JobView>(`/api/repair/jobs/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+    setSaving("");
+    if (!r.ok) { setErr(r.error); return false; }
+    await load();
+    return true;
+  }
+  const saveAll = () => patch({ ...(tech ? {} : bodyOf(draft!)), ...(tech ? { serial: draft!.serial, accessories: draft!.accessories, condition: draft!.condition } : {}), diagnosis, parts: parts.filter((p) => p.name.trim()) }, "save");
+  const setStatus = (status: string) => patch({ status, ...(dirty ? { diagnosis, parts: parts.filter((p) => p.name.trim()) } : {}) }, status);
+
+  function makeInvoice() {
+    if (!job) return;
+    // Generic hand-off to Billing: the editor picks these lines up once
+    const lines = parts.filter((p) => p.name.trim()).map((p) => ({ description: `${p.name}${p.kind === "service" ? "" : ""}`, qty: p.qty, rate: p.rate }));
+    if (!lines.length && job.estimate) lines.push({ description: `Repair: ${deviceName(job)} (${job.code})`, qty: 1, rate: job.estimate });
+    try { sessionStorage.setItem("invoice.prefill", JSON.stringify({ lines, notes: `Repair job ${job.code}: ${deviceName(job)}${job.serial ? `, S/N ${job.serial}` : ""}`, source: { kind: "repair", id: job.id } })); } catch { /* fine: the editor just starts empty */ }
+    router.push(`/invoicing/invoices/new?type=invoice&leadId=${job.leadId}&prefill=1`);
+  }
+
+  async function remove() {
+    if (!job || !confirmDelete) { setConfirmDelete(true); return; }
+    const r = await api(`/api/repair/jobs/${id}`, { method: "DELETE" });
+    if (r.ok) router.push("/crm/repair"); else setErr(r.error);
+  }
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const shell = (children: React.ReactNode) => (
+    <div className="app-shell bg-background"><Sidebar /><main className="flex-1 min-w-0 overflow-y-auto">{children}</main></div>
+  );
+  if (missing) return shell(<div className="max-w-xl mx-auto p-8 text-center"><p className="font-semibold">This job doesn&apos;t exist or isn&apos;t yours.</p><Link href="/crm/repair" className="text-indigo-600 hover:underline text-sm">Back to repair jobs</Link></div>);
+  if (!job || !draft) return shell(<div className="max-w-6xl mx-auto p-4 md:p-6 space-y-4"><div className="skeleton h-32 rounded-2xl" /><div className="skeleton h-96 rounded-2xl" /></div>);
+
+  const st = statusOf(job.status);
+  const idx = OPEN_STATUSES.indexOf(job.status);
+  const next = idx >= 0 && idx < OPEN_STATUSES.length - 1 ? statusOf(OPEN_STATUSES[idx + 1]) : job.status === "ready" ? statusOf("delivered") : null;
+  const overdue = job.promisedAt && OPEN_STATUSES.includes(job.status) && job.status !== "ready" && Date.parse(job.promisedAt) < Date.now();
+  const phoneDigits = (job.customer?.phone ?? "").replace(/\D/g, "");
+
+  return shell(
+    <div className="max-w-6xl mx-auto p-4 md:p-6 space-y-5 pb-24">
+      <Link href="/crm/repair" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Repair jobs</Link>
+
+      <header className="rounded-2xl border bg-card overflow-hidden">
+        <div className="h-1" style={{ backgroundColor: st.color }} />
+        <div className="p-4 md:p-5 space-y-4">
+          <div className="flex flex-wrap items-start gap-4">
+            <span className="w-14 h-14 rounded-2xl grid place-items-center text-white shrink-0" style={{ backgroundColor: st.color }}><Wrench className="w-6 h-6" /></span>
+            <div className="min-w-0 flex-1 basis-60">
+              <h1 className="text-xl md:text-2xl font-bold leading-tight">{deviceName(job)}</h1>
+              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+                <span className="font-mono text-foreground">{job.code}</span><StatusChip status={job.status} />
+                <span>Received {new Date(job.receivedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</span>
+                {job.warranty !== "none" && <span className="text-[11px] font-medium px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">{WARRANTY.find((w) => w.id === job.warranty)?.label}</span>}
+                {overdue && <span className="text-[11px] font-medium px-1.5 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300">Past promised date</span>}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Link href={`/crm/repair/${job.id}/print`} target="_blank" className={btn}><Printer className="w-4 h-4" /> Job sheet</Link>
+              {!tech && modules.includes("invoice") && <button className={btn} onClick={makeInvoice}><FileText className="w-4 h-4" /> {job.invoiceId ? "New invoice" : "Make invoice"}</button>}
+              {data!.role === "manager" && (
+                <button className={`${btn} ${confirmDelete ? "border-red-300 text-red-600" : "text-muted-foreground"}`} onClick={remove} onBlur={() => setConfirmDelete(false)} aria-label="Delete job">
+                  <Trash2 className="w-4 h-4" />{confirmDelete && " Delete?"}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Status: one click forward, or pick any */}
+          <div className="flex flex-wrap items-center gap-2">
+            <select aria-label="Status" value={job.status} onChange={(e) => void setStatus(e.target.value)} className={`${inp} w-full sm:w-60`} disabled={!!saving}>
+              {JOB_STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+            </select>
+            {next && (
+              <button className={btnPrimary + " h-10"} onClick={() => void setStatus(next.id)} disabled={!!saving}>
+                {saving === next.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowRight className="w-4 h-4" />} Mark {next.label.toLowerCase()}
+              </button>
+            )}
+            <div className="flex flex-1 min-w-48 gap-1 items-center" aria-hidden>
+              {OPEN_STATUSES.concat("delivered").map((s, i) => {
+                const pos = job.status === "delivered" ? OPEN_STATUSES.length : idx;
+                return <span key={s} title={statusOf(s).label} className="flex-1 h-1.5 rounded-full" style={{ backgroundColor: i <= pos && job.status !== "cancelled" ? statusOf(s).color : "var(--muted)" }} />;
+              })}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
+
+      <div className="grid gap-5 lg:grid-cols-[20rem_minmax(0,1fr)] items-start">
+        <aside className="space-y-4 min-w-0">
+          <section className="rounded-2xl border bg-card p-4 space-y-3">
+            <h2 className="text-sm font-semibold flex items-center gap-2"><User className="w-4 h-4 text-indigo-600" /> Customer</h2>
+            {job.customer ? (
+              <div className="space-y-1.5 text-sm">
+                <p className="font-semibold">{job.customer.name}</p>
+                {job.customer.company && <p className="text-muted-foreground">{job.customer.company}</p>}
+                {job.customer.phone && <p className="flex items-center gap-2"><Phone className="w-3.5 h-3.5 text-muted-foreground" /><a href={`tel:${job.customer.phone}`} className="hover:underline">{job.customer.phone}</a>
+                  {phoneDigits && <a href={`https://wa.me/${phoneDigits}`} target="_blank" rel="noreferrer" className="text-green-600" aria-label="WhatsApp"><MessageCircle className="w-3.5 h-3.5" /></a>}</p>}
+                {job.customer.city && <p className="text-muted-foreground">{job.customer.city}</p>}
+                {job.canOpenLead && <Link href={`/crm/leads/${job.leadId}`} className="inline-block text-indigo-600 hover:underline text-xs pt-1">Open lead</Link>}
+              </div>
+            ) : <p className="text-sm text-muted-foreground">The lead was deleted.</p>}
+          </section>
+          <section className="rounded-2xl border bg-card p-4 text-sm space-y-2">
+            <h2 className="text-sm font-semibold">Timeline</h2>
+            <p className="flex justify-between"><span className="text-muted-foreground">Received</span><span>{shortDate(job.receivedAt)}</span></p>
+            {job.promisedAt && <p className="flex justify-between"><span className="text-muted-foreground">Promised</span><span className={overdue ? "text-red-600 font-medium" : ""}>{shortDate(job.promisedAt)}</span></p>}
+            {job.readyAt && <p className="flex justify-between"><span className="text-muted-foreground">Ready</span><span>{shortDate(job.readyAt)}</span></p>}
+            {job.deliveredAt && <p className="flex justify-between"><span className="text-muted-foreground">Delivered</span><span>{shortDate(job.deliveredAt)}</span></p>}
+            <p className="flex justify-between"><span className="text-muted-foreground">Technician</span><span>{job.technicianName ?? "Not given yet"}</span></p>
+          </section>
+        </aside>
+
+        <div className="space-y-4 min-w-0">
+          <section className="rounded-2xl border bg-card p-4 md:p-5 space-y-4">
+            <h2 className="font-semibold">Device and problem</h2>
+            {tech ? (
+              <div className="grid gap-3 sm:grid-cols-2 text-sm">
+                <p><span className="text-muted-foreground">Problem: </span>{job.issue}</p>
+                <p><span className="text-muted-foreground">Warranty: </span>{WARRANTY.find((w) => w.id === job.warranty)?.label}</p>
+                {(["serial", "accessories", "condition"] as const).map((k) => (
+                  <div key={k}><label htmlFor={`t-${k}`} className={lbl}>{k === "serial" ? "Serial / service tag" : k === "accessories" ? "Received with" : "Condition"}</label>
+                    <input id={`t-${k}`} value={draft[k]} onChange={(e) => { setDraft({ ...draft, [k]: e.target.value }); setDirty(true); }} className={inp} /></div>
+                ))}
+              </div>
+            ) : <DeviceFields v={draft} set={(k, val) => { setDraft({ ...draft, [k]: val }); setDirty(true); }} techs={data!.technicians} />}
+          </section>
+
+          <section className="rounded-2xl border bg-card p-4 md:p-5 space-y-4">
+            <div><label htmlFor="j-diagnosis" className="font-semibold block mb-2">Diagnosis and work done</label>
+              <textarea id="j-diagnosis" value={diagnosis} onChange={(e) => { setDiagnosis(e.target.value); setDirty(true); }} rows={4} maxLength={3000}
+                placeholder="Display cable loose; replaced hinge. Tested 2 hours, all fine." className={`${inp} h-auto py-2 resize-y`} /></div>
+
+            <div className="space-y-2">
+              <h3 className="font-semibold">Parts and services</h3>
+              <div className="overflow-x-auto -mx-1">
+                <table className="w-full text-sm min-w-[520px]">
+                  <thead><tr className="text-xs text-muted-foreground text-left"><th className="font-medium px-1 pb-1 w-28">Type</th><th className="font-medium px-1 pb-1">Item</th><th className="font-medium px-1 pb-1 w-20">Qty</th><th className="font-medium px-1 pb-1 w-28">Rate (₹)</th><th className="font-medium px-1 pb-1 w-24 text-right">Amount</th><th className="w-8" /></tr></thead>
+                  <tbody>
+                    {parts.map((p, i) => {
+                      const upd = (patch: Partial<JobPart>) => { setParts((l) => l.map((x, j) => (j === i ? { ...x, ...patch } : x))); setDirty(true); };
+                      return (
+                        <tr key={p.id}>
+                          <td className="p-1"><select aria-label="Type" value={p.kind} onChange={(e) => upd({ kind: e.target.value as JobPart["kind"] })} className={`${inp} h-9 px-2`}><option value="part">Part</option><option value="service">Service</option></select></td>
+                          <td className="p-1"><input aria-label="Item" value={p.name} onChange={(e) => upd({ name: e.target.value })} placeholder={p.kind === "part" ? "Display panel 14\"" : "Labour"} className={`${inp} h-9`} /></td>
+                          <td className="p-1"><input aria-label="Qty" inputMode="decimal" value={p.qty} onChange={(e) => upd({ qty: Number(e.target.value.replace(/[^\d.]/g, "")) || 0 })} className={`${inp} h-9 tabular-nums`} /></td>
+                          <td className="p-1"><input aria-label="Rate" inputMode="decimal" value={p.rate || ""} onChange={(e) => upd({ rate: Number(e.target.value.replace(/[^\d.]/g, "")) || 0 })} className={`${inp} h-9 tabular-nums`} /></td>
+                          <td className="p-1 text-right tabular-nums">{rupees(p.qty * p.rate)}</td>
+                          <td className="p-1"><button aria-label="Remove line" onClick={() => { setParts((l) => l.filter((_, j) => j !== i)); setDirty(true); }} className="p-1.5 rounded text-muted-foreground hover:text-red-500 hover:bg-muted"><X className="w-4 h-4" /></button></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button className={btn} onClick={() => { setParts((l) => [...l, newPart("part")]); setDirty(true); }}><Plus className="w-4 h-4" /> Part</button>
+                <button className={btn} onClick={() => { setParts((l) => [...l, newPart("service")]); setDirty(true); }}><Plus className="w-4 h-4" /> Service</button>
+                <p className="ml-auto text-sm">Total <b className="tabular-nums text-base">{rupees(total)}</b>{job.estimate ? <span className="text-muted-foreground"> · estimate {rupees(job.estimate)}</span> : null}</p>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      {dirty && (
+        <div className="fixed bottom-4 left-4 right-20 md:left-auto md:right-48 z-30 rounded-xl border bg-card shadow-lg p-3 flex items-center gap-3">
+          <span className="text-sm text-muted-foreground mr-auto">Unsaved changes</span>
+          <button className={btn} onClick={() => void load()}>Discard</button>
+          <button className={btnPrimary} onClick={() => void saveAll()} disabled={saving === "save"}>{saving === "save" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Save</button>
+        </div>
+      )}
+    </div>
+  );
+}
