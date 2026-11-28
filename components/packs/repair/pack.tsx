@@ -16,4 +16,6 @@ export const repairPack: PackClient = {
   homeCards: [RepairHomeCard],
   settings: { scope: "crm", group: "Repair Service pack", blurb: "Repair jobs, technicians and job sheets", items: [{ id: "repair", label: "Repair jobs", Component: RepairSettingsCard }] },
   roleHome: { app: "crm", role: "technician", home: "/crm/repair", paths: ["/crm/repair"] },
+  // Easy mode keeps: Today, Pipeline, Tasks, WhatsApp and Team Chat (plus Repair jobs)
+  easy: { nav: ["/crm/today", "/crm/pipeline", "/crm/tasks", "/crm/inbox", "/team-chat"] },
 };

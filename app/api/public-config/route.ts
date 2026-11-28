@@ -1,6 +1,7 @@
 import { enabledModules, licenceState } from "@/lib/licence";
 import { NextResponse, connection } from "next/server";
 import db from "@/lib/db";
+import { easyRoles } from "@/lib/packs/hooks";
 import { ensurePushKeys, getBrand, getPushConfig, getWAConfig } from "@/lib/config";
 
 /** Public, non-secret config needed before login (branding) and for push. */
@@ -19,5 +20,7 @@ export async function GET() {
     /** Apps the licence allows (the rest show as "not in your plan") */
     licensed: licenceState().allowed,
     whatsappEnabled: !!(getWAConfig().phoneNumberId && getWAConfig().accessToken),
+    /** Industry packs: roles that get the simple screens */
+    easy: easyRoles(),
   });
 }

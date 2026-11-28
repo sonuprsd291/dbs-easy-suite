@@ -11,10 +11,12 @@
  *   homeCards    cards on the Home dashboard
  *   settings     sections in an app's settings page
  *   roleHome     where a pack-only role lands (e.g. Technician → Repair jobs)
+ *   easy         Easy mode: the sidebar items kept for people on the simple screens (the pack's own pages always stay)
  */
 import { useMemo, type ComponentType } from "react";
 import type { LucideIcon } from "lucide-react";
 import { usePublicConfig } from "@/components/auth/use-public-config";
+import { useCurrentUser } from "@/components/auth/use-current-user";
 import type { AppId } from "@/lib/apps";
 import { repairPack } from "./repair/pack";
 
@@ -32,6 +34,7 @@ export type PackClient = {
   settings?: { scope: "crm" | "invoice" | "core"; group: string; blurb: string; items: { id: string; label: string; Component: ComponentType }[] };
   /** A role that only exists because of this pack, and the page it starts on */
   roleHome?: { app: AppId; role: string; home: string; paths: string[] };
+  easy?: { nav: string[] };
 };
 
 export const PACKS: PackClient[] = [repairPack];
@@ -56,4 +59,19 @@ export function packRoleHome(modules: readonly string[], user: { role: string; a
     if (r && user.appRoles?.[r.app] === r.role) return { ...r, allows: (path: string) => r.paths.some((x) => under(path, x)) };
   }
   return null;
+}
+
+/** Is this person on the simple screens? (a switched-on pack lists their role in Easy mode; admins never are) */
+export function easyFor(modules: readonly string[], easy: Record<string, string[]> | undefined, user: { role: string; appRoles?: Record<string, string | undefined> } | null | undefined) {
+  if (!user || user.role === "admin") return null;
+  for (const p of activePacks(modules)) {
+    const role = user.appRoles?.[p.app] ?? (p.app === "crm" ? "sales" : "");
+    if (p.easy && easy?.[p.id]?.includes(role)) return p;
+  }
+  return null;
+}
+export function useEasyMode(): boolean {
+  const { modules, easy } = usePublicConfig();
+  const { user } = useCurrentUser();
+  return !!easyFor(modules, easy, user as never);
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useEasyMode } from "@/components/packs/registry";
 import { DEFAULT_BRANDS, DEVICE_TYPES, POWER, SERVICE_TYPES, TIME_SLOTS, WARRANTY, statusOf, type JobPart, type JobView } from "@/lib/packs/repair/shared";
 
 export type Tech = { id: string; name: string; technician: boolean; role?: string };
@@ -115,6 +116,10 @@ export function DeviceFields({ v, set, techs, disabled, idPrefix = "j" }: { v: J
   const cfg = useRepairConfig();
   // Keep an old value that's no longer in the list, so editing a job doesn't change it silently
   const types = cfg.deviceTypes.includes(v.deviceType) || !v.deviceType ? cfg.deviceTypes : [v.deviceType, ...cfg.deviceTypes];
+  // Easy mode: the essentials first; warranty, accessories, condition, estimate and dates behind "More details"
+  const easy = useEasyMode();
+  const [more, setMore] = useState(false);
+  const extra = !easy || more || !!(v.accessories || v.condition || v.estimate || v.promisedAt || v.warranty !== "none");
   return (
     <div className="grid gap-4 sm:grid-cols-6">
       <div className="sm:col-span-2"><label htmlFor={f("deviceType")} className={lbl}>{cfg.itemLabel}</label>
@@ -139,23 +144,24 @@ export function DeviceFields({ v, set, techs, disabled, idPrefix = "j" }: { v: J
           placeholder="What's wrong, in the customer's words" className={`${inp} h-auto py-2 resize-y`} /></div>
       <div className="sm:col-span-3"><label htmlFor={f("serial")} className={lbl}>Serial / service tag</label>
         <input id={f("serial")} disabled={disabled} value={v.serial} onChange={(e) => set("serial", e.target.value)} placeholder="Serial number" maxLength={80} className={inp} /></div>
-      <div className="sm:col-span-3"><label htmlFor={f("warranty")} className={lbl}>Warranty</label>
+      {extra && <div className="sm:col-span-3"><label htmlFor={f("warranty")} className={lbl}>Warranty</label>
         <select id={f("warranty")} disabled={disabled} value={v.warranty} onChange={(e) => set("warranty", e.target.value)} className={inp}>
           {WARRANTY.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}
-        </select></div>
-      <div className="sm:col-span-3"><label htmlFor={f("accessories")} className={lbl}>Received with</label>
-        <input id={f("accessories")} disabled={disabled} value={v.accessories} onChange={(e) => set("accessories", e.target.value)} placeholder="Accessories, cables, cover" maxLength={300} className={inp} /></div>
-      <div className="sm:col-span-3"><label htmlFor={f("condition")} className={lbl}>Condition</label>
-        <input id={f("condition")} disabled={disabled} value={v.condition} onChange={(e) => set("condition", e.target.value)} placeholder="Marks, damage, missing parts" maxLength={300} className={inp} /></div>
+        </select></div>}
+      {extra && <div className="sm:col-span-3"><label htmlFor={f("accessories")} className={lbl}>Received with</label>
+        <input id={f("accessories")} disabled={disabled} value={v.accessories} onChange={(e) => set("accessories", e.target.value)} placeholder="Accessories, cables, cover" maxLength={300} className={inp} /></div>}
+      {extra && <div className="sm:col-span-3"><label htmlFor={f("condition")} className={lbl}>Condition</label>
+        <input id={f("condition")} disabled={disabled} value={v.condition} onChange={(e) => set("condition", e.target.value)} placeholder="Marks, damage, missing parts" maxLength={300} className={inp} /></div>}
       <div className="sm:col-span-2"><label htmlFor={f("technicianId")} className={lbl}>Technician</label>
         <select id={f("technicianId")} disabled={disabled} value={v.technicianId} onChange={(e) => set("technicianId", e.target.value)} className={inp}>
           <option value="">Not given yet</option>
           {techs.map((t) => <option key={t.id} value={t.id}>{t.name}{t.role ? ` (${t.role})` : t.technician ? "" : " (manager)"}</option>)}
         </select></div>
-      <div className="sm:col-span-2"><label htmlFor={f("estimate")} className={lbl}>Estimate (₹)</label>
-        <input id={f("estimate")} disabled={disabled} inputMode="decimal" value={v.estimate} onChange={(e) => set("estimate", e.target.value.replace(/[^\d.]/g, ""))} placeholder="2500" className={`${inp} tabular-nums`} /></div>
-      <div className="sm:col-span-2"><label htmlFor={f("promisedAt")} className={lbl}>Promised by</label>
-        <input id={f("promisedAt")} disabled={disabled} type="date" value={v.promisedAt} onChange={(e) => set("promisedAt", e.target.value)} className={inp} /></div>
+      {extra && <div className="sm:col-span-2"><label htmlFor={f("estimate")} className={lbl}>Estimate (₹)</label>
+        <input id={f("estimate")} disabled={disabled} inputMode="decimal" value={v.estimate} onChange={(e) => set("estimate", e.target.value.replace(/[^\d.]/g, ""))} placeholder="2500" className={`${inp} tabular-nums`} /></div>}
+      {extra && <div className="sm:col-span-2"><label htmlFor={f("promisedAt")} className={lbl}>Promised by</label>
+        <input id={f("promisedAt")} disabled={disabled} type="date" value={v.promisedAt} onChange={(e) => set("promisedAt", e.target.value)} className={inp} /></div>}
+      {!extra && <div className="sm:col-span-4 flex items-end"><button type="button" onClick={() => setMore(true)} className="text-sm text-indigo-600 hover:underline h-10">+ More details (warranty, estimate, condition…)</button></div>}
     </div>
   );
 }

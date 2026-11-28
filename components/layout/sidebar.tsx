@@ -19,7 +19,7 @@ import { TabTitle } from "@/components/layout/tab-title";
 import { moduleOn } from "@/lib/modules";
 import { APPS, appOf, appsForUser, userHasApp, type AppId } from "@/lib/apps";
 import { useRouter } from "next/navigation";
-import { PACKS, packRoleHome } from "@/components/packs/registry";
+import { PACKS, easyFor, packRoleHome } from "@/components/packs/registry";
 
 type NavItem = { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string; app?: AppId; roles?: string[]; group?: string; packRole?: string };
 const BASE_NAV: NavItem[] = [
@@ -79,6 +79,13 @@ const NAV: NavItem[] = (() => {
 function packRoleOk(n: NavItem, modules: string[], user: Parameters<typeof packRoleHome>[1]) {
   const r = packRoleHome(modules, user);
   return !r || n.packRole === r.role || n.href === "/team-chat";
+}
+
+/** Easy mode (an industry pack's simple screens): in that pack's app, only the items it keeps, plus its own pages. */
+function easyOk(n: NavItem, modules: string[], easy: Record<string, string[]> | undefined, user: Parameters<typeof packRoleHome>[1]) {
+  const p = easyFor(modules, easy, user);
+  if (!p?.easy || (n.app && n.app !== p.app)) return true;
+  return n.href === "/apps" || p.easy.nav.includes(n.href) || p.paths.some((x) => n.href === x || n.href.startsWith(x + "/"));
 }
 
 /** Items limited to some roles inside an app (today: Accounts). Admins count as Accountant. */
@@ -147,7 +154,7 @@ function AppSwitcher({ app, modules, collapsed }: { app: AppId; modules: string[
 export function Sidebar() {
   const pathname = usePathname();
   const [notifState, setNotifState] = useState<"default" | "granted" | "denied" | "unsupported">("default");
-  const { brandName, brandColor, logoUrl, vapidPublicKey, whatsappEnabled, modules, loaded } = usePublicConfig();
+  const { brandName, brandColor, logoUrl, vapidPublicKey, whatsappEnabled, modules, loaded, easy } = usePublicConfig();
   const { user, isAdmin } = useCurrentUser();
   const [menuOpen, setMenuOpen] = useState(false);
   const notifs = useNotifications();
@@ -160,7 +167,7 @@ export function Sidebar() {
   useAppGuard(pathname, modules, loaded ? user : null);
   const chatAvailable = appsForUser(modules, user).length > 0;
   const multiApp = appsForUser(modules, user).length > 1;
-  const navItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
+  const navItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
   const activeIdx = pendingIdx >= 0 ? pendingIdx : navItems.findIndex((n) => isOn(n.href));
@@ -345,7 +352,7 @@ function MobileNav({
   notifs: ReturnType<typeof useNotifications>; pathname: string; isAdmin: boolean; user: { name?: string; role?: string } | null | undefined;
   brandColor: string; brandName: string; whatsappEnabled: boolean; notifState: NotifState; enableNotifications: () => void;
 }) {
-  const { modules } = usePublicConfig();
+  const { modules, easy } = usePublicConfig();
   const [portal, setPortal] = useState<HTMLElement | null>(null);
   useEffect(() => { setPortal(document.body); }, []);
   const [open, setOpen] = useState(false);
@@ -366,7 +373,7 @@ function MobileNav({
   const app = useCurrentApp(pathname);
   const { user: me } = useCurrentUser();
   const myApps = appsForUser(modules, me);
-  const appNav = navFor(app).filter((n) => packRoleOk(n, modules, me as never) && (n.href !== "/apps" || myApps.length > 1) && (n.href !== "/team-chat" || myApps.length > 0) && (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me));
+  const appNav = navFor(app).filter((n) => packRoleOk(n, modules, me as never) && easyOk(n, modules, easy, me as never) && (n.href !== "/apps" || myApps.length > 1) && (n.href !== "/team-chat" || myApps.length > 0) && (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me));
   const tabs = appNav.filter((n) => moduleOn(modules, n.module) && !n.admin && !n.more && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   const isActive = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const moreActive = appNav.filter((n) => moduleOn(modules, n.module) && (n.admin || n.more)).some((n) => pathname.startsWith(n.href)) || pathname === "/account" || pathname.startsWith("/account/");

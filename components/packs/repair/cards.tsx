@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRight, Loader2, Wrench } from "lucide-react";
 import { JOB_STATUSES, OPEN_STATUSES } from "@/lib/packs/repair/shared";
 import { WaTemplateSelect } from "@/components/settings/wa-template-select";
+import { refreshPublicConfig, usePublicConfig } from "@/components/auth/use-public-config";
 import { StatusChip, api, btnPrimary, inp, lbl, reloadRepairConfig } from "./common";
 import { DEFAULT_VALUES, MESSAGE_VALUES } from "@/lib/packs/repair/shared";
 
@@ -97,6 +98,7 @@ export function RepairSettingsCard() {
   return (
     <div className="rounded-xl border bg-card p-6 space-y-5">
       <div><h2 className="text-base font-semibold">Repair jobs</h2><p className="text-sm text-muted-foreground mt-0.5">Job numbers and what the printed job sheet says. Give people the Technician role in Team to send them repair work.</p></div>
+      <EasyModeSection />
       <section className="space-y-3 rounded-lg border p-4">
         <div><h3 className="text-sm font-semibold">What you repair</h3>
           <p className="text-xs text-muted-foreground mt-0.5">Your own lists, used on every job, form and receipt. A phone shop, an AC service centre and a laptop workshop each set theirs.</p></div>
@@ -161,5 +163,30 @@ export function RepairSettingsCard() {
       </section>
       <div className="flex items-center gap-3"><button className={btnPrimary} onClick={save} disabled={busy}>{busy && <Loader2 className="w-4 h-4 animate-spin" />} Save</button>{msg && <span className="text-sm text-muted-foreground">{msg}</span>}</div>
     </div>
+  );
+}
+
+/** Easy mode: who gets the simple screens (fewer menu items, the essentials first, extras behind "More details"). */
+function EasyModeSection() {
+  const { easy } = usePublicConfig();
+  const [roles, setRoles] = useState<string[] | null>(null);
+  const [saved, setSaved] = useState(false);
+  const cur = roles ?? easy?.repair ?? ["technician", "branch"];
+  async function toggle(r: string, on: boolean) {
+    const next = on ? [...new Set([...cur, r])] : cur.filter((x) => x !== r);
+    setRoles(next); setSaved(false);
+    const res = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ "modules.easy.repair": JSON.stringify(next) }) }).catch(() => null);
+    if (res?.ok) { refreshPublicConfig(); setSaved(true); }
+  }
+  return (
+    <section className="space-y-2 rounded-lg border border-emerald-200 bg-emerald-50/50 dark:border-emerald-900 dark:bg-emerald-950/20 p-4">
+      <div><h3 className="text-sm font-semibold">Easy mode {saved && <span className="text-xs font-normal text-emerald-600">Saved</span>}</h3>
+        <p className="text-xs text-muted-foreground mt-0.5">Simple screens for people in the field: only the menu items they use (Today, Pipeline, Repair jobs, Tasks, WhatsApp, Team Chat), the essential fields first and the rest behind &quot;More details&quot;, and no admin extras on the job page. Admins always see everything.</p></div>
+      <div className="flex flex-wrap gap-x-5 gap-y-2">
+        {([["technician", "Technicians"], ["branch", "Branch managers"], ["sales", "Sales"], ["manager", "Managers"]] as const).map(([r, label]) => (
+          <label key={r} className="flex items-center gap-2 text-sm"><input type="checkbox" className="w-4 h-4 accent-emerald-600" checked={cur.includes(r)} onChange={(e) => void toggle(r, e.target.checked)} /> {label}</label>
+        ))}
+      </div>
+    </section>
   );
 }

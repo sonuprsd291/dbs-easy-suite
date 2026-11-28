@@ -7,6 +7,7 @@ import { ArrowLeft, ArrowRight, Camera, Check, Copy, ExternalLink, FileText, Loa
 import { Sidebar } from "@/components/layout/sidebar";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { flowFor, JOB_STATUSES, OPEN_STATUSES, PAYMENT_MODES, POWER, SERVICE_TYPES, WARRANTY_DAYS, deviceName, partsTotal, statusOf, WARRANTY } from "@/lib/packs/repair/shared";
+import { useEasyMode } from "@/components/packs/registry";
 import { useRepairConfig, DeviceFields, IntakeFields, StatusChip, api, bodyOf, btn, btnPrimary, draftOf, inp, lbl, rupees, shortDate, type JobDraft, type JobPart, type JobView, type Tech } from "./common";
 
 type DocStates = Partial<Record<"receipt" | "invoice" | "paid", { status: string; error: string | null; at: string }>>;
@@ -26,6 +27,16 @@ export function RepairJobPage({ id }: { id: string }) {
   const [saving, setSaving] = useState("");
   const [err, setErr] = useState("");
   const { itemLabel } = useRepairConfig();
+  const easy = useEasyMode();
+  const [copied, setCopied] = useState(false);
+  const [origin, setOrigin] = useState("");
+  useEffect(() => { setOrigin(window.location.origin); }, []);
+  const statusUrl = data ? `${origin}/r/${data.job.publicToken}` : "";
+  /** Copy the customer's link; where the clipboard is blocked, select it in the box so it can be copied by hand */
+  async function copyStatus() {
+    try { await navigator.clipboard.writeText(statusUrl); setCopied(true); setTimeout(() => setCopied(false), 2000); }
+    catch { const el = document.querySelector<HTMLInputElement>('input[aria-label="Status page link"]'); el?.focus(); el?.select(); try { document.execCommand("copy"); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* selected for a manual copy */ } }
+  }
   const [hand, setHand] = useState({ work: "", warrantyDays: "0", paymentMode: "" });
   const [photoV, setPhotoV] = useState(0);
   const [customW, setCustomW] = useState(false);
@@ -199,7 +210,7 @@ export function RepairJobPage({ id }: { id: string }) {
               </div>
             </section>
           )}
-          {!tech && (
+          {!tech && !easy && (
             <section className="rounded-2xl border bg-card p-4 text-sm space-y-2">
               <h2 className="text-sm font-semibold flex items-center gap-2"><Send className="w-4 h-4 text-green-600" /> PDFs on WhatsApp</h2>
               {(["receipt", "invoice", "paid"] as const).filter((k) => k === "receipt" || (job.invoice && (k === "invoice" || job.invoice.paid >= job.invoice.total))).map((k) => {
@@ -214,13 +225,14 @@ export function RepairJobPage({ id }: { id: string }) {
               })}
             </section>
           )}
-          {!tech && (
+          {!tech && !easy && (
             <section className="rounded-2xl border bg-card p-4 text-sm space-y-2">
               <h2 className="text-sm font-semibold">Customer&apos;s status page</h2>
               <p className="text-xs text-muted-foreground">The receipt and live status, for the customer. Goes in your WhatsApp messages as {"{{4}}"}.</p>
+              <input readOnly aria-label="Status page link" value={statusUrl} onFocus={(e) => e.currentTarget.select()} className="w-full h-9 rounded-lg border bg-muted/40 px-2.5 text-xs font-mono" />
               <div className="flex gap-2">
-                <a href={`/r/${job.publicToken}`} target="_blank" rel="noreferrer" className={btn}><ExternalLink className="w-4 h-4" /> View</a>
-                <button className={btn} onClick={() => { void navigator.clipboard?.writeText(`${location.origin}/r/${job.publicToken}`).catch(() => {}); }}><Copy className="w-4 h-4" /> Copy link</button>
+                <a href={`/r/${job.publicToken}`} className={btn}><ExternalLink className="w-4 h-4" /> View</a>
+                <button className={btn} onClick={() => void copyStatus()}>{copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />} {copied ? "Copied" : "Copy link"}</button>
               </div>
             </section>
           )}
@@ -255,8 +267,9 @@ export function RepairJobPage({ id }: { id: string }) {
             ) : <DeviceFields v={draft} set={(k, val) => { setDraft({ ...draft, [k]: val }); setDirty(true); }} techs={data!.technicians} />}
           </section>
 
-          <section className="rounded-2xl border bg-card p-4 md:p-5 space-y-4">
-            <h2 className="font-semibold">Booking and condition</h2>
+          <details open={!easy} className="rounded-2xl border bg-card p-4 md:p-5 group">
+            <summary className="font-semibold cursor-pointer list-none flex items-center gap-2"><span className="group-open:rotate-90 transition-transform text-muted-foreground">›</span> Booking and condition</summary>
+            <div className="pt-4">
             {tech ? (
               <div className="grid gap-3 sm:grid-cols-3 text-sm">
                 <p><span className="text-muted-foreground">Service: </span>{SERVICE_TYPES.find((x) => x.id === job.serviceType)?.label}</p>
@@ -267,12 +280,13 @@ export function RepairJobPage({ id }: { id: string }) {
                 </div>
               </div>
             ) : <IntakeFields v={draft} set={(k, val) => { setDraft({ ...draft, [k]: val }); setDirty(true); }} />}
-          </section>
+            </div>
+          </details>
 
           <section className="rounded-2xl border bg-card p-4 md:p-5 space-y-4">
             <div><label htmlFor="j-diagnosis" className="font-semibold block mb-2">Diagnosis</label>
               <textarea id="j-diagnosis" value={diagnosis} onChange={(e) => { setDiagnosis(e.target.value); setDirty(true); }} rows={4} maxLength={3000}
-                placeholder="Display cable loose; replaced hinge. Tested 2 hours, all fine." className={`${inp} h-auto py-2 resize-y`} /></div>
+                placeholder="What you found, and what needs doing" className={`${inp} h-auto py-2 resize-y`} /></div>
 
             <div className="space-y-2">
               <h3 className="font-semibold">Parts and services</h3>
@@ -308,7 +322,7 @@ export function RepairJobPage({ id }: { id: string }) {
             <h2 className="font-semibold">Hand-over</h2>
             <div><label htmlFor="j-work" className={lbl}>Work done</label>
               <textarea id="j-work" value={hand.work} onChange={(e) => { setHand({ ...hand, work: e.target.value }); setDirty(true); }} rows={3} maxLength={3000}
-                placeholder="Replaced hinge and display cable. Tested 2 hours." className={`${inp} h-auto py-2 resize-y`} /></div>
+                placeholder="What was done, and how it was tested" className={`${inp} h-auto py-2 resize-y`} /></div>
             {!tech && (
               <div className="grid gap-4 sm:grid-cols-3">
                 <div><label htmlFor="j-warrantyDays" className={lbl}>Repair warranty</label>
