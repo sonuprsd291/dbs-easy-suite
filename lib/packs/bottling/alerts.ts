@@ -1,9 +1,10 @@
-/** Bottling Plant pack: alerts (bell and phone) and the owner's daily summary. Runs every few minutes; each alert once. */
+/** Private Label Plant pack: alerts (bell and phone) and the owner's daily summary. Runs every few minutes; each alert once. */
 import db, { toPublicUser } from "@/lib/db";
 import { notify } from "@/lib/notifications";
 import { userHasApp } from "@/lib/apps";
 import { plantRole, type PlantRole } from "./access";
-import { istToday, orders, runs } from "./db";
+import { istToday, orders, plantSettings, runs } from "./db";
+import { plural } from "./terms";
 import { dashboard, trackerRow, wastage } from "./reports";
 
 function who(roles: PlantRole[]): string[] {
@@ -18,7 +19,8 @@ export function checkWastage(runId: string, limit: number) {
   if (!r) return;
   const one = wastage([r]);
   const hist = wastage(runs.list({ status: "approved", productId: r.productId }).filter((x) => x.id !== r.id));
-  const hits = ([["Sleeve", one.sleevePct, hist.sleevePct], ["Cap", one.capPct, hist.capPct], ["Box", one.boxPct, hist.boxPct]] as const)
+  const T = plantSettings().terms;
+  const hits = ([[T.sleeve, one.sleevePct, hist.sleevePct], [T.cap, one.capPct, hist.capPct], [T.box, one.boxPct, hist.boxPct]] as const)
     .filter(([, p, avg]) => p > limit || (avg > 0 && p > avg * 1.5 && p > 0.5));
   if (!hits.length) return;
   void notify(who(["owner", "head"]), { kind: "stock", title: `High wastage on run #${r.number}`, body: hits.map(([n, p, avg]) => `${n} ${p}%${avg ? ` (usual ${avg}%)` : ""}`).join(" · "), url: `/inventory/plant/production?run=${r.id}` });
@@ -48,9 +50,9 @@ export async function runPlantAlerts() {
   }
   // 8 pm: the day's summary for the owner
   if (istHour() >= 20 && once(`summary.${today}`)) {
-    const k = d.kpi;
+    const k = d.kpi, T = plantSettings().terms;
     const alerts = Object.values(d.blocks).flat().filter((x) => x.badge !== "ok").length;
-    await notify(who(["owner"]), { kind: "stock", title: `Today: ${k.filled.toLocaleString("en-IN")} bottles filled, ${k.boxes} boxes packed`,
-      body: `Wastage: sleeves ${k.sleevePct}%, caps ${k.capPct}%, boxes ${k.boxPct}% · dispatched ${k.dispatched} boxes · ${alerts} stock alert${alerts === 1 ? "" : "s"} · ${k.openOrders} open orders`, url: "/inventory/plant" });
+    await notify(who(["owner"]), { kind: "stock", title: `Today: ${k.filled.toLocaleString("en-IN")} ${T.units} ${T.filled}, ${k.boxes} ${T.packs} packed`,
+      body: `Wastage: ${plural(T.sleeve).toLowerCase()} ${k.sleevePct}%, ${plural(T.cap).toLowerCase()} ${k.capPct}%, ${plural(T.box).toLowerCase()} ${k.boxPct}% · dispatched ${k.dispatched} ${T.packs} · ${alerts} stock alert${alerts === 1 ? "" : "s"} · ${k.openOrders} open orders`, url: "/inventory/plant" });
   }
 }

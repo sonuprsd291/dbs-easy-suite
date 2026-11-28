@@ -1,5 +1,5 @@
 /**
- * Bottling Plant pack: bring opening balances in from a spreadsheet.
+ * Private Label Plant pack: bring opening balances in from a spreadsheet.
  * Two layouts are understood:
  *  - the plant's old tracking workbook (a "Live Material" sheet of balances, plus production / inward history used to work out sizes and pack formats)
  *  - the import template: Plant | Type | Brand | Size ml | Cap type | Bottles per box | Quantity

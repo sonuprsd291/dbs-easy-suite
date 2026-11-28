@@ -1,7 +1,7 @@
-/** Bottling Plant pack: live dashboard, alerts and reports. Every number comes from the stock ledger and the entries. */
+/** Private Label Plant pack: live dashboard, alerts and reports. Every number comes from the stock ledger and the entries. */
 import { getDb } from "@/lib/db";
 import { items, listMoves } from "@/lib/inventory-db";
-import { brands, dispatches, grns, istToday, materialOwner, materials, orders, plants, products, r3, reserved, runs, sameParty, type Order, type Run } from "./db";
+import { brands, dispatches, grns, istToday, materialOwner, materials, orders, plantSettings, plants, products, r3, reserved, runs, sameParty, extraWasteOf, type Order, type Run } from "./db";
 
 const inScope = (scope: string[], loc: string) => !scope.length || scope.includes(loc);
 const daysAgo = (n: number) => new Date(Date.parse(istToday()) - n * 864e5).toISOString().slice(0, 10);
@@ -52,7 +52,7 @@ export function dashboard(scope: string[], plant: string | null, from: string, t
   }
   const tracker = open.map((o) => trackerRow(o));
   return {
-    plants: ps, from, to,
+    plants: ps, from, to, terms: plantSettings().terms,
     kpi: { filled: w.filled, boxes: w.boxes, sleevePct: w.sleevePct, capPct: w.capPct, boxPct: w.boxPct, fgBoxes: fg.reduce((s, x) => s + x.boxes, 0), dispatched: ds.reduce((s, x) => s + x.boxes, 0),
       replaced: ds.reduce((s, x) => s + x.damaged, 0), openOrders: open.length, pendingBottles: tracker.reduce((s, t) => s + t.pendingBottles, 0) },
     blocks, fg, tracker,
@@ -73,14 +73,16 @@ export function reconciliation(scope: string[], plant: string | null, from: stri
   const g = getDb();
   const out: { itemId: string; name: string; kind: string; plant: string; opening: number; received: number; used: number; wasted: number; adjusted: number; closing: number }[] = [];
   const rs = runs.list({ status: "approved", from, to });
+  const prodById = new Map(products.list().map((x) => [x.id, x]));
+  // Each plant's approved runs with their product, worked out once (not per material)
+  const runsAt = new Map(ps.map((p) => [p.id, rs.filter((r) => r.locationId === p.id).map((r) => ({ r, pr: prodById.get(r.productId), xw: extraWasteOf(r) })).filter((x) => x.pr)]));
   for (const m of materials.list().filter((x) => !only || only(x))) {
     for (const p of ps) {
       const sumQ = (sql: string, ...a: unknown[]) => (g.prepare(`SELECT COALESCE(sum(qty),0) q FROM InvMove WHERE itemId = ? AND locationId = ? ${sql}`).get(m.itemId, p.id, ...a) as { q: number }).q;
       const opening = sumQ("AND date < ?", from);
       const received = sumQ("AND date >= ? AND date <= ? AND qty > 0 AND (kind IN ('in','purchase','opening')) AND (refType IS NULL OR refType IN ('btlgrn','po'))", from, to);
       const prodMoves = -sumQ("AND date >= ? AND date <= ? AND refType = 'btlrun'", from, to);
-      const prs = rs.filter((r) => r.locationId === p.id).map((r) => ({ r, pr: products.get(r.productId) })).filter((x) => x.pr);
-      const wasted = prs.reduce((s, { r, pr }) => s + (pr!.sleeveItemId === m.itemId ? r.sleeveWaste : 0) + (pr!.capItemId === m.itemId ? r.capWaste : 0) + (pr!.boxItemId === m.itemId ? r.boxWaste : 0), 0);
+      const wasted = r3(runsAt.get(p.id)!.reduce((s, { r, pr, xw }) => s + (pr!.sleeveItemId === m.itemId ? r.sleeveWaste : 0) + (pr!.capItemId === m.itemId ? r.capWaste : 0) + (pr!.boxItemId === m.itemId ? r.boxWaste : 0) + (xw[m.itemId] ?? 0), 0));
       const closing = sumQ("AND date <= ?", to);
       const used = r3(prodMoves - wasted);
       const adjusted = r3(closing - opening - received + prodMoves);

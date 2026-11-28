@@ -39,7 +39,8 @@ export async function POST(req: NextRequest) {
     alertLow(x.low); checkWastage(r.id, plantSettings().wasteAlertPct);
     return NextResponse.json({ run: x.run }, { status: 201 });
   }
-  const heads = db.user.findAll().filter((u) => u.active).map(toPublicUser).filter((u) => userHasApp(u, "inventory") && ["head", "owner"].includes(plantRole(u)) && u.id !== a.user.id).map((u) => u.id);
-  void notify(heads, { kind: "stock", title: `Approve production run #${r.number}`, body: `${c.product!.name} · ${r.filled} bottles, ${r.boxes} boxes · ${a.user.name}`, url: `/inventory/plant/production?run=${r.id}` });
+  const st = plantSettings(), t = st.terms;
+  const to = db.user.findAll().filter((u) => u.active).map(toPublicUser).filter((u) => userHasApp(u, "inventory") && (st.qc ? ["qc", "head", "owner"] : ["head", "owner"]).includes(plantRole(u)) && u.id !== a.user.id).map((u) => u.id);
+  void notify(to, { kind: "stock", title: st.qc ? `Quality check batch ${r.batchNo}` : `Approve production run #${r.number}`, body: `${c.product!.name} · ${r.filled} ${t.units}, ${r.boxes} ${t.packs} · ${a.user.name}`, url: `/inventory/plant/production?run=${r.id}` });
   return NextResponse.json({ run: r }, { status: 201 });
 }

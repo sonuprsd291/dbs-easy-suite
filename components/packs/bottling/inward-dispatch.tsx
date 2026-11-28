@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { FileText, PackageCheck, Plus, Trash2, Truck, Undo2, X } from "lucide-react";
 import { EmptyState } from "@/components/ui/stat-card";
 import { PhotoPicker, PhotoStrip, uploadPhoto, type Photo } from "./photos";
-import { NoAccess, NumField, Page, PageHead, PlantSelect, Toast, api, btnGhost, btnPrimary, card, downloadCsv, field, fmtDate, today, useConfirm, usePlant, usePlantMeta, type Meta } from "./shared";
+import { NoAccess, NumField, Page, PageHead, PlantSelect, Toast, api, btnGhost, btnPrimary, card, downloadCsv, field, fmtDate, today, useConfirm, usePlant, usePlantMeta, type Meta, termsOf, up, plural } from "./shared";
 
 type Msg = { ok: boolean; text: string } | null;
 type Grn = { id: string; ref: string; date: string; locationId: string; vendorName: string; invoiceNo: string; poId: string | null; status: string; by: string | null; fromClient: boolean; photos: Photo[]; lines: { itemId: string; name: string; received: number; rejected: number; lot: string | null }[] };
@@ -24,6 +24,7 @@ export function InwardPage() {
   useEffect(() => { void load(); }, []);
   if (!meta) return <Page><div className="skeleton h-96 rounded-2xl" /></Page>;
   if (!meta.sees.grn) return <NoAccess />;
+  const T = termsOf(meta);
   async function reverse(g: Grn) {
     if (!(await confirm({ title: `Reverse ${g.ref}?`, body: "The stock it added comes back off. Enter it again if it was wrong.", action: "Reverse", danger: true }))) return;
     const r = await api(`/api/bottling/grn/${g.id}`, { method: "PATCH", body: "{}" });
@@ -31,7 +32,7 @@ export function InwardPage() {
   }
   return (
     <Page wide>
-      <PageHead title="Goods inward" sub="Sleeves, caps and boxes arriving from suppliers (GRN). Received by is whoever enters it.">
+      <PageHead title="Goods inward" sub={`${plural(T.sleeve)}, ${plural(T.cap).toLowerCase()}, ${plural(T.box).toLowerCase()} and other material arriving from suppliers (GRN). Received by is whoever enters it.`}>
         <button className={btnGhost} disabled={!rows?.length} onClick={() => downloadCsv("grn-register.csv", [["GRN", "Date", "Supplier", "Invoice", "Material", "Received", "Rejected", "Lot", "By", "Status"], ...(rows ?? []).flatMap((g) => g.lines.map((l) => [g.ref, g.date, g.vendorName, g.invoiceNo, l.name, l.received, l.rejected, l.lot, g.by, g.status]))])}>CSV</button>
         {meta.can.grn && <button className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "Goods receipt"}</button>}
       </PageHead>
@@ -116,7 +117,7 @@ function GrnForm({ meta, onDone, onCancel }: { meta: Meta; onDone: (t: string) =
           <li key={i} className="rounded-xl border p-3 grid grid-cols-2 sm:grid-cols-[2fr_1fr_1fr_1fr_auto] gap-2 items-end">
             <label className="block text-sm col-span-2 sm:col-span-1"><span className="block text-xs font-medium text-muted-foreground mb-1">Material</span>
               <select className={`${field} h-11`} value={l.itemId} disabled={!!poId} onChange={(e) => upd(i, "itemId", e.target.value)}><option value="">Choose…</option>
-                {(["sleeve", "cap", "box", "other"] as const).map((k) => <optgroup key={k} label={{ sleeve: "Sleeves", cap: "Caps", box: "Boxes", other: "Other" }[k]}>{mats.filter((m) => m.kind === k).map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</optgroup>)}</select></label>
+                {(["sleeve", "cap", "box", "other"] as const).map((k) => <optgroup key={k} label={{ sleeve: plural(termsOf(meta).sleeve), cap: plural(termsOf(meta).cap), box: plural(termsOf(meta).box), other: "Other" }[k]}>{mats.filter((m) => m.kind === k).map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</optgroup>)}</select></label>
             <NumField label="Received" value={l.received} onChange={(v) => upd(i, "received", v)} />
             <NumField label="Rejected" value={l.rejected} onChange={(v) => upd(i, "rejected", v)} />
             <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Lot no.{meta.settings.lots ? "" : " (optional)"}</span><input className={`${field} h-11`} value={l.lot} onChange={(e) => upd(i, "lot", e.target.value)} /></label>
@@ -150,15 +151,16 @@ export function DispatchPage() {
   useEffect(() => { void load(); }, []);
   if (!meta) return <Page><div className="skeleton h-96 rounded-2xl" /></Page>;
   if (!meta.sees.dispatch) return <NoAccess />;
+  const T = termsOf(meta);
   async function act(x: Disp, action: "reverse" | "invoice") {
-    if (action === "reverse" && !(await confirm({ title: `Reverse ${x.challan}?`, body: "The boxes go back into finished stock.", action: "Reverse", danger: true }))) return;
+    if (action === "reverse" && !(await confirm({ title: `Reverse ${x.challan}?`, body: `The ${T.packs} go back into finished stock.`, action: "Reverse", danger: true }))) return;
     const r = await api<{ number?: string; invoiceId?: string }>(`/api/bottling/dispatch/${x.id}`, { method: "PATCH", body: JSON.stringify({ action }) });
     setMsg(r.ok ? { ok: true, text: action === "invoice" ? `Draft invoice ${r.data.number} made in Billing` : "Reversed" } : { ok: false, text: r.data.error ?? "Couldn't do that" }); void load();
   }
   return (
     <Page wide>
-      <PageHead title="Dispatch" sub="Boxes going out against an order. Never more than finished stock; oldest batches first.">
-        <button className={btnGhost} disabled={!rows?.length} onClick={() => downloadCsv("dispatch-register.csv", [["Challan", "Date", "Order", "Party", "Product", "Boxes", "Bottles", "Replacement boxes", "Vehicle", "Driver", "Deliver to", "Invoice", "Status"], ...(rows ?? []).map((x) => [x.challan, x.date, x.order, x.party, x.product, x.boxes, x.boxes * x.perBox, x.damaged, x.vehicle, x.driver, x.deliverTo, x.invoiceNo, x.status])])}>CSV</button>
+      <PageHead title="Dispatch" sub={`${up(T.packs)} going out against an order. Never more than finished stock; oldest batches first.`}>
+        <button className={btnGhost} disabled={!rows?.length} onClick={() => downloadCsv("dispatch-register.csv", [["Challan", "Date", "Order", "Party", "Product", up(T.packs), up(T.units), `Replacement ${T.packs}`, "Vehicle", "Driver", "Deliver to", "Invoice", "Status"], ...(rows ?? []).map((x) => [x.challan, x.date, x.order, x.party, x.product, x.boxes, x.boxes * x.perBox, x.damaged, x.vehicle, x.driver, x.deliverTo, x.invoiceNo, x.status])])}>CSV</button>
         {meta.can.dispatch && <button className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Truck className="w-4 h-4" />} {adding ? "Close" : "New dispatch"}</button>}
       </PageHead>
       {adding && <DispatchForm meta={meta} orderId={sp.get("order") ?? ""} onDone={(t) => { setAdding(false); setMsg({ ok: true, text: t }); router.replace("/inventory/plant/dispatch"); void load(); }} onCancel={() => setAdding(false)} />}
@@ -167,7 +169,7 @@ export function DispatchPage() {
           {rows.map((x) => (
             <li key={x.id} className={`px-4 py-3 ${x.status === "reversed" ? "opacity-60" : ""}`}>
               <div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{x.challan}</span>{x.status === "reversed" && <span className="text-xs text-muted-foreground">reversed</span>}
-                <span className="text-sm mr-auto">{x.party ?? ""} · {x.product}</span><span className="tabular-nums font-medium">{x.boxes} boxes</span>{x.damaged ? <span className="text-xs text-muted-foreground">+{x.damaged} replacement</span> : null}</div>
+                <span className="text-sm mr-auto">{x.party ?? ""} · {x.product}</span><span className="tabular-nums font-medium">{x.boxes} {T.packs}</span>{x.damaged ? <span className="text-xs text-muted-foreground">+{x.damaged} replacement</span> : null}</div>
               <p className="text-xs text-muted-foreground mt-0.5">{fmtDate(x.date)}{x.order ? <> · <Link className="hover:underline" href={`/inventory/plant/orders/${x.orderId}`}>{x.order}</Link></> : null}{x.vehicle ? ` · ${x.vehicle}` : ""}{x.driver ? ` · ${x.driver}` : ""}{x.deliverTo ? ` · ${x.deliverTo}` : ""}</p>
               <div className="flex flex-wrap gap-3 mt-1.5 text-sm">
                 {x.invoiceId ? <Link href={`/invoicing/invoices/${x.invoiceId}`} className="inline-flex items-center gap-1 text-indigo-600 hover:underline"><FileText className="w-3.5 h-3.5" /> {x.invoiceNo}</Link> : x.invoiceNo ? <span className="text-muted-foreground">Invoice {x.invoiceNo}</span> : null}
@@ -193,6 +195,7 @@ function DispatchForm({ meta, orderId, onDone, onCancel }: { meta: Meta; orderId
   const [photos, setPhotos] = useState<{ kind: string; file: File }[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const T = termsOf(meta);
   useEffect(() => { void api<{ orders: OrderLite[] }>("/api/bottling/orders?status=open").then((r) => r.ok && setOrders(r.data.orders.filter((o) => ["production", "packed", "part_dispatched", "ready", "confirmed"].includes(o.status)))); }, []);
   useEffect(() => { void api<{ items: { id: string; byLocation: Record<string, number> }[] }>("/api/inventory/items").then((r) => r.ok && setFg(Object.fromEntries(r.data.items.map((i) => [i.id, i.byLocation[plant] ?? 0])))); }, [plant]);
   const o = orders.find((x) => x.id === f.orderId);
@@ -221,15 +224,15 @@ function DispatchForm({ meta, orderId, onDone, onCancel }: { meta: Meta; orderId
           <select className={`${field} h-11`} value={f.orderId} onChange={(e) => set("orderId")(e.target.value)}><option value="">No order</option>{plantOrders.map((x) => <option key={x.id} value={x.id}>{x.ref} · {x.party} · {meta.products.find((p) => p.id === x.productId)?.name}</option>)}</select></label>
         {!f.orderId && <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Product</span>
           <select className={`${field} h-11`} value={f.productId} onChange={(e) => set("productId")(e.target.value)}><option value="">Choose…</option>{meta.products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
-        <NumField label="Boxes dispatched" value={f.boxes} onChange={set("boxes")} hint={product ? `${have} boxes in stock · ${Number(f.boxes || 0) * product.perBox} bottles` : undefined} />
-        <NumField label="Damaged / replacement boxes" value={f.damaged} onChange={set("damaged")} />
+        <NumField label={`${up(T.packs)} dispatched`} value={f.boxes} onChange={set("boxes")} hint={product ? `${have} ${T.packs} in stock · ${Number(f.boxes || 0) * product.perBox} ${T.units}` : undefined} />
+        <NumField label={`Damaged / replacement ${T.packs}`} value={f.damaged} onChange={set("damaged")} />
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Vehicle no.</span><input className={`${field} h-11 uppercase`} value={f.vehicle} onChange={(e) => set("vehicle")(e.target.value)} /></label>
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Driver</span><input className={`${field} h-11`} value={f.driver} onChange={(e) => set("driver")(e.target.value)} /></label>
         <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Deliver to</span><input className={`${field} h-11`} value={f.deliverTo} onChange={(e) => set("deliverTo")(e.target.value)} /></label>
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Invoice no. (if made elsewhere)</span><input className={`${field} h-11`} value={f.invoiceNo} onChange={(e) => set("invoiceNo")(e.target.value)} /></label>
       </div>
       <div><p className="text-xs font-medium text-muted-foreground mb-1.5">Photos (optional)</p><PhotoPicker refType="disp" value={photos} onChange={setPhotos} /></div>
-      {product && want > have && <p className="text-sm text-red-600">Only {have} boxes of {product.name} in finished stock here. Dispatch can&apos;t be more than that.</p>}
+      {product && want > have && <p className="text-sm text-red-600">Only {have} {T.packs} of {product.name} in finished stock here. Dispatch can&apos;t be more than that.</p>}
       {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
       <div className="flex gap-2"><button className={btnPrimary} disabled={busy || !product || !want || want > have} onClick={save}>{busy ? "Saving…" : "Save dispatch"}</button><button className={btnGhost} onClick={onCancel}>Cancel</button></div>
     </section>

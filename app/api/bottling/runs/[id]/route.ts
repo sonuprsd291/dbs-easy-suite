@@ -2,13 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { audit } from "@/lib/audit";
 import { alertLow } from "@/lib/inventory-api";
 import { plantSettings, runs } from "@/lib/packs/bottling/db";
-import { backdateError, bad, can, inPlant, requirePlant } from "@/lib/packs/bottling/access";
+import db, { toPublicUser } from "@/lib/db";
+import { notify } from "@/lib/notifications";
+import { userHasApp } from "@/lib/apps";
+import { backdateError, bad, can, inPlant, plantRole, requirePlant } from "@/lib/packs/bottling/access";
 import { checkWastage } from "@/lib/packs/bottling/alerts";
 import { cleanRun } from "@/lib/packs/bottling/runs-api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** { action: "edit" | "approve" | "reverse" | "discard", ...fields } */
+/** { action: "edit" | "qc" | "approve" | "reverse" | "discard", ...fields }. qc: { result: "pass" | "fail", note } when quality checks are on. */
 export async function PATCH(req: NextRequest, { params }: Ctx) {
   const a = requirePlant(req);
   if ("error" in a) return a.error;
@@ -26,6 +29,19 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
       const back = backdateError(a.role, c.v!.date); if (back) return bad(back);
       const x = runs.update(r.id, c.v!); audit(a.user.id, "bottling.run.edit", `#${r.number}`);
       return NextResponse.json({ run: x });
+    }
+    case "qc": {
+      if (!plantSettings().qc) return bad("Quality checks are switched off");
+      if (!can(a.role, "qc")) return bad("Only Quality Control or the Plant Head records the check", 403);
+      if (r.status !== "pending") return bad("Only an entry waiting for approval can be checked");
+      if (b.result !== "pass" && b.result !== "fail") return bad("Pass or fail?");
+      const note = typeof b.note === "string" ? b.note.trim().slice(0, 500) || null : null;
+      if (b.result === "fail" && !note) return bad("Say why it failed");
+      runs.setQc(r.id, b.result, note, a.user.id);
+      audit(a.user.id, "bottling.run.qc", `#${r.number} · ${r.batchNo} · ${b.result}`);
+      const heads = db.user.findAll().filter((u) => u.active).map(toPublicUser).filter((u) => userHasApp(u, "inventory") && ["head", "owner"].includes(plantRole(u)) && u.id !== a.user.id).map((u) => u.id);
+      void notify(heads, { kind: "stock", title: b.result === "pass" ? `Batch ${r.batchNo} passed QC: approve it` : `Batch ${r.batchNo} failed QC`, body: note ?? "", url: `/inventory/plant/production?run=${r.id}` });
+      return NextResponse.json({ run: runs.get(r.id) });
     }
     case "approve": {
       if (!head) return bad("Only the Plant Head approves production", 403);

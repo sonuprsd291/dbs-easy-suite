@@ -1,5 +1,5 @@
 /**
- * Bottling Plant pack (for contract bottling and packing plants), on top of DBS Easy Inventory.
+ * Private Label Plant pack (for contract bottling and packing plants), on top of DBS Easy Inventory.
  *
  * Inventory already keeps the stock ledger; this pack adds the plant's own records and rules:
  *  - Masters: brands (owned by a client party), bottle sizes, cap types, pack formats (bottles per box + the box SKU),
@@ -16,6 +16,7 @@ import { createId } from "@paralleldrive/cuid2";
 import db, { getDb } from "@/lib/db";
 import { items, locations, recordMove, reverseMove, tracking, type LowHit } from "@/lib/inventory-db";
 import { purchases } from "@/lib/inventory-purchase";
+import { DEFAULT_TERMS, PRESETS, TERM_KEYS, type Terms } from "./terms";
 
 export const r3 = (n: number) => Math.round(n * 1000) / 1000;
 export const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
@@ -46,7 +47,10 @@ export function bd() {
       reversalGroupId TEXT, createdBy TEXT, createdAt TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS BtlGrn (id TEXT PRIMARY KEY, number INTEGER NOT NULL, date TEXT NOT NULL, locationId TEXT NOT NULL, vendorId TEXT NOT NULL, vendorName TEXT NOT NULL, invoiceNo TEXT NOT NULL,
       poId TEXT, lines TEXT NOT NULL, groupId TEXT, photoId TEXT, status TEXT NOT NULL DEFAULT 'done', reversalGroupId TEXT, createdBy TEXT, createdAt TEXT NOT NULL);
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_btlgrn_inv ON BtlGrn(vendorId, invoiceNo COLLATE NOCASE) WHERE status = 'done';`);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_btlgrn_inv ON BtlGrn(vendorId, invoiceNo COLLATE NOCASE) WHERE status = 'done';
+    CREATE TABLE IF NOT EXISTS BtlRecipe (productId TEXT NOT NULL, itemId TEXT NOT NULL, qty REAL NOT NULL, per TEXT NOT NULL DEFAULT 'unit', PRIMARY KEY (productId, itemId));`);
+  const cols = new Set((g.prepare("PRAGMA table_info(BtlRun)").all() as { name: string }[]).map((c) => c.name));
+  for (const [c, t] of [["extraWaste", "TEXT"], ["qc", "TEXT"], ["qcBy", "TEXT"], ["qcAt", "TEXT"], ["qcNote", "TEXT"]]) if (!cols.has(c)) g.exec(`ALTER TABLE BtlRun ADD COLUMN ${c} ${t}`);
   ready = true;
   return g;
 }
@@ -56,9 +60,14 @@ export function bd() {
 const json = <T>(k: string, d: T): T => { try { const v = db.settings.get(k); return v ? (JSON.parse(v) as T) : d; } catch { return d; } };
 const num = (k: string, d: number) => { const v = Number(db.settings.get(k)); return db.settings.get(k) && Number.isFinite(v) ? v : d; };
 export function plantSettings() {
+  const preset = PRESETS.find((p) => p.id === db.settings.get("bottling.preset")) ?? PRESETS[0];
+  const own = json<Partial<Terms>>("bottling.terms", {});
+  const terms = Object.fromEntries(TERM_KEYS.map((k) => [k, (typeof own[k] === "string" && own[k]!.trim()) || preset.terms[k] || DEFAULT_TERMS[k]])) as Terms;
   return {
-    sizes: json<number[]>("bottling.sizes", [250, 330, 500, 600]),
-    capTypes: json<string[]>("bottling.capTypes", ["Standard", "Pull tab", "No pull tab"]),
+    preset: preset.id, terms,
+    qc: db.settings.get("bottling.qc") === "1",
+    sizes: json<number[]>("bottling.sizes", preset.sizes),
+    capTypes: json<string[]>("bottling.capTypes", preset.capTypes),
     wasteAlertPct: num("bottling.wasteAlertPct", 3),
     wasteAllowPct: num("bottling.wasteAllowPct", 2),
     backdateDays: num("bottling.backdateDays", 2),
@@ -74,7 +83,8 @@ export type PlantSettings = ReturnType<typeof plantSettings>;
 export type Brand = { id: string; name: string; party: string | null; contactId: string | null; kind: "client" | "own" | "event" | "generic"; active: boolean };
 export type Material = { itemId: string; kind: "sleeve" | "cap" | "box" | "other"; brandId: string | null; sizeMl: number | null; capType: string | null; clientSupplied: boolean; name: string; unit: string | null };
 export type Pack = { id: string; name: string; perBox: number; boxItemId: string; boxName: string };
-export type Product = { id: string; itemId: string; name: string; brandId: string; brandName: string; sizeMl: number; sleeveItemId: string | null; capItemId: string | null; packId: string; perBox: number; boxItemId: string; mrp: number; wastePct: number | null };
+export type RecipeLine = { itemId: string; qty: number; per: "unit" | "pack" };
+export type Product = { id: string; itemId: string; name: string; brandId: string; brandName: string; sizeMl: number; sleeveItemId: string | null; capItemId: string | null; packId: string; perBox: number; boxItemId: string; mrp: number; wastePct: number | null; extras: RecipeLine[] };
 
 export const brands = {
   list(all = false): Brand[] { return (bd().prepare(`SELECT * FROM BtlBrand ${all ? "" : "WHERE active = 1"} ORDER BY name COLLATE NOCASE`).all() as (Omit<Brand, "active"> & { active: number })[]).map((b) => ({ ...b, active: !!b.active })); },
@@ -98,18 +108,19 @@ export const materials = {
   },
   get(itemId: string): Material | null { return materials.list().find((m) => m.itemId === itemId) ?? null; },
   /** One material SKU: makes the Inventory item (named from its parts) and records what it is */
-  create(v: { kind: Material["kind"]; brandId?: string | null; sizeMl?: number | null; capType?: string | null; name?: string; clientSupplied?: boolean; reorderLevel?: number; costRate?: number }): Material | string {
+  create(v: { kind: Material["kind"]; brandId?: string | null; sizeMl?: number | null; capType?: string | null; name?: string; clientSupplied?: boolean; reorderLevel?: number; costRate?: number; unit?: string | null }): Material | string {
     const brand = v.brandId ? brands.get(v.brandId) : null;
-    if (v.kind === "sleeve" && (!brand || !v.sizeMl)) return "A sleeve needs its brand and bottle size";
-    if (v.kind === "cap" && !v.capType) return "A cap needs its cap type";
+    const t = plantSettings().terms;
+    if (v.kind === "sleeve" && (!brand || !v.sizeMl)) return `A ${t.sleeve.toLowerCase()} needs its brand and size`;
+    if (v.kind === "cap" && !v.capType) return `A ${t.cap.toLowerCase()} needs its ${t.capType.toLowerCase()}`;
     if (v.clientSupplied && !brand?.party) return "Client-supplied material needs the client's brand (with its party)";
-    const label = { sleeve: "Sleeve", cap: "Cap", box: "Box", other: "Material" }[v.kind];
-    const name = (v.name?.trim() || [label, v.kind === "cap" ? v.capType : brand?.name, v.kind === "cap" && v.clientSupplied ? brand?.name : null, v.sizeMl ? `${v.sizeMl} ml` : null].filter(Boolean).join(" – ")).slice(0, 200);
+    const label = { sleeve: t.sleeve, cap: t.cap, box: t.box, other: "Material" }[v.kind];
+    const name = (v.name?.trim() || [label, v.kind === "cap" ? v.capType : brand?.name, v.kind === "cap" && v.clientSupplied ? brand?.name : null, v.sizeMl ? `${v.sizeMl} ${t.sizeUnit}` : null].filter(Boolean).join(" – ")).slice(0, 200);
     if (items.list({ all: true }).some((i) => i.name.toLowerCase() === name.toLowerCase())) {
       const ex = items.list({ all: true }).find((i) => i.name.toLowerCase() === name.toLowerCase())!;
       if (materials.get(ex.id)) return `${name} already exists`;
     }
-    const it = items.create({ name, description: null, sku: null, hsn: null, unit: v.kind === "box" ? "nos" : "pcs", category: label + "s", barcode: null, rate: 0, costRate: v.clientSupplied ? 0 : v.costRate ?? 0, gstRate: 18,
+    const it = items.create({ name, description: null, sku: null, hsn: null, unit: v.unit?.trim().slice(0, 12) || (v.kind === "box" ? "nos" : "pcs"), category: v.kind === "other" ? "Materials" : label + "s", barcode: null, rate: 0, costRate: v.clientSupplied ? 0 : v.costRate ?? 0, gstRate: 18,
       reorderLevel: v.clientSupplied ? 0 : v.reorderLevel ?? 0, trackStock: true, supplierId: null, tracking: plantSettings().lots ? "batch" : "none" });
     bd().prepare("INSERT INTO BtlMaterial (itemId, kind, brandId, sizeMl, capType, clientSupplied) VALUES (?,?,?,?,?,?)").run(it.id, v.kind, brand?.id ?? null, v.sizeMl ?? null, v.capType ?? null, v.clientSupplied ? 1 : 0);
     return materials.get(it.id)!;
@@ -131,27 +142,40 @@ export const packs = {
   list(): Pack[] {
     return (bd().prepare("SELECT * FROM BtlPack WHERE active = 1 ORDER BY perBox, name").all() as Omit<Pack, "boxName">[]).map((p) => ({ ...p, boxName: items.get(p.boxItemId)?.name ?? "" }));
   },
-  get(id: string) { return packs.list().find((p) => p.id === id) ?? null; },
+  get(id: string): Pack | null {
+    const p = bd().prepare("SELECT * FROM BtlPack WHERE id = ? AND active = 1").get(id) as Omit<Pack, "boxName"> | undefined;
+    return p ? { ...p, boxName: items.get(p.boxItemId)?.name ?? "" } : null;
+  },
   create(v: { name: string; perBox: number; boxItemId?: string | null; boxName?: string }): Pack | string {
     if (!Number.isInteger(v.perBox) || v.perBox < 1 || v.perBox > 1000) return "Bottles per box must be a whole number";
     let boxId = v.boxItemId ?? null;
-    if (!boxId) { const m = materials.create({ kind: "box", name: v.boxName || `Box – ${v.name}` }); if (typeof m === "string") return m; boxId = m.itemId; }
+    if (!boxId) { const m = materials.create({ kind: "box", name: v.boxName || `${plantSettings().terms.box} – ${v.name}` }); if (typeof m === "string") return m; boxId = m.itemId; }
     if (!materials.get(boxId) || materials.get(boxId)!.kind !== "box") return "Choose the box material for this pack";
     const id = createId();
-    bd().prepare("INSERT INTO BtlPack (id, name, perBox, boxItemId, createdAt) VALUES (?,?,?,?,?)").run(id, v.name.trim().slice(0, 80) || `${v.perBox} bottles / box`, v.perBox, boxId, now());
+    bd().prepare("INSERT INTO BtlPack (id, name, perBox, boxItemId, createdAt) VALUES (?,?,?,?,?)").run(id, v.name.trim().slice(0, 80) || `${v.perBox} ${plantSettings().terms.units} / ${plantSettings().terms.pack}`, v.perBox, boxId, now());
     return packs.get(id)!;
   },
 };
 
+type ProductRow = Omit<Product, "name" | "brandName" | "perBox" | "boxItemId" | "extras">;
+const shapeProduct = (p: ProductRow, pk: Pack | undefined, extras: RecipeLine[]): Product =>
+  ({ ...p, name: items.get(p.itemId)?.name ?? "", brandName: brands.get(p.brandId)?.name ?? "", perBox: pk?.perBox ?? 1, boxItemId: pk?.boxItemId ?? "", extras });
+
 export const products = {
   list(): Product[] {
-    const rows = bd().prepare("SELECT * FROM BtlProduct WHERE active = 1").all() as (Omit<Product, "name" | "brandName" | "perBox" | "boxItemId">)[];
-    return rows.map((p) => {
-      const pk = packs.get(p.packId);
-      return { ...p, name: items.get(p.itemId)?.name ?? "", brandName: brands.get(p.brandId)?.name ?? "", perBox: pk?.perBox ?? 1, boxItemId: pk?.boxItemId ?? "" };
-    }).sort((a, b) => a.name.localeCompare(b.name));
+    const rows = bd().prepare("SELECT * FROM BtlProduct WHERE active = 1").all() as ProductRow[];
+    const rec = new Map<string, RecipeLine[]>();
+    for (const r of bd().prepare("SELECT * FROM BtlRecipe").all() as (RecipeLine & { productId: string })[]) rec.set(r.productId, [...(rec.get(r.productId) ?? []), { itemId: r.itemId, qty: r.qty, per: r.per === "pack" ? "pack" : "unit" }]);
+    const pk = new Map(packs.list().map((x) => [x.id, x]));
+    return rows.map((p) => shapeProduct(p, pk.get(p.packId), rec.get(p.id) ?? [])).sort((a, b) => a.name.localeCompare(b.name));
   },
-  get(id: string) { return products.list().find((p) => p.id === id) ?? null; },
+  /** One product (cheap: called inside loops over orders and runs) */
+  get(id: string): Product | null {
+    const p = bd().prepare("SELECT * FROM BtlProduct WHERE id = ? AND active = 1").get(id) as ProductRow | undefined;
+    if (!p) return null;
+    const rec = (bd().prepare("SELECT * FROM BtlRecipe WHERE productId = ?").all(id) as RecipeLine[]).map((r) => ({ itemId: r.itemId, qty: r.qty, per: r.per === "pack" ? "pack" as const : "unit" as const }));
+    return shapeProduct(p, packs.get(p.packId) ?? undefined, rec);
+  },
   /** A finished product: makes its FG item (stocked in boxes, batch-tracked) */
   create(v: { brandId: string; sizeMl: number; packId: string; sleeveItemId?: string | null; capItemId?: string | null; mrp?: number; wastePct?: number | null; name?: string }): Product | string {
     const brand = brands.get(v.brandId), pk = packs.get(v.packId);
@@ -161,9 +185,10 @@ export const products = {
     const sleeve = v.sleeveItemId ? materials.get(v.sleeveItemId) : null, cap = v.capItemId ? materials.get(v.capItemId) : null;
     if (v.sleeveItemId && sleeve?.kind !== "sleeve") return "Choose a sleeve";
     if (v.capItemId && cap?.kind !== "cap") return "Choose a cap";
-    const name = (v.name?.trim() || `${brand.name} ${v.sizeMl} ml × ${pk.perBox}`).slice(0, 200);
+    const t = plantSettings().terms;
+    const name = (v.name?.trim() || `${brand.name} ${v.sizeMl} ${t.sizeUnit} × ${pk.perBox}`).slice(0, 200);
     if (products.list().some((p) => p.name.toLowerCase() === name.toLowerCase())) return `${name} already exists`;
-    const it = items.create({ name, description: `${pk.perBox} bottles per box`, sku: null, hsn: "2201", unit: "box", category: "Finished goods", barcode: null, rate: (v.mrp ?? 0) * pk.perBox, costRate: 0, gstRate: 18,
+    const it = items.create({ name, description: `${pk.perBox} ${t.units} per ${t.pack}`, sku: null, hsn: null, unit: t.pack.slice(0, 12), category: "Finished goods", barcode: null, rate: (v.mrp ?? 0) * pk.perBox, costRate: 0, gstRate: 18,
       reorderLevel: 0, trackStock: true, supplierId: null, tracking: "batch" });
     const id = createId();
     bd().prepare("INSERT INTO BtlProduct (id, itemId, brandId, sizeMl, sleeveItemId, capItemId, packId, mrp, wastePct, createdAt) VALUES (?,?,?,?,?,?,?,?,?,?)")
@@ -176,6 +201,23 @@ export const products = {
     bd().prepare("UPDATE BtlProduct SET sleeveItemId = ?, capItemId = ?, mrp = ?, wastePct = ? WHERE id = ?")
       .run(v.sleeveItemId === undefined ? p.sleeveItemId : v.sleeveItemId, v.capItemId === undefined ? p.capItemId : v.capItemId, v.mrp ?? p.mrp, v.wastePct === undefined ? p.wastePct : v.wastePct, id);
     return products.get(id)!;
+  },
+  /** Extra materials per unit or per pack (preform, liquid in litres, shrink film…), on top of sleeve, cap and box */
+  setRecipe(id: string, lines: RecipeLine[]): string | null {
+    const p = products.get(id);
+    if (!p) return "Not found";
+    const fixed = new Set([p.sleeveItemId, p.capItemId, p.boxItemId, p.itemId].filter(Boolean));
+    for (const l of lines) {
+      if (!items.get(l.itemId)) return "Unknown material";
+      if (fixed.has(l.itemId)) return `${items.get(l.itemId)!.name} is already in this product`;
+      if (!Number.isFinite(l.qty) || l.qty <= 0 || l.qty > 1e6) return "Enter how much goes in (more than 0)";
+    }
+    const g = bd();
+    g.transaction(() => {
+      g.prepare("DELETE FROM BtlRecipe WHERE productId = ?").run(id);
+      for (const l of lines) g.prepare("INSERT OR REPLACE INTO BtlRecipe (productId, itemId, qty, per) VALUES (?,?,?,?)").run(id, l.itemId, r3(l.qty), l.per === "pack" ? "pack" : "unit");
+    })();
+    return null;
   },
 };
 
@@ -200,6 +242,7 @@ export function bomFor(p: Product, bottles: number, allowPct = 0) {
   if (p.sleeveItemId) out.push({ itemId: p.sleeveItemId, kind: "sleeve", qty: up(bottles) });
   if (p.capItemId) out.push({ itemId: p.capItemId, kind: "cap", qty: up(bottles) });
   if (p.boxItemId) out.push({ itemId: p.boxItemId, kind: "box", qty: up(boxes) });
+  for (const x of p.extras) out.push({ itemId: x.itemId, kind: "other", qty: r3(x.qty * (x.per === "pack" ? boxes : bottles) * (1 + allowPct / 100)) });
   return out;
 }
 
@@ -292,7 +335,8 @@ export function materialCheck(o: Pick<Order, "id" | "productId" | "bottles" | "l
 // ── Production runs ──────────────────────────────────────────────────────────
 
 export type Run = { id: string; number: number; date: string; shift: string | null; locationId: string; orderId: string | null; productId: string; filled: number; loosePrev: number; rejected: number; test: number;
-  boxes: number; looseLeft: number; sleeveWaste: number; capWaste: number; boxWaste: number; batchNo: string; status: "pending" | "approved" | "reversed" | "discarded"; groupId: string | null; notes: string | null;
+  boxes: number; looseLeft: number; sleeveWaste: number; capWaste: number; boxWaste: number; extraWaste: string | null; qc: "pass" | "fail" | null; qcBy: string | null; qcAt: string | null; qcNote: string | null;
+  batchNo: string; status: "pending" | "approved" | "reversed" | "discarded"; groupId: string | null; notes: string | null;
   createdBy: string | null; createdAt: string; updatedAt: string; approvedBy: string | null; approvedAt: string | null };
 
 /** Loose bottles left by the last run of this product at this plant */
@@ -309,6 +353,9 @@ export function runMaths(v: { filled: number; loosePrev: number; rejected: numbe
   const pct = (w: number, used: number) => (used + w > 0 ? Math.round((w / (used + w)) * 10000) / 100 : 0);
   return { good, maxBoxes, looseLeft, sleevePct: pct(v.sleeveWaste, v.filled), capPct: pct(v.capWaste, v.filled), boxPct: pct(v.boxWaste, v.boxes) };
 }
+
+/** Wastage of a product's extra materials on a run, by item */
+export const extraWasteOf = (r: Pick<Run, "extraWaste">): Record<string, number> => { try { return r.extraWaste ? (JSON.parse(r.extraWaste) as Record<string, number>) : {}; } catch { return {}; } };
 
 export function nextBatchNo(locationId: string, date: string): string {
   const code = plants.list().find((p) => p.id === locationId)?.code ?? "PL";
@@ -328,33 +375,41 @@ export const runs = {
     return (bd().prepare(`SELECT * FROM BtlRun WHERE ${where.join(" AND ")} ORDER BY date DESC, number DESC LIMIT 3000`).all(...args) as Run[]).filter((r) => !f.locationIds?.length || f.locationIds.includes(r.locationId));
   },
   get(id: string) { return (bd().prepare("SELECT * FROM BtlRun WHERE id = ?").get(id) as Run | undefined) ?? null; },
-  create(v: Omit<Run, "id" | "number" | "looseLeft" | "batchNo" | "status" | "groupId" | "createdAt" | "updatedAt" | "approvedBy" | "approvedAt"> & { looseLeft: number }): Run {
+  create(v: Omit<Run, "id" | "number" | "looseLeft" | "batchNo" | "status" | "groupId" | "createdAt" | "updatedAt" | "approvedBy" | "approvedAt" | "qc" | "qcBy" | "qcAt" | "qcNote"> & { looseLeft: number }): Run {
     const g = bd(), id = createId(), t = now();
     const n = ((g.prepare("SELECT max(number) n FROM BtlRun").get() as { n: number | null }).n ?? 0) + 1;
-    g.prepare(`INSERT INTO BtlRun (id, number, date, shift, locationId, orderId, productId, filled, loosePrev, rejected, test, boxes, looseLeft, sleeveWaste, capWaste, boxWaste, batchNo, notes, createdBy, createdAt, updatedAt)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, n, v.date, v.shift, v.locationId, v.orderId, v.productId, v.filled, v.loosePrev, v.rejected, v.test, v.boxes, v.looseLeft,
-      v.sleeveWaste, v.capWaste, v.boxWaste, nextBatchNo(v.locationId, v.date), v.notes, v.createdBy, t, t);
+    g.prepare(`INSERT INTO BtlRun (id, number, date, shift, locationId, orderId, productId, filled, loosePrev, rejected, test, boxes, looseLeft, sleeveWaste, capWaste, boxWaste, extraWaste, batchNo, notes, createdBy, createdAt, updatedAt)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, n, v.date, v.shift, v.locationId, v.orderId, v.productId, v.filled, v.loosePrev, v.rejected, v.test, v.boxes, v.looseLeft,
+      v.sleeveWaste, v.capWaste, v.boxWaste, v.extraWaste ?? null, nextBatchNo(v.locationId, v.date), v.notes, v.createdBy, t, t);
     return runs.get(id)!;
   },
   update(id: string, v: Partial<Run>) {
     const r = runs.get(id)!; const m = { ...r, ...v };
-    bd().prepare(`UPDATE BtlRun SET date=?, shift=?, orderId=?, filled=?, loosePrev=?, rejected=?, test=?, boxes=?, looseLeft=?, sleeveWaste=?, capWaste=?, boxWaste=?, notes=?, updatedAt=? WHERE id=?`)
-      .run(m.date, m.shift, m.orderId, m.filled, m.loosePrev, m.rejected, m.test, m.boxes, m.looseLeft, m.sleeveWaste, m.capWaste, m.boxWaste, m.notes, now(), id);
+    bd().prepare(`UPDATE BtlRun SET date=?, shift=?, orderId=?, filled=?, loosePrev=?, rejected=?, test=?, boxes=?, looseLeft=?, sleeveWaste=?, capWaste=?, boxWaste=?, extraWaste=?, notes=?, updatedAt=? WHERE id=?`)
+      .run(m.date, m.shift, m.orderId, m.filled, m.loosePrev, m.rejected, m.test, m.boxes, m.looseLeft, m.sleeveWaste, m.capWaste, m.boxWaste, m.extraWaste ?? null, m.notes, now(), id);
     return runs.get(id)!;
   },
   setStatus(id: string, status: Run["status"]) { bd().prepare("UPDATE BtlRun SET status = ?, updatedAt = ? WHERE id = ?").run(status, now(), id); },
+  /** Quality check result, when QC is switched on: approval needs a pass */
+  setQc(id: string, result: "pass" | "fail", note: string | null, userId: string) { bd().prepare("UPDATE BtlRun SET qc = ?, qcNote = ?, qcBy = ?, qcAt = ?, updatedAt = ? WHERE id = ?").run(result, note, userId, now(), now(), id); },
   /** Approve: materials (used + wasted) out, finished boxes in under the run's batch no. Then it's locked. */
   approve(id: string, userId: string): { run: Run; low: LowHit[] } | { error: string } {
     const r = runs.get(id);
     if (!r) return { error: "Not found" };
     if (r.status !== "pending") return { error: "Only an entry waiting for approval can be approved" };
+    if (plantSettings().qc && r.qc !== "pass") return { error: r.qc === "fail" ? "This batch failed the quality check: it can't be approved" : "Waiting for the quality check" };
     const p = products.get(r.productId);
     if (!p) return { error: "The product no longer exists" };
+    const t = plantSettings().terms;
     const lines: { itemId: string; qty: number }[] = [];
     if (p.sleeveItemId && r.filled + r.sleeveWaste > 0) lines.push({ itemId: p.sleeveItemId, qty: r.filled + r.sleeveWaste });
     if (p.capItemId && r.filled + r.capWaste > 0) lines.push({ itemId: p.capItemId, qty: r.filled + r.capWaste });
     if (p.boxItemId && r.boxes + r.boxWaste > 0) lines.push({ itemId: p.boxItemId, qty: r.boxes + r.boxWaste });
-    const note = `Run #${r.number} · batch ${r.batchNo} · ${r.filled} filled${r.sleeveWaste || r.capWaste || r.boxWaste ? ` · wasted ${[r.sleeveWaste && `${r.sleeveWaste} sleeves`, r.capWaste && `${r.capWaste} caps`, r.boxWaste && `${r.boxWaste} boxes`].filter(Boolean).join(", ")}` : ""}`;
+    const xw = extraWasteOf(r);
+    for (const x of p.extras) { const q = r3(x.qty * (x.per === "pack" ? r.boxes : r.filled) + (xw[x.itemId] ?? 0)); if (q > 0) lines.push({ itemId: x.itemId, qty: q }); }
+    const wasted = [r.sleeveWaste && `${r.sleeveWaste} ${t.sleeve.toLowerCase()}`, r.capWaste && `${r.capWaste} ${t.cap.toLowerCase()}`, r.boxWaste && `${r.boxWaste} ${t.box.toLowerCase()}`,
+      ...Object.entries(xw).filter(([, q]) => q > 0).map(([id, q]) => `${q} ${items.get(id)?.name ?? ""}`)].filter(Boolean);
+    const note = `Run #${r.number} · batch ${r.batchNo} · ${r.filled} ${t.filled}${wasted.length ? ` · wasted ${wasted.join(", ")}` : ""}`;
     const g = bd();
     try {
       return g.transaction(() => {
@@ -389,7 +444,7 @@ export const runs = {
       return null;
     } catch (e) {
       const m = e instanceof Error ? e.message : "Couldn't reverse";
-      return /^Only .*batch/.test(m) ? "Boxes from this run were already dispatched: reverse those dispatches first" : m;
+      return /^Only .*batch/.test(m) ? `${plantSettings().terms.packs[0].toUpperCase()}${plantSettings().terms.packs.slice(1)} from this run were already dispatched: reverse those dispatches first` : m;
     }
   },
 };
@@ -409,9 +464,9 @@ export const dispatches = {
   create(v: { date: string; locationId: string; orderId: string | null; productId: string; boxes: number; damaged: number; vehicle: string | null; driver: string | null; deliverTo: string | null; invoiceNo: string | null }, userId: string): { d: Dispatch; low: LowHit[] } | { error: string } {
     const p = products.get(v.productId);
     if (!p) return { error: "Choose the product" };
-    if (!Number.isInteger(v.boxes) || v.boxes < 0 || !Number.isInteger(v.damaged) || v.damaged < 0 || v.boxes + v.damaged === 0) return { error: "Enter whole boxes dispatched" };
+    if (!Number.isInteger(v.boxes) || v.boxes < 0 || !Number.isInteger(v.damaged) || v.damaged < 0 || v.boxes + v.damaged === 0) return { error: `Enter whole ${plantSettings().terms.packs} dispatched` };
     const have = items.get(p.itemId)?.byLocation[v.locationId] ?? 0;
-    if (v.boxes + v.damaged > have + 1e-9) return { error: `Only ${have} boxes of ${p.name} in finished stock at this plant. Dispatch can't be more than that.` };
+    if (v.boxes + v.damaged > have + 1e-9) return { error: `Only ${have} ${plantSettings().terms.packs} of ${p.name} in finished stock at this plant. Dispatch can't be more than that.` };
     const g = bd();
     try {
       return g.transaction(() => {

@@ -1,4 +1,4 @@
-/** Bottling Plant pack: plant roles and what each may do. Admins are the Owner. */
+/** Private Label Plant pack: plant roles and what each may do. Admins are the Owner. */
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import type { PublicUser } from "@/lib/db";
@@ -6,12 +6,12 @@ import { enabledModules } from "@/lib/licence";
 import { userHasApp } from "@/lib/apps";
 import { istToday, plants, plantSettings } from "./db";
 
-export type PlantRole = "owner" | "head" | "supervisor" | "store" | "dispatch" | "sales" | "procurement" | "accounts" | "auditor";
+export type PlantRole = "owner" | "head" | "supervisor" | "qc" | "store" | "dispatch" | "sales" | "procurement" | "accounts" | "auditor";
 
 export function plantRole(u: Pick<PublicUser, "role" | "appRoles">): PlantRole {
   if (u.role === "admin") return "owner";
   const r = u.appRoles?.inventory;
-  if (r && ["head", "supervisor", "store", "dispatch", "sales", "procurement", "accounts", "auditor"].includes(r)) return r as PlantRole;
+  if (r && ["head", "supervisor", "qc", "store", "dispatch", "sales", "procurement", "accounts", "auditor"].includes(r)) return r as PlantRole;
   return r === "manager" ? "head" : r === "viewer" ? "auditor" : "store";
 }
 
@@ -21,17 +21,18 @@ const CAN: Record<string, PlantRole[]> = {
   grn: ["owner", "head", "store"],
   run: ["owner", "head", "supervisor"],
   approve: ["owner", "head"],
+  qc: ["owner", "head", "qc"],
   dispatch: ["owner", "head", "dispatch"],
   invoice: ["owner", "head", "accounts"],
   purchase: ["owner", "head", "procurement"],
 };
 export const can = (role: PlantRole, what: keyof typeof CAN) => CAN[what].includes(role);
 /** Floor roles don't see prices, MRP or values */
-export const seesPrices = (role: PlantRole) => !["supervisor", "store", "dispatch"].includes(role);
+export const seesPrices = (role: PlantRole) => !["supervisor", "qc", "store", "dispatch"].includes(role);
 /** Which modules a role sees at all (Store keepers don't open production; supervisors don't open dispatch…) */
 export const SEES: Record<string, PlantRole[]> = {
   orders: ["owner", "head", "supervisor", "procurement", "sales", "dispatch", "accounts", "auditor"],
-  runs: ["owner", "head", "supervisor", "sales", "accounts", "auditor"],
+  runs: ["owner", "head", "supervisor", "qc", "sales", "accounts", "auditor"],
   dispatch: ["owner", "head", "store", "sales", "dispatch", "accounts", "auditor"],
   grn: ["owner", "head", "store", "procurement", "accounts", "auditor"],
 };
@@ -56,7 +57,7 @@ export type Plant = { user: PublicUser; role: PlantRole; scope: string[] };
 export function requirePlant(req: NextRequest, need?: keyof typeof CAN, sees?: keyof typeof SEES): Plant | { error: NextResponse } {
   const auth = requireUser(req);
   if ("error" in auth) return auth;
-  if (!enabledModules().includes("bottling")) return { error: NextResponse.json({ error: "The Bottling Plant pack is switched off" }, { status: 404 }) };
+  if (!enabledModules().includes("bottling")) return { error: NextResponse.json({ error: "The Private Label Plant pack is switched off" }, { status: 404 }) };
   if (!userHasApp(auth.user, "inventory")) return { error: NextResponse.json({ error: "You don't have access to Inventory" }, { status: 403 }) };
   const role = plantRole(auth.user);
   if (need && !can(role, need)) return { error: NextResponse.json({ error: "Your plant role can't do that" }, { status: 403 }) };

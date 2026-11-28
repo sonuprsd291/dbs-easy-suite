@@ -6,7 +6,7 @@ import { vendors } from "@/lib/accounts-db";
 import { items } from "@/lib/inventory-db";
 import { purchases } from "@/lib/inventory-purchase";
 import { int, isDate, plantRole } from "./access";
-import { istToday, materialCheck, orders, products, type Order } from "./db";
+import { istToday, materialCheck, orders, plantSettings, products, type Order } from "./db";
 
 /** Shortfall → draft purchase orders, one per supplier (the material's usual supplier); returns what couldn't be placed */
 export function raisePurchase(o: Order, userId: string) {
@@ -48,12 +48,12 @@ export function cleanOrder(b: Record<string, unknown>) {
   const p = products.get(String(b.productId ?? ""));
   if (!p) return { error: "Choose the product (brand, size and pack)" };
   const bottles = int(b.bottles);
-  if (!bottles) return { error: "Enter the quantity in bottles (a whole number)" };
+  if (!bottles) return { error: `Enter the quantity in ${plantSettings().terms.units} (a whole number)` };
   const party = typeof b.party === "string" ? b.party.trim().slice(0, 160) : "";
   if (!party) return { error: "Enter the party" };
   const d = (k: string) => (isDate(b[k]) ? (b[k] as string) : null);
   return { v: { date: d("date") ?? new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10), locationId: String(b.locationId ?? ""), party, contactId: null, productId: p.id, bottles,
     rate: Math.max(0, Math.round(Number(b.rate) || 0)), deliverTo: typeof b.deliverTo === "string" ? b.deliverTo.trim().slice(0, 200) || null : null, materialBy: d("materialBy"), requiredDate: d("requiredDate"),
-    notes: typeof b.notes === "string" ? b.notes.trim().slice(0, 1000) || null : null }, warning: bottles % p.perBox ? `${bottles} isn't a whole number of boxes (${p.perBox} per box): ${Math.floor(bottles / p.perBox)} boxes + ${bottles % p.perBox} loose` : null };
+    notes: typeof b.notes === "string" ? b.notes.trim().slice(0, 1000) || null : null }, warning: bottles % p.perBox ? `${bottles} isn't a whole number of ${plantSettings().terms.packs} (${p.perBox} per ${plantSettings().terms.pack}): ${Math.floor(bottles / p.perBox)} ${plantSettings().terms.packs} + ${bottles % p.perBox} loose` : null };
 }
 

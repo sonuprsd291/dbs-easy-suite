@@ -38,8 +38,8 @@ export const MODULES: ModuleDef[] = [
   { id: "inventory", name: "DBS Easy Inventory", tagline: "Items, stock in every location, transfers and low-stock alerts", available: true, defaultOff: true },
   { id: "repair", name: "Repair Service pack", tagline: "Devices, repair jobs, technicians and job sheets, inside the CRM", available: true,
     pack: { requires: "crm", business: "Repair & service centres", unused: ["projects"] } },
-  { id: "bottling", name: "Bottling Plant pack", tagline: "Sales orders, goods inward, production runs with wastage and approval, dispatch and live plant stock, inside Inventory", available: true,
-    pack: { requires: "inventory", business: "Bottling & contract packing plants", unused: ["projects"] } },
+  { id: "bottling", name: "Private Label Plant pack", tagline: "For private-label, white-label and contract packing plants (water, beverages, oil, cosmetics, food): client orders, goods inward, production with wastage and QC, dispatch, live stock and a client portal, inside Inventory", available: true,
+    pack: { requires: "inventory", business: "Private-label, white-label & contract packing plants", unused: ["projects"] } },
 ];
 
 export const isPack = (id: string) => !!MODULES.find((m) => m.id === id)?.pack;

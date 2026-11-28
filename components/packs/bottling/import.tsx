@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { ArrowLeft, Copy, Download, FileSpreadsheet, Trash2, Upload } from "lucide-react";
-import { NoAccess, Page, PageHead, Toast, btnGhost, btnPrimary, card, downloadCsv, field, today, usePlantMeta } from "./shared";
+import { NoAccess, Page, PageHead, Toast, btnGhost, btnPrimary, card, downloadCsv, field, plural, termsOf, today, usePlantMeta } from "./shared";
 
 type ImpType = "sleeve" | "cap" | "box" | "fg";
 type Row = { type: ImpType; plant: string; brand: string | null; sizeMl: number | null; capType: string | null; perBox: number | null; qty: number; note: string | null; on: boolean };
 type Preview = { layout: "old" | "template"; plants: string[]; rows: Omit<Row, "on">[]; suppliers: { name: string; exists: boolean }[]; importedAt: string | null; warnings: string[] };
-const TYPE_LABEL: Record<ImpType, string> = { sleeve: "Sleeves", cap: "Caps", box: "Corrugated boxes", fg: "Finished goods (boxes)" };
+
 const TEMPLATE = [["Plant", "Type", "Brand", "Size ml", "Cap type", "Bottles per box", "Quantity"], ["Main plant", "Sleeve", "Brand A", 330, "", "", 5000], ["Main plant", "Cap", "", "", "Standard", "", 20000],
   ["Main plant", "Box", "Brand A", "", "", 24, 400], ["Main plant", "Finished goods", "Brand A", 330, "Standard", 24, 120]];
 
@@ -28,6 +28,8 @@ export function PlantImport() {
   if (!meta) return <Page><div className="skeleton h-96 rounded-2xl" /></Page>;
   if (!meta.can.setup) return <NoAccess text="Only the owner and the Plant Head import opening balances." />;
   const plants = meta.allPlants ?? meta.plants;
+  const T = termsOf(meta);
+  const TYPE_LABEL: Record<ImpType, string> = { sleeve: plural(T.sleeve), cap: plural(T.cap), box: plural(T.box), fg: `Finished goods (${T.packs})` };
 
   async function upload(f: File) {
     setBusy(true); setP(null); setDone(null);
@@ -60,7 +62,7 @@ export function PlantImport() {
   return (
     <Page wide>
       <Link href="/inventory/plant/setup" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Plant setup</Link>
-      <PageHead title="Import from Excel" sub="Bring in today's balances: sleeves, caps, corrugated boxes and finished goods. Brands, materials, pack formats and products that don't exist yet are made for you.">
+      <PageHead title="Import from Excel" sub={`Bring in today's balances: ${plural(T.sleeve).toLowerCase()}, ${plural(T.cap).toLowerCase()}, ${plural(T.box).toLowerCase()} and finished goods. Brands, materials, pack formats and products that don't exist yet are made for you.`}>
         <button className={btnGhost} onClick={() => downloadCsv("plant-opening-balances-template.csv", TEMPLATE)}><Download className="w-4 h-4" /> Template</button>
       </PageHead>
 
@@ -102,7 +104,7 @@ export function PlantImport() {
                   <tr key={i} className={r.on ? "" : "opacity-50"}>
                     <td className="px-3 py-1.5"><input type="checkbox" aria-label="Include" checked={r.on} onChange={(e) => upd(i, { on: e.target.checked })} /></td>
                     <td className="px-2 py-1.5">{t === "cap" ? <input className={`${field} !py-1 !w-36`} value={r.capType ?? ""} onChange={(e) => upd(i, { capType: e.target.value || null })} /> : <input className={`${field} !py-1 !w-40`} value={r.brand ?? ""} onChange={(e) => upd(i, { brand: e.target.value || null })} />}</td>
-                    {t !== "cap" && t !== "box" && <td className="px-2 py-1.5"><select className={`${field} !py-1 !w-24 ${!r.sizeMl && r.on ? "border-red-500" : ""}`} value={r.sizeMl ?? ""} onChange={(e) => upd(i, { sizeMl: Number(e.target.value) || null })}><option value="">Size…</option>{[...new Set([...meta.settings.sizes, ...(r.sizeMl ? [r.sizeMl] : [])])].sort((a, b) => a - b).map((s) => <option key={s} value={s}>{s} ml</option>)}</select></td>}
+                    {t !== "cap" && t !== "box" && <td className="px-2 py-1.5"><select className={`${field} !py-1 !w-24 ${!r.sizeMl && r.on ? "border-red-500" : ""}`} value={r.sizeMl ?? ""} onChange={(e) => upd(i, { sizeMl: Number(e.target.value) || null })}><option value="">Size…</option>{[...new Set([...meta.settings.sizes, ...(r.sizeMl ? [r.sizeMl] : [])])].sort((a, b) => a - b).map((s) => <option key={s} value={s}>{s} {T.sizeUnit}</option>)}</select></td>}
                     {(t === "box" || t === "fg") && <td className="px-2 py-1.5"><input inputMode="numeric" aria-label="Bottles per box" className={`${field} !py-1 !w-16`} value={r.perBox ?? ""} onChange={(e) => upd(i, { perBox: Number(e.target.value.replace(/\D/g, "")) || null })} /></td>}
                     {t === "fg" && <td className="px-2 py-1.5"><select className={`${field} !py-1 !w-32`} value={r.capType ?? ""} onChange={(e) => upd(i, { capType: e.target.value || null })}><option value="">None</option>{[...new Set([...meta.settings.capTypes, ...(r.capType ? [r.capType] : [])])].map((c) => <option key={c}>{c}</option>)}</select></td>}
                     <td className="px-2 py-1.5 text-right"><input inputMode="decimal" aria-label="Quantity" className={`${field} !py-1 !w-28 text-right tabular-nums`} value={String(r.qty)} onChange={(e) => upd(i, { qty: Number(e.target.value.replace(/[^\d.]/g, "")) || 0 })} /></td>

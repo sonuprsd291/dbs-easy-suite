@@ -1,10 +1,10 @@
 /**
- * Bottling Plant pack: client portal. A client (party) gets a secret link that shows their own orders, what's packed,
+ * Private Label Plant pack: client portal. A client (party) gets a secret link that shows their own orders, what's packed,
  * their dispatches and the material of theirs we hold. Nothing else: no prices, no other clients, no internal notes.
  */
 import crypto from "crypto";
 import { getBrand } from "@/lib/config";
-import { bd, dispatches, istToday, orders, products, sameParty } from "./db";
+import { bd, dispatches, istToday, orders, plantSettings, products, sameParty } from "./db";
 import { clientStatement } from "./reports";
 
 export type PortalLink = { token: string; party: string; active: boolean; createdBy: string | null; createdAt: string; lastSeenAt: string | null };
@@ -44,7 +44,7 @@ export function portalView(party: string) {
   const os = orders.list().filter((o) => sameParty(o.party, party) && !["draft", "cancelled"].includes(o.status));
   const ids = new Set(os.map((o) => o.id));
   return {
-    business: getBrand().name, party,
+    business: getBrand().name, party, terms: plantSettings().terms,
     orders: os.map((o) => {
       const pr = orders.progress(o); const p = products.get(o.productId);
       return { ref: o.ref, date: o.date, product: p?.name ?? "", bottles: o.bottles, boxes: pr.orderedBoxes, perBox: pr.perBox, packed: Math.min(pr.packed, pr.orderedBoxes), dispatched: pr.dispatched,

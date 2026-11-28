@@ -3,25 +3,29 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/components/invoices/shared";
+import { DEFAULT_TERMS, type Terms } from "@/lib/packs/bottling/terms";
+export { up, plural, sizeText, type Terms } from "@/lib/packs/bottling/terms";
+/** The business's own words (bottle/box, pouch/carton…) */
+export const termsOf = (meta: { settings?: { terms?: Terms } } | null | undefined): Terms => meta?.settings?.terms ?? DEFAULT_TERMS;
 
 export { api, btnGhost, btnPrimary, field, fmtDate, Shell, Toast, useConfirm } from "@/components/invoices/shared";
 export { Page, PageHead, card, downloadCsv, inr, qtyText, today, rupeesIn, toRupees } from "@/components/inventory/shared";
 
-export type Role = "owner" | "head" | "supervisor" | "store" | "dispatch" | "sales" | "procurement" | "accounts" | "auditor";
+export type Role = "owner" | "head" | "supervisor" | "qc" | "store" | "dispatch" | "sales" | "procurement" | "accounts" | "auditor";
 export type Brand = { id: string; name: string; party: string | null; kind: string; active: boolean };
 export type Material = { itemId: string; kind: "sleeve" | "cap" | "box" | "other"; brandId: string | null; sizeMl: number | null; capType: string | null; clientSupplied: boolean; name: string; unit: string | null };
 export type Pack = { id: string; name: string; perBox: number; boxItemId: string; boxName: string };
-export type Product = { id: string; itemId: string; name: string; brandId: string; brandName: string; sizeMl: number; sleeveItemId: string | null; capItemId: string | null; packId: string; perBox: number; boxItemId: string; mrp: number; wastePct: number | null };
+export type Product = { id: string; itemId: string; name: string; brandId: string; brandName: string; sizeMl: number; sleeveItemId: string | null; capItemId: string | null; packId: string; perBox: number; boxItemId: string; mrp: number; wastePct: number | null; extras: { itemId: string; qty: number; per: "unit" | "pack" }[] };
 export type Plant = { id: string; name: string; code: string };
 export type Meta = {
   role: Role; prices: boolean; me: { id: string; name: string };
-  can: { setup: boolean; order: boolean; grn: boolean; run: boolean; approve: boolean; dispatch: boolean; invoice: boolean; purchase: boolean };
+  can: { setup: boolean; order: boolean; grn: boolean; run: boolean; approve: boolean; qc: boolean; dispatch: boolean; invoice: boolean; purchase: boolean };
   sees: { orders: boolean; runs: boolean; dispatch: boolean; grn: boolean };
-  settings: { sizes: number[]; capTypes: string[]; wasteAlertPct: number; wasteAllowPct: number; backdateDays: number; editHours: number; batchPrefix: string; lots: boolean };
+  settings: { preset: string; terms: Terms; qc: boolean; sizes: number[]; capTypes: string[]; wasteAlertPct: number; wasteAllowPct: number; backdateDays: number; editHours: number; batchPrefix: string; lots: boolean };
   plants: Plant[]; allPlants?: Plant[]; brands: Brand[]; materials: Material[]; packs: Pack[]; products: Product[]; suppliers: { id: string; name: string }[]; clients: string[];
   users?: { id: string; name: string; plants: string[] }[];
 };
-export const ROLE_LABEL: Record<Role, string> = { owner: "Owner", head: "Plant head", supervisor: "Production supervisor", store: "Store keeper", dispatch: "Dispatch", sales: "Sales", procurement: "Procurement", accounts: "Accounts", auditor: "Auditor" };
+export const ROLE_LABEL: Record<Role, string> = { owner: "Owner", head: "Plant head", supervisor: "Production supervisor", qc: "Quality control", store: "Store keeper", dispatch: "Dispatch", sales: "Sales", procurement: "Procurement", accounts: "Accounts", auditor: "Auditor" };
 
 let cache: Meta | null = null;
 const listeners = new Set<(m: Meta | null) => void>();

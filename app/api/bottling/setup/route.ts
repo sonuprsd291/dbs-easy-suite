@@ -4,6 +4,7 @@ import { audit } from "@/lib/audit";
 import { items } from "@/lib/inventory-db";
 import { brands, materials, packs, plants, plantSettings, products } from "@/lib/packs/bottling/db";
 import { bad, requirePlant } from "@/lib/packs/bottling/access";
+import { PRESETS, TERM_KEYS } from "@/lib/packs/bottling/terms";
 
 const s = (v: unknown, max = 120) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
@@ -16,7 +17,11 @@ export async function POST(req: NextRequest) {
   switch (b.action) {
     case "brand": return done(brands.save({ id: s(b.id, 40) || undefined, name: s(b.name, 80), party: s(b.party, 160) || null, kind: s(b.kind, 20), active: b.active !== false }), s(b.name));
     case "material": return done(materials.create({ kind: (["sleeve", "cap", "box", "other"].includes(String(b.kind)) ? b.kind : "other") as "sleeve", brandId: s(b.brandId, 40) || null, sizeMl: Number(b.sizeMl) || null,
-      capType: s(b.capType, 60) || null, name: s(b.name, 200) || undefined, clientSupplied: !!b.clientSupplied, reorderLevel: Number(b.reorderLevel) || 0, costRate: Math.round(Number(b.costRate) || 0) }), s(b.name) || String(b.kind));
+      capType: s(b.capType, 60) || null, name: s(b.name, 200) || undefined, clientSupplied: !!b.clientSupplied, reorderLevel: Number(b.reorderLevel) || 0, costRate: Math.round(Number(b.costRate) || 0), unit: s(b.unit, 12) || null }), s(b.name) || String(b.kind));
+    case "recipe": {
+      const lines = (Array.isArray(b.lines) ? b.lines : []).slice(0, 30).map((l: Record<string, unknown>) => ({ itemId: s(l?.itemId, 40), qty: Number(l?.qty), per: (l?.per === "pack" ? "pack" : "unit") as "unit" | "pack" })).filter((l) => l.itemId);
+      return done(products.setRecipe(s(b.productId, 40), lines), "recipe");
+    }
     case "pack": return done(packs.create({ name: s(b.name, 80), perBox: Number(b.perBox), boxItemId: s(b.boxItemId, 40) || null, boxName: s(b.boxName, 200) || undefined }), s(b.name));
     case "product": return done(products.create({ brandId: s(b.brandId, 40), sizeMl: Number(b.sizeMl), packId: s(b.packId, 40), sleeveItemId: s(b.sleeveItemId, 40) || null, capItemId: s(b.capItemId, 40) || null,
       mrp: Math.round(Number(b.mrp) || 0), wastePct: b.wastePct === "" || b.wastePct === null || b.wastePct === undefined ? null : Number(b.wastePct), name: s(b.name, 200) || undefined }), "product");
@@ -34,6 +39,20 @@ export async function POST(req: NextRequest) {
       if (Array.isArray(b.capTypes)) set["bottling.capTypes"] = JSON.stringify([...new Set(b.capTypes.map((x) => s(x, 60)).filter(Boolean))]);
       if (typeof b.batchPrefix === "string") set["bottling.batchPrefix"] = s(b.batchPrefix, 6).toUpperCase() || cur.batchPrefix;
       if (typeof b.lots === "boolean") set["bottling.lots"] = b.lots ? "1" : "0";
+      if (typeof b.qc === "boolean") set["bottling.qc"] = b.qc ? "1" : "0";
+      // Kind of business: its words, sizes and closure types (existing lists are kept, the preset's are added)
+      const pr = typeof b.preset === "string" ? PRESETS.find((x) => x.id === b.preset) : null;
+      if (pr && pr.id !== cur.preset) {
+        set["bottling.preset"] = pr.id; set["bottling.terms"] = "{}";
+        if (!Array.isArray(b.sizes)) set["bottling.sizes"] = JSON.stringify([...new Set([...cur.sizes, ...pr.sizes])].sort((x, y) => x - y));
+        if (!Array.isArray(b.capTypes)) set["bottling.capTypes"] = JSON.stringify([...new Set([...cur.capTypes, ...pr.capTypes])]);
+      }
+      if (b.terms && typeof b.terms === "object") {
+        const base = (pr ?? PRESETS.find((x) => x.id === cur.preset) ?? PRESETS[0]).terms;
+        const t = b.terms as Record<string, unknown>;
+        // Only words that differ from the preset are stored, so a later preset change isn't fighting old overrides
+        set["bottling.terms"] = JSON.stringify(Object.fromEntries(TERM_KEYS.map((k) => [k, s(t[k], 30)]).filter(([k, v]) => v && v !== base[k as keyof typeof base])));
+      }
       db.settings.setMany(set);
       return done(plantSettings(), Object.keys(set).join(", "));
     }

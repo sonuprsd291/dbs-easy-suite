@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ClipboardList, Factory, PackageCheck, Truck } from "lucide-react";
-import { BADGE, Chip, Page, PageHead, PlantSelect, api, btnGhost, btnPrimary, card, fmtDate, qtyText, today, usePlantMeta } from "./shared";
+import { BADGE, Chip, Page, PageHead, PlantSelect, api, btnGhost, btnPrimary, card, fmtDate, qtyText, today, usePlantMeta, termsOf, up, plural } from "./shared";
 
 type Row = { itemId: string; name: string; plantId: string; plant: string; balance: number; reserved: number; free: number; cover: number | null; badge: string; reorder: number; clientSupplied: boolean };
 type Dash = {
@@ -26,6 +26,7 @@ export function PlantDashboard() {
   if (!meta) return <Page><div className="skeleton h-96 rounded-2xl" /></Page>;
   const multi = (d?.plants.length ?? 1) > 1;
   const sel = "rounded-lg border bg-background px-2.5 py-2 text-sm";
+  const T = termsOf(meta);
   const pct = (n: number) => <span className={n > meta.settings.wasteAlertPct ? "text-red-600" : ""}>{n}%</span>;
   return (
     <Page wide>
@@ -44,15 +45,15 @@ export function PlantDashboard() {
       {!d ? <div className="skeleton h-96 rounded-2xl" /> : (
         <>
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-            <Tile label="Bottles filled" value={d.kpi.filled.toLocaleString("en-IN")} />
-            <Tile label="Boxes packed" value={d.kpi.boxes.toLocaleString("en-IN")} />
-            <Tile label="Wastage (weighted)" value={<span className="text-base">S {pct(d.kpi.sleevePct)} · C {pct(d.kpi.capPct)} · B {pct(d.kpi.boxPct)}</span>} />
-            <Tile label="FG boxes in stock" value={d.kpi.fgBoxes.toLocaleString("en-IN")} />
-            <Tile label="Boxes dispatched" value={d.kpi.dispatched.toLocaleString("en-IN")} sub={d.kpi.replaced ? `+${d.kpi.replaced} replacement` : undefined} />
-            <Tile label="Open orders" value={String(d.kpi.openOrders)} sub={`${d.kpi.pendingBottles.toLocaleString("en-IN")} bottles pending`} />
+            <Tile label={`${up(T.units)} ${T.filled}`} value={d.kpi.filled.toLocaleString("en-IN")} />
+            <Tile label={`${up(T.packs)} packed`} value={d.kpi.boxes.toLocaleString("en-IN")} />
+            <Tile label="Wastage (weighted)" value={<span className="text-base">{T.sleeve[0]} {pct(d.kpi.sleevePct)} · {T.cap[0]} {pct(d.kpi.capPct)} · {T.box[0]} {pct(d.kpi.boxPct)}</span>} />
+            <Tile label={`Finished ${T.packs} in stock`} value={d.kpi.fgBoxes.toLocaleString("en-IN")} />
+            <Tile label={`${up(T.packs)} dispatched`} value={d.kpi.dispatched.toLocaleString("en-IN")} sub={d.kpi.replaced ? `+${d.kpi.replaced} replacement` : undefined} />
+            <Tile label="Open orders" value={String(d.kpi.openOrders)} sub={`${d.kpi.pendingBottles.toLocaleString("en-IN")} ${T.units} pending`} />
           </div>
 
-          {([["sleeve", "Sleeves"], ["cap", "Caps"], ["box", "Corrugated boxes"], ["other", "Other materials"]] as const).filter(([k]) => d.blocks[k].length).map(([k, label]) => (
+          {([["sleeve", plural(T.sleeve)], ["cap", plural(T.cap)], ["box", plural(T.box)], ["other", "Other materials"]] as const).filter(([k]) => d.blocks[k].length).map(([k, label]) => (
             <section key={k} className={card}>
               <h2 className="font-semibold px-4 pt-4">{label}</h2>
               <div className="overflow-x-auto mt-2">
@@ -84,8 +85,8 @@ export function PlantDashboard() {
                   {d.fg.map((x) => (
                     <li key={x.productId + x.plant} className="flex items-center gap-3 px-4 py-2">
                       <Link href={`/inventory/items/${x.itemId}`} className="mr-auto truncate hover:underline">{x.name}{multi ? <span className="text-muted-foreground"> · {x.plant}</span> : null}</Link>
-                      <span className="tabular-nums font-semibold">{x.boxes} boxes</span>
-                      <span className="tabular-nums text-xs text-muted-foreground w-36 text-right">{x.bottles.toLocaleString("en-IN")} bottles{x.loose ? ` (${x.loose} loose)` : ""}</span>
+                      <span className="tabular-nums font-semibold">{x.boxes} {T.packs}</span>
+                      <span className="tabular-nums text-xs text-muted-foreground w-36 text-right">{x.bottles.toLocaleString("en-IN")} {T.units}{x.loose ? ` (${x.loose} loose)` : ""}</span>
                     </li>
                   ))}
                 </ul>
@@ -101,7 +102,7 @@ export function PlantDashboard() {
                         <span className="flex items-center gap-2"><span className="font-medium">{t.ref}</span><Chip s={t.status} /><span className="ml-auto text-xs text-muted-foreground">{t.requiredDate ? <span className={t.late ? "text-red-600 font-medium" : ""}>due {fmtDate(t.requiredDate)}</span> : null}</span></span>
                         <span className="block text-xs text-muted-foreground truncate">{t.party} · {t.product}</span>
                         <span className="mt-1 flex h-1.5 rounded-full bg-muted overflow-hidden"><span className="bg-indigo-500" style={{ width: `${Math.min(100, (t.packed / Math.max(1, t.orderedBoxes)) * 100)}%` }} /></span>
-                        <span className="block text-[11px] text-muted-foreground mt-0.5">{t.packed}/{t.orderedBoxes} boxes packed · {t.dispatched} dispatched</span>
+                        <span className="block text-[11px] text-muted-foreground mt-0.5">{t.packed}/{t.orderedBoxes} {T.packs} packed · {t.dispatched} dispatched</span>
                       </Link></li>
                     ))}
                   </ul>

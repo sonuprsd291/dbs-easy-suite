@@ -1,4 +1,4 @@
-/** Bottling Plant pack: photos on goods receipts (supplier invoice, damaged goods) and dispatches (signed challan, damage). */
+/** Private Label Plant pack: photos on goods receipts (supplier invoice, damaged goods) and dispatches (signed challan, damage). */
 import fs from "fs";
 import path from "path";
 import { createId } from "@paralleldrive/cuid2";

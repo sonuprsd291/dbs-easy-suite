@@ -1,4 +1,4 @@
-/** Inventory roles, shared by server and browser. Plant roles (Bottling Plant pack) map onto the three base roles. */
+/** Inventory roles, shared by server and browser. Plant roles (Private Label Plant pack) map onto the three base roles. */
 export type BaseInvRole = "manager" | "staff" | "viewer";
 export function baseInvRole(raw: string | undefined | null, admin = false): BaseInvRole {
   if (admin) return "manager";

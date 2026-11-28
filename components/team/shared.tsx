@@ -33,6 +33,7 @@ export const APP_ROLES: Record<string, { key: keyof AppRoles; options: { value: 
     { value: "viewer", label: "Viewer", hint: "Sees stock, can't change anything" },
     { value: "head", label: "Plant head", hint: "Approves production, inward and dispatch; counts and adjustments", pack: "bottling" },
     { value: "supervisor", label: "Production supervisor", hint: "Enters production runs; no prices", pack: "bottling" },
+    { value: "qc", label: "Quality control", hint: "Passes or fails each batch before approval (when QC is on); no prices", pack: "bottling" },
     { value: "store", label: "Store keeper", hint: "Goods receipts (inward) and counts; no prices", pack: "bottling" },
     { value: "dispatch", label: "Dispatch", hint: "Dispatches against orders; no prices", pack: "bottling" },
     { value: "sales", label: "Sales / order desk", hint: "Sales orders and parties", pack: "bottling" },

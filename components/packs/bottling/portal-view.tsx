@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { Package, Truck, Boxes } from "lucide-react";
+import { DEFAULT_TERMS, type Terms } from "@/lib/packs/bottling/terms";
 
 type View = {
-  business: string; party: string; asOf: string;
+  business: string; party: string; asOf: string; terms?: Terms;
   orders: { ref: string; date: string; product: string; bottles: number; boxes: number; perBox: number; packed: number; dispatched: number; status: string; open: boolean; requiredDate: string | null; deliverTo: string | null }[];
   dispatches: { challan: string; date: string; order: string; product: string; boxes: number; bottles: number; replacement: number; vehicle: string | null; invoiceNo: string | null; deliverTo: string | null }[];
   material: { name: string; received: number; used: number; wasted: number; adjusted: number; held: number }[];
@@ -20,6 +21,7 @@ export function PlantPortal({ token }: { token: string }) {
   useEffect(() => { void fetch(`/api/pub-plant/${encodeURIComponent(token)}`).then(async (r) => (r.ok ? setV(await r.json()) : setErr("This link isn't valid any more. Ask us for a new one."))).catch(() => setErr("Couldn't load. Check your connection and refresh.")); }, [token]);
   if (err) return <main className="min-h-screen grid place-items-center p-6"><p className="text-muted-foreground text-center">{err}</p></main>;
   if (!v) return <main className="min-h-screen p-4"><div className="skeleton h-96 max-w-3xl mx-auto rounded-2xl" /></main>;
+  const T = v.terms ?? DEFAULT_TERMS;
   const os = v.orders.filter((o) => tab === "all" || o.open);
   const card = "rounded-2xl border bg-card";
   return (
@@ -40,11 +42,11 @@ export function PlantPortal({ token }: { token: string }) {
               return (
                 <li key={o.ref} className={`${card} p-4`}>
                   <div className="flex flex-wrap items-baseline gap-x-2"><span className="font-semibold">{o.ref}</span><span className="text-sm">{o.product}</span><span className="ml-auto text-xs rounded-full bg-muted px-2 py-0.5">{o.status}</span></div>
-                  <p className="text-xs text-muted-foreground mt-0.5">Ordered {d(o.date)} · {n(o.bottles)} bottles ({n(o.boxes)} boxes of {o.perBox}){o.requiredDate ? ` · needed by ${d(o.requiredDate)}` : ""}{o.deliverTo ? ` · to ${o.deliverTo}` : ""}</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Ordered {d(o.date)} · {n(o.bottles)} {T.units} ({n(o.boxes)} {T.packs} of {o.perBox}){o.requiredDate ? ` · needed by ${d(o.requiredDate)}` : ""}{o.deliverTo ? ` · to ${o.deliverTo}` : ""}</p>
                   <div className="mt-3 space-y-1.5 text-sm">
                     {[["Packed", o.packed, "bg-indigo-500"], ["Dispatched", o.dispatched, "bg-green-600"]].map(([l, x, c]) => (
                       <div key={l as string} className="grid grid-cols-[84px_1fr_auto] items-center gap-2"><span className="text-xs text-muted-foreground">{l}</span>
-                        <div className="h-2 rounded-full bg-muted overflow-hidden" role="progressbar" aria-label={`${l} ${x} of ${o.boxes} boxes`} aria-valuenow={pct(x as number)} aria-valuemin={0} aria-valuemax={100}><div className={`h-full ${c}`} style={{ width: `${pct(x as number)}%` }} /></div>
+                        <div className="h-2 rounded-full bg-muted overflow-hidden" role="progressbar" aria-label={`${l} ${x} of ${o.boxes} ${T.packs}`} aria-valuenow={pct(x as number)} aria-valuemin={0} aria-valuemax={100}><div className={`h-full ${c}`} style={{ width: `${pct(x as number)}%` }} /></div>
                         <span className="tabular-nums text-xs">{n(x as number)} / {n(o.boxes)}</span></div>
                     ))}
                   </div>
@@ -59,8 +61,8 @@ export function PlantPortal({ token }: { token: string }) {
           {v.dispatches.length === 0 ? <p className={`${card} p-4 text-sm text-muted-foreground`}>Nothing dispatched yet.</p> : (
             <ul className={`${card} divide-y`}>{v.dispatches.map((x) => (
               <li key={x.challan} className="px-4 py-3 text-sm">
-                <div className="flex flex-wrap gap-x-2"><span className="font-semibold">{x.challan}</span><span className="text-muted-foreground">{d(x.date)} · {x.order}</span><span className="ml-auto tabular-nums font-medium">{n(x.boxes)} boxes</span></div>
-                <p className="text-xs text-muted-foreground">{x.product} · {n(x.bottles)} bottles{x.replacement ? ` · +${x.replacement} replacement` : ""}{x.vehicle ? ` · vehicle ${x.vehicle}` : ""}{x.invoiceNo ? ` · invoice ${x.invoiceNo}` : ""}{x.deliverTo ? ` · to ${x.deliverTo}` : ""}</p>
+                <div className="flex flex-wrap gap-x-2"><span className="font-semibold">{x.challan}</span><span className="text-muted-foreground">{d(x.date)} · {x.order}</span><span className="ml-auto tabular-nums font-medium">{n(x.boxes)} {T.packs}</span></div>
+                <p className="text-xs text-muted-foreground">{x.product} · {n(x.bottles)} {T.units}{x.replacement ? ` · +${x.replacement} replacement` : ""}{x.vehicle ? ` · vehicle ${x.vehicle}` : ""}{x.invoiceNo ? ` · invoice ${x.invoiceNo}` : ""}{x.deliverTo ? ` · to ${x.deliverTo}` : ""}</p>
               </li>))}</ul>
           )}
         </section>

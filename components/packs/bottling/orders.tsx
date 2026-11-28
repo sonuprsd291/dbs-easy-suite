@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, ClipboardList, Link2, Plus, ShoppingCart, Truck, X } from "lucide-react";
 import { EmptyState } from "@/components/ui/stat-card";
 import { PortalLinks } from "./portal-admin";
-import { Chip, NoAccess, NumField, Page, PageHead, PlantSelect, RUN_STATUS, Toast, api, btnGhost, btnPrimary, card, field, fmtDate, inr, qtyText, rupeesIn, today, useConfirm, usePlant, usePlantMeta, type Meta } from "./shared";
+import { Chip, NoAccess, NumField, Page, PageHead, PlantSelect, RUN_STATUS, Toast, api, btnGhost, btnPrimary, card, field, fmtDate, inr, qtyText, rupeesIn, today, useConfirm, usePlant, usePlantMeta, type Meta, termsOf, plural } from "./shared";
 
 type Track = { orderedBoxes: number; packed: number; dispatched: number; pendingBottles: number; late: boolean };
 type Order = { id: string; ref: string; date: string; locationId: string; party: string; productId: string; bottles: number; rate: number; deliverTo: string | null; materialBy: string | null; requiredDate: string | null; status: string; notes: string | null; track: Track; ready: boolean | null };
@@ -24,6 +24,7 @@ export function OrdersPage() {
   useEffect(() => { setRows(null); void api<{ orders: Order[] }>(`/api/bottling/orders${status ? `?status=${status}` : ""}`).then((r) => setRows(r.ok ? r.data.orders : [])); }, [status]);
   if (!meta) return <Page><div className="skeleton h-96 rounded-2xl" /></Page>;
   if (!meta.sees.orders) return <NoAccess />;
+  const T = termsOf(meta);
   return (
     <Page wide>
       <PageHead title="Sales orders" sub="What clients ordered, whether the material is there, and how far it's got">
@@ -38,7 +39,7 @@ export function OrdersPage() {
         ))}
       </div>
       {rows === null ? <div className="skeleton h-64 rounded-2xl" /> : rows.length === 0 ? (
-        <div className={card}><EmptyState icon={ClipboardList} title="No orders here" text="When a client confirms an order, enter it here. The material check tells you at once if sleeves, caps or boxes are short." /></div>
+        <div className={card}><EmptyState icon={ClipboardList} title="No orders here" text={`When a client confirms an order, enter it here. The material check tells you at once if ${plural(T.sleeve).toLowerCase()}, ${plural(T.cap).toLowerCase()} or ${plural(T.box).toLowerCase()} are short.`} /></div>
       ) : (
         <ul className={`${card} divide-y`}>
           {rows.map((o) => {
@@ -48,7 +49,7 @@ export function OrdersPage() {
                 <span className="flex flex-wrap items-center gap-2"><span className="font-semibold">{o.ref}</span><Chip s={o.status} />{o.ready === false && o.status !== "confirmed" && <span className="text-[11px] text-amber-700">material short</span>}
                   <span className="ml-auto text-xs text-muted-foreground">{o.requiredDate ? <span className={o.track.late ? "text-red-600 font-medium" : ""}>due {fmtDate(o.requiredDate)}</span> : fmtDate(o.date)}</span></span>
                 <span className="block text-sm">{o.party} · {p?.name}</span>
-                <span className="block text-xs text-muted-foreground">{o.bottles.toLocaleString("en-IN")} bottles = {o.track.orderedBoxes} boxes · {o.track.packed} packed · {o.track.dispatched} dispatched{meta.prices && o.rate ? ` · ${inr(o.rate * o.bottles)}` : ""}</span>
+                <span className="block text-xs text-muted-foreground">{o.bottles.toLocaleString("en-IN")} {T.units} = {o.track.orderedBoxes} {T.packs} · {o.track.packed} packed · {o.track.dispatched} dispatched{meta.prices && o.rate ? ` · ${inr(o.rate * o.bottles)}` : ""}</span>
               </Link></li>
             );
           })}
@@ -60,6 +61,7 @@ export function OrdersPage() {
 }
 
 function OrderForm({ meta, initial, onDone, onCancel }: { meta: Meta; initial?: Order; onDone: (id: string, t: string) => void; onCancel: () => void }) {
+  const T = termsOf(meta);
   const [plant, setPlant] = usePlant(meta);
   const [f, setF] = useState({ date: initial?.date ?? today(), party: initial?.party ?? "", productId: initial?.productId ?? "", bottles: initial ? String(initial.bottles) : "", rate: initial?.rate ? String(initial.rate / 100) : "",
     deliverTo: initial?.deliverTo ?? "", materialBy: initial?.materialBy ?? "", requiredDate: initial?.requiredDate ?? "", notes: initial?.notes ?? "" });
@@ -89,8 +91,8 @@ function OrderForm({ meta, initial, onDone, onCancel }: { meta: Meta; initial?: 
           <datalist id="btl-parties">{parties.map((x) => <option key={x} value={x} />)}</datalist></label>
         <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Product</span>
           <select className={`${field} h-11`} value={f.productId} onChange={(e) => set("productId")(e.target.value)}><option value="">Choose brand, size and pack…</option>{meta.products.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
-        <NumField label="Quantity (bottles)" value={f.bottles} onChange={set("bottles")} hint={p && b ? `${Math.floor(b / p.perBox)} boxes${b % p.perBox ? ` + ${b % p.perBox} loose: not a whole number of boxes` : ""}` : undefined} />
-        {meta.prices && <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Rate per bottle ₹</span><input inputMode="decimal" className={`${field} h-11`} value={f.rate} onChange={(e) => set("rate")(e.target.value)} /></label>}
+        <NumField label={`Quantity (${T.units})`} value={f.bottles} onChange={set("bottles")} hint={p && b ? `${Math.floor(b / p.perBox)} ${T.packs}${b % p.perBox ? ` + ${b % p.perBox} loose: not a whole number of ${T.packs}` : ""}` : undefined} />
+        {meta.prices && <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Rate per {T.unit} ₹</span><input inputMode="decimal" className={`${field} h-11`} value={f.rate} onChange={(e) => set("rate")(e.target.value)} /></label>}
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Material needed by</span><input type="date" className={`${field} h-11`} value={f.materialBy} onChange={(e) => set("materialBy")(e.target.value)} /></label>
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Dispatch by</span><input type="date" className={`${field} h-11`} value={f.requiredDate} onChange={(e) => set("requiredDate")(e.target.value)} /></label>
         <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Deliver to</span><input className={`${field} h-11`} value={f.deliverTo} onChange={(e) => set("deliverTo")(e.target.value)} /></label>
@@ -119,6 +121,7 @@ export function OrderPage({ id }: { id: string }) {
   const load = () => api<Detail>(`/api/bottling/orders/${id}`).then((r) => r.ok && setD(r.data));
   useEffect(() => { void load(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!meta || !d) return <Page><div className="skeleton h-96 rounded-2xl" /></Page>;
+  const T = termsOf(meta);
   const o = d.order, p = meta.products.find((x) => x.id === o.productId);
   async function act(action: string, ask?: string) {
     if (ask && !(await confirm({ title: ask, action: "Yes", danger: action === "cancel" }))) return;
@@ -135,7 +138,7 @@ export function OrderPage({ id }: { id: string }) {
       <div className="flex flex-wrap items-start gap-3">
         <div className="mr-auto"><h1 className="text-2xl font-bold flex items-center gap-2">{o.ref} <Chip s={o.status} /></h1>
           <p className="text-sm text-muted-foreground">{o.party} · {p?.name} · {fmtDate(o.date)}{o.deliverTo ? ` · to ${o.deliverTo}` : ""}</p></div>
-        {meta.prices && o.rate > 0 && <p className="text-right"><span className="block text-xl font-bold">{inr(o.rate * o.bottles)}</span><span className="text-xs text-muted-foreground">{inr(o.rate, true)} a bottle</span></p>}
+        {meta.prices && o.rate > 0 && <p className="text-right"><span className="block text-xl font-bold">{inr(o.rate * o.bottles)}</span><span className="text-xs text-muted-foreground">{inr(o.rate, true)} a {T.unit}</span></p>}
       </div>
       <div className="flex flex-wrap gap-2">
         {meta.can.order && o.status === "draft" && <button className={btnPrimary} onClick={() => act("confirm")}>Confirm order</button>}
@@ -148,7 +151,7 @@ export function OrderPage({ id }: { id: string }) {
       {editing && <OrderForm meta={meta} initial={o} onDone={() => { setEditing(false); setMsg({ ok: true, text: "Saved" }); void load(); }} onCancel={() => setEditing(false)} />}
       <section className={`${card} p-4`}>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
-          <div><p className="text-xs text-muted-foreground">Ordered</p><p className="font-semibold tabular-nums">{d.track.orderedBoxes} boxes</p><p className="text-xs text-muted-foreground">{o.bottles.toLocaleString("en-IN")} bottles</p></div>
+          <div><p className="text-xs text-muted-foreground">Ordered</p><p className="font-semibold tabular-nums">{d.track.orderedBoxes} {T.packs}</p><p className="text-xs text-muted-foreground">{o.bottles.toLocaleString("en-IN")} {T.units}</p></div>
           <div><p className="text-xs text-muted-foreground">Packed</p><p className="font-semibold tabular-nums">{d.track.packed}</p></div>
           <div><p className="text-xs text-muted-foreground">Dispatched</p><p className="font-semibold tabular-nums">{d.track.dispatched}</p></div>
           <div><p className="text-xs text-muted-foreground">Dispatch by</p><p className={`font-semibold ${d.track.late ? "text-red-600" : ""}`}>{o.requiredDate ? fmtDate(o.requiredDate) : "–"}</p></div>
@@ -167,10 +170,10 @@ export function OrderPage({ id }: { id: string }) {
       )}
       <div className="grid lg:grid-cols-2 gap-5 items-start">
         <section className={card}><h2 className="font-semibold px-4 pt-4">Production</h2>
-          {d.runs.length === 0 ? <p className="px-4 py-4 text-sm text-muted-foreground">Nothing made yet.</p> : <ul className="divide-y mt-2 text-sm">{d.runs.map((r) => <li key={r.id}><Link href={`/inventory/plant/production?run=${r.id}`} className="flex items-center gap-2 px-4 py-2 hover:bg-muted/40"><span className="font-medium">#{r.number}</span><Chip s={r.status} map={RUN_STATUS} /><span className="text-muted-foreground mr-auto">{fmtDate(r.date)}</span><span className="tabular-nums">{r.boxes} boxes</span></Link></li>)}</ul>}
+          {d.runs.length === 0 ? <p className="px-4 py-4 text-sm text-muted-foreground">Nothing made yet.</p> : <ul className="divide-y mt-2 text-sm">{d.runs.map((r) => <li key={r.id}><Link href={`/inventory/plant/production?run=${r.id}`} className="flex items-center gap-2 px-4 py-2 hover:bg-muted/40"><span className="font-medium">#{r.number}</span><Chip s={r.status} map={RUN_STATUS} /><span className="text-muted-foreground mr-auto">{fmtDate(r.date)}</span><span className="tabular-nums">{r.boxes} {T.packs}</span></Link></li>)}</ul>}
         </section>
         <section className={card}><h2 className="font-semibold px-4 pt-4">Dispatches</h2>
-          {d.dispatches.length === 0 ? <p className="px-4 py-4 text-sm text-muted-foreground">Nothing dispatched yet.</p> : <ul className="divide-y mt-2 text-sm">{d.dispatches.map((x) => <li key={x.id} className={`flex items-center gap-2 px-4 py-2 ${x.status === "reversed" ? "opacity-60 line-through" : ""}`}><span className="font-medium">{x.challan}</span><span className="text-muted-foreground mr-auto">{fmtDate(x.date)}{x.invoiceNo ? ` · ${x.invoiceNo}` : ""}</span><span className="tabular-nums">{x.boxes} boxes{x.damaged ? ` +${x.damaged} repl.` : ""}</span></li>)}</ul>}
+          {d.dispatches.length === 0 ? <p className="px-4 py-4 text-sm text-muted-foreground">Nothing dispatched yet.</p> : <ul className="divide-y mt-2 text-sm">{d.dispatches.map((x) => <li key={x.id} className={`flex items-center gap-2 px-4 py-2 ${x.status === "reversed" ? "opacity-60 line-through" : ""}`}><span className="font-medium">{x.challan}</span><span className="text-muted-foreground mr-auto">{fmtDate(x.date)}{x.invoiceNo ? ` · ${x.invoiceNo}` : ""}</span><span className="tabular-nums">{x.boxes} {T.packs}{x.damaged ? ` +${x.damaged} repl.` : ""}</span></li>)}</ul>}
         </section>
       </div>
       {dialog}

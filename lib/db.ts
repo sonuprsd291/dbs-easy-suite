@@ -1430,7 +1430,7 @@ export interface User {
   updatedAt: string;
 }
 
-export type AppRoles = { crm?: "manager" | "branch" | "sales" | "technician"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member"; accounts?: "accountant" | "staff" | "viewer"; inventory?: "manager" | "staff" | "viewer" | "head" | "supervisor" | "store" | "dispatch" | "sales" | "procurement" | "accounts" | "auditor" };
+export type AppRoles = { crm?: "manager" | "branch" | "sales" | "technician"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member"; accounts?: "accountant" | "staff" | "viewer"; inventory?: "manager" | "staff" | "viewer" | "head" | "supervisor" | "qc" | "store" | "dispatch" | "sales" | "procurement" | "accounts" | "auditor" };
 export type PublicUser = Omit<User, "passwordHash" | "sessionVersion" | "active" | "totpSecret" | "totpEnabled" | "apps" | "appRoles" | "isOwner"> & {
   active: boolean; totpEnabled: boolean; apps: string[] | null; appRoles: AppRoles; owner: boolean;
 };
@@ -1438,7 +1438,7 @@ export type PublicUser = Omit<User, "passwordHash" | "sessionVersion" | "active"
 export const CRM_ROLES = ["manager", "branch", "sales", "technician"] as const;
 export const INVOICE_ROLES = ["accountant", "sales", "viewer"] as const;
 export const PROJECT_ROLES = ["manager", "member"] as const;
-export const INVENTORY_ROLES = ["manager", "staff", "viewer", "head", "supervisor", "store", "dispatch", "sales", "procurement", "accounts", "auditor"] as const;
+export const INVENTORY_ROLES = ["manager", "staff", "viewer", "head", "supervisor", "qc", "store", "dispatch", "sales", "procurement", "accounts", "auditor"] as const;
 export const ACCOUNTS_ROLES = ["accountant", "staff", "viewer"] as const;
 
 /** Stored app roles; anything missing falls back to the safe default (Sales). */

@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { FileSpreadsheet, Sparkles } from "lucide-react";
-import { NoAccess, Page, PageHead, ROLE_LABEL, Toast, api, btnGhost, btnPrimary, card, field, inr, rupeesIn, toRupees, usePlantMeta, type Meta } from "./shared";
+import { FileSpreadsheet, Plus, Sparkles, Trash2 } from "lucide-react";
+import { PRESETS, TERM_KEYS, type Terms } from "@/lib/packs/bottling/terms";
+import { NoAccess, Page, PageHead, ROLE_LABEL, Toast, api, btnGhost, btnPrimary, card, field, inr, plural, rupeesIn, termsOf, toRupees, usePlantMeta, type Meta } from "./shared";
 
 type Msg = { ok: boolean; text: string } | null;
 
@@ -22,7 +23,8 @@ export function PlantSetup() {
   return (
     <Page wide>
       <PageHead title="Plant setup" sub="Master data. Every entry picks from these lists, so names are never typed twice."><Link href="/inventory/plant/import" className={btnGhost}><FileSpreadsheet className="w-4 h-4" /> Import from Excel</Link></PageHead>
-      <nav className="flex flex-wrap gap-2 text-sm">{["Brands", "Materials", "Pack formats", "Products", ...(meta.role === "owner" ? ["Rules", "People"] : []), "Plants"].map((x) => <a key={x} href={`#${x.toLowerCase().replace(" ", "-")}`} className="rounded-full border px-3 py-1 hover:bg-muted">{x}</a>)}</nav>
+      <nav className="flex flex-wrap gap-2 text-sm">{[...(meta.role === "owner" ? ["Business"] : []), "Brands", "Materials", "Pack formats", "Products", ...(meta.role === "owner" ? ["Rules", "People"] : []), "Plants"].map((x) => <a key={x} href={`#${x.toLowerCase().replace(" ", "-")}`} className="rounded-full border px-3 py-1 hover:bg-muted">{x}</a>)}</nav>
+      {meta.role === "owner" && <Business meta={meta} post={post} />}
       <Brands meta={meta} post={post} />
       <Materials meta={meta} post={post} />
       <Packs meta={meta} post={post} />
@@ -43,7 +45,7 @@ const L = ({ label, children, className = "" }: { label: string; children: React
 function Brands({ meta, post }: P) {
   const [f, setF] = useState({ name: "", party: "", kind: "client" });
   return (
-    <Sec id="brands" title="Brands" sub="Each brand belongs to a client (party). Event orders get a one-off event brand; house or plain boxes are generic brands.">
+    <Sec id="brands" title="Brands" sub={`Each brand belongs to a client (party). Event orders get a one-off event brand; your own house or plain ${plural(termsOf(meta).box).toLowerCase()} are generic brands.`}>
       <div className="flex flex-wrap gap-2 items-end">
         <L label="Brand"><input className={field} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></L>
         <L label="Party (client)"><input className={field} value={f.party} onChange={(e) => setF({ ...f, party: e.target.value })} /></L>
@@ -57,21 +59,23 @@ function Brands({ meta, post }: P) {
 }
 
 function Materials({ meta, post }: P) {
-  const [f, setF] = useState({ kind: "sleeve", brandId: "", sizeMl: "", capType: "", name: "", clientSupplied: false });
+  const T = termsOf(meta);
+  const [f, setF] = useState({ kind: "sleeve", brandId: "", sizeMl: "", capType: "", name: "", clientSupplied: false, unit: "pcs" });
   const [edit, setEdit] = useState<Record<string, { reorderLevel: string; supplierId: string }>>({});
-  const groups = [["sleeve", "Sleeves (brand + size)"], ["cap", "Caps (by cap type)"], ["box", "Boxes"], ["other", "Other materials"]] as const;
+  const groups = [["sleeve", `${plural(T.sleeve)} (brand + size)`], ["cap", `${plural(T.cap)} (by ${T.capType.toLowerCase()})`], ["box", plural(T.box)], ["other", "Other materials (used through a product's recipe)"]] as const;
   return (
-    <Sec id="materials" title="Materials" sub="One SKU per physical material. Sleeves are per brand and size, caps per cap type, boxes per pack format. Set a reorder level and the usual supplier so low stock and shortfalls raise purchase orders. Material a client sends you is their stock: tick “Client supplies it” and it's kept apart, never bought or valued as yours.">
+    <Sec id="materials" title="Materials" sub={`One SKU per physical material. ${plural(T.sleeve)} are per brand and size, ${plural(T.cap).toLowerCase()} per ${T.capType.toLowerCase()}, ${plural(T.box).toLowerCase()} per pack format; anything else (preforms, liquid, film…) is an other material. Set a reorder level and the usual supplier so low stock and shortfalls raise purchase orders. Material a client sends you is their stock: tick “Client supplies it” and it's kept apart, never bought or valued as yours.`}>
       <div className="flex flex-wrap gap-2 items-end">
-        <L label="Kind"><select className={field} value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}><option value="sleeve">Sleeve</option><option value="cap">Cap</option><option value="box">Box</option><option value="other">Other (preform, shrink film…)</option></select></L>
+        <L label="Kind"><select className={field} value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}><option value="sleeve">{T.sleeve}</option><option value="cap">{T.cap}</option><option value="box">{T.box}</option><option value="other">Other (preform, liquid, film…)</option></select></L>
         {f.kind === "sleeve" && <><L label="Brand"><select className={field} value={f.brandId} onChange={(e) => setF({ ...f, brandId: e.target.value })}><option value="">Choose…</option>{meta.brands.filter((b) => b.active).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></L>
-          <L label="Size"><select className={field} value={f.sizeMl} onChange={(e) => setF({ ...f, sizeMl: e.target.value })}><option value="">Choose…</option>{meta.settings.sizes.map((s) => <option key={s} value={s}>{s} ml</option>)}</select></L></>}
+          <L label="Size"><select className={field} value={f.sizeMl} onChange={(e) => setF({ ...f, sizeMl: e.target.value })}><option value="">Choose…</option>{meta.settings.sizes.map((s) => <option key={s} value={s}>{s} {T.sizeUnit}</option>)}</select></L></>}
         {f.kind !== "sleeve" && f.clientSupplied && <L label="Client's brand"><select className={field} value={f.brandId} onChange={(e) => setF({ ...f, brandId: e.target.value })}><option value="">Choose…</option>{meta.brands.filter((b) => b.active && b.party).map((b) => <option key={b.id} value={b.id}>{b.name} · {b.party}</option>)}</select></L>}
-        {f.kind === "cap" && <L label="Cap type"><select className={field} value={f.capType} onChange={(e) => setF({ ...f, capType: e.target.value })}><option value="">Choose…</option>{meta.settings.capTypes.map((c) => <option key={c}>{c}</option>)}</select></L>}
-        {(f.kind === "box" || f.kind === "other") && <L label="Name"><input className={field} value={f.name} placeholder={f.kind === "box" ? "Box – Generic 250 ml × 24" : "Preform 12 g"} onChange={(e) => setF({ ...f, name: e.target.value })} /></L>}
+        {f.kind === "cap" && <L label={T.capType}><select className={field} value={f.capType} onChange={(e) => setF({ ...f, capType: e.target.value })}><option value="">Choose…</option>{meta.settings.capTypes.map((c) => <option key={c}>{c}</option>)}</select></L>}
+        {(f.kind === "box" || f.kind === "other") && <L label="Name"><input className={field} value={f.name} placeholder={f.kind === "box" ? `${T.box} – Generic × 24` : "Preform 12 g / Oil (bulk)"} onChange={(e) => setF({ ...f, name: e.target.value })} /></L>}
+        {f.kind === "other" && <L label="Counted in"><select className={field} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>{["pcs", "kg", "g", "litre", "ml", "m", "roll", "sheet"].map((u) => <option key={u}>{u}</option>)}</select></L>}
         <label className="flex items-center gap-1.5 text-sm pb-2"><input type="checkbox" checked={f.clientSupplied} onChange={(e) => setF({ ...f, clientSupplied: e.target.checked })} /> Client supplies it</label>
-        <button className={btnPrimary} onClick={async () => { if (await post({ action: "material", ...f, sizeMl: Number(f.sizeMl) || null }, "Material added")) setF({ ...f, name: "" }); }}>Add</button>
-        <button className={btnGhost} onClick={() => post({ action: "generate" }, "Done")}><Sparkles className="w-4 h-4" /> Make all sleeves and caps</button>
+        <button className={btnPrimary} onClick={async () => { if (await post({ action: "material", ...f, unit: f.kind === "other" ? f.unit : null, sizeMl: Number(f.sizeMl) || null }, "Material added")) setF({ ...f, name: "" }); }}>Add</button>
+        <button className={btnGhost} onClick={() => post({ action: "generate" }, "Done")}><Sparkles className="w-4 h-4" /> Make all {plural(T.sleeve).toLowerCase()} and {plural(T.cap).toLowerCase()}</button>
       </div>
       {groups.map(([k, label]) => {
         const ms = meta.materials.filter((m) => m.kind === k);
@@ -96,39 +100,93 @@ function Materials({ meta, post }: P) {
 }
 
 function Packs({ meta, post }: P) {
+  const T = termsOf(meta);
   const [f, setF] = useState({ name: "", perBox: "24", boxItemId: "" });
   return (
-    <Sec id="pack-formats" title="Pack formats" sub="Bottles per box, and which box material it uses. A generic box format uses the generic box SKU, not the client's.">
+    <Sec id="pack-formats" title="Pack formats" sub={`${T.units[0].toUpperCase() + T.units.slice(1)} per ${T.pack}, and which ${T.box.toLowerCase()} material it uses. A generic format uses the generic ${T.box.toLowerCase()} SKU, not the client's.`}>
       <div className="flex flex-wrap gap-2 items-end">
-        <L label="Name"><input className={field} value={f.name} placeholder="24 bottles / box" onChange={(e) => setF({ ...f, name: e.target.value })} /></L>
-        <L label="Bottles per box"><input className={`${field} !w-24`} inputMode="numeric" value={f.perBox} onChange={(e) => setF({ ...f, perBox: e.target.value.replace(/\D/g, "") })} /></L>
-        <L label="Box material"><select className={field} value={f.boxItemId} onChange={(e) => setF({ ...f, boxItemId: e.target.value })}><option value="">Make a new box SKU</option>{meta.materials.filter((m) => m.kind === "box").map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</select></L>
+        <L label="Name"><input className={field} value={f.name} placeholder={`24 ${T.units} / ${T.pack}`} onChange={(e) => setF({ ...f, name: e.target.value })} /></L>
+        <L label={`${T.units[0].toUpperCase() + T.units.slice(1)} per ${T.pack}`}><input className={`${field} !w-24`} inputMode="numeric" value={f.perBox} onChange={(e) => setF({ ...f, perBox: e.target.value.replace(/\D/g, "") })} /></L>
+        <L label={`${T.box} material`}><select className={field} value={f.boxItemId} onChange={(e) => setF({ ...f, boxItemId: e.target.value })}><option value="">Make a new {T.box.toLowerCase()} SKU</option>{meta.materials.filter((m) => m.kind === "box").map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</select></L>
         <button className={btnPrimary} disabled={!f.perBox} onClick={async () => { if (await post({ action: "pack", ...f, perBox: Number(f.perBox) }, "Pack format added")) setF({ name: "", perBox: "24", boxItemId: "" }); }}>Add</button>
       </div>
-      <ul className="divide-y rounded-xl border text-sm">{meta.packs.map((p) => <li key={p.id} className="flex gap-2 px-3 py-2"><span className="mr-auto">{p.name}</span><span className="text-muted-foreground">{p.perBox} per box · {p.boxName}</span></li>)}</ul>
+      <ul className="divide-y rounded-xl border text-sm">{meta.packs.map((p) => <li key={p.id} className="flex gap-2 px-3 py-2"><span className="mr-auto">{p.name}</span><span className="text-muted-foreground">{p.perBox} per {T.pack} · {p.boxName}</span></li>)}</ul>
     </Sec>
   );
 }
 
 function Products({ meta, post }: P) {
+  const T = termsOf(meta);
+  const [recipe, setRecipe] = useState<string | null>(null);
   const [f, setF] = useState({ brandId: "", sizeMl: "", packId: "", capItemId: "", sleeveItemId: "", mrp: "", wastePct: "" });
   const sleeve = meta.materials.find((m) => m.kind === "sleeve" && m.brandId === f.brandId && String(m.sizeMl) === f.sizeMl);
   return (
-    <Sec id="products" title="Products" sub="What you pack: brand + size + cap + pack format. Its bill of materials is 1 sleeve and 1 cap per bottle, and 1 box per box. Finished goods are kept in boxes, by batch.">
+    <Sec id="products" title="Products" sub={`What you make: brand + size + ${T.cap.toLowerCase()} + pack format. Its recipe is 1 ${T.sleeve.toLowerCase()} and 1 ${T.cap.toLowerCase()} per ${T.unit}, 1 ${T.box.toLowerCase()} per ${T.pack}, plus any other materials you add (preform, liquid, film…). Finished goods are kept in ${T.packs}, by batch.`}>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
         <L label="Brand"><select className={field} value={f.brandId} onChange={(e) => setF({ ...f, brandId: e.target.value })}><option value="">Choose…</option>{meta.brands.filter((b) => b.active).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></L>
-        <L label="Size"><select className={field} value={f.sizeMl} onChange={(e) => setF({ ...f, sizeMl: e.target.value })}><option value="">Choose…</option>{meta.settings.sizes.map((s) => <option key={s} value={s}>{s} ml</option>)}</select></L>
+        <L label="Size"><select className={field} value={f.sizeMl} onChange={(e) => setF({ ...f, sizeMl: e.target.value })}><option value="">Choose…</option>{meta.settings.sizes.map((s) => <option key={s} value={s}>{s} {T.sizeUnit}</option>)}</select></L>
         <L label="Pack format"><select className={field} value={f.packId} onChange={(e) => setF({ ...f, packId: e.target.value })}><option value="">Choose…</option>{meta.packs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></L>
-        <L label="Cap"><select className={field} value={f.capItemId} onChange={(e) => setF({ ...f, capItemId: e.target.value })}><option value="">Choose…</option>{meta.materials.filter((m) => m.kind === "cap").map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</select></L>
-        <L label="Sleeve"><select className={field} value={f.sleeveItemId || sleeve?.itemId || ""} onChange={(e) => setF({ ...f, sleeveItemId: e.target.value })}><option value="">None</option>{meta.materials.filter((m) => m.kind === "sleeve").map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</select></L>
-        {meta.prices && <L label="MRP per bottle ₹"><input className={field} inputMode="decimal" value={f.mrp} onChange={(e) => setF({ ...f, mrp: e.target.value })} /></L>}
+        <L label={T.cap}><select className={field} value={f.capItemId} onChange={(e) => setF({ ...f, capItemId: e.target.value })}><option value="">Choose…</option>{meta.materials.filter((m) => m.kind === "cap").map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</select></L>
+        <L label={T.sleeve}><select className={field} value={f.sleeveItemId || sleeve?.itemId || ""} onChange={(e) => setF({ ...f, sleeveItemId: e.target.value })}><option value="">None</option>{meta.materials.filter((m) => m.kind === "sleeve").map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</select></L>
+        {meta.prices && <L label={`MRP per ${T.unit} ₹`}><input className={field} inputMode="decimal" value={f.mrp} onChange={(e) => setF({ ...f, mrp: e.target.value })} /></L>}
         <L label="Wastage allowance % (blank = default)"><input className={field} inputMode="decimal" value={f.wastePct} onChange={(e) => setF({ ...f, wastePct: e.target.value })} /></L>
         <button className={btnPrimary} onClick={async () => { if (await post({ action: "product", ...f, sizeMl: Number(f.sizeMl), sleeveItemId: f.sleeveItemId || sleeve?.itemId || null, mrp: f.mrp ? rupeesIn(f.mrp) : 0 }, "Product added")) setF({ ...f, brandId: "", sleeveItemId: "", mrp: "" }); }}>Add product</button>
       </div>
       <ul className="divide-y rounded-xl border text-sm">{meta.products.map((p) => (
         <li key={p.id} className="flex flex-wrap gap-2 px-3 py-2"><Link href={`/inventory/items/${p.itemId}`} className="mr-auto font-medium hover:underline">{p.name}</Link>
-          <span className="text-xs text-muted-foreground">{[meta.materials.find((m) => m.itemId === p.sleeveItemId)?.name ?? "no sleeve", meta.materials.find((m) => m.itemId === p.capItemId)?.name ?? "no cap", meta.materials.find((m) => m.itemId === p.boxItemId)?.name].join(" · ")}{meta.prices && p.mrp ? ` · MRP ${inr(p.mrp, true)}` : ""}{p.wastePct !== null ? ` · allow ${p.wastePct}%` : ""}</span></li>
+          <span className="text-xs text-muted-foreground">{[meta.materials.find((m) => m.itemId === p.sleeveItemId)?.name ?? `no ${T.sleeve.toLowerCase()}`, meta.materials.find((m) => m.itemId === p.capItemId)?.name ?? `no ${T.cap.toLowerCase()}`, meta.materials.find((m) => m.itemId === p.boxItemId)?.name, ...p.extras.map((x) => `${x.qty} ${meta.materials.find((m) => m.itemId === x.itemId)?.unit ?? ""} ${meta.materials.find((m) => m.itemId === x.itemId)?.name ?? ""} per ${x.per === "pack" ? T.pack : T.unit}`)].join(" · ")}{meta.prices && p.mrp ? ` · MRP ${inr(p.mrp, true)}` : ""}{p.wastePct !== null ? ` · allow ${p.wastePct}%` : ""}</span>
+          <button className="text-xs text-indigo-600 hover:underline" onClick={() => setRecipe(recipe === p.id ? null : p.id)}>{recipe === p.id ? "Close" : "Other materials"}</button>
+          {recipe === p.id && <Recipe meta={meta} productId={p.id} post={post} onDone={() => setRecipe(null)} />}</li>
       ))}</ul>
+    </Sec>
+  );
+}
+
+/** A product's extra materials: how much of each goes into one unit or one pack */
+function Recipe({ meta, productId, post, onDone }: P & { productId: string; onDone: () => void }) {
+  const T = termsOf(meta);
+  const p = meta.products.find((x) => x.id === productId)!;
+  const fixed = new Set([p.sleeveItemId, p.capItemId, p.boxItemId]);
+  const [lines, setLines] = useState(p.extras.map((x) => ({ itemId: x.itemId, qty: String(x.qty), per: x.per })));
+  const opts = meta.materials.filter((m) => !fixed.has(m.itemId));
+  return (
+    <div className="basis-full rounded-xl bg-muted/40 p-3 space-y-2">
+      <p className="text-xs text-muted-foreground">Everything else this product uses, e.g. 1 preform per {T.unit}, 0.5 litre of oil per {T.unit}, 1 m of shrink film per {T.pack}. Production takes these out of stock too, and the material check counts them.</p>
+      {lines.map((l, i) => (
+        <div key={i} className="flex flex-wrap gap-2 items-center">
+          <select aria-label="Material" className={`${field} !w-56`} value={l.itemId} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, itemId: e.target.value } : x)))}><option value="">Choose material…</option>{opts.map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</select>
+          <input aria-label="Quantity" inputMode="decimal" className={`${field} !w-24`} value={l.qty} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, qty: e.target.value.replace(/[^\d.]/g, "") } : x)))} />
+          <span className="text-xs text-muted-foreground">{meta.materials.find((m) => m.itemId === l.itemId)?.unit ?? ""}</span>
+          <select aria-label="Per" className={`${field} !w-32`} value={l.per} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, per: e.target.value as "unit" | "pack" } : x)))}><option value="unit">per {T.unit}</option><option value="pack">per {T.pack}</option></select>
+          <button aria-label="Remove" className="p-1 text-muted-foreground hover:text-red-600" onClick={() => setLines(lines.filter((_, j) => j !== i))}><Trash2 className="w-4 h-4" /></button>
+        </div>
+      ))}
+      {!opts.length && <p className="text-xs text-muted-foreground">Add the material first (Materials → Other).</p>}
+      <div className="flex gap-2">
+        <button className={btnGhost} onClick={() => setLines([...lines, { itemId: "", qty: "1", per: "unit" }])}><Plus className="w-4 h-4" /> Material</button>
+        <button className={btnPrimary} onClick={async () => { if (await post({ action: "recipe", productId, lines: lines.filter((l) => l.itemId).map((l) => ({ ...l, qty: Number(l.qty) })) }, "Recipe saved")) onDone(); }}>Save</button>
+      </div>
+    </div>
+  );
+}
+
+/** Kind of business: the words every screen uses, and the optional quality check */
+function Business({ meta, post }: P) {
+  const s = meta.settings;
+  const [preset, setPreset] = useState(s.preset);
+  const [t, setT] = useState<Terms>(s.terms);
+  const [qc, setQc] = useState(s.qc);
+  const LABELS: Record<keyof Terms, string> = { unit: "One unit is a…", units: "Many units", pack: "Outer pack", packs: "Outer packs", sizeUnit: "Size in", sleeve: "Label / sleeve is called", cap: "Closure is called", capType: "Closure kinds are called", box: "Outer pack material", filled: "Production verb (filled, packed, made)" };
+  return (
+    <Sec id="business" title="Your business (owner)" sub="Pick what you make: every screen, report and the client portal then uses your words. The workflow is the same for any private-label or contract packing plant.">
+      <div className="flex flex-wrap gap-2 items-end">
+        <L label="Kind of business"><select className={field} value={preset} onChange={(e) => { setPreset(e.target.value); const pr = PRESETS.find((x) => x.id === e.target.value); if (pr) setT(pr.terms); }}>{PRESETS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select></L>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        {TERM_KEYS.map((k) => <L key={k} label={LABELS[k]}><input className={field} value={t[k]} maxLength={30} onChange={(e) => setT({ ...t, [k]: e.target.value })} /></L>)}
+      </div>
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={qc} onChange={(e) => setQc(e.target.checked)} /> <span>Quality check every batch before approval <span className="block text-xs text-muted-foreground">Quality control (a Team role) passes or fails each production entry; only passed batches can be approved into stock.</span></span></label>
+      <button className={btnPrimary} onClick={() => post({ action: "settings", preset, terms: t, qc }, "Saved: screens now use your words")}>Save</button>
     </Sec>
   );
 }
@@ -144,10 +202,10 @@ function Rules({ meta, post }: P) {
         <L label="Back-dating needs Plant Head after (days)"><input className={field} inputMode="numeric" value={f.backdateDays} onChange={(e) => setF({ ...f, backdateDays: e.target.value })} /></L>
         <L label="Own entries editable for (hours)"><input className={field} inputMode="numeric" value={f.editHours} onChange={(e) => setF({ ...f, editHours: e.target.value })} /></L>
         <L label="Batch no. starts with"><input className={field} value={f.batchPrefix} maxLength={6} onChange={(e) => setF({ ...f, batchPrefix: e.target.value.toUpperCase() })} /></L>
-        <L label="Bottle sizes (ml)" className="col-span-2"><input className={field} value={f.sizes} onChange={(e) => setF({ ...f, sizes: e.target.value })} /></L>
-        <L label="Cap types" className="col-span-2 sm:col-span-4"><input className={field} value={f.capTypes} onChange={(e) => setF({ ...f, capTypes: e.target.value })} /></L>
+        <L label={`Sizes (${s.terms.sizeUnit})`} className="col-span-2"><input className={field} value={f.sizes} onChange={(e) => setF({ ...f, sizes: e.target.value })} /></L>
+        <L label={`${s.terms.capType}s`} className="col-span-2 sm:col-span-4"><input className={field} value={f.capTypes} onChange={(e) => setF({ ...f, capTypes: e.target.value })} /></L>
       </div>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.lots} onChange={(e) => setF({ ...f, lots: e.target.checked })} /> Track lot numbers on new materials (for batch traceability from sleeve and cap lots)</label>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.lots} onChange={(e) => setF({ ...f, lots: e.target.checked })} /> Track lot numbers on new materials (for batch traceability from material lots)</label>
       <button className={btnPrimary} onClick={() => post({ action: "settings", ...f, wasteAlertPct: Number(f.wasteAlertPct), wasteAllowPct: Number(f.wasteAllowPct), backdateDays: Number(f.backdateDays), editHours: Number(f.editHours),
         sizes: f.sizes.split(/[,\s]+/).map(Number).filter(Boolean), capTypes: f.capTypes.split(",").map((x) => x.trim()).filter(Boolean) }, "Rules saved")}>Save rules</button>
     </Sec>
