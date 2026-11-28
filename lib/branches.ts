@@ -14,7 +14,7 @@ export type BranchDetails = {
   displayName?: string; address?: string; phone?: string; email?: string; gstin?: string;
   bankName?: string; accountNo?: string; ifsc?: string; bankBranch?: string; upi?: string;
   upiQr?: string; stamp?: string; terms?: string; reviewUrl?: string;
-  /** A line under the name ("Multi-brand Laptop & Printer Repair Specialists"), the website, and a closing line at the bottom (e.g. cities served) */
+  /** A line under the name ("Phone & appliance repairs"), the website, and a closing line at the bottom (e.g. cities served) */
   tagline?: string; website?: string; footer?: string;
 };
 export const DETAIL_KEYS = ["displayName", "tagline", "address", "phone", "email", "website", "gstin", "bankName", "accountNo", "ifsc", "bankBranch", "upi", "upiQr", "stamp", "terms", "reviewUrl", "footer"] as const;
