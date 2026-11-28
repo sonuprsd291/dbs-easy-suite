@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireInvoiceUser, canSeeInvoice, invoiceRole } from "@/lib/invoice-api";
+import { requireInvoiceUser, canSeeInvoice, invoiceRole, logOnLead } from "@/lib/invoice-api";
 import { audit } from "@/lib/audit";
 import { archiveBlock, deleteBlock, getInvoice, removeInvoice, setArchived } from "@/lib/invoice-db";
 
@@ -23,6 +23,7 @@ export async function POST(req: NextRequest) {
     if (why) { skipped.push({ id, number: cur.number, reason: why }); continue; }
     if (action === "delete") removeInvoice(id); else setArchived(id, action === "archive");
     audit(auth.user.id, `${cur.type}.${action}`, cur.number);
+  logOnLead(cur, auth.user.id, action);
     done.push(id);
   }
   return NextResponse.json({ done, skipped });

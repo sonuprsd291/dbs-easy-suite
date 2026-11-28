@@ -2,31 +2,96 @@
  * Repair Service pack: definitions shared by the server and the browser (no database, no Node APIs).
  * A repair job is one device brought in by a customer (a CRM lead): its details, the work, the parts and the status.
  */
-export const JOB_STATUSES = [
-  { id: "visit", label: "Technician assigned", color: "#0891b2", hint: "Visit or pickup booked" },
-  { id: "picked", label: "Picked up", color: "#0d9488", hint: "On its way to the workshop" },
-  { id: "received", label: "Received", color: "#6366f1", hint: "Device is with us" },
-  { id: "diagnosing", label: "Diagnosing", color: "#0ea5e9", hint: "Finding the fault" },
-  { id: "approval", label: "Waiting for approval", color: "#f59e0b", hint: "Estimate sent to the customer" },
-  { id: "parts", label: "Waiting for parts", color: "#f97316", hint: "Parts ordered" },
-  { id: "repair", label: "In repair", color: "#8b5cf6", hint: "Technician working on it" },
-  { id: "ready", label: "Ready for pickup", color: "#10b981", hint: "Customer can collect" },
-  { id: "out", label: "Out for delivery", color: "#22c55e", hint: "On its way back to the customer" },
-  { id: "delivered", label: "Delivered", color: "#64748b", hint: "Handed back" },
-  { id: "cancelled", label: "Returned unrepaired", color: "#ef4444", hint: "Not repaired" },
-] as const;
-export type JobStatus = (typeof JOB_STATUSES)[number]["id"];
-export const OPEN_STATUSES: JobStatus[] = ["visit", "picked", "received", "diagnosing", "approval", "parts", "repair", "ready", "out"];
+/**
+ * Statuses. Each has a fixed kind (what it means to the app: messages, timestamps, the customer page, the lead's stage)
+ * and a label, colour and on/off each business chooses (CRM settings → Repair jobs → Statuses). A business can add its
+ * own steps too (kind "working"). The defaults are short, like a typical service-centre ERP:
+ * Received → Repair in progress → Ready → Payment received → Delivered, with the visit / pickup steps only for those bookings.
+ */
+export type StatusKind = "booked" | "picked" | "received" | "working" | "ready" | "paid" | "out" | "delivered" | "cancelled";
+export type StatusDef = {
+  id: string; label: string; color: string; hint: string; kind: StatusKind;
+  /** Hidden statuses aren't offered (jobs already in one keep it) */
+  on: boolean;
+  /** Lead stage this status moves the lead to (the lead follows its least advanced open job) */
+  stage?: string | null;
+};
+export const JOB_STATUSES: StatusDef[] = [
+  { id: "visit", label: "Visit / pickup booked", color: "#0891b2", hint: "Technician assigned for the visit or pickup", kind: "booked", on: true },
+  { id: "picked", label: "Picked up", color: "#0d9488", hint: "On its way to the workshop", kind: "picked", on: true },
+  { id: "received", label: "Device received", color: "#6366f1", hint: "Device is with us", kind: "received", on: true },
+  { id: "diagnosing", label: "Diagnosing", color: "#0ea5e9", hint: "Finding the fault", kind: "working", on: false },
+  { id: "approval", label: "Waiting for approval", color: "#f59e0b", hint: "Estimate sent to the customer", kind: "working", on: false },
+  { id: "parts", label: "Waiting for parts", color: "#f97316", hint: "Parts ordered", kind: "working", on: false },
+  { id: "repair", label: "Repair in progress", color: "#8b5cf6", hint: "Technician working on it", kind: "working", on: true },
+  { id: "ready", label: "Ready", color: "#10b981", hint: "Repaired: send the invoice", kind: "ready", on: true },
+  { id: "paid", label: "Payment received", color: "#2563eb", hint: "Invoice paid", kind: "paid", on: true },
+  { id: "out", label: "Out for delivery", color: "#22c55e", hint: "On its way back to the customer", kind: "out", on: true },
+  { id: "delivered", label: "Delivered", color: "#64748b", hint: "Handed back", kind: "delivered", on: true },
+  { id: "cancelled", label: "Returned unrepaired", color: "#ef4444", hint: "Not repaired", kind: "cancelled", on: true },
+];
+export type JobStatus = string;
+/** Statuses that must stay on: every job needs a start, an end and a way out */
+export const REQUIRED_STATUSES = ["received", "delivered", "cancelled"];
+const CLOSED: StatusKind[] = ["delivered", "cancelled"];
 
-/** The steps a job goes through, by how the device reaches us: a store visit skips the visit, pickup and delivery steps. */
-export function flowFor(serviceType: string | null | undefined): JobStatus[] {
-  const work: JobStatus[] = ["received", "diagnosing", "approval", "parts", "repair", "ready"];
-  if (serviceType === "pickup") return ["visit", "picked", ...work, "out", "delivered"];
-  if (serviceType === "onsite") return ["visit", ...work, "delivered"];
-  return [...work, "delivered"];
+/**
+ * A business's saved list, made whole: every built-in status is there (in its saved place, or its default one),
+ * custom ones keep their place, and the required ones stay on.
+ */
+export function resolveStatuses(saved: unknown): StatusDef[] {
+  const list = Array.isArray(saved) ? saved as Partial<StatusDef>[] : [];
+  const out: StatusDef[] = [];
+  const seen = new Set<string>();
+  for (const x of list) {
+    if (!x || typeof x.id !== "string" || seen.has(x.id)) continue;
+    const base = JOB_STATUSES.find((b) => b.id === x.id);
+    if (!base && !/^c_[a-z0-9]{4,16}$/.test(x.id)) continue;
+    const label = typeof x.label === "string" && x.label.trim() ? x.label.trim().slice(0, 40) : base?.label ?? "Step";
+    out.push({
+      id: x.id, label, kind: base?.kind ?? "working",
+      color: typeof x.color === "string" && /^#[0-9a-f]{6}$/i.test(x.color) ? x.color : base?.color ?? "#8b5cf6",
+      hint: typeof x.hint === "string" ? x.hint.slice(0, 80) : base?.hint ?? "",
+      on: REQUIRED_STATUSES.includes(x.id) ? true : x.on !== false,
+      stage: typeof x.stage === "string" && x.stage ? x.stage : null,
+    });
+    seen.add(x.id);
+  }
+  // Built-ins missing from the saved list go back in at their default place
+  JOB_STATUSES.forEach((b, i) => {
+    if (seen.has(b.id)) return;
+    const after = JOB_STATUSES.slice(0, i).reverse().find((p) => seen.has(p.id));
+    const at = after ? out.findIndex((o) => o.id === after.id) + 1 : 0;
+    out.splice(at, 0, { ...b, stage: null });
+    seen.add(b.id);
+  });
+  // The end statuses always come last
+  return [...out.filter((x) => !CLOSED.includes(x.kind)), ...out.filter((x) => x.kind === "delivered"), ...out.filter((x) => x.kind === "cancelled")];
 }
+
+export const DEFAULT_STATUSES = resolveStatuses([]);
+export const statusOf = (id: string, list: StatusDef[] = DEFAULT_STATUSES): StatusDef =>
+  list.find((s) => s.id === id) ?? JOB_STATUSES.find((s) => s.id === id) ?? { id, label: id, color: "#64748b", hint: "", kind: "working", on: true };
+export const isStatus = (v: unknown, list: StatusDef[] = DEFAULT_STATUSES): v is string => typeof v === "string" && list.some((s) => s.id === v);
+export const kindOf = (id: string, list: StatusDef[] = DEFAULT_STATUSES) => statusOf(id, list).kind;
+/** Every status a job can still be worked on in (hidden ones too: jobs may already be in them) */
+export const openStatuses = (list: StatusDef[] = DEFAULT_STATUSES) => list.filter((s) => !CLOSED.includes(s.kind)).map((s) => s.id);
+export const OPEN_STATUSES = openStatuses();
+export const isOpen = (id: string, list: StatusDef[] = DEFAULT_STATUSES) => !CLOSED.includes(kindOf(id, list));
+
+/** The steps a job goes through, by how the item reaches us: visit only for pickup and onsite, picked up and out for delivery only for pickup. */
+export function flowFor(serviceType: string | null | undefined, list: StatusDef[] = DEFAULT_STATUSES, current?: string): string[] {
+  return list.filter((s) => {
+    if (s.kind === "cancelled") return false;
+    if (!s.on && s.id !== current) return false;
+    if (s.kind === "booked") return serviceType === "pickup" || serviceType === "onsite";
+    if (s.kind === "picked" || s.kind === "out") return serviceType === "pickup";
+    return true;
+  }).map((s) => s.id);
+}
+
 /** Where a new job starts */
-export const firstStatus = (serviceType: string | null | undefined): JobStatus => (serviceType === "pickup" || serviceType === "onsite" ? "visit" : "received");
+export const firstStatus = (serviceType: string | null | undefined, list: StatusDef[] = DEFAULT_STATUSES): string => flowFor(serviceType, list)[0] ?? "received";
 
 /** Values a WhatsApp template can carry, picked per {{n}} in Settings */
 export const MESSAGE_VALUES = [
@@ -36,8 +101,6 @@ export const MESSAGE_VALUES = [
   { id: "branch", label: "Branch" }, { id: "review", label: "Google review link" },
 ] as const;
 export const DEFAULT_VALUES = ["name", "code", "device", "link"];
-export const statusOf = (id: string) => JOB_STATUSES.find((s) => s.id === id) ?? JOB_STATUSES[0];
-export const isStatus = (v: unknown): v is JobStatus => typeof v === "string" && JOB_STATUSES.some((s) => s.id === v);
 
 /** Defaults only: each business sets its own lists in CRM settings → Repair jobs */
 export const DEVICE_TYPES = ["Laptop", "Desktop", "MacBook", "Printer", "Monitor", "Tablet", "Phone", "Other"] as const;

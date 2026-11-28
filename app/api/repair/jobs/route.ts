@@ -4,7 +4,8 @@ import { visibleLead } from "@/lib/access";
 import { repairDb } from "@/lib/packs/repair/db";
 import { canSeeJob, repairRole, technicians } from "@/lib/packs/repair/access";
 import { afterChange, cleanJobInput, toView } from "@/lib/packs/repair/service";
-import { OPEN_STATUSES, deviceName } from "@/lib/packs/repair/shared";
+import { repairSettings } from "@/lib/packs/repair/settings";
+import { openStatuses as openOf, deviceName } from "@/lib/packs/repair/shared";
 
 /** Repair jobs this person may see. ?leadId= one lead's devices; ?status=open|all|<status>; ?tech=<id>|me; ?q= search. */
 export async function GET(req: NextRequest) {
@@ -17,7 +18,7 @@ export async function GET(req: NextRequest) {
   const tech = sp.get("tech") === "me" ? u.id : sp.get("tech") || undefined;
   const role = repairRole(u);
   const jobs = repairDb.list({
-    leadId, status: st === "all" ? undefined : st === "open" ? OPEN_STATUSES : [st],
+    leadId, status: st === "all" ? undefined : st === "open" ? openOf(repairSettings().statuses) : [st],
     technicianId: role === "technician" ? u.id : tech,
   }).filter((j) => canSeeJob(u, j));
   let views = jobs.map((j) => toView(j, u));

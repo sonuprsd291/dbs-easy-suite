@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireInvoiceUser, canSeeInvoice } from "@/lib/invoice-api";
+import { requireInvoiceUser, canSeeInvoice, logOnLead } from "@/lib/invoice-api";
 import { audit } from "@/lib/audit";
 import { convertQuote, getInvoice } from "@/lib/invoice-db";
 
@@ -16,5 +16,6 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const inv = convertQuote(id, auth.user.id);
   if (!inv) return NextResponse.json({ error: "Could not convert" }, { status: 500 });
   audit(auth.user.id, "quote.convert", `${q.number} → ${inv.number}`);
+  logOnLead(q, auth.user.id, `turned into invoice ${inv.number}`);
   return NextResponse.json(inv, { status: 201 });
 }

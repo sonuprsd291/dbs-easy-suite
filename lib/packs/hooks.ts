@@ -52,3 +52,10 @@ export function invoiceExtras(inv: { id: string; leadId: string | null; seller?:
     };
   } catch { return null; }
 }
+
+/** An invoice was fully paid: packs move their work on (a repair to Payment received). */
+export async function invoicePaid(invoiceId: string) {
+  if (!enabledModules().includes("repair")) return;
+  const { markPaid } = await import("@/lib/packs/repair/service");
+  markPaid(invoiceId);
+}

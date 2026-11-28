@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useEasyMode } from "@/components/packs/registry";
-import { DEFAULT_BRANDS, DEVICE_TYPES, POWER, SERVICE_TYPES, TIME_SLOTS, WARRANTY, statusOf, type JobPart, type JobView } from "@/lib/packs/repair/shared";
+import { DEFAULT_BRANDS, DEFAULT_STATUSES, DEVICE_TYPES, POWER, SERVICE_TYPES, TIME_SLOTS, WARRANTY, statusOf, type JobPart, type JobView, type StatusDef } from "@/lib/packs/repair/shared";
 
 export type Tech = { id: string; name: string; technician: boolean; role?: string };
 export type JobsResponse = { jobs: JobView[]; role: "manager" | "technician" | "sales"; technicians: Tech[] };
@@ -23,7 +23,7 @@ export async function api<T>(url: string, init?: RequestInit): Promise<{ ok: tru
 }
 
 export function StatusChip({ status, size = "sm" }: { status: string; size?: "sm" | "md" }) {
-  const s = statusOf(status);
+  const s = statusOf(status, useRepairConfig().statuses);
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full font-medium whitespace-nowrap ${size === "md" ? "text-sm px-2.5 py-1" : "text-[11px] px-2 py-0.5"}`}
       style={{ backgroundColor: `${s.color}1f`, color: s.color }}>
@@ -49,8 +49,8 @@ export function useJobs(query: string) {
 /** This business's own item types, brands and what it calls the item (CRM settings → Repair jobs); shared by every screen. */
 /** "a laptop", "an AC", "an appliance" */
 export const aOr = (word: string) => (/^[aeiou]/i.test(word) || /^[A-Z]{2}/.test(word) && /^[AEFHILMNORSX]/.test(word) ? "an" : "a");
-export type RepairConfig = { deviceTypes: string[]; brands: string[]; brandsOnly: boolean; itemLabel: string };
-const DEFAULT_CONFIG: RepairConfig = { deviceTypes: [...DEVICE_TYPES], brands: DEFAULT_BRANDS, brandsOnly: false, itemLabel: "Device" };
+export type RepairConfig = { deviceTypes: string[]; brands: string[]; brandsOnly: boolean; itemLabel: string; statuses: StatusDef[] };
+const DEFAULT_CONFIG: RepairConfig = { deviceTypes: [...DEVICE_TYPES], brands: DEFAULT_BRANDS, brandsOnly: false, itemLabel: "Device", statuses: DEFAULT_STATUSES };
 let configP: Promise<RepairConfig> | null = null;
 export const reloadRepairConfig = () => { configP = null; };
 export function useRepairConfig(): RepairConfig {

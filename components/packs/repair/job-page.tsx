@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Camera, Check, Copy, Download, ExternalLink, FileText, Loader2, MessageCircle, Phone, Plus, Printer, Send, Trash2, User, Wrench, X } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { usePublicConfig } from "@/components/auth/use-public-config";
-import { flowFor, JOB_STATUSES, OPEN_STATUSES, PAYMENT_MODES, POWER, SERVICE_TYPES, WARRANTY_DAYS, deviceName, partsTotal, statusOf, WARRANTY } from "@/lib/packs/repair/shared";
+import { flowFor, isOpen, PAYMENT_MODES, POWER, SERVICE_TYPES, WARRANTY_DAYS, deviceName, partsTotal, statusOf, WARRANTY } from "@/lib/packs/repair/shared";
 import { useEasyMode } from "@/components/packs/registry";
 import { InvoicePreview } from "@/components/invoices/invoice-preview";
 import { createDraft, type QuickLead } from "@/components/invoices/quick-invoice";
@@ -28,7 +28,7 @@ export function RepairJobPage({ id }: { id: string }) {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState("");
   const [err, setErr] = useState("");
-  const { itemLabel } = useRepairConfig();
+  const { itemLabel, statuses } = useRepairConfig();
   const easy = useEasyMode();
   const [copied, setCopied] = useState(false);
   const [origin, setOrigin] = useState("");
@@ -129,11 +129,11 @@ export function RepairJobPage({ id }: { id: string }) {
   if (missing) return shell(<div className="max-w-xl mx-auto p-8 text-center"><p className="font-semibold">This job doesn&apos;t exist or isn&apos;t yours.</p><Link href="/crm/repair" className="text-indigo-600 hover:underline text-sm">Back to repair jobs</Link></div>);
   if (!job || !draft) return shell(<div className="max-w-6xl mx-auto p-4 md:p-6 space-y-4"><div className="skeleton h-32 rounded-2xl" /><div className="skeleton h-96 rounded-2xl" /></div>);
 
-  const st = statusOf(job.status);
-  const steps = flowFor(job.serviceType);
+  const st = statusOf(job.status, statuses);
+  const steps = flowFor(job.serviceType, statuses, job.status);
   const idx = steps.indexOf(job.status);
-  const next = idx >= 0 && idx < steps.length - 1 ? statusOf(steps[idx + 1]) : null;
-  const overdue = job.promisedAt && OPEN_STATUSES.includes(job.status) && job.status !== "ready" && Date.parse(job.promisedAt) < Date.now();
+  const next = idx >= 0 && idx < steps.length - 1 ? statusOf(steps[idx + 1], statuses) : null;
+  const overdue = job.promisedAt && isOpen(job.status, statuses) && job.status !== "ready" && job.status !== "paid" && Date.parse(job.promisedAt) < Date.now();
   const phoneDigits = (job.customer?.phone ?? "").replace(/\D/g, "");
 
   return shell(
@@ -172,7 +172,7 @@ export function RepairJobPage({ id }: { id: string }) {
           {/* Status: one click forward, or pick any */}
           <div className="flex flex-wrap items-center gap-2">
             <select aria-label="Status" value={job.status} onChange={(e) => void setStatus(e.target.value)} className={`${inp} w-full sm:w-60`} disabled={!!saving}>
-              {JOB_STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+              {statuses.filter((s) => s.on || s.id === job.status).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
             </select>
             {next && (
               <button className={btnPrimary + " h-10"} onClick={() => void setStatus(next.id)} disabled={!!saving}>
@@ -182,7 +182,7 @@ export function RepairJobPage({ id }: { id: string }) {
             <div className="flex flex-1 min-w-48 gap-1 items-center" aria-hidden>
               {steps.map((s, i) => {
                 const pos = idx;
-                return <span key={s} title={statusOf(s).label} className="flex-1 h-1.5 rounded-full" style={{ backgroundColor: i <= pos && job.status !== "cancelled" ? statusOf(s).color : "var(--muted)" }} />;
+                return <span key={s} title={statusOf(s, statuses).label} className="flex-1 h-1.5 rounded-full" style={{ backgroundColor: i <= pos && job.status !== "cancelled" ? statusOf(s, statuses).color : "var(--muted)" }} />;
               })}
             </div>
           </div>

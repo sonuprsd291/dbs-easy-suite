@@ -5,6 +5,7 @@
 import { createId } from "@paralleldrive/cuid2";
 import { randomBytes } from "crypto";
 import db, { getDb } from "@/lib/db";
+import { repairSettings } from "./settings";
 import { firstStatus, jobCode, type JobPart, type JobStatus, type RepairJob } from "./shared";
 
 let ready = false;
@@ -94,7 +95,7 @@ export const repairDb = {
         technicianId, estimate, diagnosis, parts, promisedAt, receivedAt, createdBy, createdAt, updatedAt, publicToken)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(id, n, data.leadId, data.deviceType ?? "Laptop", data.brand ?? null, data.model ?? null, data.serial ?? null, data.issue ?? "",
-          data.accessories ?? null, data.condition ?? null, data.warranty ?? "none", data.status ?? firstStatus(data.serviceType), data.technicianId ?? null, data.estimate ?? 0,
+          data.accessories ?? null, data.condition ?? null, data.warranty ?? "none", data.status ?? firstStatus(data.serviceType, repairSettings().statuses), data.technicianId ?? null, data.estimate ?? 0,
           data.diagnosis ?? null, JSON.stringify(data.parts ?? []), data.promisedAt ?? null, now, data.createdBy, now, now, token());
     }).immediate();
     const extra = Object.fromEntries(EXTRA_COLS.map(([c]) => c).filter((c) => c !== "publicToken" && c in data).map((c) => [c, (data as Record<string, unknown>)[c]]));
@@ -147,6 +148,8 @@ export const repairDb = {
     if (!ids.length) return;
     d().prepare(`UPDATE RepairOutbox SET sentAt = ? WHERE id IN (${ids.map(() => "?").join(",")})`).run(new Date().toISOString(), ...ids);
   },
+  /** Every status some job is in */
+  usedStatuses(): string[] { return (d().prepare("SELECT DISTINCT status FROM RepairJob").all() as { status: string }[]).map((r) => r.status); },
   remove(id: string) { d().prepare("DELETE FROM RepairJob WHERE id = ?").run(id); },
   statusCounts(technicianId?: string): Record<string, number> {
     const rows = d().prepare(`SELECT status, COUNT(*) AS n FROM RepairJob ${technicianId ? "WHERE technicianId = ?" : ""} GROUP BY status`)

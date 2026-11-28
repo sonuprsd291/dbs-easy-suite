@@ -4,7 +4,7 @@ import { cleanUnit } from "@/lib/units";
 import { NextRequest, NextResponse } from "next/server";
 import db, { type PublicUser } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { visibleLead } from "@/lib/access";
+import { isBranchManager, visibleLead } from "@/lib/access";
 import { moduleOn } from "@/lib/modules";
 import { GST_STATES } from "@/lib/gst";
 import type { InvoiceFull, InvoiceInput } from "@/lib/invoice-db";
@@ -26,7 +26,7 @@ export function requireInvoiceUser(req: NextRequest): { user: PublicUser } | { e
   if (!invoiceModuleOn()) return { error: NextResponse.json({ error: "Easy Invoice is switched off" }, { status: 404 }) };
   const role = invoiceRole(auth.user);
   if (role === "viewer" && req.method !== "GET") return { error: NextResponse.json({ error: "You have view-only access to Invoicing" }, { status: 403 }) };
-  if (role === "sales" && req.nextUrl.pathname.endsWith("/convert")) return { error: NextResponse.json({ error: "Ask an accountant to turn this quote into an invoice" }, { status: 403 }) };
+  if (role === "sales" && !isBranchManager(auth.user) && req.nextUrl.pathname.endsWith("/convert")) return { error: NextResponse.json({ error: "Ask an accountant to turn this quote into an invoice" }, { status: 403 }) };
   return { user: auth.user };
 }
 
@@ -37,7 +37,8 @@ export function requireInvoiceUser(req: NextRequest): { user: PublicUser } | { e
 export function canSeeInvoice(user: PublicUser, inv: Pick<InvoiceFull, "leadId" | "createdBy"> & { type?: string }): boolean {
   const role = invoiceRole(user);
   if (role !== "sales") return true;
-  if (inv.type && inv.type !== "quote") return false;
+  // Branch managers run their branch: invoices too, for the leads they can see
+  if (inv.type && inv.type !== "quote" && !(isBranchManager(user) && inv.leadId)) return false;
   if (!inv.leadId) return true;
   return !!visibleLead(user, inv.leadId) || inv.createdBy === user.id;
 }
@@ -102,3 +103,11 @@ export function parseInvoiceBody(body: Record<string, unknown>, fallbackType?: "
     },
   };
 }
+
+const rupee = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+/** A line on the lead's activity for what someone did to its invoice / quote (who did what, when). */
+export function logOnLead(inv: Pick<InvoiceFull, "leadId" | "type" | "number"> & { total?: number } | null | undefined, userId: string | null, what: string) {
+  if (!inv?.leadId) return;
+  try { db.leadNote.add(inv.leadId, userId, `${inv.type === "quote" ? "Quote" : "Invoice"} ${inv.number}: ${what}`, "system"); } catch { /* lead gone */ }
+}
+export const money = rupee;

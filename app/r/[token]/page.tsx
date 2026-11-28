@@ -7,7 +7,7 @@ import { getInvoice } from "@/lib/invoice-db";
 import { publicLink } from "@/lib/invoice-send";
 import { repairDb } from "@/lib/packs/repair/db";
 import { repairSettings } from "@/lib/packs/repair/settings";
-import { OPEN_STATUSES, SERVICE_TYPES, flowFor, deviceName, statusOf, warrantyLabel } from "@/lib/packs/repair/shared";
+import { SERVICE_TYPES, flowFor, deviceName, isOpen, statusOf, warrantyLabel } from "@/lib/packs/repair/shared";
 
 export const metadata = { title: "Repair status", robots: { index: false, follow: false } };
 
@@ -26,8 +26,9 @@ async function Inner({ params }: { params: Promise<{ token: string }> }) {
   const one = repairDb.byToken(token);
   const leadId = one?.leadId ?? repairDb.leadByToken(token);
   const since = Date.now() - 60 * 864e5;
-  const jobs = one ? [one] : leadId ? repairDb.list({ leadId }).filter((j) => OPEN_STATUSES.includes(j.status) || Date.parse(j.deliveredAt ?? j.updatedAt) > since)
-    .sort((x, y) => Number(OPEN_STATUSES.includes(y.status)) - Number(OPEN_STATUSES.includes(x.status))) : [];
+  const L = repairSettings().statuses;
+  const jobs = one ? [one] : leadId ? repairDb.list({ leadId }).filter((j) => isOpen(j.status, L) || Date.parse(j.deliveredAt ?? j.updatedAt) > since)
+    .sort((x, y) => Number(isOpen(y.status, L)) - Number(isOpen(x.status, L))) : [];
   if (!jobs.length) return <main className="min-h-dvh grid place-items-center p-6 text-center"><p className="text-muted-foreground">This link isn&apos;t valid any more. Please contact us.</p></main>;
   const brand = getBrand();
   const cfg = repairSettings();
@@ -48,8 +49,8 @@ async function Inner({ params }: { params: Promise<{ token: string }> }) {
         </header>
 
         {jobs.map((job) => {
-          const st = statusOf(job.status);
-          const steps = flowFor(job.serviceType).map((id) => statusOf(id));
+          const st = statusOf(job.status, L);
+          const steps = flowFor(job.serviceType, L, job.status).map((id) => statusOf(id, L));
           const at = steps.findIndex((x) => x.id === job.status);
           return (
             <section key={job.id} className="rounded-2xl border bg-card overflow-hidden">

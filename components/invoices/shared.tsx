@@ -48,11 +48,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
   return <div className="app-shell bg-background"><Sidebar />{children}</div>;
 }
 
-/** What the signed-in person may do in Invoicing (admins = accountant). The server enforces the same rules. */
-export function useInvoiceRole(): "accountant" | "sales" | "viewer" | null {
+/**
+ * What the signed-in person may do in Invoicing (admins = accountant). The server enforces the same rules.
+ * "branch": a CRM Branch manager with the Sales role here: issues invoices for their branch's leads, but no reports.
+ */
+export function useInvoiceRole(): "accountant" | "sales" | "viewer" | "branch" | null {
   const { user, loading } = useCurrentUser();
   if (loading || !user) return null;
-  return user.role === "admin" ? "accountant" : user.appRoles?.invoice ?? "sales";
+  const r = user.role === "admin" ? "accountant" : user.appRoles?.invoice ?? "sales";
+  return r === "sales" && user.appRoles?.crm === "branch" ? "branch" : r;
 }
 
 type ConfirmOpts = { title: string; body?: string; action: string; danger?: boolean };

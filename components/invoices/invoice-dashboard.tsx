@@ -37,7 +37,7 @@ export function InvoiceDashboard() {
         <div className="flex flex-wrap items-center gap-3">
           <div className="mr-auto"><h1 className="text-2xl font-bold">Billing</h1><p className="text-sm text-muted-foreground">Money owed to you, and what to chase today.</p></div>
           {role && role !== "viewer" && <Link href="/invoicing/invoices/new?type=quote" className={role === "sales" ? btnPrimary : btnGhost}><FileText className="w-4 h-4" /> New quote</Link>}
-          {role === "accountant" && <Link href="/invoicing/invoices/new?type=invoice" className={btnPrimary}><FilePlus2 className="w-4 h-4" /> New invoice</Link>}
+          {(role === "accountant" || role === "branch") && <Link href="/invoicing/invoices/new?type=invoice" className={btnPrimary}><FilePlus2 className="w-4 h-4" /> New invoice</Link>}
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">

@@ -5,14 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Loader2, Plus, Search, Wrench, X } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
-import { JOB_STATUSES, OPEN_STATUSES, deviceName } from "@/lib/packs/repair/shared";
+import { deviceName, isOpen } from "@/lib/packs/repair/shared";
 import { aOr, useRepairConfig, DeviceFields, IntakeFields, EMPTY_DRAFT, StatusChip, api, bodyOf, btn, btnPrimary, inp, lbl, rupees, shortDate, useJobs, type JobDraft, type JobView, type Tech } from "./common";
 
-type Filter = "open" | "all" | (typeof JOB_STATUSES)[number]["id"];
+type Filter = string;
 
 /** Repair jobs: every device in the workshop, by status, with search and "Book in". */
 export function RepairJobsPage() {
-  const L = useRepairConfig().itemLabel, lc = L.toLowerCase();
+  const { itemLabel: L, statuses } = useRepairConfig(), lc = L.toLowerCase();
   const [filter, setFilter] = useState<Filter>("open");
   const [techFilter, setTechFilter] = useState("");
   const [q, setQ] = useState("");
@@ -22,16 +22,16 @@ export function RepairJobsPage() {
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { open: 0, all: 0 };
-    for (const j of data?.jobs ?? []) { c.all++; c[j.status] = (c[j.status] ?? 0) + 1; if (OPEN_STATUSES.includes(j.status)) c.open++; }
+    for (const j of data?.jobs ?? []) { c.all++; c[j.status] = (c[j.status] ?? 0) + 1; if (isOpen(j.status, statuses)) c.open++; }
     return c;
-  }, [data]);
+  }, [data, statuses]);
   const now = Date.now();
   const shown = useMemo(() => {
     const s = dq.trim().toLowerCase();
-    return (data?.jobs ?? []).filter((j) => (filter === "all" ? true : filter === "open" ? OPEN_STATUSES.includes(j.status) : j.status === filter))
+    return (data?.jobs ?? []).filter((j) => (filter === "all" ? true : filter === "open" ? isOpen(j.status, statuses) : j.status === filter))
       .filter((j) => !techFilter || (techFilter === "none" ? !j.technicianId : j.technicianId === techFilter))
       .filter((j) => !s || [j.code, deviceName(j), j.serial, j.issue, j.customer?.name, j.customer?.phone, j.customer?.company].some((x) => x?.toLowerCase().includes(s)));
-  }, [data, filter, techFilter, dq]);
+  }, [data, filter, techFilter, dq, statuses]);
   const tech = data?.role === "technician";
 
   return (
@@ -48,8 +48,8 @@ export function RepairJobsPage() {
           </header>
 
           <div className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 md:mx-0 md:px-0 [scrollbar-width:none]" role="tablist" aria-label="Status">
-            {(["open", ...OPEN_STATUSES, "delivered", "cancelled", "all"] as Filter[]).map((f) => {
-              const s = JOB_STATUSES.find((x) => x.id === f);
+            {(["open", ...statuses.filter((x) => x.on || counts[x.id]).map((x) => x.id), "all"] as Filter[]).map((f) => {
+              const s = statuses.find((x) => x.id === f);
               return (
                 <button key={f} role="tab" aria-selected={filter === f} onClick={() => setFilter(f)}
                   className={`shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full border text-sm ${filter === f ? "bg-foreground text-background border-foreground" : "bg-card hover:bg-muted"}`}>
@@ -85,7 +85,7 @@ export function RepairJobsPage() {
             ) : (
               <ul className="rounded-2xl border bg-card divide-y overflow-hidden">
                 {shown.map((j) => {
-                  const late = j.promisedAt && OPEN_STATUSES.includes(j.status) && j.status !== "ready" && Date.parse(j.promisedAt) < now;
+                  const late = j.promisedAt && isOpen(j.status, statuses) && j.status !== "ready" && j.status !== "paid" && Date.parse(j.promisedAt) < now;
                   return (
                     <li key={j.id}>
                       <Link href={`/crm/repair/${j.id}`} className="grid grid-cols-[1fr_auto] md:grid-cols-[7rem_minmax(0,1.4fr)_minmax(0,1fr)_9rem_8rem] gap-x-4 gap-y-1 items-center px-4 py-3 hover:bg-muted/40">
@@ -117,7 +117,7 @@ export function RepairJobsPage() {
 
 /** Front desk: find the customer by phone (or add them), then the device. */
 function BookInDialog({ techs, onClose, onDone }: { techs: Tech[]; onClose: () => void; onDone: () => void }) {
-  const L = useRepairConfig().itemLabel, lc = L.toLowerCase();
+  const { itemLabel: L, statuses } = useRepairConfig(), lc = L.toLowerCase();
   const router = useRouter();
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");

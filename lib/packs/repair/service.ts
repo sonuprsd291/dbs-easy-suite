@@ -12,7 +12,7 @@ import { getBranch } from "@/lib/branches";
 import { sendWhatsAppText } from "@/lib/whatsapp";
 import { fitParams } from "@/lib/wa-templates";
 import { appBase, publicLink } from "@/lib/invoice-send";
-import { fireStageConversions } from "@/lib/conversions";
+import { followRepairs } from "./pipeline";
 
 const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
 const money = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : 0; };
@@ -59,7 +59,7 @@ export function cleanJobInput(body: Record<string, unknown>, who: PublicUser, cr
   set("warrantyDays", "warrantyDays" in body ? Math.min(3650, Math.max(0, Math.round(Number(body.warrantyDays) || 0))) : undefined);
   set("paymentMode", (PAYMENT_MODES as readonly string[]).includes(body.paymentMode as string) ? (body.paymentMode as string) : "paymentMode" in body ? null : undefined);
   for (const k of ["photoId", "paymentProofId"] as const) set(k, typeof body[k] === "string" && (body[k] as string).length <= 40 ? (body[k] as string) || null : body[k] === null ? null : undefined);
-  if ("status" in body) { if (!isStatus(body.status)) return { error: "Unknown status" }; out.status = body.status; }
+  if ("status" in body) { if (!isStatus(body.status, repairSettings().statuses)) return { error: "Unknown status" }; out.status = body.status; }
   if ("technicianId" in body) {
     const t = body.technicianId;
     if (t !== null && t !== "" && !technicians().some((x) => x.id === t)) return { error: "Pick a technician from the team" };
@@ -92,13 +92,14 @@ export function visibleJob(who: PublicUser, id: string): RepairJob | null {
   return j && canSeeJob(who, j) ? j : null;
 }
 
-const fmtStatus = (s: string) => statusOf(s).label;
+const fmtStatus = (s: string) => statusOf(s, repairSettings().statuses).label;
 
 /** Side effects of a change: timestamps, a line on the lead's activity, and a ping to whoever needs to act. */
-export function afterChange(before: RepairJob | null, after: RepairJob, who: PublicUser) {
+export function afterChange(before: RepairJob | null, after: RepairJob, who: Pick<PublicUser, "id"> | { id: null }) {
   const name = `${deviceName(after)} (${after.code})`;
   if (!before) {
     db.leadNote.add(after.leadId, who.id, `${repairSettings().itemLabel} booked in: ${name}${after.issue ? `. Problem: ${after.issue.slice(0, 160)}` : ""}`, "system");
+    followRepairs(after.leadId, who.id);
     outbox(after);
   } else if (before.status !== after.status) {
     const now = new Date().toISOString();
@@ -111,12 +112,8 @@ export function afterChange(before: RepairJob | null, after: RepairJob, who: Pub
     // Everyone involved hears about it: the lead's owner, the technician and the branch team
     const to = [...new Set([lead?.assignedTo, after.technicianId, ...(getBranch(lead?.branchId)?.members ?? [])].filter((x): x is string => !!x))];
     if (to.length) void notify(to, { kind: "task", title: `${name}: ${fmtStatus(after.status)}`, body: lead?.name ?? "", url: `/crm/repair/${after.id}` }, who.id);
-    // Delivered, and nothing else of theirs is still with us: move the lead on (a won stage sends the sale to Meta / Google)
-    const cfg = repairSettings();
-    if (after.status === "delivered" && lead && !repairDb.openForLeads([lead.id]).length && cfg.deliveredStage && lead.stageId !== cfg.deliveredStage && db.stage.findById(cfg.deliveredStage)) {
-      const moved = db.lead.update(lead.id, { stageId: cfg.deliveredStage });
-      if (moved) { db.leadNote.add(lead.id, null, `Moved to ${db.stage.findById(cfg.deliveredStage)?.name} (everything delivered)`, "system"); void fireStageConversions(moved).catch(() => {}); }
-    }
+    // The lead follows its repairs (Device received → Repair in progress → … → Delivered / Won once everything is back)
+    followRepairs(after.leadId, who.id);
     outbox(after);
   }
   if (after.technicianId && after.technicianId !== before?.technicianId) {
@@ -149,7 +146,7 @@ export function messageValue(key: string, jobs: RepairJob[], lead: NonNullable<R
     case "code": return jobs.map((j) => j.code).join(", ");
     case "device": return many ? `${jobs.length} ${item}s: ${jobs.map((j) => deviceName(j)).join(", ")}` : deviceName(job);
     // One invoice for everything, once it's ready: the invoice; otherwise the customer's page with all their items
-    case "link": return invs.length === 1 && jobs.every((j) => j.invoiceId === invs[0].id) && ["ready", "out", "delivered"].includes(job.status) ? publicLink(invs[0]) : customerLink(lead.id);
+    case "link": return invs.length === 1 && jobs.every((j) => j.invoiceId === invs[0].id) && ["ready", "paid", "out", "delivered"].includes(job.status) ? publicLink(invs[0]) : customerLink(lead.id);
     case "tech": return techs.map((t) => t!.name).join(" and ") || "our technician";
     case "techPhone": return techs[0]?.phone ?? branch?.supportPhone ?? "";
     case "visit": return [job.slotDate ? new Date(`${job.slotDate}T12:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "soon", job.slot].filter(Boolean).join(", ");
@@ -177,7 +174,7 @@ export async function tellCustomer(jobs: RepairJob[], lead: ReturnType<typeof db
       const keys = m.params?.length ? m.params : DEFAULT_VALUES;
       const params = await fitParams(m.template, m.lang, keys.map((k) => messageValue(k, jobs, lead)));
       const r = await sendWhatsAppText(lead.phone, "", { name: m.template, language: m.lang, params }, lead.id, "auto");
-      db.leadNote.add(lead.id, null, r.ok ? `WhatsApp sent: ${codes} ${statusOf(job.status).label}` : `WhatsApp for ${codes} failed: ${r.error}`, "system");
+      db.leadNote.add(lead.id, null, r.ok ? `WhatsApp sent: ${codes} ${statusOf(job.status, cfg.statuses).label}` : `WhatsApp for ${codes} failed: ${r.error}`, "system");
     } else if (m?.text) {
       const body = m.text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_x, k: string) => messageValue(k, jobs, lead));
       const r = await sendWhatsAppText(lead.phone, body, undefined, lead.id, "auto");
@@ -229,4 +226,36 @@ export async function flushOutbox(all = false) {
     const jobs = g.ids.map((id) => repairDb.get(id)).filter((j): j is RepairJob => !!j && j.status === g.status);
     if (jobs.length) await tellCustomer(jobs, db.lead.findById(g.leadId));
   }
+}
+
+/**
+ * The invoice for these jobs is fully paid: jobs not yet past Payment received move to it (when that status is on),
+ * which tells the customer and moves the lead to its Payment received stage.
+ */
+export function markPaid(invoiceId: string) {
+  const list = repairSettings().statuses;
+  const paid = list.findIndex((s) => s.kind === "paid");
+  if (paid < 0 || !list[paid].on) return;
+  const inv = getInvoice(invoiceId);
+  if (!inv?.leadId) return;
+  for (const before of repairDb.list({ leadId: inv.leadId }).filter((j) => j.invoiceId === invoiceId)) {
+    const at = list.findIndex((s) => s.id === before.status);
+    if (at < 0 || at >= paid || !["received", "working", "ready"].includes(list[at].kind)) continue;
+    const after = repairDb.update(before.id, { status: list[paid].id });
+    if (after) afterChange(before, after, { id: null });
+  }
+}
+
+const EDIT_LABELS: [keyof RepairJob, string][] = [
+  ["deviceType", "Type"], ["brand", "Brand"], ["model", "Model"], ["serial", "Serial"], ["issue", "Problem"], ["accessories", "Accessories"], ["condition", "Condition"],
+  ["estimate", "Estimate"], ["diagCharge", "Diagnostic charges"], ["diagnosis", "Diagnosis"], ["work", "Work done"], ["promisedAt", "Ready by"], ["warrantyDays", "Warranty days"],
+  ["paymentMode", "Payment mode"], ["serviceType", "Service"], ["slotDate", "Visit date"], ["slot", "Visit time"], ["urgent", "Urgent"],
+];
+/** Activity: which details of a job someone changed (status and technician changes have their own lines). */
+export function logJobEdits(before: RepairJob, after: RepairJob, userId: string) {
+  const show = (v: unknown) => (v === null || v === undefined || v === "" ? "–" : typeof v === "boolean" ? (v ? "yes" : "no") : String(v).slice(0, 50));
+  const changed = EDIT_LABELS.filter(([k]) => show(before[k]) !== show(after[k])).map(([k, l]) => `${l}: ${show(before[k])} → ${show(after[k])}`);
+  const partsTxt = (j: RepairJob) => j.parts.map((p) => `${p.name} ${p.qty}×${p.rate}`).join(", ");
+  if (partsTxt(before) !== partsTxt(after)) changed.push(`Parts: ${partsTxt(after) || "none"}`);
+  if (changed.length) db.leadNote.add(after.leadId, userId, `Repair ${after.code} edited: ${changed.join("; ")}`.slice(0, 900), "system");
 }

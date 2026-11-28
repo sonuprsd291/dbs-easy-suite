@@ -1,5 +1,6 @@
+import { isBranchManager } from "@/lib/access";
 import { NextRequest, NextResponse } from "next/server";
-import { requireInvoiceUser, canSeeInvoice } from "@/lib/invoice-api";
+import { requireInvoiceUser, canSeeInvoice, logOnLead, money } from "@/lib/invoice-api";
 import { audit } from "@/lib/audit";
 import { accounts } from "@/lib/accounts-db";
 import { addPayment, getInvoice, issueBlock, removePayment } from "@/lib/invoice-db";
@@ -32,17 +33,20 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const paidOn = typeof body.paidOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.paidOn) ? body.paidOn : new Date().toISOString().slice(0, 10);
   const updated = addPayment(id, { amount, paidOn, method: body.method, reference: body.reference, note: body.note, tds, accountId });
   audit(auth.user.id, "invoice.payment", `${inv.number} · ${amount / 100}`);
+  logOnLead(inv, auth.user.id, `payment of ${money(amount)} recorded${body.method ? ` (${String(body.method).slice(0, 40)})` : ""}`);
   return NextResponse.json(updated, { status: 201 });
 }
 
 export async function DELETE(req: NextRequest, { params }: Ctx) {
   const auth = requireInvoiceUser(req);
   if ("error" in auth) return auth.error;
+  if (isBranchManager(auth.user)) return NextResponse.json({ error: "Only an admin can delete this" }, { status: 403 });
   const { id } = await params;
   const inv = getInvoice(id);
   if (!inv || !canSeeInvoice(auth.user, inv)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const paymentId = req.nextUrl.searchParams.get("paymentId") ?? "";
   if (!inv.payments.some((p) => p.id === paymentId)) return NextResponse.json({ error: "Payment not found" }, { status: 404 });
   audit(auth.user.id, "invoice.payment.remove", inv.number);
+  logOnLead(inv, auth.user.id, `payment of ${money(inv.payments.find((p) => p.id === paymentId)?.amount ?? 0)} removed`);
   return NextResponse.json(removePayment(id, paymentId));
 }

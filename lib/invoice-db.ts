@@ -170,6 +170,8 @@ export function emitInvoiceEvent(kind: InvoiceEventKind, invoiceId: string, deta
     d().prepare("INSERT INTO InvoiceEvent (id, kind, invoiceId, detail, createdAt) VALUES (?, ?, ?, ?, ?)")
       .run(createId(), kind, invoiceId, detail ?? null, new Date().toISOString());
   } catch (e) { console.warn("[invoice-event]", e); }
+  // Industry packs react too (e.g. a repair moves to Payment received)
+  if (kind === "paid") void import("@/lib/packs/hooks").then((h) => h.invoicePaid(invoiceId)).catch((e) => console.warn("[invoice-event] pack", e));
 }
 
 // ── Business settings (Settings table, keys inv.*) ───────────────────────────

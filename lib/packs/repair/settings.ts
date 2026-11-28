@@ -1,16 +1,25 @@
 /** Repair pack settings (Settings table, keys repair.*). */
 import db from "@/lib/db";
-import { DEFAULT_BRANDS, DEVICE_TYPES, listOf } from "./shared";
+import { DEFAULT_BRANDS, DEVICE_TYPES, listOf, resolveStatuses } from "./shared";
 
 /** Per status: an approved template (with which value goes in each {{n}}), or a plain message used when there's no template */
 export type RepairMessage = { template: string; lang: string; params?: string[]; text?: string };
 export type RepairMessages = Record<string, RepairMessage>;
 
 export function repairSettings() {
-  const s = db.settings.getMany(["repair.prefix", "repair.terms", "repair.warrantyDays", "repair.messages", "repair.deliveredStage", "repair.requirePayment", "repair.review", "repair.reviewUrl", "repair.docs", "repair.types", "repair.brands", "repair.brandsOnly", "repair.itemLabel"]);
+  const s = db.settings.getMany(["repair.prefix", "repair.terms", "repair.warrantyDays", "repair.messages", "repair.deliveredStage", "repair.requirePayment", "repair.review", "repair.reviewUrl", "repair.docs", "repair.types", "repair.brands", "repair.brandsOnly", "repair.itemLabel", "repair.statuses"]);
   let messages: RepairMessages = {};
   try { const v = JSON.parse(s["repair.messages"] || "{}"); if (v && typeof v === "object") messages = v; } catch { /* none */ }
+  let saved: unknown = [];
+  try { saved = JSON.parse(s["repair.statuses"] || "[]"); } catch { /* defaults */ }
+  const statuses = resolveStatuses(saved);
+  // Older setting: the stage for delivered
+  const del = statuses.find((x) => x.id === "delivered");
+  if (del && !del.stage && s["repair.deliveredStage"] && db.stage.findById(s["repair.deliveredStage"])) del.stage = s["repair.deliveredStage"];
+  for (const x of statuses) if (x.stage && !db.stage.findById(x.stage)) x.stage = null;
   return {
+    /** The job statuses: labels, colours, on/off, custom steps, and the lead stage each one moves the lead to */
+    statuses,
     prefix: s["repair.prefix"] || "JOB",
     /** What this business repairs: its own types (Laptop, AC, Washing machine…) and brands, and what to call the item */
     deviceTypes: s["repair.types"] ? listOf(s["repair.types"]) : [...DEVICE_TYPES],

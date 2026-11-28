@@ -2,7 +2,7 @@ import { invoiceExtras } from "@/lib/packs/hooks";
 import { NextRequest, NextResponse } from "next/server";
 import { visibleLead } from "@/lib/access";
 import { syncCustomer } from "@/lib/invoice-customers";
-import { requireInvoiceUser, canSeeInvoice, parseInvoiceBody } from "@/lib/invoice-api";
+import { requireInvoiceUser, canSeeInvoice, parseInvoiceBody, logOnLead } from "@/lib/invoice-api";
 import { audit } from "@/lib/audit";
 import { deleteBlock, getInvoice, numberTaken, removeInvoice, updateInvoice } from "@/lib/invoice-db";
 
@@ -39,6 +39,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   }
   const updated = updateInvoice(id, input);
   audit(auth.user.id, `${cur.type}.update`, cur.number);
+  logOnLead(cur, auth.user.id, "edited");
   return NextResponse.json(updated);
 }
 
@@ -53,5 +54,6 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
   if (why) return NextResponse.json({ error: why }, { status: cur.status !== "draft" && auth.user.role !== "admin" ? 403 : 400 });
   removeInvoice(id);
   audit(auth.user.id, `${cur.type}.delete`, cur.number);
+  logOnLead(cur, auth.user.id, `deleted (${cur.status})`);
   return NextResponse.json({ ok: true });
 }

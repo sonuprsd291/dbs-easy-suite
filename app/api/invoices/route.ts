@@ -1,7 +1,7 @@
 import { defaultBranchId, getBranch } from "@/lib/branches";
 import { NextRequest, NextResponse } from "next/server";
-import { requireInvoiceUser, canSeeInvoice, invoiceRole, parseInvoiceBody } from "@/lib/invoice-api";
-import { visibleLead } from "@/lib/access";
+import { requireInvoiceUser, canSeeInvoice, invoiceRole, parseInvoiceBody, logOnLead, money } from "@/lib/invoice-api";
+import { visibleLead, isBranchManager } from "@/lib/access";
 import { userHasApp } from "@/lib/apps";
 import { canManageProject, projectsOn, visibleProject } from "@/lib/projects-api";
 import { logActivity, updateProject } from "@/lib/projects-db";
@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
   const parsed = parseInvoiceBody(body);
   if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const input = parsed.input;
-  if (input.type === "invoice" && invoiceRole(auth.user) === "sales") return NextResponse.json({ error: "Sales can make quotes; an accountant issues invoices" }, { status: 403 });
+  if (input.type === "invoice" && invoiceRole(auth.user) === "sales" && !(isBranchManager(auth.user) && input.leadId && visibleLead(auth.user, input.leadId))) return NextResponse.json({ error: isBranchManager(auth.user) ? "Make the invoice from the customer's lead (one of your branch's leads)" : "Sales can make quotes; an accountant issues invoices" }, { status: 403 });
   if (input.leadId && !visibleLead(auth.user, input.leadId)) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
   const projectId = input.type === "invoice" && typeof body.projectId === "string" ? body.projectId : "";
   if (projectId) {
@@ -62,6 +62,7 @@ export async function POST(req: NextRequest) {
   const created = createInvoice(input, auth.user.id);
   try { savedItems.used(input.items.map((i) => i.description)); } catch { /* item list not used yet */ }
   audit(auth.user.id, `${input.type}.create`, `${created.number} · ${created.customerName}`);
+  logOnLead(created, auth.user.id, `created (${money(created.total)})`);
   // Made from a finished project (Projects → Create invoice): link it back to the project
   if (projectId) {
     try {

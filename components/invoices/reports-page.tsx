@@ -48,7 +48,7 @@ export function ReportsPage() {
   const choose = (k: string) => { setPreset(k); if (P[k]) { setFrom(P[k].range[0]); setTo(P[k].range[1]); } };
   const dl = (section: string) => `/api/invoices/reports?from=${from}&to=${to}&format=csv&section=${section}`;
 
-  if (role === "sales") return <div className="p-8 text-sm text-muted-foreground">Reports are for accountants and admins.</div>;
+  if (role === "sales" || role === "branch") return <div className="p-8 text-sm text-muted-foreground">Reports are for accountants and admins.</div>;
 
   return (
     <div className="page flex-1 overflow-y-auto">

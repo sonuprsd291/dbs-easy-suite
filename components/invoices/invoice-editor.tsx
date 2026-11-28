@@ -282,7 +282,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
     print: () => { if (doc) window.open(`/api/invoices/${doc.id}/pdf`, "_blank"); else setView("preview"); },
     edit: () => { if (doc?.status === "sent" && doc.type === "invoice" && !doc.payments.length) void post("/status", { status: "draft" }, "Back to draft. You can edit it again."); else if (locked) setEditNotes(true); else setView("edit"); },
     changeType: () => { if (!doc && role !== "sales") setType((t) => (t === "invoice" ? "quote" : "invoice")); },
-    pick: () => { if (doc?.type === "quote" && !doc.convertedToId && role === "accountant") void convert(); else router.push("/invoicing/invoices?type=quote&status=accepted"); },
+    pick: () => { if (doc?.type === "quote" && !doc.convertedToId && (role === "accountant" || role === "branch")) void convert(); else router.push("/invoicing/invoices?type=quote&status=accepted"); },
   });
   /** Save a dirty draft first, then open the Send dialog. */
   async function openSend() {
@@ -297,7 +297,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
   const due = doc ? Math.max(0, doc.total - doc.paid) : 0;
   const isQuote = type === "quote";
   const canEdit = !locked;
-  const canConvert = role === "accountant";
+  const canConvert = role === "accountant" || role === "branch";
   const showBalance = !!doc && doc.type === "invoice" && doc.paid > 0 && doc.status !== "cancelled";
 
   return (

@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
-import { visibleLead } from "@/lib/access";
+import { visibleLead, isBranchManager } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 
 /** Authors can delete their own comments; admins can delete any. */
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string; cid: string }> }) {
   const auth = requireUser(req);
   if ("error" in auth) return auth.error;
+  if (isBranchManager(auth.user)) return NextResponse.json({ error: "Only an admin can delete this" }, { status: 403 });
   const { id, cid } = await params;
   if (!visibleLead(auth.user, id)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const note = db.leadNote.findById(cid);

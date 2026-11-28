@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireInvoiceUser, canSeeInvoice, invoiceRole } from "@/lib/invoice-api";
+import { requireInvoiceUser, canSeeInvoice, invoiceRole, logOnLead } from "@/lib/invoice-api";
 import { audit } from "@/lib/audit";
 import { archiveBlock, getInvoice, setArchived } from "@/lib/invoice-db";
 
@@ -17,5 +17,6 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   if (on) { const why = archiveBlock(cur); if (why) return NextResponse.json({ error: why }, { status: 400 }); }
   setArchived(id, on);
   audit(auth.user.id, `${cur.type}.${on ? "archive" : "unarchive"}`, cur.number);
+  logOnLead(cur, auth.user.id, on ? "archived" : "unarchived");
   return NextResponse.json(getInvoice(id));
 }

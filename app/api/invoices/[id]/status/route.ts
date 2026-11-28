@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireInvoiceUser, canSeeInvoice } from "@/lib/invoice-api";
+import { requireInvoiceUser, canSeeInvoice, logOnLead } from "@/lib/invoice-api";
 import { audit } from "@/lib/audit";
 import { getInvoice, issueBlock, setStatus, type InvoiceStatus } from "@/lib/invoice-db";
 
@@ -22,5 +22,6 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   if (status === "draft" && inv.status !== "sent") return NextResponse.json({ error: "Only a sent document can go back to draft" }, { status: 400 });
   if (status === "sent" && inv.status === "draft") { const b = issueBlock(inv); if (b) return NextResponse.json({ error: b }, { status: 400 }); }
   audit(auth.user.id, `${inv.type}.${status}`, inv.number);
+  logOnLead(inv, auth.user.id, `marked ${status === "sent" ? "as issued" : status}`);
   return NextResponse.json(setStatus(id, status));
 }

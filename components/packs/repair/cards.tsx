@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Loader2, Wrench } from "lucide-react";
-import { JOB_STATUSES, OPEN_STATUSES } from "@/lib/packs/repair/shared";
+import { ArrowDown, ArrowRight, ArrowUp, Loader2, Plus, Trash2, Wrench } from "lucide-react";
+import { REQUIRED_STATUSES, isOpen, type StatusDef } from "@/lib/packs/repair/shared";
 import { WaTemplateSelect } from "@/components/settings/wa-template-select";
 import { refreshPublicConfig, usePublicConfig } from "@/components/auth/use-public-config";
-import { StatusChip, api, btnPrimary, inp, lbl, reloadRepairConfig } from "./common";
+import { api, btn, btnPrimary, inp, lbl, reloadRepairConfig, useRepairConfig } from "./common";
 import { DEFAULT_VALUES, MESSAGE_VALUES } from "@/lib/packs/repair/shared";
 
 type Summary = { role: string; open: number; byStatus: Record<string, number>; overdue: number; unassigned: number; mine: number };
@@ -14,6 +14,7 @@ type Summary = { role: string; open: number; byStatus: Record<string, number>; o
 /** Home dashboard card: the workshop at a glance. */
 export function RepairHomeCard() {
   const [s, setS] = useState<Summary | null>(null);
+  const { statuses } = useRepairConfig();
   useEffect(() => { void api<Summary>("/api/repair/summary").then((r) => r.ok && setS(r.data)); }, []);
   if (!s) return null;
   const tiles: [string, number, string][] = [
@@ -34,7 +35,7 @@ export function RepairHomeCard() {
       </dl>
       {s.open > 0 && (
         <div className="flex h-2 rounded-full overflow-hidden bg-muted" aria-label="Open jobs by status">
-          {OPEN_STATUSES.filter((x) => s.byStatus[x]).map((x) => { const st = JOB_STATUSES.find((j) => j.id === x)!; return <span key={x} title={`${st.label}: ${s.byStatus[x]}`} style={{ flexGrow: s.byStatus[x], backgroundColor: st.color }} />; })}
+          {statuses.filter((x) => isOpen(x.id, statuses) && s.byStatus[x.id]).map(({ id: x }) => { const st = statuses.find((j) => j.id === x)!; return <span key={x} title={`${st.label}: ${s.byStatus[x]}`} style={{ flexGrow: s.byStatus[x], backgroundColor: st.color }} />; })}
         </div>
       )}
     </section>
@@ -43,19 +44,19 @@ export function RepairHomeCard() {
 
 type Msg = { template: string; lang: string; params?: string[]; text?: string };
 type Doc = { template: string; lang: string; auto: boolean };
-type RS = { prefix: string; terms: string; warrantyDays: number; messages: Record<string, Msg>; deliveredStage: string; requirePayment: boolean;
+type RS = { statuses: StatusDef[]; prefix: string; terms: string; warrantyDays: number; messages: Record<string, Msg>; deliveredStage: string; requirePayment: boolean;
   review: { template: string; lang: string }; reviewUrl: string; docs: { receipt: Doc; invoice: Doc; paid: Doc };
   itemLabel: string; deviceTypes: string[] | string; brands: string[] | string; brandsOnly: boolean };
 const lines = (v: string[] | string) => (Array.isArray(v) ? v.join("\n") : v);
 
 /** One status's WhatsApp: a template with a value for each {{n}}, or a plain message. */
-function StatusMessage({ id, label, m, set }: { id: string; label: string; m: Msg | undefined; set: (m: Msg) => void }) {
+function StatusMessage({ label, color, m, set }: { id: string; label: string; color: string; m: Msg | undefined; set: (m: Msg) => void }) {
   const [vars, setVars] = useState(0);
   const cur: Msg = m ?? { template: "", lang: "en" };
   const params = cur.params?.length ? cur.params : DEFAULT_VALUES;
   return (
     <div className="grid sm:grid-cols-[12rem_minmax(0,1fr)] gap-2 items-start border-b last:border-0 pb-3">
-      <span className="text-sm pt-1.5"><StatusChip status={id} /></span>
+      <span className="text-sm pt-1.5"><span className="inline-flex items-center gap-1.5 rounded-full font-medium text-[11px] px-2 py-0.5" style={{ backgroundColor: `${color}1f`, color }}><span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: color }} />{label}</span></span>
       <div className="space-y-2 min-w-0">
         <WaTemplateSelect label={`Template for ${label}`} name={cur.template} language={cur.lang} onVars={setVars}
           onChange={(n, l) => set({ ...cur, template: n, lang: l })} />
@@ -102,6 +103,15 @@ export function RepairSettingsCard() {
     <div className="rounded-xl border bg-card p-6 space-y-5">
       <div><h2 className="text-base font-semibold">Repair jobs</h2><p className="text-sm text-muted-foreground mt-0.5">Job numbers and what the printed job sheet says. Give people the Technician role in Team to send them repair work.</p></div>
       <EasyModeSection />
+      <StatusesSection list={v.statuses} stages={stages} set={(statuses) => setV({ ...v, statuses })} onPipeline={async () => {
+        const r = await api<{ created: string[]; kept: string[] }>("/api/repair/settings", { method: "POST", body: JSON.stringify({ setupPipeline: true }) });
+        if (!r.ok) return r.error;
+        const [st, rs] = await Promise.all([fetch("/api/stages").then((x) => x.json()).catch(() => []), api<RS>("/api/repair/settings")]);
+        if (Array.isArray(st)) setStages(st);
+        if (rs.ok) setV((x) => (x ? { ...x, statuses: rs.data.statuses } : x));
+        reloadRepairConfig();
+        return `Done. ${r.data.created.length ? `Added ${r.data.created.join(", ")}.` : "All the stages were there already."}${r.data.kept.length ? ` Your other stages (${r.data.kept.join(", ")}) are kept after them; remove any you don't need in Pipeline settings.` : ""}`;
+      }} />
       <section className="space-y-3 rounded-lg border p-4">
         <div><h3 className="text-sm font-semibold">What you repair</h3>
           <p className="text-xs text-muted-foreground mt-0.5">Your own lists, used on every job, form and receipt. A phone shop, an AC service centre and a laptop workshop each set theirs.</p></div>
@@ -129,7 +139,7 @@ export function RepairSettingsCard() {
         <div><h3 className="text-sm font-semibold">WhatsApp the customer</h3>
           <p className="text-xs text-muted-foreground mt-0.5">Several of one customer&apos;s items reaching the same status within a minute get one message (&quot;2 laptops: HP, Dell&quot;) and one receipt. For each status: an approved template (then pick what goes in each {"{{n}}"}), or a plain message, which WhatsApp only delivers within 24 hours of the customer&apos;s last message. Every status change also notifies the lead owner, the technician and the branch team in the app. Pickup and onsite jobs start at Technician assigned; store jobs start at Received.</p></div>
         <div className="space-y-3">
-          {JOB_STATUSES.map((st) => <StatusMessage key={st.id} id={st.id} label={st.label} m={v.messages[st.id]} set={(m) => setV({ ...v, messages: { ...v.messages, [st.id]: m } })} />)}
+          {v.statuses.filter((st) => st.on).map((st) => <StatusMessage key={st.id} id={st.id} label={st.label} color={st.color} m={v.messages[st.id]} set={(m) => setV({ ...v, messages: { ...v.messages, [st.id]: m } })} />)}
         </div>
       </section>
 
@@ -157,12 +167,7 @@ export function RepairSettingsCard() {
       <section className="space-y-3">
         <h3 className="text-sm font-semibold">Delivery</h3>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="w-4 h-4 accent-indigo-600" checked={v.requirePayment} onChange={(e) => setV({ ...v, requirePayment: e.target.checked })} /> A job can&apos;t be marked delivered until it&apos;s paid (a paid invoice, or the payment mode on the job)</label>
-        <div className="max-w-sm"><label htmlFor="r-stage" className={lbl}>When a device is delivered, move the lead to</label>
-          <select id="r-stage" value={v.deliveredStage} onChange={(e) => setV({ ...v, deliveredStage: e.target.value })} className={inp}>
-            <option value="">Leave the lead as it is</option>
-            {stages.map((s) => <option key={s.id} value={s.id}>{s.name}{s.type === "won" ? " (won)" : ""}</option>)}
-          </select>
-          <p className="text-xs text-muted-foreground mt-1">A won stage also sends the sale to Meta and Google, if they&apos;re connected.</p></div>
+
       </section>
       <div className="flex items-center gap-3"><button className={btnPrimary} onClick={save} disabled={busy}>{busy && <Loader2 className="w-4 h-4 animate-spin" />} Save</button>{msg && <span className="text-sm text-muted-foreground">{msg}</span>}</div>
     </div>
@@ -190,6 +195,66 @@ function EasyModeSection() {
           <label key={r} className="flex items-center gap-2 text-sm"><input type="checkbox" className="w-4 h-4 accent-emerald-600" checked={cur.includes(r)} onChange={(e) => void toggle(r, e.target.checked)} /> {label}</label>
         ))}
       </div>
+    </section>
+  );
+}
+
+const KIND_NOTE: Record<string, string> = {
+  booked: "only for visit and pickup bookings", picked: "only for pickups", out: "only for pickups",
+  paid: "set by itself when the invoice is fully paid", delivered: "the last step", cancelled: "a way out at any step",
+};
+
+/**
+ * The job statuses: rename, recolour, switch off, reorder, add your own steps, and pick the lead stage each one moves
+ * the lead to. Received, Delivered and Returned unrepaired always stay on.
+ */
+function StatusesSection({ list, stages, set, onPipeline }: { list: StatusDef[]; stages: { id: string; name: string; type: string }[]; set: (l: StatusDef[]) => void; onPipeline: () => Promise<string> }) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const upd = (i: number, p: Partial<StatusDef>) => set(list.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const fixed = (x: StatusDef) => x.kind === "delivered" || x.kind === "cancelled";
+  const move = (i: number, d: -1 | 1) => {
+    const j = i + d;
+    if (j < 0 || j >= list.length || fixed(list[i]) || fixed(list[j])) return;
+    const n = [...list]; [n[i], n[j]] = [n[j], n[i]]; set(n);
+  };
+  const add = () => {
+    const at = Math.max(0, list.findIndex((x) => x.kind === "ready"));
+    const id = `c_${Math.random().toString(36).slice(2, 10)}`;
+    set([...list.slice(0, at), { id, label: "New step", color: "#8b5cf6", hint: "", kind: "working", on: true, stage: null }, ...list.slice(at)]);
+  };
+  return (
+    <section className="space-y-3 rounded-lg border p-4">
+      <div><h3 className="text-sm font-semibold">Statuses</h3>
+        <p className="text-xs text-muted-foreground mt-0.5">The steps a job goes through, in order. Rename them, switch off the ones you don&apos;t use, or add your own. Each step can move the lead to a pipeline stage: a lead sits at the stage of its least advanced open job, and moves to the delivered stage once everything is handed back.</p></div>
+      <div className="rounded-lg bg-indigo-50 dark:bg-indigo-950/30 px-3 py-2.5 flex flex-wrap items-center gap-3 text-sm">
+        <span className="mr-auto min-w-0 flex-1 basis-64">Pipeline like a service-centre ERP: New → Qualified → Device received → Repair in progress → Send invoice → Payment received → Delivered / Won, and Lost.</span>
+        <button type="button" className={btn} disabled={busy} onClick={async () => { setBusy(true); setNote(await onPipeline()); setBusy(false); }}>{busy && <Loader2 className="w-4 h-4 animate-spin" />} Set it up</button>
+        {note && <p role="status" className="basis-full text-xs text-muted-foreground">{note}</p>}
+      </div>
+      <ul className="divide-y rounded-lg border">
+        {list.map((x, i) => (
+          <li key={x.id} className={`grid grid-cols-[auto_minmax(0,1fr)] sm:grid-cols-[auto_minmax(0,1fr)_12rem_auto] gap-2 items-center px-3 py-2 ${x.on ? "" : "opacity-60"}`}>
+            <input type="color" aria-label={`Colour of ${x.label}`} value={x.color} onChange={(e) => upd(i, { color: e.target.value })} className="w-7 h-7 rounded border bg-transparent p-0.5" />
+            <div className="min-w-0 flex items-center gap-2">
+              <input aria-label="Status name" value={x.label} maxLength={40} onChange={(e) => upd(i, { label: e.target.value })} className={`${inp} h-8`} />
+              <label className="flex items-center gap-1.5 text-xs whitespace-nowrap" title={REQUIRED_STATUSES.includes(x.id) ? "Always on" : undefined}>
+                <input type="checkbox" className="accent-indigo-600" checked={x.on} disabled={REQUIRED_STATUSES.includes(x.id)} onChange={(e) => upd(i, { on: e.target.checked })} /> On</label>
+            </div>
+            <select aria-label={`Lead stage for ${x.label}`} value={x.stage ?? ""} onChange={(e) => upd(i, { stage: e.target.value || null })} disabled={x.kind === "cancelled"} className={`${inp} h-8 col-span-2 sm:col-span-1`}>
+              <option value="">{x.kind === "cancelled" ? "Lead stays" : "Lead: no change"}</option>
+              {stages.map((s) => <option key={s.id} value={s.id}>Lead → {s.name}{s.type === "won" ? " (won)" : ""}</option>)}
+            </select>
+            <div className="flex items-center gap-0.5 col-span-2 sm:col-span-1 justify-end">
+              <button type="button" className="p-1.5 rounded hover:bg-muted disabled:opacity-30" aria-label={`Move ${x.label} up`} disabled={fixed(x) || i === 0} onClick={() => move(i, -1)}><ArrowUp className="w-3.5 h-3.5" /></button>
+              <button type="button" className="p-1.5 rounded hover:bg-muted disabled:opacity-30" aria-label={`Move ${x.label} down`} disabled={fixed(x) || fixed(list[i + 1] ?? x)} onClick={() => move(i, 1)}><ArrowDown className="w-3.5 h-3.5" /></button>
+              {x.id.startsWith("c_") && <button type="button" className="p-1.5 rounded hover:bg-muted text-muted-foreground hover:text-red-600" aria-label={`Remove ${x.label}`} onClick={() => set(list.filter((_, j) => j !== i))}><Trash2 className="w-3.5 h-3.5" /></button>}
+            </div>
+            {KIND_NOTE[x.kind] && <p className="col-span-2 sm:col-span-4 -mt-1 pl-9 text-[11px] text-muted-foreground">{KIND_NOTE[x.kind]}</p>}
+          </li>
+        ))}
+      </ul>
+      <button type="button" className={btn} onClick={add}><Plus className="w-4 h-4" /> Add a step</button>
     </section>
   );
 }

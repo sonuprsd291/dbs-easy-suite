@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireInvoiceUser, canSeeInvoice, publicBase } from "@/lib/invoice-api";
+import { requireInvoiceUser, canSeeInvoice, publicBase, logOnLead } from "@/lib/invoice-api";
 import { audit } from "@/lib/audit";
 import { getInvoice, issueBlock, setStatus } from "@/lib/invoice-db";
 import { emailDocument, whatsappDocument } from "@/lib/invoice-send";
@@ -34,5 +34,6 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   }
   const updated = inv.status === "draft" ? setStatus(id, "sent") : inv;
   audit(auth.user.id, `${inv.type}.send.${channel}`, inv.number);
+  logOnLead(inv, auth.user.id, `sent by ${channel === "whatsapp" ? "WhatsApp" : channel}`);
   return NextResponse.json({ ...result, invoice: updated });
 }
