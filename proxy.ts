@@ -7,6 +7,7 @@ const PUBLIC_API = [
   "/api/auth/login",
   "/api/auth/logout",
   "/api/auth/setup",
+  "/api/auth/google", // Sign in with Google (start, callback, authenticator step)
   "/api/public-config",
   "/api/system/licence/status", // signed revocation status, queried by client installs
   "/api/form", // website lead form (browser)

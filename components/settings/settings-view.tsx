@@ -47,7 +47,7 @@ interface FieldDef {
   hint?: string;
 }
 
-type TabId = `pack:${string}` | "features" | "mobilemenu" | "branches" | "team" | "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "metaforms" | "connections" | "automations" | "gst" | "crmimport";
+type TabId = `pack:${string}` | "features" | "mobilemenu" | "branches" | "team" | "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "metaforms" | "connections" | "automations" | "gst" | "crmimport" | "signin";
 
 export type Scope = "core" | "crm" | "invoice";
 type Group = { id: string; label: string; blurb: string; items: { id: TabId; label: string }[] };
@@ -63,6 +63,7 @@ const SCOPES: Record<Scope, { base: string; title: string; intro: string; groups
         { id: "whatsapp", label: "WhatsApp" },
         { id: "meta", label: "Meta" },
         { id: "google", label: "Google Ads" },
+        { id: "signin", label: "Google sign-in" },
         { id: "gst", label: "GST lookup" },
       ] },
       { id: "data", label: "Data", blurb: "Backups, import/export and logs", items: [{ id: "data", label: "Data & logs" }, { id: "crmimport", label: "Move from DBS CRM" }] },
@@ -97,7 +98,7 @@ const APP_CONNECTIONS: Record<Scope, ("email" | "whatsapp" | "metaLeads" | "meta
   core: [], crm: ["email", "whatsapp", "metaLeads", "metaCapi", "google"], invoice: ["email", "whatsapp"],
 };
 
-const TAB_OF: Record<string, TabId> = { brand: "general", whatsapp: "whatsapp", meta: "meta", meta_leads: "meta", google: "google", email: "notifications", push: "notifications" };
+const TAB_OF: Record<string, TabId> = { brand: "general", whatsapp: "whatsapp", meta: "meta", meta_leads: "meta", google: "google", login_google: "signin", email: "notifications", push: "notifications" };
 
 interface SectionDef {
   id: string;
@@ -168,6 +169,15 @@ const SECTIONS: SectionDef[] = [
       { key: "google.clientId", label: "OAuth Client ID", hint: "Google Cloud → APIs & Services → Credentials" },
       { key: "google.clientSecret", label: "OAuth Client Secret", sensitive: true },
       { key: "google.refreshToken", label: "OAuth Refresh Token", sensitive: true, hint: "Generate at developers.google.com/oauthplayground with the scope https://www.googleapis.com/auth/datamanager" },
+    ],
+  },
+  {
+    id: "login_google",
+    title: "Google sign-in",
+    description: "Adds a “Continue with Google” button to the login page. Only people already in your team can use it: their Google email must match the email on their account. Two-step sign-in still asks for the code.",
+    fields: [
+      { key: "login.googleClientId", label: "OAuth Client ID", placeholder: "1234567890-abc.apps.googleusercontent.com", hint: "Google Cloud → APIs & Services → Credentials → OAuth client ID (Web application)" },
+      { key: "login.googleClientSecret", label: "OAuth Client Secret", sensitive: true, hint: "To hide the Google button again, clear the Client ID and save" },
     ],
   },
   {

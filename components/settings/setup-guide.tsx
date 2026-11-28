@@ -96,6 +96,21 @@ export const GUIDES: Record<string, Guide> = {
     ],
   },
 
+  login_google: {
+    intro: "Lets your team sign in with their Google account instead of a password. Nobody new can get in: the Google email has to match the email of someone already in Team. Takes about 10 minutes.",
+    steps: [
+      { title: "Open Google Cloud credentials", text: "Sign in to Google Cloud Console with your business Google account and create a project (or pick one you already use).", link: { href: "https://console.cloud.google.com/apis/credentials", label: "Open Google Cloud credentials" } },
+      { title: "Set up the consent screen", text: "**APIs & Services → OAuth consent screen** (Google may call it **Google Auth Platform → Branding**). Choose **External**, enter your business name and support email. Only the basic **email**, **profile** and **openid** scopes are needed. Click **Publish app** so anyone on your team can sign in, not just test users." },
+      { title: "Create the OAuth client", text: "**Credentials → Create credentials → OAuth client ID → Web application**. Under **Authorised redirect URIs** add the address below exactly. If your team also opens the app at another address, add that one too, ending in the same path.", copy: "{{origin}}/api/auth/google/callback" },
+      { title: "Paste the keys here", text: "Copy the **Client ID** and **Client secret** into the fields below and click **Save**. The login page shows **Continue with Google** straight away." },
+    ],
+    test: ["Open the login page in a private window and click Continue with Google. Pick the Google account whose email matches yours in Team."],
+    trouble: [
+      { q: "Google says redirect_uri_mismatch", a: "The address in Authorised redirect URIs must match exactly, including https and no slash at the end. If the app runs behind a proxy, set APP_URL to its public address." },
+      { q: "“No one in this workspace uses that Google account”", a: "Their Google email differs from their email in Team. Change it in Team, or have them pick the matching Google account." },
+    ],
+  },
+
   email: {
     intro: "The CRM sends its own emails through your email account: alerts to your team about new leads, and emails to leads from the lead page and from Automations. Each person chooses their alerts under Account.",
     steps: [

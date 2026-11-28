@@ -3,6 +3,7 @@ import { NextResponse, connection } from "next/server";
 import db from "@/lib/db";
 import { parseMobileMenus } from "@/lib/mobile-menu";
 import { featureStates } from "@/lib/features";
+import { googleLoginOn } from "@/lib/google-login";
 import { easyRoles } from "@/lib/packs/hooks";
 import { ensurePushKeys, getBrand, getPushConfig, getWAConfig } from "@/lib/config";
 
@@ -28,5 +29,7 @@ export async function GET() {
     features: featureStates(),
     /** Phone menu arrangement per app (Core settings → Mobile menu) */
     mobileMenu: parseMobileMenus(db.settings.get("menu.mobile")),
+    /** "Sign in with Google" button on the login page */
+    googleLogin: googleLoginOn(),
   });
 }
