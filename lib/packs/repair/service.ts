@@ -79,7 +79,7 @@ export function toView(job: RepairJob, who: PublicUser): JobView {
   return {
     ...job,
     // invoices keep paise; the repair screens work in rupees
-    invoice: inv ? { id: inv.id, number: inv.number, status: inv.displayStatus, total: inv.total / 100, paid: inv.paid / 100 } : null,
+    invoice: inv ? { id: inv.id, number: inv.number, status: inv.displayStatus, total: inv.total / 100, paid: inv.paid / 100, token: inv.publicToken } : null,
     branch: getBranch(lead?.branchId)?.name ?? null,
     customer: lead ? { name: lead.name, company: lead.company, phone: lead.phone, email: lead.email, city: (lead.city as string | null) ?? null } : null,
     technicianName: tech?.name ?? null,

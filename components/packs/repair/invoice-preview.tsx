@@ -1,0 +1,61 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Loader2, Pencil, Send, Trash2, X } from "lucide-react";
+import { api, btn, btnPrimary } from "./common";
+
+type Inv = { id: string; number: string; status: string; token?: string };
+
+/**
+ * The invoice as the customer will get it, in a popup over the job: check it, then send it, edit it in Billing,
+ * or throw the draft away. Nothing leaves the job page.
+ */
+export function InvoicePreview({ invoice, onClose, onChanged }: { invoice: Inv; onClose: () => void; onChanged: () => void }) {
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [v, setV] = useState(0);
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
+
+  async function send() {
+    setBusy("send"); setMsg(null);
+    const r = await api<{ waLink?: string }>(`/api/invoices/${invoice.id}/send`, { method: "POST", body: JSON.stringify({ channel: "whatsapp" }) });
+    setBusy("");
+    setMsg(r.ok ? { ok: true, text: "Sent on WhatsApp" } : { ok: false, text: r.error });
+    if (r.ok) { setV((x) => x + 1); onChanged(); }
+  }
+  async function remove() {
+    if (!confirmDelete) { setConfirmDelete(true); return; }
+    setBusy("delete");
+    const r = await api(`/api/invoices/${invoice.id}`, { method: "DELETE" });
+    setBusy("");
+    if (!r.ok) { setMsg({ ok: false, text: r.error }); return; }
+    onChanged(); onClose();
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 grid place-items-center p-2 sm:p-4" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-labelledby="inv-prev-title" onClick={(e) => e.stopPropagation()} className="pop-in w-full max-w-3xl h-[92dvh] rounded-2xl bg-card shadow-xl flex flex-col overflow-hidden">
+        <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3">
+          <h2 id="inv-prev-title" className="font-semibold mr-auto">Invoice {invoice.number} {invoice.status === "draft" && <span className="ml-1 text-xs font-medium px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">Draft</span>}</h2>
+          <button className={btnPrimary} onClick={() => void send()} disabled={!!busy}>{busy === "send" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} Send on WhatsApp</button>
+          <Link href={`/invoicing/invoices/${invoice.id}`} className={btn}><Pencil className="w-4 h-4" /> Edit</Link>
+          {invoice.status === "draft" && (
+            <button className={`${btn} ${confirmDelete ? "border-red-300 text-red-600" : "text-muted-foreground"}`} onClick={() => void remove()} onBlur={() => setConfirmDelete(false)} disabled={!!busy} aria-label="Delete draft">
+              <Trash2 className="w-4 h-4" />{confirmDelete && " Delete draft?"}
+            </button>
+          )}
+          <button className="p-1.5 rounded hover:bg-muted" onClick={onClose} aria-label="Close"><X className="w-4 h-4" /></button>
+        </div>
+        {msg && <p role="status" className={`px-4 py-2 text-sm border-b ${msg.ok ? "text-emerald-700 bg-emerald-50 dark:bg-emerald-950/30" : "text-red-700 bg-red-50 dark:bg-red-950/30"}`}>{msg.text}</p>}
+        {/* The page the customer opens from WhatsApp (works everywhere, unlike a PDF inside a frame) */}
+        <iframe key={v} title={`Invoice ${invoice.number}`} src={invoice.token ? `/i/${invoice.token}` : `/api/invoices/${invoice.id}/pdf`} className="flex-1 w-full bg-muted" />
+        <div className="border-t px-4 py-2 text-xs text-muted-foreground flex items-center gap-3">
+          <span className="mr-auto">This is what the customer sees.</span>
+          <a href={`/api/invoices/${invoice.id}/pdf`} download className="text-indigo-600 hover:underline">Download PDF</a>
+        </div>
+      </div>
+    </div>
+  );
+}

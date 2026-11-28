@@ -37,8 +37,9 @@ const nextConfig: NextConfig = {
       { source: "/:path*", headers: common },
       { source: "/i/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
       { source: "/api/pub-invoice/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
-      // Clickjacking protection everywhere except the lead form, which customers embed in their sites
-      { source: "/((?!form(?:/|$)).*)", headers: [{ key: "X-Frame-Options", value: "DENY" }] },
+      // Clickjacking protection everywhere except the lead form, which customers embed in their sites.
+      // SAMEORIGIN: only the app itself may frame its pages (e.g. the invoice PDF preview popup)
+      { source: "/((?!form(?:/|$)).*)", headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }] },
     ];
   },
   cacheComponents: true,

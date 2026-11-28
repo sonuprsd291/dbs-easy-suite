@@ -83,7 +83,7 @@ export type JobView = RepairJob & {
   customer: { name: string; company: string | null; phone: string | null; email: string | null; city: string | null } | null;
   technicianName: string | null;
   canOpenLead: boolean;
-  invoice: { id: string; number: string; status: string; total: number; paid: number } | null;
+  invoice: { id: string; number: string; status: string; total: number; paid: number; token: string } | null;
   branch: string | null;
 };
 

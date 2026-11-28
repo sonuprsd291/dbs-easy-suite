@@ -8,6 +8,7 @@ import { Sidebar } from "@/components/layout/sidebar";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { flowFor, JOB_STATUSES, OPEN_STATUSES, PAYMENT_MODES, POWER, SERVICE_TYPES, WARRANTY_DAYS, deviceName, partsTotal, statusOf, WARRANTY } from "@/lib/packs/repair/shared";
 import { useEasyMode } from "@/components/packs/registry";
+import { InvoicePreview } from "./invoice-preview";
 import { useRepairConfig, DeviceFields, IntakeFields, StatusChip, api, bodyOf, btn, btnPrimary, draftOf, inp, lbl, rupees, shortDate, type JobDraft, type JobPart, type JobView, type Tech } from "./common";
 
 type DocStates = Partial<Record<"receipt" | "invoice" | "paid", { status: string; error: string | null; at: string }>>;
@@ -75,23 +76,42 @@ export function RepairJobPage({ id }: { id: string }) {
   const setStatus = (status: string) => patch({ status, ...(dirty ? { diagnosis, parts: parts.filter((p) => p.name.trim()) } : {}) }, status);
 
   /** One invoice for every device this customer has in that isn't billed yet (this one first). Billing links them back once saved. */
+  /**
+   * One click: a draft invoice for every item this customer has in that isn't billed yet (this one first),
+   * linked to those jobs, then shown in a popup to check and send. Diagnostic charges only where nothing else was done.
+   */
   async function makeInvoice() {
     if (!job) return;
-    const others = await api<{ jobs: JobView[] }>(`/api/repair/jobs?leadId=${job.leadId}&status=all`);
-    const all = [job, ...(others.ok ? others.data.jobs.filter((j) => j.id !== job.id && !j.invoiceId && j.status !== "cancelled") : [])];
-    const lines: { description: string; qty: number; rate: number }[] = [];
+    setSaving("invoice"); setErr("");
+    const [others, lead] = await Promise.all([
+      api<{ jobs: JobView[] }>(`/api/repair/jobs?leadId=${job.leadId}&status=all`),
+      api<{ name: string; company: string | null; phone: string | null; email: string | null; branchId?: string | null; contactId?: string | null }>(`/api/leads/${job.leadId}`),
+    ]);
+    const all = [job, ...(others.ok ? others.data.jobs.filter((j) => j.id !== job.id && !j.invoice && j.status !== "cancelled") : [])];
+    const items: { description: string; qty: number; rate: number; gstRate: number; discountPct: number }[] = [];
+    const line = (description: string, qty: number, rupeesRate: number) => items.push({ description: description.slice(0, 500), qty: qty || 1, rate: Math.round((rupeesRate || 0) * 100), gstRate: 0, discountPct: 0 });
     for (const j of all) {
-      const ps = j.id === job.id ? parts : j.parts;
+      const ps = (j.id === job.id ? parts : j.parts).filter((x) => x.name.trim());
       const tag = all.length > 1 ? ` (${j.code})` : "";
-      for (const p of ps.filter((x) => x.name.trim())) lines.push({ description: `${p.name}${tag}`, qty: p.qty, rate: p.rate });
-      if (!ps.some((x) => x.name.trim()) && j.estimate) lines.push({ description: `Repair: ${deviceName(j)} (${j.code})`, qty: 1, rate: j.estimate });
-      // Diagnostic charges are billed only when nothing else was done on the device
-      if (j.diagCharge && !ps.some((x) => x.name.trim()) && !j.estimate) lines.push({ description: `Diagnostic charges${tag}`, qty: 1, rate: j.diagCharge });
+      for (const p of ps) line(`${p.name}${tag}`, p.qty, p.rate);
+      if (!ps.length && j.estimate) line(`Repair: ${deviceName(j)} (${j.code})`, 1, j.estimate);
+      if (j.diagCharge && !ps.length && !j.estimate) line(`Diagnostic charges: ${deviceName(j)}${tag}`, 1, j.diagCharge);
     }
+    if (!items.length) { setSaving(""); setErr("Add parts or services (or an estimate) to bill first."); return; }
     const notes = all.map((j) => `Repair job ${j.code}: ${deviceName(j)}${j.serial ? `, S/N ${j.serial}` : ""}`).join("\n");
-    try { sessionStorage.setItem("invoice.prefill", JSON.stringify({ lines, notes, linkUrl: `/api/repair/jobs/link?ids=${all.map((j) => j.id).join(",")}` })); } catch { /* fine: the editor just starts empty */ }
-    router.push(`/invoicing/invoices/new?type=invoice&leadId=${job.leadId}&prefill=1`);
+    const l = lead.ok ? lead.data : null;
+    const r = await api<{ id: string; number: string; status: string; publicToken: string }>("/api/invoices", { method: "POST", body: JSON.stringify({
+      type: "invoice", leadId: job.leadId, branchId: l?.branchId ?? null, contactId: l?.contactId ?? null,
+      customerName: l?.company || l?.name || job.customer?.name || "Customer", customerPhone: l?.phone ?? null, customerEmail: l?.email ?? null,
+      items, notes,
+    }) });
+    if (!r.ok) { setSaving(""); setErr(r.error); return; }
+    await api(`/api/repair/jobs/link?ids=${all.map((j) => j.id).join(",")}`, { method: "POST", body: JSON.stringify({ invoiceId: r.data.id }) });
+    setSaving("");
+    await load();
+    setPreview({ id: r.data.id, number: r.data.number, status: r.data.status, token: r.data.publicToken });
   }
+  const [preview, setPreview] = useState<{ id: string; number: string; status: string; token?: string } | null>(null);
   async function sendInvoice() {
     if (!job?.invoice) return;
     setSaving("send"); setErr("");
@@ -153,7 +173,8 @@ export function RepairJobPage({ id }: { id: string }) {
             </div>
             <div className="flex flex-wrap gap-2">
               <Link href={`/crm/repair/${job.id}/print`} target="_blank" className={btn}><Printer className="w-4 h-4" /> Job sheet</Link>
-              {!tech && modules.includes("invoice") && !job.invoice && <button className={btn} onClick={() => void makeInvoice()}><FileText className="w-4 h-4" /> Make invoice</button>}
+              {!tech && modules.includes("invoice") && !job.invoice && <button className={btn} onClick={() => void makeInvoice()} disabled={saving === "invoice"}>{saving === "invoice" ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />} Make invoice</button>}
+              {!tech && job.invoice && <button className={btn} onClick={() => setPreview({ id: job.invoice!.id, number: job.invoice!.number, status: job.invoice!.status, token: job.invoice!.token })}><FileText className="w-4 h-4" /> Invoice</button>}
               {data!.role === "manager" && (
                 <button className={`${btn} ${confirmDelete ? "border-red-300 text-red-600" : "text-muted-foreground"}`} onClick={remove} onBlur={() => setConfirmDelete(false)} aria-label="Delete job">
                   <Trash2 className="w-4 h-4" />{confirmDelete && " Delete?"}
@@ -206,7 +227,7 @@ export function RepairJobPage({ id }: { id: string }) {
               <p className="flex justify-between"><span className="text-muted-foreground">Status</span>
                 <span className={job.invoice.paid >= job.invoice.total ? "text-emerald-600 font-medium" : "text-amber-600 font-medium"}>{job.invoice.paid >= job.invoice.total ? "Paid" : job.invoice.paid > 0 ? `${rupees(job.invoice.total - job.invoice.paid)} due` : job.invoice.status === "draft" ? "Draft" : "Unpaid"}</span></p>
               <div className="flex flex-wrap gap-2 pt-1">
-                <Link href={`/invoicing/invoices/${job.invoice.id}`} className={btn}><ExternalLink className="w-4 h-4" /> Open</Link>
+                <button className={btn} onClick={() => setPreview({ id: job.invoice!.id, number: job.invoice!.number, status: job.invoice!.status, token: job.invoice!.token })}><ExternalLink className="w-4 h-4" /> Preview</button>
                 {!tech && <button className={btn} onClick={() => void sendInvoice()} disabled={saving === "send"}>{saving === "send" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} {sent ? "Link sent" : "Send link"}</button>}
               </div>
             </section>
@@ -349,6 +370,8 @@ export function RepairJobPage({ id }: { id: string }) {
           </section>
         </div>
       </div>
+
+      {preview && <InvoicePreview invoice={preview} onClose={() => setPreview(null)} onChanged={() => void load()} />}
 
       {dirty && (
         <div className="fixed bottom-4 left-4 right-20 md:left-auto md:right-48 z-30 rounded-xl border bg-card shadow-lg p-3 flex items-center gap-3">

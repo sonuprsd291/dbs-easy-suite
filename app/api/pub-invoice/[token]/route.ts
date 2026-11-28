@@ -3,7 +3,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { notify } from "@/lib/notifications";
 import { getByToken, getInvoiceAssets, respondToQuote } from "@/lib/invoice-db";
 import { upiLink } from "@/lib/invoice-pdf";
-import { invoiceModuleOn } from "@/lib/invoice-api";
+import { canSeeInvoice, invoiceModuleOn } from "@/lib/invoice-api";
+import { getSessionUser } from "@/lib/auth";
+import { toPublicUser } from "@/lib/db";
 
 type Ctx = { params: Promise<{ token: string }> };
 
@@ -14,10 +16,15 @@ function shape(inv: NonNullable<ReturnType<typeof getByToken>>) {
   return { ...rest, upi: upiLink(inv), assets: getInvoiceAssets() };
 }
 
-export async function GET(_req: NextRequest, { params }: Ctx) {
+export async function GET(req: NextRequest, { params }: Ctx) {
   if (!invoiceModuleOn()) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const inv = getByToken((await params).token);
-  if (!inv || inv.status === "draft") return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!inv) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  // A draft isn't the customer's yet; only someone signed in who can see it may preview it
+  if (inv.status === "draft") {
+    const u = getSessionUser(req);
+    if (!u || !canSeeInvoice(toPublicUser(u), inv)) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   return NextResponse.json(shape(inv), { headers: { "Cache-Control": "private, no-store" } });
 }
 
