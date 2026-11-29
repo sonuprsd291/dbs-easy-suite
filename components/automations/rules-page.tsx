@@ -2,8 +2,11 @@
 
 import { WaTemplateFields } from "@/components/leads/wa-template-fields";
 import { useCallback, useEffect, useState } from "react";
-import { BellRing, CheckCircle2, FileText, Mail, MessageCircle, Plus, Trash2, Users, X, Zap } from "lucide-react";
+import { BellRing, CheckCircle2, FileText, Loader2, Mail, MessageCircle, Plus, RefreshCw, Trash2, Users, X, Zap } from "lucide-react";
 import { useConfirm } from "@/components/invoices/shared";
+import { useCurrentUser } from "@/components/auth/use-current-user";
+import { WA_TEMPLATE_PRESETS, presetValues } from "@/lib/wa-template-presets";
+import type { WaTemplate } from "@/lib/wa-templates";
 
 type App = "invoice" | "core";
 type Trigger = { id: string; label: string; days?: "before" | "after"; daysText?: string; stage?: boolean };
@@ -44,36 +47,38 @@ const STARTERS: Record<App, (stages: Meta["stages"]) => Draft[]> = {
 type Recipe = {
   name: string; group: "paid" | "quotes" | "team"; blurb: string; trigger: string; days?: number;
   email?: { subject: string; body: string; attachPdf?: boolean }; whatsapp?: string; team?: string;
+  /** The ready-made WhatsApp template this reminder uses once Meta approves it */
+  tpl?: string;
 };
 const SIGN = "\n\nThank you,\n{{business}}";
 const RECIPES: Recipe[] = [
-  { group: "paid", name: "Reminder 3 days before due", blurb: "A friendly heads-up before the due date.", trigger: "invoice_due_soon", days: 3,
+  { group: "paid", name: "Reminder 3 days before due", tpl: "invoice_due_reminder", blurb: "A friendly heads-up before the due date.", trigger: "invoice_due_soon", days: 3,
     email: { subject: "Invoice {{number}} is due on {{due_date}}", body: "Hello {{customer}},\n\nA quick reminder that invoice {{number}} for {{balance}} is due on {{due_date}}. The PDF is attached, and you can view or pay it here: {{link}}" + SIGN, attachPdf: true },
     whatsapp: "Hello {{customer}}, a quick reminder that invoice {{number}} for {{balance}} is due on {{due_date}}. View it here: {{link}}" + SIGN },
-  { group: "paid", name: "Due today reminder", blurb: "On the due date itself.", trigger: "invoice_due_soon", days: 0,
+  { group: "paid", name: "Due today reminder", tpl: "invoice_due_reminder", blurb: "On the due date itself.", trigger: "invoice_due_soon", days: 0,
     email: { subject: "Invoice {{number}} is due today", body: "Hello {{customer}},\n\nInvoice {{number}} for {{balance}} is due today. You can view or pay it here: {{link}}\n\nIf you've already paid, please ignore this message." + SIGN, attachPdf: true },
     whatsapp: "Hello {{customer}}, invoice {{number}} for {{balance}} is due today. View it here: {{link}}\nIf you've already paid, please ignore this." + SIGN },
-  { group: "paid", name: "Overdue: 1 day after due", blurb: "A polite nudge the day after it was due.", trigger: "invoice_overdue", days: 1,
+  { group: "paid", name: "Overdue: 1 day after due", tpl: "invoice_due_reminder", blurb: "A polite nudge the day after it was due.", trigger: "invoice_overdue", days: 1,
     email: { subject: "Payment pending: invoice {{number}}", body: "Hello {{customer}},\n\nOur records show that invoice {{number}} for {{balance}} was due on {{due_date}} and is still pending. You can view and pay it here: {{link}}\n\nIf the payment is already on its way, thank you, and please ignore this." + SIGN, attachPdf: true },
     whatsapp: "Hello {{customer}}, invoice {{number}} for {{balance}} was due on {{due_date}} and is still pending. View it here: {{link}}" + SIGN },
-  { group: "paid", name: "Overdue: 7 days after due", blurb: "A firmer follow-up a week later.", trigger: "invoice_overdue", days: 7,
+  { group: "paid", name: "Overdue: 7 days after due", tpl: "invoice_overdue_reminder", blurb: "A firmer follow-up a week later.", trigger: "invoice_overdue", days: 7,
     email: { subject: "Second reminder: invoice {{number}} is overdue", body: "Hello {{customer}},\n\nInvoice {{number}} for {{balance}} is now a week past its due date ({{due_date}}). Please arrange the payment at the earliest: {{link}}\n\nIf there's an issue with the invoice, just reply and let us know." + SIGN, attachPdf: true },
     whatsapp: "Hello {{customer}}, invoice {{number}} for {{balance}} is now a week overdue (due {{due_date}}). Please arrange the payment: {{link}}\nReply here if there's any issue." + SIGN },
-  { group: "paid", name: "Overdue: 15 days after due", blurb: "Final reminder, and the team is told to call.", trigger: "invoice_overdue", days: 15,
+  { group: "paid", name: "Overdue: 15 days after due", tpl: "invoice_overdue_reminder", blurb: "Final reminder, and the team is told to call.", trigger: "invoice_overdue", days: 15,
     email: { subject: "Final reminder: invoice {{number}}", body: "Hello {{customer}},\n\nInvoice {{number}} for {{balance}} has been overdue since {{due_date}}. Please clear it this week: {{link}}\n\nWe'd be glad to help if you need a call to sort it out." + SIGN, attachPdf: true },
     whatsapp: "Hello {{customer}}, invoice {{number}} for {{balance}} has been overdue since {{due_date}}. Please clear it this week: {{link}}" + SIGN,
     team: "{{customer}} is 15 days late on {{number}} ({{balance}}). Give them a call." },
-  { group: "paid", name: "Payment receipt", blurb: "Confirms every payment you record, with the balance left.", trigger: "payment_received",
+  { group: "paid", name: "Payment receipt", tpl: "payment_received_receipt", blurb: "Confirms every payment you record, with the balance left.", trigger: "payment_received",
     email: { subject: "Payment received for invoice {{number}}", body: "Hello {{customer}},\n\nThank you, we've received your payment towards invoice {{number}}. Balance remaining: {{balance}}.\nView the invoice: {{link}}" + SIGN, attachPdf: false },
     whatsapp: "Thank you {{customer}}! We've received your payment towards invoice {{number}}. Balance remaining: {{balance}}." + SIGN },
-  { group: "paid", name: "Thank-you when fully paid", blurb: "A thank-you once the invoice is cleared.", trigger: "invoice_paid",
+  { group: "paid", name: "Thank-you when fully paid", tpl: "invoice_paid_confirmation", blurb: "A thank-you once the invoice is cleared.", trigger: "invoice_paid",
     email: { subject: "Thank you: invoice {{number}} is fully paid", body: "Hello {{customer}},\n\nThank you! Invoice {{number}} for {{total}} is now fully paid. It was a pleasure working with you." + SIGN, attachPdf: true },
     whatsapp: "Thank you {{customer}}! Invoice {{number}} for {{total}} is now fully paid." + SIGN },
-  { group: "quotes", name: "Quote follow-up after 3 days", blurb: "If they haven't accepted or declined yet.", trigger: "quote_no_reply", days: 3,
+  { group: "quotes", name: "Quote follow-up after 3 days", tpl: "quote_follow_up", blurb: "If they haven't accepted or declined yet.", trigger: "quote_no_reply", days: 3,
     email: { subject: "Following up on quote {{number}}", body: "Hello {{customer}},\n\nJust following up on the quote {{number}} for {{total}} we sent you. You can view it and accept it online here: {{link}}\n\nHappy to answer any questions." + SIGN, attachPdf: true },
     whatsapp: "Hello {{customer}}, just following up on quote {{number}} for {{total}}. You can view and accept it here: {{link}}\nHappy to answer any questions." + SIGN,
     team: "{{customer}} hasn't replied to quote {{number}} ({{total}}) in 3 days. A follow-up went out." },
-  { group: "quotes", name: "Quote expiring in 2 days", blurb: "A last chance before the quote's valid-till date.", trigger: "quote_expiring", days: 2,
+  { group: "quotes", name: "Quote expiring in 2 days", tpl: "quote_expiry_reminder", blurb: "A last chance before the quote's valid-till date.", trigger: "quote_expiring", days: 2,
     email: { subject: "Quote {{number}} is valid till {{due_date}}", body: "Hello {{customer}},\n\nA reminder that our quote {{number}} for {{total}} is valid till {{due_date}}. To go ahead, accept it here: {{link}}" + SIGN, attachPdf: false },
     whatsapp: "Hello {{customer}}, our quote {{number}} for {{total}} is valid till {{due_date}}. To go ahead, accept it here: {{link}}" + SIGN },
   { group: "team", name: "Alert: quote accepted", blurb: "Tells whoever made the quote, so they can invoice.", trigger: "quote_accepted",
@@ -88,10 +93,15 @@ const GROUPS: { id: Recipe["group"]; label: string; icon: React.ElementType }[] 
   { id: "quotes", label: "Win more quotes", icon: FileText },
   { id: "team", label: "Keep the team informed", icon: Users },
 ];
-function recipeDraft(r: Recipe, ch: { email: boolean; whatsapp: boolean }): Draft {
+/** The WhatsApp action for a recipe: its approved template when there is one (delivers any time), else free text (24-hour window only) */
+function waAction(r: Recipe, approved?: Set<string>): Action {
+  const vals = r.tpl && approved?.has(r.tpl) ? presetValues(r.tpl) : null;
+  return vals ? { type: "whatsapp_customer", templateName: r.tpl, language: "en", params: vals, text: r.whatsapp ?? "" } : { type: "whatsapp_customer", text: r.whatsapp ?? "" };
+}
+function recipeDraft(r: Recipe, ch: { email: boolean; whatsapp: boolean }, approved?: Set<string>): Draft {
   const actions: Action[] = [];
   if (r.email && ch.email) actions.push({ type: "email_customer", subject: r.email.subject, body: r.email.body, attachPdf: r.email.attachPdf !== false });
-  if (r.whatsapp && ch.whatsapp) actions.push({ type: "whatsapp_customer", text: r.whatsapp });
+  if (r.whatsapp && ch.whatsapp) actions.push(waAction(r, approved));
   if (r.team) actions.push({ type: "notify_team", to: "creator", message: r.team });
   return { name: r.name, trigger: r.trigger, config: r.days !== undefined ? { days: r.days } : {}, actions, enabled: true };
 }
@@ -238,9 +248,52 @@ function Recipes({ m, onCustomise, onChanged, toggle }: { m: Meta; onCustomise: 
   const [pick, setPick] = useState<Record<string, { email: boolean; whatsapp: boolean }>>({});
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
+  const { isAdmin } = useCurrentUser();
+  // WhatsApp templates in the account: which of the ready-made ones exist, and in what state
+  const [tpls, setTpls] = useState<WaTemplate[] | null>(null);
+  const [tplErr, setTplErr] = useState("");
+  const [tplBusy, setTplBusy] = useState(false);
+  const [tplNote, setTplNote] = useState("");
+  const loadTpls = useCallback(async () => {
+    if (!ch.whatsapp) return;
+    const r = await fetch("/api/whatsapp/templates", { cache: "no-store" }).catch(() => null);
+    const d = await r?.json().catch(() => null);
+    if (r?.ok && Array.isArray(d)) { setTpls(d); setTplErr(""); } else setTplErr(d?.error ?? "Couldn't load your WhatsApp templates");
+  }, [ch.whatsapp]);
+  useEffect(() => { void loadTpls(); }, [loadTpls]);
+  const status = (name: string) => tpls?.find((t) => t.name === name && t.language === "en")?.status ?? null;
+  const approved = new Set(WA_TEMPLATE_PRESETS.filter((p) => status(p.name) === "APPROVED").map((p) => p.name));
+  const needed = [...new Set(RECIPES.map((r) => r.tpl).filter((x): x is string => !!x))];
+  const missing = needed.filter((n) => !status(n) || status(n) === "REJECTED");
+  const allOk = needed.every((n) => status(n) === "APPROVED");
+  const [showTpls, setShowTpls] = useState(false);
+  // Switched-on reminders still sending free text although their template is now approved
+  const upgradable = m.rules.flatMap((rule) => {
+    const r = RECIPES.find((x) => x.name === rule.name);
+    return r?.tpl && approved.has(r.tpl) && rule.actions.some((a) => a.type === "whatsapp_customer" && !a.templateName) ? [{ rule, r }] : [];
+  });
+  async function setUpAll() {
+    setTplBusy(true); setTplNote(""); setTplErr("");
+    const res = await fetch("/api/whatsapp/templates/presets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ names: missing }) }).catch(() => null);
+    const d = await res?.json().catch(() => ({}));
+    setTplBusy(false);
+    if (!res?.ok) { setTplErr(d?.error ?? "Couldn't reach Meta"); return; }
+    const failed = (d.results as { name: string; status: string; error?: string }[]).filter((x) => x.status === "FAILED");
+    setTplNote(failed.length ? `Sent the rest to Meta. ${failed.map((f) => `${f.name}: ${f.error}`).join(" · ")}` : "Sent to Meta for review. Approval usually takes a few minutes to a day: check back here.");
+    void loadTpls();
+  }
+  async function useTemplates() {
+    setTplBusy(true);
+    for (const { rule, r } of upgradable) {
+      const actions = rule.actions.map((a) => (a.type === "whatsapp_customer" && !a.templateName ? waAction(r, approved) : a));
+      await fetch(`/api/rules/${rule.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: rule.name, trigger: rule.trigger, config: rule.config, actions, enabled: rule.enabled }) });
+    }
+    setTplBusy(false); setTplNote(`${upgradable.length} reminder${upgradable.length > 1 ? "s" : ""} now use${upgradable.length > 1 ? "" : "s"} the approved template.`);
+    onChanged();
+  }
   const chosen = (r: Recipe) => pick[r.name] ?? { email: ch.email || !ch.whatsapp, whatsapp: ch.whatsapp };
   async function turnOn(r: Recipe) {
-    const d = recipeDraft(r, chosen(r));
+    const d = recipeDraft(r, chosen(r), approved);
     if (!d.actions.length) { setErr(`Pick email or WhatsApp for “${r.name}”`); return; }
     setBusy(r.name); setErr("");
     const res = await fetch("/api/rules?app=invoice", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) });
@@ -261,6 +314,45 @@ function Recipes({ m, onCustomise, onChanged, toggle }: { m: Meta; onCustomise: 
         </p>
       )}
       {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
+      {ch.whatsapp && (
+        <div className="rounded-xl border bg-card p-4 space-y-3">
+          <div className="flex flex-wrap items-start gap-2">
+            <MessageCircle className="w-5 h-5 text-green-600 mt-0.5 shrink-0" />
+            <div className="mr-auto min-w-0">
+              <h3 className="text-sm font-semibold">WhatsApp templates for these reminders</h3>
+              <p className="text-xs text-muted-foreground">WhatsApp delivers a reminder any time only if it uses a template Meta has approved; without one it reaches only customers who messaged you in the last 24 hours. These are ready-made and written to pass review.</p>
+            </div>
+            <button aria-label="Check review status" title="Check review status" className={btnGhost + " !px-2.5"} onClick={() => void loadTpls()}><RefreshCw className="w-3.5 h-3.5" /></button>
+            {isAdmin && missing.length > 0 && tpls && <button className={btnPrimary} disabled={tplBusy} onClick={setUpAll}>{tplBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}Set up {missing.length === needed.length ? "all" : missing.length} with Meta</button>}
+          </div>
+          {tplErr ? <p className="text-xs text-red-500">{tplErr}</p> : !tpls ? <div className="skeleton h-16 rounded-lg" /> : allOk && !showTpls ? (
+            <p className="flex items-center gap-1.5 text-sm text-green-700 dark:text-green-400"><CheckCircle2 className="w-4 h-4" /> All {needed.length} templates are approved: reminders reach customers any time. <button className="text-xs text-indigo-600 hover:underline" onClick={() => setShowTpls(true)}>Show</button></p>
+          ) : (
+            <ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {needed.map((n) => {
+                const p = WA_TEMPLATE_PRESETS.find((x) => x.name === n)!;
+                const st = status(n);
+                const look = st === "APPROVED" ? ["Approved", "bg-green-500/15 text-green-700 dark:text-green-400"] : st === "REJECTED" ? ["Rejected", "bg-red-500/15 text-red-600"] : st ? ["In review", "bg-amber-500/15 text-amber-700 dark:text-amber-300"] : ["Not set up", "bg-muted text-muted-foreground"];
+                return (
+                  <li key={n} className="rounded-lg border p-2.5">
+                    <div className="flex items-center gap-2"><span className="text-sm font-medium mr-auto">{p.title}</span><span className={`text-[11px] font-medium rounded-full px-2 py-0.5 ${look[1]}`}>{look[0]}</span></div>
+                    <p className="text-xs text-muted-foreground mt-1 line-clamp-3" title={p.body}>{p.body.replace(/\{\{(\d+)\}\}/g, (_x, k: string) => p.variables[Number(k) - 1]?.example ?? "")}</p>
+                    <p className="text-[11px] text-muted-foreground/80 mt-1">Used by: {RECIPES.filter((r) => r.tpl === n).map((r) => r.name).join(", ")}</p>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {isAdmin && upgradable.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg bg-green-500/10 px-3 py-2 text-sm">
+              <span className="mr-auto">{upgradable.length} switched-on reminder{upgradable.length > 1 ? "s are" : " is"} still sending plain WhatsApp text. Switch {upgradable.length > 1 ? "them" : "it"} to the approved template?</span>
+              <button className={btnPrimary + " !py-1.5 text-xs"} disabled={tplBusy} onClick={useTemplates}>Use approved templates</button>
+            </div>
+          )}
+          {tplNote && <p role="status" className="text-xs text-green-700 dark:text-green-400">{tplNote}</p>}
+          {!isAdmin && missing.length > 0 && tpls && <p className="text-xs text-muted-foreground">An admin can set these up here with one click.</p>}
+        </div>
+      )}
       {GROUPS.map((g) => (
         <div key={g.id} className="space-y-2">
           <h3 className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground"><g.icon className="w-3.5 h-3.5" />{g.label}</h3>
@@ -284,7 +376,7 @@ function Recipes({ m, onCustomise, onChanged, toggle }: { m: Meta; onCustomise: 
                   </div>
                   {rule ? (
                     <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground mt-auto">
-                      {rule.actions.map((a, i) => <span key={i} className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5">{a.type === "email_customer" ? <><Mail className="w-3 h-3" />Email</> : a.type === "whatsapp_customer" ? <><MessageCircle className="w-3 h-3" />WhatsApp</> : <><Users className="w-3 h-3" />Team</>}</span>)}
+                      {rule.actions.map((a, i) => <span key={i} className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5">{a.type === "email_customer" ? <><Mail className="w-3 h-3" />Email</> : a.type === "whatsapp_customer" ? <span title={a.templateName ? `Approved template ${String(a.templateName)}: delivered any time` : "Plain text: only reaches customers who messaged you in the last 24 hours"} className="inline-flex items-center gap-1"><MessageCircle className="w-3 h-3" />WhatsApp{a.templateName ? <CheckCircle2 className="w-3 h-3 text-green-600" /> : <span className="text-amber-600">· 24h</span>}</span> : <><Users className="w-3 h-3" />Team</>}</span>)}
                       <span className="mr-auto">{rule.runs} sent</span>
                       <button className="-my-1.5 px-2 py-1.5 rounded-md text-indigo-600 hover:underline hover:bg-muted" onClick={() => onCustomise({ id: rule.id, name: rule.name, trigger: rule.trigger, config: rule.config, actions: rule.actions, enabled: rule.enabled })}>Edit</button>
                     </div>
@@ -293,7 +385,7 @@ function Recipes({ m, onCustomise, onChanged, toggle }: { m: Meta; onCustomise: 
                       {r.email && <label className={chip}><input type="checkbox" className="sr-only" checked={c.email} onChange={(e) => setPick({ ...pick, [r.name]: { ...c, email: e.target.checked } })} /><Mail className="w-3 h-3" />Email</label>}
                       {r.whatsapp && <label className={chip}><input type="checkbox" className="sr-only" checked={c.whatsapp} onChange={(e) => setPick({ ...pick, [r.name]: { ...c, whatsapp: e.target.checked } })} /><MessageCircle className="w-3 h-3" />WhatsApp</label>}
                       {r.team && <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs text-muted-foreground"><Users className="w-3 h-3" />Team</span>}
-                      <button className="ml-auto text-xs text-muted-foreground hover:text-foreground hover:underline" onClick={() => { const d = recipeDraft(r, c); onCustomise(d.actions.length ? d : recipeDraft(r, { email: true, whatsapp: true })); }}>Customise</button>
+                      <button className="ml-auto text-xs text-muted-foreground hover:text-foreground hover:underline" onClick={() => { const d = recipeDraft(r, c, approved); onCustomise(d.actions.length ? d : recipeDraft(r, { email: true, whatsapp: true }, approved)); }}>Customise</button>
                       <button className={btnPrimary + " !py-1.5 !px-3 text-xs"} disabled={busy === r.name} onClick={() => turnOn(r)}>{busy === r.name ? "…" : "Turn on"}</button>
                     </div>
                   )}
@@ -303,7 +395,7 @@ function Recipes({ m, onCustomise, onChanged, toggle }: { m: Meta; onCustomise: 
           </ul>
         </div>
       ))}
-      <p className="text-xs text-muted-foreground">WhatsApp only delivers a free-text business message if the customer messaged you in the last 24 hours. For reminders that always arrive, get a template approved in Meta, then select it under Edit → WhatsApp.</p>
+      <p className="text-xs text-muted-foreground">Reminders switched on after a template is approved use it automatically. You can still pick a different template under Edit → WhatsApp, or manage all templates in Core settings → WhatsApp.</p>
     </section>
   );
 }

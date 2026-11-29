@@ -73,6 +73,51 @@ export const WA_TEMPLATE_PRESETS: WaPreset[] = [
       { label: "Invoice number", example: "INV-1042", value: "{{number}}" },
     ],
   },
+  {
+    name: "invoice_overdue_reminder", title: "Overdue invoice reminder", scope: "invoice", category: "UTILITY",
+    use: "A week or more after an invoice's due date.",
+    body: "Hi {{1}}, invoice {{2}} has an outstanding balance of {{3}} and was due on {{4}}. You can view the invoice here: {{5}}. Reply if you have a billing question.",
+    variables: [
+      { label: "Customer name", example: "Riya Sharma", value: "{{customer}}" },
+      { label: "Invoice number", example: "INV-1042", value: "{{number}}" },
+      { label: "Outstanding balance", example: "₹2,360.00", value: "{{balance}}" },
+      { label: "Invoice due date", example: "18 Dec 2026", value: "{{due_date}}" },
+      { label: "Invoice link", example: "https://billing.example.com/i/sample-invoice", value: "{{link}}" },
+    ],
+  },
+  {
+    name: "payment_received_receipt", title: "Payment received", scope: "invoice", category: "UTILITY",
+    use: "Each time you record a payment against an invoice.",
+    body: "Hi {{1}}, we’ve received your payment towards invoice {{2}}. The balance remaining on this invoice is {{3}}. Thank you.",
+    variables: [
+      { label: "Customer name", example: "Riya Sharma", value: "{{customer}}" },
+      { label: "Invoice number", example: "INV-1042", value: "{{number}}" },
+      { label: "Balance remaining", example: "₹1,180.00", value: "{{balance}}" },
+    ],
+  },
+  {
+    name: "quote_follow_up", title: "Quote follow-up", scope: "invoice", category: "UTILITY",
+    use: "A few days after sending a quote the customer asked for.",
+    body: "Hi {{1}}, this is a follow-up on quote {{2}} for {{3}} that you requested. You can view and accept the quote here: {{4}}. Reply with any questions about this quote.",
+    variables: [
+      { label: "Customer name", example: "Riya Sharma", value: "{{customer}}" },
+      { label: "Quote number", example: "QT-1042", value: "{{number}}" },
+      { label: "Quote total", example: "₹2,360.00", value: "{{total}}" },
+      { label: "Quote link", example: "https://billing.example.com/i/sample-quote", value: "{{link}}" },
+    ],
+  },
+  {
+    name: "quote_expiry_reminder", title: "Quote about to expire", scope: "invoice", category: "UTILITY",
+    use: "Before a quote's valid-till date.",
+    body: "Hi {{1}}, quote {{2}} for {{3}} is valid till {{4}}. You can view and accept the quote here: {{5}}. Reply with any questions about this quote.",
+    variables: [
+      { label: "Customer name", example: "Riya Sharma", value: "{{customer}}" },
+      { label: "Quote number", example: "QT-1042", value: "{{number}}" },
+      { label: "Quote total", example: "₹2,360.00", value: "{{total}}" },
+      { label: "Valid till", example: "18 Dec 2026", value: "{{due_date}}" },
+      { label: "Quote link", example: "https://billing.example.com/i/sample-quote", value: "{{link}}" },
+    ],
+  },
 ];
 
 /** Only prefill mappings for an approved, unmodified version of a preset. */
@@ -85,3 +130,6 @@ export function presetAutomationValues(
     && item.body === template.body.trim() && item.variables.length === template.vars);
   return preset?.variables.map(variable => variable.value) ?? null;
 }
+
+/** The automation values for a preset template, in {{1}}, {{2}}… order */
+export const presetValues = (name: string) => WA_TEMPLATE_PRESETS.find((p) => p.name === name)?.variables.map((v) => v.value) ?? null;
