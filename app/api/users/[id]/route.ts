@@ -82,7 +82,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     if (!db.user.findById(patch.managerId)) return NextResponse.json({ error: "That manager isn't on the team" }, { status: 400 });
   }
 
-  // The Owner stays an active admin: only ownership changes that (not built yet)
+  // The Owner stays an active admin: hand over ownership first (Team → person → Access → Transfer ownership)
   if (target.isOwner && ((patch.role && patch.role !== "admin") || patch.active === false)) {
     return NextResponse.json({ error: "The Owner always stays an active admin" }, { status: 400 });
   }

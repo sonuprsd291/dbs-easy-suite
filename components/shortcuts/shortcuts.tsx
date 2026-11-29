@@ -62,7 +62,7 @@ const COMMANDS: Cmd[] = [
   { id: "account", label: "Add account", keys: "Ctrl+F1", menu: "main", href: "/accounts/chart?new=account" },
   { id: "item", label: "Add item", keys: "Ctrl+F2", menu: "main", href: "/invoicing/items?new=1" },
   { id: "vendor", label: "Add vendor", menu: "main", href: "/accounts/vendors?new=1" },
-  { id: "customer", label: "Add customer (contact)", menu: "main", href: "/contacts?new=1" },
+  { id: "customer", label: "Add customer (contact)", menu: "main", href: "/contacts/new" },
   { id: "bank", label: "Add bank account", menu: "main", href: "/accounts/chart?new=bank" },
   // Display (reports)
   { id: "bs", label: "Balance sheet", keys: "Ctrl+B", menu: "display", href: "/accounts/reports?tab=bs" },

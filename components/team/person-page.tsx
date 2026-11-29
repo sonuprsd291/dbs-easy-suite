@@ -72,7 +72,7 @@ export function PersonPage({ id }: { id: string }) {
         {msg && <p role={msg.ok ? "status" : "alert"} className={`text-sm ${msg.ok ? "text-green-600" : "text-red-500"}`}>{msg.text}</p>}
 
         {tab === "profile" && <ProfileTab p={p} team={team} save={save} />}
-        {tab === "access" && <AccessTab p={p} save={save} />}
+        {tab === "access" && <><AccessTab p={p} save={save} /><Ownership p={p} /></>}
         {tab === "security" && <SecurityTab p={p} team={team} save={save} />}
         {tab === "activity" && <ActivityTab d={d} />}
       </div>
@@ -122,7 +122,7 @@ function AccessTab({ p, save }: { p: Person; save: Save }) {
       <div className="space-y-2">
         <p className="text-sm font-medium">Role in the company</p>
         {p.owner ? (
-          <p className="text-sm text-muted-foreground"><b className="text-foreground">Owner.</b> Full access to everything. The Owner can&apos;t be demoted, deactivated or deleted.</p>
+          <p className="text-sm text-muted-foreground"><b className="text-foreground">Owner.</b> Full access to everything. The Owner can&apos;t be demoted, deactivated or deleted; to change that, open another person here and transfer ownership to them.</p>
         ) : (
           <div className="grid sm:grid-cols-2 gap-2">
             {([["admin", "Admin", "Every app, plus settings and the team"], ["user", "Member", "Only the apps ticked below, with the role you choose"]] as const).map(([v, label, hint]) => (
@@ -256,5 +256,44 @@ function ActivityTab({ d }: { d: Detail }) {
         )}
       </section>
     </div>
+  );
+}
+
+/** The Owner hands ownership to this person (confirmed with the Owner's password) */
+function Ownership({ p }: { p: Person }) {
+  const { user } = useCurrentUser();
+  const [open, setOpen] = useState(false);
+  const [pw, setPw] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  if (!user?.owner || p.owner) return null;
+  const first = p.name.split(" ")[0];
+  async function transfer(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true); setErr("");
+    const r = await fetch(`/api/users/${p.id}/transfer-ownership`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: pw }) });
+    const d = await r.json().catch(() => ({}));
+    setBusy(false);
+    if (!r.ok) { setErr(d.error ?? "Couldn't transfer ownership"); return; }
+    location.reload();
+  }
+  return (
+    <section className="rounded-xl border border-amber-300/70 dark:border-amber-800 bg-card p-5 md:p-6 space-y-3 mt-4">
+      <div>
+        <p className="text-sm font-medium">Transfer ownership</p>
+        <p className="text-sm text-muted-foreground">Make {p.name} the Owner of this workspace. {first} gets full access to everything and can&apos;t be demoted or removed; you stay an admin. Only {first} can hand it back.</p>
+      </div>
+      {!p.active ? <p className="text-sm text-muted-foreground">Reactivate {first} first.</p> : !open ? (
+        <button className={btnGhost} onClick={() => setOpen(true)}>Make {first} the Owner</button>
+      ) : (
+        <form onSubmit={transfer} className="flex flex-wrap items-end gap-2">
+          <label className="block"><span className="block text-xs text-muted-foreground mb-1">Your password, to confirm</span>
+            <input type="password" autoComplete="current-password" autoFocus className={input} value={pw} onChange={(e) => setPw(e.target.value)} /></label>
+          <button className={btnPrimary + " !bg-amber-600 hover:!bg-amber-700"} disabled={busy || !pw}>{busy ? "Transferring…" : `Transfer to ${first}`}</button>
+          <button type="button" className={btnGhost} onClick={() => { setOpen(false); setPw(""); setErr(""); }}>Cancel</button>
+          {err && <p role="alert" className="basis-full text-sm text-red-600">{err}</p>}
+        </form>
+      )}
+    </section>
   );
 }

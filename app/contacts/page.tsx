@@ -1,5 +1,5 @@
-import { ContactsView } from "@/components/contacts/contacts-view";
+import { PeopleList } from "@/components/contacts/people-list";
 
 export default function ContactsPage() {
-  return <ContactsView />;
+  return <PeopleList />;
 }

@@ -1,4 +1,5 @@
 import Database from "better-sqlite3";
+import { COMPANY_KEYS, PERSON_KEYS } from "./contact-fields";
 import { BILLING_KEYS, type Billing } from "@/lib/billing";
 import path from "path";
 import fs from "fs";
@@ -280,6 +281,11 @@ function migrate(d: Database.Database) {
   for (const t of ["Contact", "Company"]) {
     const have = (d.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((x) => x.name);
     for (const c of BILLING_KEYS) if (!have.includes(c)) d.exec(`ALTER TABLE ${t} ADD COLUMN ${c} TEXT`);
+  }
+  // Core fields on people and businesses (job title, industry, owner…)
+  for (const [t, keys] of [["Contact", PERSON_KEYS], ["Company", COMPANY_KEYS]] as const) {
+    const have = (d.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((x) => x.name);
+    for (const c of keys) if (!have.includes(c)) d.exec(`ALTER TABLE ${t} ADD COLUMN ${c} TEXT`);
   }
   // Labels on companies too (Customer, Vendor, …), same as on people
   if (!(d.prepare("PRAGMA table_info(Company)").all() as { name: string }[]).some((x) => x.name === "labels")) d.exec("ALTER TABLE Company ADD COLUMN labels TEXT");
@@ -575,6 +581,8 @@ export const stage = {
 export type Contact = {
   id: string; name: string; phone: string | null; phoneKey: string | null; email: string | null; emailKey: string | null;
   company: string | null; companyId: string | null; labels: string | null; notes: string | null; createdBy: string | null; createdAt: string; updatedAt: string;
+  jobTitle?: string | null; department?: string | null; altPhone?: string | null; altEmail?: string | null; preferredChannel?: string | null;
+  linkedin?: string | null; birthday?: string | null; source?: string | null; ownerId?: string | null;
 } & Billing;
 export type ContactRow = Contact & { leadCount: number };
 
@@ -585,7 +593,8 @@ const emailKeyOf = (e: string | null | undefined) => { const t = (e ?? "").trim(
 const labelsOf = (raw: string | null | undefined): string[] => { try { return raw ? cleanTags(JSON.parse(raw)) : []; } catch { return []; } };
 const hasLabel = (ls: string[], l: string) => ls.some((x) => x.toLowerCase() === l.toLowerCase());
 
-export type Company = { id: string; name: string; nameKey: string; website: string | null; phone: string | null; email: string | null; notes: string | null; labels: string | null; createdAt: string; updatedAt: string } & Billing;
+export type Company = { id: string; name: string; nameKey: string; website: string | null; phone: string | null; email: string | null; notes: string | null; labels: string | null; createdAt: string; updatedAt: string;
+  industry?: string | null; size?: string | null; altPhone?: string | null; linkedin?: string | null; source?: string | null; ownerId?: string | null } & Billing;
 const companyKeyOf = (n: string | null | undefined) => (n ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 
 /** Find a company by name (case-insensitive) or create it. */
@@ -676,6 +685,8 @@ export const contact = {
 
   /** Billing details used on invoices (GSTIN, billing address). Undefined keeps the current value. */
   setBilling(id: string, data: Billing) { setBillingOn("Contact", id, data); },
+  /** Core fields (job title, owner…): only the keys given; null clears */
+  setCore(id: string, data: Record<string, string | null>) { setCoreOn("Contact", PERSON_KEYS, id, data); },
 
   update(id: string, data: { name?: string; phone?: string | null; email?: string | null; company?: string | null; notes?: string | null; labels?: string[] }): Contact | null {
     const d = getDb();
@@ -773,7 +784,14 @@ export const company = {
     d.transaction(() => { d.prepare("UPDATE Contact SET companyId = NULL WHERE companyId = ?").run(id); d.prepare("DELETE FROM Company WHERE id = ?").run(id); })();
   },
   setBilling(id: string, data: Billing) { setBillingOn("Company", id, data); },
+  setCore(id: string, data: Record<string, string | null>) { setCoreOn("Company", COMPANY_KEYS, id, data); },
 };
+
+function setCoreOn(table: "Contact" | "Company", allowed: string[], id: string, data: Record<string, string | null>) {
+  const keys = allowed.filter((k) => data[k] !== undefined);
+  if (!keys.length) return;
+  getDb().prepare(`UPDATE ${table} SET ${keys.map((k) => `${k} = ?`).join(", ")}, updatedAt = ? WHERE id = ?`).run(...keys.map((k) => data[k] ?? null), new Date().toISOString(), id);
+}
 
 /** Write billing details (only the keys given; null clears) to a person or a business. */
 function setBillingOn(table: "Contact" | "Company", id: string, data: Billing) {
@@ -1496,6 +1514,15 @@ export const user = {
 
   findById(id: string): User | null {
     return (getDb().prepare("SELECT * FROM User WHERE id = ?").get(id) as User) ?? null;
+  },
+
+  /** Hand the Owner role to another active person: they become an admin with every app; the old Owner stays an admin */
+  transferOwnership(fromId: string, toId: string) {
+    const d = getDb(), now = new Date().toISOString();
+    d.transaction(() => {
+      d.prepare("UPDATE User SET isOwner = 0, updatedAt = ? WHERE id = ?").run(now, fromId);
+      d.prepare("UPDATE User SET isOwner = 1, role = 'admin', apps = NULL, active = 1, updatedAt = ? WHERE id = ?").run(now, toId);
+    })();
   },
 
   findByEmail(email: string): User | null {

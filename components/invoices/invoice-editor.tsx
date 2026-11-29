@@ -167,6 +167,17 @@ export function InvoiceEditor({ id }: { id?: string }) {
           const l = await api<{ name: string; company: string | null; phone: string | null; email: string | null; contactId?: string | null; branchId?: string | null }>(`/api/leads/${lid}`);
           if (l.ok) { setCustomerName(l.data.company || l.data.name); setCustomerPhone(l.data.phone ?? ""); setCustomerEmail(l.data.email ?? ""); setContactId(l.data.contactId ?? null); if (l.data.branchId) setBranchId(l.data.branchId); }
         }
+        // From a person's or business's page in Contacts
+        const pc = sp.get("contact"), pco = sp.get("company");
+        if (pc || pco) {
+          const r = await api<{ contact?: Billing & { id: string; name: string; company: string | null; phone: string | null; email: string | null }; company?: Billing & { id: string; name: string; phone: string | null; email: string | null } }>(pc ? `/api/contacts/${pc}` : `/api/companies/${pco}`);
+          const c = r.ok ? (pc ? r.data.contact : r.data.company) : null;
+          if (c) {
+            setKind(pc ? "person" : "business"); setContactId(pc ? c.id : null); setCompanyId(pco ? c.id : null);
+            setCustomerName(String(c.billingName || ("company" in c ? c.company : "") || c.name)); setCustomerPhone(c.phone ?? ""); setCustomerEmail(c.email ?? ""); setCustomerGstin(c.gstin ?? ""); setCustomerAddress(billingAddressText(c));
+            const st = c.billingState || stateFromGstin(c.gstin); if (st) setPlace(st);
+          }
+        }
       }
       setReady(true);
     })();

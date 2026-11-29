@@ -112,7 +112,7 @@ export function CustomersList() {
   return (
     <Page wide>
       <PageHead title="Customers" sub="Everyone you've invoiced, with what they owe. Their details live in Contacts.">
-        <Link href="/contacts" className={btnPrimary}><Plus className="w-4 h-4" /> New customer</Link>
+        <Link href="/contacts/new" className={btnPrimary}><Plus className="w-4 h-4" /> New customer</Link>
       </PageHead>
       <Filters q={q} setQ={setQ} placeholder="Search name, GSTIN, email or phone" onCsv={csv} />
       {rows === null ? <div className="skeleton h-64 rounded-2xl" /> : !shown.length ? <div className={card}><EmptyState icon={Users} title="No customers yet" text="Customers appear here once you issue an invoice to them." /></div> : (

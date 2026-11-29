@@ -2,9 +2,11 @@ import { canSeeContact, canSeeLead } from "@/lib/access";
 import { cleanBilling } from "@/lib/billing";
 import { NextRequest, NextResponse } from "next/server";
 import { connection } from "next/server";
-import db, { getDb } from "@/lib/db";
+import db from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { cleanTags } from "@/lib/tags";
+import { PERSON_FIELDS, cleanCore } from "@/lib/contact-fields";
+import { personRelated, teamList, userOk } from "@/lib/contacts-related";
 
 type Ctx = { params: Promise<{ id: string }> };
 export async function GET(req: NextRequest, { params }: Ctx) {
@@ -13,15 +15,14 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   if ("error" in auth) return auth.error;
   const c = db.contact.findById((await params).id);
   if (!c || !canSeeContact(auth.user, c)) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  const leads = db.contact.linkedLeads(c.id).filter((l) => canSeeLead(auth.user, l));
-  const stages = new Map(db.stage.findMany().map((s) => [s.id, s]));
-  const conv = leads.length
-    ? (getDb().prepare(`SELECT id FROM Conversation WHERE leadId IN (${leads.map(() => "?").join(",")}) ORDER BY lastMsgAt DESC LIMIT 1`).get(...leads.map((l) => l.id)) as { id: string } | undefined)
-    : undefined;
+  const rel = personRelated(auth.user, c.id);
+  const co = c.companyId ? db.company.findById(c.companyId) : null;
   return NextResponse.json({
-    contact: { ...c, leadCount: leads.length },
-    conversationId: conv?.id ?? null,
-    leads: leads.map((l) => ({ id: l.id, name: l.name, value: l.value, source: l.source, createdAt: l.createdAt, stage: stages.get(l.stageId)?.name ?? l.stageId, stageColor: stages.get(l.stageId)?.color ?? "#999" })),
+    contact: { ...c, leadCount: rel.deals?.length ?? 0 },
+    company: co ? { id: co.id, name: co.name, industry: co.industry ?? null, website: co.website } : null,
+    conversationId: rel.conversationId,
+    leads: rel.deals ?? [], invoices: rel.invoices, projects: rel.projects, crm: rel.deals !== null,
+    team: teamList(),
   });
 }
 
@@ -36,11 +37,14 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   if (name === null) return NextResponse.json({ error: "Name can't be empty" }, { status: 400 });
   const bill = cleanBilling(b);
   if ("error" in bill) return NextResponse.json({ error: bill.error }, { status: 400 });
+  const core = cleanCore(b, PERSON_FIELDS, userOk);
+  if ("error" in core) return NextResponse.json({ error: core.error }, { status: 400 });
   db.contact.update(c.id, {
     name: name ?? undefined, phone: str(b.phone, 40), email: str(b.email, 200), company: str(b.company, 200), notes: str(b.notes, 5000),
     labels: Array.isArray(b.labels) ? cleanTags(b.labels) : undefined,
   });
   db.contact.setBilling(c.id, bill.value);
+  db.contact.setCore(c.id, core.value);
   const leadCount = db.contact.linkedLeads(c.id).filter((lead) => canSeeLead(auth.user, lead)).length;
   return NextResponse.json({ ...db.contact.findById(c.id), leadCount });
 }
