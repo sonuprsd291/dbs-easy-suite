@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import { formatINR } from "@/lib/gst";
 import { api, fmtDate } from "@/components/invoices/shared";
-import { SelectField } from "@/components/ui/select-field";
+import { SelectField, inSelectList } from "@/components/ui/select-field";
 
 export { api, btnGhost, btnPrimary, field, fmtDate, Shell, Toast, useConfirm } from "@/components/invoices/shared";
 
@@ -111,7 +111,7 @@ export function ItemPicker({ items, onPick, exclude = [], placeholder = "Search 
     return pool.filter((i) => [i.name, i.sku, i.barcode, i.category, i.hsn].some((x) => x?.toLowerCase().includes(t))).slice(0, 8);
   }, [q, items, exclude]);
   useEffect(() => {
-    const f = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    const f = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node) && !inSelectList(e.target)) setOpen(false); };
     document.addEventListener("mousedown", f);
     return () => document.removeEventListener("mousedown", f);
   }, []);

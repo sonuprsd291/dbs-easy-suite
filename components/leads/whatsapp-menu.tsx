@@ -6,6 +6,7 @@ import { useCurrentUser } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { WaTemplateFields, tplReady, type WaTpl } from "@/components/leads/wa-template-fields";
 import { fillTemplate, loadTemplates, type Template } from "@/components/leads/template-picker";
+import { inSelectList } from "@/components/ui/select-field";
 
 type L = { id: string; name?: string; company?: string | null; phone?: string | null };
 
@@ -23,7 +24,7 @@ export function WhatsAppMenu({ lead, digits, onSent }: { lead: L; digits: string
   useEffect(() => { if (open) loadTemplates().then((t) => setItems(t.filter((x) => x.channel !== "email"))); }, [open]);
   useEffect(() => {
     if (!open) return;
-    const h = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const h = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node) && !inSelectList(e.target)) setOpen(false); };
     document.addEventListener("mousedown", h);
     return () => document.removeEventListener("mousedown", h);
   }, [open]);

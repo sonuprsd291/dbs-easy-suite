@@ -9,6 +9,7 @@ import { useCustomFields } from "@/components/custom-fields/custom-field-input";
 import { fieldDefs, getValue, type FieldDef } from "@/lib/lead-fields";
 import type { Lead, Stage } from "./pipeline-board";
 import { SOURCE_COLORS, SOURCE_LABELS, formatValue } from "./lead-card";
+import { inSelectList } from "@/components/ui/select-field";
 
 type Row = Lead & Record<string, unknown> & { stageName: string; stageColor: string; stagePos: number };
 
@@ -266,7 +267,7 @@ function ColumnPicker({ catalog, cols, onChange }: { catalog: FieldDef[]; cols: 
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const down = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    const down = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node) && !inSelectList(e.target)) setOpen(false); };
     const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     document.addEventListener("mousedown", down); document.addEventListener("keydown", key);
     return () => { document.removeEventListener("mousedown", down); document.removeEventListener("keydown", key); };

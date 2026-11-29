@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
+import { inSelectList } from "@/components/ui/select-field";
 
 export type DropdownOption = { value: string; label: string; color?: string; hint?: string };
 
@@ -51,9 +52,9 @@ export function Dropdown({
     if (!open) return;
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node;
-      if (!btnRef.current?.contains(t) && !menuRef.current?.contains(t)) setOpen(false);
+      if (!btnRef.current?.contains(t) && !menuRef.current?.contains(t) && !inSelectList(t)) setOpen(false);
     };
-    const onScroll = (e: Event) => { if (!menuRef.current?.contains(e.target as Node)) setOpen(false); };
+    const onScroll = (e: Event) => { if (!menuRef.current?.contains(e.target as Node) && !inSelectList(e.target)) setOpen(false); };
     document.addEventListener("mousedown", onDown);
     window.addEventListener("resize", place);
     window.addEventListener("scroll", onScroll, true);

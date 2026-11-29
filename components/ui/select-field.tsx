@@ -14,6 +14,9 @@ type Item = { kind: "opt"; value: string; label: string; disabled: boolean; i: n
 type Props = React.SelectHTMLAttributes<HTMLSelectElement>;
 
 const DISPLAY = /(^|\s)(!?)(block|inline-block|flex|inline-flex|grid|inline-grid)(?=\s|$)/g;
+/** True when an event happened inside an open select list (it floats outside its parent menu, so menus should ignore it). */
+export const inSelectList = (t: EventTarget | null) => t instanceof Element && !!t.closest(".sel-pop");
+
 let seq = 0;
 const noop = () => () => {};
 const fine = () => typeof window !== "undefined" && window.matchMedia("(pointer: fine)").matches;

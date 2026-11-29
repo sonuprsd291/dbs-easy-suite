@@ -9,6 +9,7 @@ import { Plus, MoreHorizontal, Check, Pencil, ArrowLeft, ArrowRight, GripVertica
 import { Button } from "@/components/ui/button";
 import { Stage, Lead } from "./pipeline-board";
 import { LeadCard } from "./lead-card";
+import { inSelectList } from "@/components/ui/select-field";
 
 interface Props {
   stage: Stage;
@@ -61,7 +62,7 @@ export function PipelineColumn({ stage, search, sort, onOpenLead, onAddLead, isA
   useEffect(() => {
     if (!menuOpen) return;
     const onDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+      if (menuRef.current && !menuRef.current.contains(e.target as Node) && !inSelectList(e.target)) setMenuOpen(false);
     };
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMenuOpen(false);
     document.addEventListener("mousedown", onDown);

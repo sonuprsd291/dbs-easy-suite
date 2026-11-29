@@ -5,6 +5,7 @@ import { Check, SlidersHorizontal } from "lucide-react";
 import { refreshPublicConfig, usePublicConfig } from "@/components/auth/use-public-config";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { BUILTIN_FIELDS, fieldDefs, type CustomFieldLike, type FieldDef } from "@/lib/lead-fields";
+import { inSelectList } from "@/components/ui/select-field";
 
 /** What a lead card on the board shows. Saved per person in the browser; an admin can set the team default. */
 export type CardView = { company: boolean; source: boolean; value: boolean; actions: boolean; date: boolean; owner: boolean; extra: string[] };
@@ -67,7 +68,7 @@ export function CardViewMenu() {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const down = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    const down = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node) && !inSelectList(e.target)) setOpen(false); };
     const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     document.addEventListener("mousedown", down); document.addEventListener("keydown", key);
     return () => { document.removeEventListener("mousedown", down); document.removeEventListener("keydown", key); };

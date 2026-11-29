@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link2, Search, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { InboxLead } from "./chat-utils";
+import { inSelectList } from "@/components/ui/select-field";
 
 const digits = (s: string | null | undefined) => (s ?? "").replace(/\D/g, "");
 
@@ -24,7 +25,7 @@ export function LinkLeadMenu({ phone, onPick }: { phone: string; onPick: (leadId
       .then((r) => (r.ok ? r.json() : []))
       .then((stages: { leads: InboxLead[] }[]) => setLeads(Array.isArray(stages) ? stages.flatMap((s) => s.leads ?? []) : []))
       .catch(() => setLeads([]));
-    const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node) && !inSelectList(e.target)) setOpen(false); };
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
