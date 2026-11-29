@@ -16,7 +16,6 @@ import { LicenceCard } from "@/components/settings/licence-card";
 import { SoundCard } from "@/components/settings/sound-card";
 import { ConnectionsCard } from "@/components/settings/connections-card";
 import { GstLookupCard } from "./gst-lookup-card";
-import { CrmImportCard } from "./crm-import-card";
 import { usePacks } from "@/components/packs/registry";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { BranchesCard } from "./branches-card";
@@ -47,7 +46,7 @@ interface FieldDef {
   hint?: string;
 }
 
-type TabId = `pack:${string}` | "features" | "mobilemenu" | "branches" | "team" | "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "metaforms" | "connections" | "automations" | "gst" | "crmimport" | "signin";
+type TabId = `pack:${string}` | "features" | "mobilemenu" | "branches" | "team" | "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "metaforms" | "connections" | "automations" | "gst" | "signin";
 
 export type Scope = "core" | "crm" | "invoice";
 type Group = { id: string; label: string; blurb: string; items: { id: TabId; label: string }[] };
@@ -66,7 +65,7 @@ const SCOPES: Record<Scope, { base: string; title: string; intro: string; groups
         { id: "signin", label: "Google sign-in" },
         { id: "gst", label: "GST lookup" },
       ] },
-      { id: "data", label: "Data", blurb: "Backups, import/export and logs", items: [{ id: "data", label: "Data & logs" }, { id: "crmimport", label: "Move from DBS CRM" }] },
+      { id: "data", label: "Data", blurb: "Backups, import/export and logs", items: [{ id: "data", label: "Data & logs" }] },
     ],
   },
   crm: {
@@ -398,7 +397,6 @@ export function SettingsView({ scope }: { scope: Scope }) {
         {tab === "connections" && <ConnectionsCard need={APP_CONNECTIONS[scope]} />}
         {tab === "automations" && <RulesPage app="core" embedded />}
         {tab === "gst" && <GstLookupCard />}
-        {tab === "crmimport" && <CrmImportCard />}
         {tab === "whatsapp" && <><WhatsAppProfileCard /><WhatsAppAutoRepliesCard />{features?.waFlow && <WhatsAppFlowCard />}<WhatsAppOfficeHoursCard /><WhatsAppHistoryCard /><WhatsAppTemplatesCard /></>}
         {tab === "data" && (<><BackupCard /><ImportExportCard /><TemplatesCard /><DemoCard /><AuditCard /></>)}
         {tab === "notifications" && <EmailLogCard />}
