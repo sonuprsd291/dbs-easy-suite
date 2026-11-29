@@ -8,6 +8,7 @@ import {
   api, BILLING, billingLine, btnGhost, btnPrimary, ClientPicker, field, fmtDate, hours, Initials, Progress, STATUS, StatusPill, useMeta,
   type BillingType, type Meta, type Project, type ProjectStatus, type ProjectSummary,
 } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 export function ProjectsList() {
   const router = useRouter();
@@ -48,15 +49,15 @@ export function ProjectsList() {
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
             <input aria-label="Search project, client or lead" className={field + " !py-2 pl-9"} placeholder="Search project, client or lead" value={q} onChange={(e) => setQ(e.target.value)} />
           </label>
-          <select aria-label="Status" className={sel} value={status} onChange={(e) => setStatus(e.target.value)}>
+          <SelectField aria-label="Status" className={sel} value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="open">Open (not finished)</option>
             {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
             <option value="all">Everything</option>
-          </select>
-          <select aria-label="Project type" className={sel} value={billing} onChange={(e) => setBilling(e.target.value)}>
+          </SelectField>
+          <SelectField aria-label="Project type" className={sel} value={billing} onChange={(e) => setBilling(e.target.value)}>
             <option value="all">Any type</option>
             {Object.entries(BILLING).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-          </select>
+          </SelectField>
         </div>
 
         {rows === null ? <div className="skeleton h-48 rounded-xl" /> : shown.length === 0 ? (
@@ -134,28 +135,28 @@ export function ProjectForm({ meta, initial, onSubmit, submitLabel, onCancel, sh
         {L({ label: "Project name", wide: true, children: <input className={field} required autoFocus={!initial} placeholder="e.g. Sharma Dental website" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /> })}
         {L({ label: "Client", children: <ClientPicker value={client} onChange={setClient} /> })}
         {showTemplate && meta.templates.length > 0 && L({ label: "Start from a template", children: (
-          <select className={field} value={templateId} onChange={(e) => pickTemplate(e.target.value)}>
+          <SelectField className={field} value={templateId} onChange={(e) => pickTemplate(e.target.value)}>
             <option value="">Blank project</option>
             {meta.templates.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.taskCount} tasks)</option>)}
-          </select>
+          </SelectField>
         ) })}
         {L({ label: "Project type", children: (
-          <select className={field} value={f.billingType} onChange={(e) => setF({ ...f, billingType: e.target.value as BillingType })}>
+          <SelectField className={field} value={f.billingType} onChange={(e) => setF({ ...f, billingType: e.target.value as BillingType })}>
             {Object.entries(BILLING).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-          </select>
+          </SelectField>
         ) })}
         {L({ label: "Starts", children: <input className={field} type="date" value={f.startDate} onChange={(e) => setF({ ...f, startDate: e.target.value })} /> })}
         {L({ label: f.billingType === "retainer" ? "Ends (leave empty if ongoing)" : "Due", children: <input className={field} type="date" min={f.startDate || undefined} value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} /> })}
         {L({ label: "Project lead", children: (
-          <select className={field} value={f.ownerId} onChange={(e) => setF({ ...f, ownerId: e.target.value })}>
+          <SelectField className={field} value={f.ownerId} onChange={(e) => setF({ ...f, ownerId: e.target.value })}>
             <option value="">Nobody yet</option>
             {meta.team.map((m) => <option key={m.id} value={m.id}>{m.name}{m.id === meta.me.id ? " (you)" : ""}</option>)}
-          </select>
+          </SelectField>
         ) })}
         {initial && L({ label: "Status", children: (
-          <select className={field} value={f.status} onChange={(e) => setF({ ...f, status: e.target.value as ProjectStatus })}>
+          <SelectField className={field} value={f.status} onChange={(e) => setF({ ...f, status: e.target.value as ProjectStatus })}>
             {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-          </select>
+          </SelectField>
         ) })}
         {L({ label: "Notes (scope, links, logins to ask for)", wide: true, children: <textarea className={field} rows={3} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /> })}
       </div>

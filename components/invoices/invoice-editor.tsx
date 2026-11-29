@@ -19,6 +19,7 @@ import { GST_STATES, OLD_GST_RATES, rateChoices, amountInWords, calcDoc, formatI
 import type { Seller } from "@/lib/invoice-db";
 import { StatusBadge, fmtDate, api, btnGhost, btnPrimary, field, useInvoiceRole, useConfirm, Toast, Portal, type Doc } from "./shared";
 import { UNITS, cleanUnit } from "@/lib/units";
+import { SelectField } from "@/components/ui/select-field";
 
 type Item = { description: string; hsn: string; qty: string; unit: string; rate: string; discountPct: string; gstRate: string };
 const blankItem = (gst = "18"): Item => ({ description: "", hsn: "", qty: "1", unit: "", rate: "", discountPct: "", gstRate: gst });
@@ -399,21 +400,21 @@ export function InvoiceEditor({ id }: { id?: string }) {
                     placeholder={nextNo[type] || "Automatic"} aria-label={isQuote ? "Quote number" : "Invoice number"} title={doc ? undefined : "Leave blank to use the next number"} /></L>
                   <L label={isQuote ? "Quote date" : "Invoice date"}><input type="date" className={field} value={issueDate} onChange={(e) => setIssueDate(e.target.value)} /></L>
                   {!isQuote && <L label="Terms">
-                    <select className={field} value={termsFor(issueDate, dueDate)} onChange={(e) => { const d = dueFor(issueDate, e.target.value); if (d) setDueDate(d); }}>
+                    <SelectField className={field} value={termsFor(issueDate, dueDate)} onChange={(e) => { const d = dueFor(issueDate, e.target.value); if (d) setDueDate(d); }}>
                       {PAY_TERMS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}<option value="custom">Custom</option>
-                    </select></L>}
+                    </SelectField></L>}
                   <L label={isQuote ? "Valid until" : "Due date"}><input type="date" className={field} value={dueDate} min={issueDate} onChange={(e) => setDueDate(e.target.value)} /></L>
                   <L label="Place of supply">
-                    <select className={field} value={placeOfSupply} onChange={(e) => setPlace(e.target.value)}>
+                    <SelectField className={field} value={placeOfSupply} onChange={(e) => setPlace(e.target.value)}>
                       <option value="">{seller?.state ? `Same as mine (${stateName(seller.state)})` : "Same as mine"}</option>
                       {GST_STATES.map((s) => <option key={s.code} value={s.code}>{s.name} ({s.code})</option>)}
-                    </select>
+                    </SelectField>
                   </L>
                   <L label="Order / PO number"><input className={field} value={poNumber} onChange={(e) => setPoNumber(e.target.value)} maxLength={60} placeholder="Optional" /></L>
                   {branches.length > 0 && (
-                    <L label="Branch"><select className={field} value={branchId} onChange={(e) => setBranchId(e.target.value)} aria-label="Branch">
+                    <L label="Branch"><SelectField className={field} value={branchId} onChange={(e) => setBranchId(e.target.value)} aria-label="Branch">
                       <option value="">Main business</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                    </select></L>
+                    </SelectField></L>
                   )}
                 </div>
                 {canEdit && seller?.registered !== false && (
@@ -458,9 +459,9 @@ export function InvoiceEditor({ id }: { id?: string }) {
                         <div className={`col-span-2 ${showDisc ? "sm:col-span-1" : "sm:col-span-2"}`}><L label="Price (₹)"><input className={field + " text-right"} inputMode="decimal" value={it.rate} onChange={(e) => setItem(i, { rate: e.target.value })} placeholder="0" /></L></div>
                         {showDisc && <div className="col-span-2 sm:col-span-1"><L label="Disc %"><input className={field} inputMode="decimal" value={it.discountPct} onChange={(e) => setItem(i, { discountPct: e.target.value })} placeholder="0" /></L></div>}
                         <div className="col-span-2 sm:col-span-1"><L label="GST">
-                          <select className={field} value={mode === "none" ? "0" : it.gstRate} onChange={(e) => setItem(i, { gstRate: e.target.value })} disabled={mode === "none"} title={mode === "none" ? "You're not GST registered (Invoicing settings)" : undefined}>
+                          <SelectField className={field} value={mode === "none" ? "0" : it.gstRate} onChange={(e) => setItem(i, { gstRate: e.target.value })} disabled={mode === "none"} title={mode === "none" ? "You're not GST registered (Invoicing settings)" : undefined}>
                             {rateChoices(Number(it.gstRate)).map((r) => <option key={r} value={r}>{r}%{OLD_GST_RATES.includes(r) ? " (old)" : ""}</option>)}
-                          </select></L></div>
+                          </SelectField></L></div>
                         <div className={`${showDisc ? "col-span-2" : "col-span-4"} sm:col-span-1 text-right pb-2`}>
                           <span className="text-xs text-muted-foreground block">Amount</span>
                           <span className="font-semibold tabular-nums text-sm">{formatINR(line?.total ?? 0)}</span>
@@ -946,10 +947,10 @@ function Payments({ doc, act, busy, readOnly, confirm }: {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
             <L label="Amount (₹)" hint={`Leave blank for the full ${formatINR(due)}`}><input className={field} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={String(due / 100)} /></L>
             <L label="Received on"><input type="date" className={field} value={paidOn} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setPaidOn(e.target.value)} /></L>
-            <L label="Method"><select className={field} value={method} onChange={(e) => setMethod(e.target.value)}>{METHODS.map((m) => <option key={m}>{m}</option>)}</select></L>
+            <L label="Method"><SelectField className={field} value={method} onChange={(e) => setMethod(e.target.value)}>{METHODS.map((m) => <option key={m}>{m}</option>)}</SelectField></L>
             <L label="Reference"><input className={field} value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UTR / cheque no." maxLength={100} /></L>
             <L label="TDS deducted (₹)" hint="If the customer held back TDS"><input className={field} inputMode="decimal" value={tds} onChange={(e) => setTds(e.target.value)} placeholder="0" /></L>
-            {deposit.length > 0 && <L label="Received into"><select className={field} value={into} onChange={(e) => setInto(e.target.value)}>{deposit.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></L>}
+            {deposit.length > 0 && <L label="Received into"><SelectField className={field} value={into} onChange={(e) => setInto(e.target.value)}>{deposit.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</SelectField></L>}
           </div>
           <button type="button" className={btnPrimary} disabled={busy} onClick={add}><Receipt className="w-4 h-4" /> {amount.trim() ? "Record payment" : `Record full payment (${formatINR(due - (tds.trim() ? parseRupees(tds) ?? 0 : 0))}${tds.trim() ? " + TDS" : ""})`}</button>
         </div>

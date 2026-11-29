@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useEasyMode } from "@/components/packs/registry";
 import { DEFAULT_BRANDS, DEFAULT_STATUSES, DEVICE_TYPES, POWER, SERVICE_TYPES, TIME_SLOTS, WARRANTY, statusOf, type JobPart, type JobView, type StatusDef } from "@/lib/packs/repair/shared";
+import { SelectField } from "@/components/ui/select-field";
 
 export type Tech = { id: string; name: string; technician: boolean; role?: string };
 export type JobsResponse = { jobs: JobView[]; role: "manager" | "technician" | "sales"; technicians: Tech[] };
@@ -106,21 +107,21 @@ export function IntakeFields({ v, set, disabled, idPrefix = "j" }: { v: JobDraft
   return (
     <div className="grid gap-4 sm:grid-cols-6">
       <div className="sm:col-span-2"><label htmlFor={f("serviceType")} className={lbl}>Service</label>
-        <select id={f("serviceType")} disabled={disabled} value={v.serviceType} onChange={(e) => set("serviceType", e.target.value)} className={inp}>
+        <SelectField id={f("serviceType")} disabled={disabled} value={v.serviceType} onChange={(e) => set("serviceType", e.target.value)} className={inp}>
           {SERVICE_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-        </select></div>
+        </SelectField></div>
       {v.serviceType !== "store" && (<>
         <div className="sm:col-span-2"><label htmlFor={f("slotDate")} className={lbl}>{v.serviceType === "pickup" ? "Pickup date" : "Visit date"}</label>
           <input id={f("slotDate")} type="date" disabled={disabled} value={v.slotDate} onChange={(e) => set("slotDate", e.target.value)} className={inp} /></div>
         <div className="sm:col-span-2"><label htmlFor={f("slot")} className={lbl}>Time slot</label>
-          <select id={f("slot")} disabled={disabled} value={v.slot} onChange={(e) => set("slot", e.target.value)} className={inp}>
+          <SelectField id={f("slot")} disabled={disabled} value={v.slot} onChange={(e) => set("slot", e.target.value)} className={inp}>
             <option value="">Any time</option>{TIME_SLOTS.map((t) => <option key={t}>{t}</option>)}
-          </select></div>
+          </SelectField></div>
       </>)}
       <div className="sm:col-span-2"><label htmlFor={f("power")} className={lbl}>Power</label>
-        <select id={f("power")} disabled={disabled} value={v.power} onChange={(e) => set("power", e.target.value)} className={inp}>
+        <SelectField id={f("power")} disabled={disabled} value={v.power} onChange={(e) => set("power", e.target.value)} className={inp}>
           {POWER.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-        </select></div>
+        </SelectField></div>
       <div className="sm:col-span-2"><label htmlFor={f("errorMsg")} className={lbl}>Error shown</label>
         <input id={f("errorMsg")} disabled={disabled} value={v.errorMsg} onChange={(e) => set("errorMsg", e.target.value)} placeholder="BIOS beep, 3 short" maxLength={300} className={inp} /></div>
       <div className="sm:col-span-2"><label htmlFor={f("diagCharge")} className={lbl}>Diagnostic charges (₹)</label>
@@ -146,16 +147,16 @@ export function DeviceFields({ v, set, techs, disabled, idPrefix = "j" }: { v: J
   return (
     <div className="grid gap-4 sm:grid-cols-6">
       <div className="sm:col-span-2"><label htmlFor={f("deviceType")} className={lbl}>{cfg.itemLabel}</label>
-        <select id={f("deviceType")} disabled={disabled} value={v.deviceType || types[0]} onChange={(e) => set("deviceType", e.target.value)} className={inp}>
+        <SelectField id={f("deviceType")} disabled={disabled} value={v.deviceType || types[0]} onChange={(e) => set("deviceType", e.target.value)} className={inp}>
           {types.map((t) => <option key={t}>{t}</option>)}
-        </select></div>
+        </SelectField></div>
       <div className="sm:col-span-2"><label htmlFor={f("brand")} className={lbl}>Brand</label>
         {cfg.brandsOnly && cfg.brands.length ? (
-          <select id={f("brand")} disabled={disabled} value={v.brand} onChange={(e) => set("brand", e.target.value)} className={inp}>
+          <SelectField id={f("brand")} disabled={disabled} value={v.brand} onChange={(e) => set("brand", e.target.value)} className={inp}>
             <option value="">Pick a brand</option>
             {v.brand && !cfg.brands.includes(v.brand) && <option>{v.brand}</option>}
             {cfg.brands.map((b) => <option key={b}>{b}</option>)}
-          </select>
+          </SelectField>
         ) : (<>
           <input id={f("brand")} disabled={disabled} list={`${idPrefix}-brands`} value={v.brand} onChange={(e) => set("brand", e.target.value)} placeholder={cfg.brands[0] ?? "Brand"} maxLength={60} className={inp} />
           <datalist id={`${idPrefix}-brands`}>{cfg.brands.map((b) => <option key={b} value={b} />)}</datalist>
@@ -168,18 +169,18 @@ export function DeviceFields({ v, set, techs, disabled, idPrefix = "j" }: { v: J
       <div className="sm:col-span-3"><label htmlFor={f("serial")} className={lbl}>Serial / service tag</label>
         <input id={f("serial")} disabled={disabled} value={v.serial} onChange={(e) => set("serial", e.target.value)} placeholder="Serial number" maxLength={80} className={inp} /></div>
       {extra && <div className="sm:col-span-3"><label htmlFor={f("warranty")} className={lbl}>Warranty</label>
-        <select id={f("warranty")} disabled={disabled} value={v.warranty} onChange={(e) => set("warranty", e.target.value)} className={inp}>
+        <SelectField id={f("warranty")} disabled={disabled} value={v.warranty} onChange={(e) => set("warranty", e.target.value)} className={inp}>
           {WARRANTY.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}
-        </select></div>}
+        </SelectField></div>}
       {extra && <div className="sm:col-span-3"><label htmlFor={f("accessories")} className={lbl}>Received with</label>
         <input id={f("accessories")} disabled={disabled} value={v.accessories} onChange={(e) => set("accessories", e.target.value)} placeholder="Accessories, cables, cover" maxLength={300} className={inp} /></div>}
       {extra && <div className="sm:col-span-3"><label htmlFor={f("condition")} className={lbl}>Condition</label>
         <input id={f("condition")} disabled={disabled} value={v.condition} onChange={(e) => set("condition", e.target.value)} placeholder="Marks, damage, missing parts" maxLength={300} className={inp} /></div>}
       <div className="sm:col-span-2"><label htmlFor={f("technicianId")} className={lbl}>Technician</label>
-        <select id={f("technicianId")} disabled={disabled} value={v.technicianId} onChange={(e) => set("technicianId", e.target.value)} className={inp}>
+        <SelectField id={f("technicianId")} disabled={disabled} value={v.technicianId} onChange={(e) => set("technicianId", e.target.value)} className={inp}>
           <option value="">Not given yet</option>
           {techs.map((t) => <option key={t.id} value={t.id}>{t.name}{t.role ? ` (${t.role})` : t.technician ? "" : " (manager)"}</option>)}
-        </select></div>
+        </SelectField></div>
       {extra && <div className="sm:col-span-2"><label htmlFor={f("estimate")} className={lbl}>Estimate (₹)</label>
         <input id={f("estimate")} disabled={disabled} inputMode="decimal" value={v.estimate} onChange={(e) => set("estimate", e.target.value.replace(/[^\d.]/g, ""))} placeholder="2500" className={`${inp} tabular-nums`} /></div>}
       {extra && <div className="sm:col-span-2"><label htmlFor={f("promisedAt")} className={lbl}>Promised by</label>

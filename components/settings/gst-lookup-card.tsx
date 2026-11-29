@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, Search } from "lucide-react";
 import { GST_PROVIDERS, type GstProvider } from "@/lib/gst-lookup-providers";
 import { resetGstConfigured } from "@/components/ui/gst-fetch";
+import { SelectField } from "@/components/ui/select-field";
 
 const inp = "w-full rounded-lg border bg-background px-3 py-2 text-sm";
 const MASK = "••••••••";
@@ -46,7 +47,7 @@ export function GstLookupCard() {
       </div>
       <div className="grid sm:grid-cols-2 gap-3">
         <label className="block space-y-1"><span className="text-xs text-muted-foreground">Provider</span>
-          <select className={inp} value={f.provider} onChange={(e) => setF({ ...f, provider: e.target.value as GstProvider })}>{GST_PROVIDERS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select></label>
+          <SelectField className={inp} value={f.provider} onChange={(e) => setF({ ...f, provider: e.target.value as GstProvider })}>{GST_PROVIDERS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</SelectField></label>
         <label className="block space-y-1"><span className="text-xs text-muted-foreground">API key</span>
           <input className={inp} type="password" autoComplete="off" value={f.apiKey} placeholder={hasKey ? "Saved (type to replace)" : "Paste your key"} onChange={(e) => setF({ ...f, apiKey: e.target.value })} /></label>
         {f.provider === "custom" && <>

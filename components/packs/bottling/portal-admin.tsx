@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Copy, Link2, X } from "lucide-react";
 import { api, btnGhost, btnPrimary, card, field, useConfirm } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 type Link = { token: string; party: string; createdAt: string; lastSeenAt: string | null };
 
@@ -34,7 +35,7 @@ export function PortalLinks({ onMsg }: { onMsg: (m: { ok: boolean; text: string 
       <div><h2 className="font-semibold flex items-center gap-1.5"><Link2 className="w-4 h-4" /> Client portal</h2>
         <p className="text-sm text-muted-foreground">A private link for each client: their orders, how much is packed, their dispatches and their material you hold. No prices, nothing about other clients. Anyone with the link can see it.</p></div>
       <div className="flex flex-wrap gap-2 items-center">
-        <select aria-label="Client" className={`${field} !w-auto`} value={party} onChange={(e) => setParty(e.target.value)}><option value="">Choose a client…</option>{free.map((c) => <option key={c}>{c}</option>)}</select>
+        <SelectField aria-label="Client" className={`${field} !w-auto`} value={party} onChange={(e) => setParty(e.target.value)}><option value="">Choose a client…</option>{free.map((c) => <option key={c}>{c}</option>)}</SelectField>
         <button className={btnPrimary} disabled={!party} onClick={make}>Make link</button>
       </div>
       {d.links.length > 0 && <ul className="divide-y rounded-xl border text-sm">{d.links.map((l) => (

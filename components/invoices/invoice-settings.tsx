@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { GST_STATES, stateFromGstin } from "@/lib/gst";
 import { api, btnPrimary, field } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 type Form = Record<string, string | boolean | number>;
 const L = ({ label, hint, children, wide }: { label: string; hint?: string; children: React.ReactNode; wide?: boolean }) => (
@@ -51,8 +52,8 @@ export function InvoiceSettings() {
               onFetched={(d) => setF((x) => ({ ...(x as Form), name: String(x?.name ?? "").trim() ? x!.name : d.tradeName || d.legalName, address: gstAddressText(d) || String(x?.address ?? ""), state: d.state || String(x?.state ?? ""), pan: d.pan }))} />
           </L>
           <L label="Address" wide><textarea className={field + " resize-y"} rows={2} value={s("address")} onChange={(e) => set("address", e.target.value)} /></L>
-          <L label="State (for CGST/SGST vs IGST)"><select className={field} value={s("state")} onChange={(e) => set("state", e.target.value)}>
-            <option value="">Select state</option>{GST_STATES.map((x) => <option key={x.code} value={x.code}>{x.name} ({x.code})</option>)}</select></L>
+          <L label="State (for CGST/SGST vs IGST)"><SelectField className={field} value={s("state")} onChange={(e) => set("state", e.target.value)}>
+            <option value="">Select state</option>{GST_STATES.map((x) => <option key={x.code} value={x.code}>{x.name} ({x.code})</option>)}</SelectField></L>
           <L label="PAN"><input className={field} value={s("pan")} onChange={(e) => set("pan", e.target.value.toUpperCase())} maxLength={10} /></L>
           <L label="Phone"><input className={field} value={s("phone")} onChange={(e) => set("phone", e.target.value)} /></L>
           <L label="Email"><input className={field} type="email" value={s("email")} onChange={(e) => set("email", e.target.value)} /></L>
@@ -92,8 +93,8 @@ export function InvoiceSettings() {
       <section className="rounded-xl border bg-card p-6 space-y-4">
         <div><h2 className="text-base font-semibold">Numbering &amp; defaults</h2><p className="text-sm text-muted-foreground">Next invoice: <b>{s("nextInvoicePreview")}</b>. Moving from Zoho or another app? Pick the same style and set the next number to carry on your series.</p></div>
         <div className="grid sm:grid-cols-4 gap-3">
-          <L label="Numbering style" wide><select className={field} value={s("numberStyle") || "fy"} onChange={(e) => set("numberStyle", e.target.value)}>
-            <option value="fy">INV/2026-27/0001, restarts every April</option><option value="continuous">INV-000001, keeps counting (like Zoho)</option></select></L>
+          <L label="Numbering style" wide><SelectField className={field} value={s("numberStyle") || "fy"} onChange={(e) => set("numberStyle", e.target.value)}>
+            <option value="fy">INV/2026-27/0001, restarts every April</option><option value="continuous">INV-000001, keeps counting (like Zoho)</option></SelectField></L>
           <L label="Next invoice number"><input className={field} inputMode="numeric" value={s("nextInvoiceNumber")} onChange={(e) => set("nextInvoiceNumber", e.target.value.replace(/\D/g, ""))} /></L>
           <L label="Next quote number"><input className={field} inputMode="numeric" value={s("nextQuoteNumber")} onChange={(e) => set("nextQuoteNumber", e.target.value.replace(/\D/g, ""))} /></L>
           <L label="Invoice prefix" hint={s("numberStyle") === "continuous" ? "Up to 10 characters, e.g. INV-" : "Up to 4 characters: GST numbers are at most 16"}><input className={field} value={s("prefixInvoice")} onChange={(e) => set("prefixInvoice", e.target.value)} maxLength={s("numberStyle") === "continuous" ? 10 : 4} /></L>

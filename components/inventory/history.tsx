@@ -7,6 +7,7 @@ import { ArrowLeft, Download, History as HistoryIcon, Undo2 } from "lucide-react
 import { EmptyState } from "@/components/ui/stat-card";
 import { groupMoves } from "./overview";
 import { KIND, KindChip, Page, PageHead, RefLink, Toast, TrackText, api, btnGhost, card, downloadCsv, fmtDate, inr, qtyText, useConfirm, useInvMeta, type Move, type Msg } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 export function StockHistory() {
   const sp = useSearchParams();
@@ -58,8 +59,8 @@ export function StockHistory() {
       {!group && (
         <div className="flex flex-wrap gap-2">
           <input aria-label="Search item or note" className={`${sel} flex-1 min-w-[180px]`} placeholder="Search item, note, #number, serial or batch" value={q} onChange={(e) => setQ(e.target.value)} />
-          <select aria-label="Type" className={sel} value={kind} onChange={(e) => setKind(e.target.value)}><option value="">All types</option>{Object.entries(KIND).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>
-          {(meta?.locations.length ?? 0) > 1 && <select aria-label="Location" className={sel} value={loc} onChange={(e) => setLoc(e.target.value)}><option value="">All locations</option>{meta!.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>}
+          <SelectField aria-label="Type" className={sel} value={kind} onChange={(e) => setKind(e.target.value)}><option value="">All types</option>{Object.entries(KIND).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</SelectField>
+          {(meta?.locations.length ?? 0) > 1 && <SelectField aria-label="Location" className={sel} value={loc} onChange={(e) => setLoc(e.target.value)}><option value="">All locations</option>{meta!.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</SelectField>}
           <input aria-label="From" type="date" className={sel} value={from} onChange={(e) => setFrom(e.target.value)} />
           <input aria-label="To" type="date" className={sel} value={to} onChange={(e) => setTo(e.target.value)} />
         </div>

@@ -8,6 +8,7 @@ import { packMobileBar } from "@/components/packs/registry";
 import { enabledApps, type AppId } from "@/lib/apps";
 import { moduleOn } from "@/lib/modules";
 import { MAX_BAR, arrange, type MobileMenu } from "@/lib/mobile-menu";
+import { SelectField } from "@/components/ui/select-field";
 
 type Place = "bar" | "more" | "hidden";
 type Row = { href: string; label: string; admin: boolean; place: Place };
@@ -76,12 +77,12 @@ export function MobileMenuCard() {
         {rows.map((r, i) => (
           <li key={r.href} className={`flex items-center gap-1.5 px-3 py-2 ${r.place === "hidden" ? "opacity-60" : ""}`}>
             <span className="min-w-[6rem] flex-1 text-sm break-words">{r.label}{r.admin && <span className="ml-1.5 text-[11px] text-muted-foreground">admins</span>}</span>
-            <select aria-label={`Where ${r.label} goes`} value={r.place} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, place: e.target.value as Place } : x)))}
+            <SelectField aria-label={`Where ${r.label} goes`} value={r.place} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, place: e.target.value as Place } : x)))}
               className="h-8 w-32 shrink-0 rounded-lg border bg-background px-1.5 text-sm">
               <option value="bar">Bottom bar</option>
               <option value="more">Under More</option>
               {!r.admin && <option value="hidden">Hidden on phones</option>}
-            </select>
+            </SelectField>
             <button type="button" className="p-1.5 rounded hover:bg-muted disabled:opacity-30" aria-label={`Move ${r.label} up`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp className="w-3.5 h-3.5" /></button>
             <button type="button" className="p-1.5 rounded hover:bg-muted disabled:opacity-30" aria-label={`Move ${r.label} down`} disabled={i === rows.length - 1} onClick={() => move(i, 1)}><ArrowDown className="w-3.5 h-3.5" /></button>
           </li>

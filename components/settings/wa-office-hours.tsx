@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Loader2, Moon } from "lucide-react";
 import { DAYS, DEFAULT_HOURS, DEFAULT_MESSAGE, type Hours } from "@/lib/ooo-hours";
+import { SelectField } from "@/components/ui/select-field";
 
 const field = "rounded-lg border bg-background px-2.5 py-1.5 text-sm";
 const NAMES: Record<string, string> = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" };
@@ -56,7 +57,7 @@ export function WhatsAppOfficeHoursCard() {
         <>
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="text-muted-foreground">Timezone</span>
-            <select className={field} value={tz} onChange={(e) => setTz(e.target.value)}>{[...new Set([tz, ...ZONES])].map((z) => <option key={z}>{z}</option>)}</select>
+            <SelectField className={field} value={tz} onChange={(e) => setTz(e.target.value)}>{[...new Set([tz, ...ZONES])].map((z) => <option key={z}>{z}</option>)}</SelectField>
           </div>
           <ul className="space-y-1.5">
             {DAYS.map((d) => {

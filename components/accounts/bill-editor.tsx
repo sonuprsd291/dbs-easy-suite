@@ -12,6 +12,7 @@ import {
   AccountSelect, Page, Toast, api, btnGhost, btnPrimary, card, field, fmtDate, inr, isMoney, rupeesIn, toRupees, today, useAcMeta, useConfirm,
   type AccLite, type Msg, type VendorLite,
 } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 type Line = { description: string; accountId: string; amount: string; gstRate: number };
 type Payment = { id: string; date: string; accountId: string; accountName: string; amount: number; tds: number; reference: string | null };
@@ -237,22 +238,22 @@ export function BillEditor({ id }: { id: string | null }) {
                   {L("Account", <AccountSelect accounts={meta.accounts} value={l.accountId} onChange={(v) => setLine(i, { accountId: v })} filter={lineAccount} placeholder="Choose" ariaLabel={`Line ${i + 1} account`} disabled={ro} />, "col-span-2 sm:col-span-1")}
                   {L("Description", <input className={field} value={l.description} disabled={ro} maxLength={300} placeholder="Optional" onChange={(e) => setLine(i, { description: e.target.value })} />, "col-span-2 sm:col-span-1")}
                   {L("Amount (₹)", <input className={field} inputMode="decimal" value={l.amount} disabled={ro} placeholder="Before GST" onChange={(e) => setLine(i, { amount: e.target.value })} />)}
-                  {L("GST", <select className={field} value={l.gstRate} disabled={ro} onChange={(e) => setLine(i, { gstRate: Number(e.target.value) })}>{GST_RATES.map((r) => <option key={r} value={r}>{r}%</option>)}</select>)}
+                  {L("GST", <SelectField className={field} value={l.gstRate} disabled={ro} onChange={(e) => setLine(i, { gstRate: Number(e.target.value) })}>{GST_RATES.map((r) => <option key={r} value={r}>{r}%</option>)}</SelectField>)}
                   {!ro && <button type="button" aria-label="Remove line" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, j) => j !== i))} className="p-2 rounded-lg hover:bg-muted disabled:opacity-30 justify-self-end"><X className="w-4 h-4" /></button>}
                 </li>
               ))}
             </ul>
             {!ro && <button type="button" className={btnGhost} onClick={() => setLines([...lines, blank()])}><Plus className="w-4 h-4" /> Add line</button>}
             <div className="grid sm:grid-cols-2 gap-3 pt-1">
-              {L("Place of supply", <select className={field} value={pos} disabled={ro} onChange={(e) => setPos(e.target.value)}>
+              {L("Place of supply", <SelectField className={field} value={pos} disabled={ro} onChange={(e) => setPos(e.target.value)}>
                 <option value="">{stateFromGstin(gstin) ? `From GSTIN (${GST_STATES.find((s) => s.code === stateFromGstin(gstin))?.name})` : "Same as mine"}</option>
-                {GST_STATES.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}</select>)}
+                {GST_STATES.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}</SelectField>)}
               {itcPossible && <label className="flex items-center gap-2 text-sm self-end pb-2"><input type="checkbox" checked={claimItc} disabled={ro} onChange={(e) => setClaimItc(e.target.checked)} /> Claim input tax credit on this GST</label>}
             </div>
             {role === "accountant" && (
               <div className="grid grid-cols-2 sm:grid-cols-[1fr_120px] gap-3">
-                {L("TDS to deduct", <select className={field} value={tdsSection} disabled={ro} onChange={(e) => { setTdsSection(e.target.value); setTdsRate(String(meta.tdsSections.find((s) => s.id === e.target.value)?.rate ?? 0)); }}>
-                  <option value="">No TDS</option>{meta.tdsSections.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>, "col-span-2 sm:col-span-1")}
+                {L("TDS to deduct", <SelectField className={field} value={tdsSection} disabled={ro} onChange={(e) => { setTdsSection(e.target.value); setTdsRate(String(meta.tdsSections.find((s) => s.id === e.target.value)?.rate ?? 0)); }}>
+                  <option value="">No TDS</option>{meta.tdsSections.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</SelectField>, "col-span-2 sm:col-span-1")}
                 {tdsSection && L("Rate %", <input className={field} inputMode="decimal" value={tdsRate} disabled={ro} onChange={(e) => setTdsRate(e.target.value)} />)}
               </div>
             )}

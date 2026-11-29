@@ -13,6 +13,7 @@ import { FREQUENCIES, PERIOD_TAGS, advance, upcoming, fillPeriod, type Frequency
 import { EmptyState } from "@/components/ui/stat-card";
 import { CustomerPicker, type Customer } from "./invoice-editor";
 import { api, btnGhost, btnPrimary, field, fmtDate, StatusBadge, Toast, useConfirm, useInvoiceRole } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 type Item = { description: string; hsn: string; qty: string; rate: string; gstRate: number };
 type Tpl = {
@@ -273,9 +274,9 @@ export function RecurringEditor({ id }: { id: string | null }) {
           </div>
           {view === "preview" && preview.length > 0 && (
             <label className="flex items-center gap-2 text-sm text-muted-foreground whitespace-nowrap">Invoice made on
-              <select className={`${field} w-auto py-1`} value={previewAt} onChange={(e) => setPreviewAt(Number(e.target.value))}>
+              <SelectField className={`${field} w-auto py-1`} value={previewAt} onChange={(e) => setPreviewAt(Number(e.target.value))}>
                 {preview.map((d, i) => <option key={d} value={i}>{fmtDate(d)}</option>)}
-              </select></label>
+              </SelectField></label>
           )}
         </div>
 
@@ -310,10 +311,10 @@ export function RecurringEditor({ id }: { id: string | null }) {
                 {L("Phone (WhatsApp)", <input className={field} type="tel" value={cust.customerPhone} placeholder="With country code" onChange={(e) => setCust({ ...cust, customerPhone: e.target.value })} />, "", sendWhatsApp && issueAs === "send" && !cust.customerPhone ? "Needed to WhatsApp it automatically" : undefined)}
                 {L("Billing address", <textarea className={field + " resize-y"} rows={3} value={cust.customerAddress} maxLength={500} onChange={(e) => setCust({ ...cust, customerAddress: e.target.value })} />, "sm:col-span-2")}
                 {L("Place of supply", (
-                  <select className={field} value={cust.placeOfSupply} onChange={(e) => setCust({ ...cust, placeOfSupply: e.target.value })}>
+                  <SelectField className={field} value={cust.placeOfSupply} onChange={(e) => setCust({ ...cust, placeOfSupply: e.target.value })}>
                     <option value="">{seller?.state ? `Same as mine (${stateName(seller.state)})` : "Same as mine"}</option>
                     {GST_STATES.map((s) => <option key={s.code} value={s.code}>{s.name} ({s.code})</option>)}
-                  </select>
+                  </SelectField>
                 ))}
               </div>
             </section>
@@ -336,7 +337,7 @@ export function RecurringEditor({ id }: { id: string | null }) {
                     {L("HSN/SAC", <input className={field} value={it.hsn} maxLength={20} onChange={(e) => setItem(i, { hsn: e.target.value })} />)}
                     {L("Qty", <input className={field} inputMode="decimal" value={it.qty} onChange={(e) => setItem(i, { qty: e.target.value })} />)}
                     {L("Price (₹)", <input className={field} inputMode="decimal" value={it.rate} placeholder="0" onChange={(e) => setItem(i, { rate: e.target.value })} />)}
-                    {L("GST", <select className={field} value={it.gstRate} onChange={(e) => setItem(i, { gstRate: Number(e.target.value) })}>{GST_RATES.map((r) => <option key={r} value={r}>{r}%</option>)}</select>)}
+                    {L("GST", <SelectField className={field} value={it.gstRate} onChange={(e) => setItem(i, { gstRate: Number(e.target.value) })}>{GST_RATES.map((r) => <option key={r} value={r}>{r}%</option>)}</SelectField>)}
                     <button type="button" aria-label="Remove item" disabled={items.length === 1} onClick={() => setItems(items.filter((_, j) => j !== i))} className="p-2 rounded-lg hover:bg-muted disabled:opacity-30 justify-self-end"><X className="w-4 h-4" /></button>
                     {/\{\w+\}/.test(it.description) && preview[0] && <p className="col-span-full text-xs text-muted-foreground">Next one reads: “{fillPeriod(it.description, preview[0], frequency, Number(startDate.slice(8, 10)))}”</p>}
                   </li>
@@ -351,10 +352,10 @@ export function RecurringEditor({ id }: { id: string | null }) {
             <section className={card}>
               <div className="flex items-baseline justify-between"><h2 className="font-semibold">Each invoice</h2><span className="text-xl font-bold tabular-nums">{formatINR(total)}</span></div>
               <div className="grid grid-cols-2 gap-3">
-                {L("How often", <select className={field} value={frequency} onChange={(e) => setFrequency(e.target.value as Frequency)}>{FREQUENCIES.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}</select>, "col-span-2")}
+                {L("How often", <SelectField className={field} value={frequency} onChange={(e) => setFrequency(e.target.value as Frequency)}>{FREQUENCIES.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}</SelectField>, "col-span-2")}
                 {L("First invoice", <input type="date" className={field} value={startDate} onChange={(e) => setStartDate(e.target.value)} />)}
                 {L("Payment due in", <div className="flex items-center gap-1.5"><input className={field} inputMode="numeric" value={dueDays} onChange={(e) => setDueDays(e.target.value)} /><span className="text-sm text-muted-foreground">days</span></div>)}
-                {L("Ends", <select className={field} value={ends} onChange={(e) => setEnds(e.target.value as typeof ends)}><option value="never">Never (until paused)</option><option value="date">On a date</option><option value="count">After a number of invoices</option></select>, "col-span-2")}
+                {L("Ends", <SelectField className={field} value={ends} onChange={(e) => setEnds(e.target.value as typeof ends)}><option value="never">Never (until paused)</option><option value="date">On a date</option><option value="count">After a number of invoices</option></SelectField>, "col-span-2")}
                 {ends === "date" && L("Last date", <input type="date" className={field} value={endDate} min={startDate} onChange={(e) => setEndDate(e.target.value)} />, "col-span-2")}
                 {ends === "count" && L("Number of invoices", <input className={field} inputMode="numeric" value={maxCount} onChange={(e) => setMaxCount(e.target.value)} />, "col-span-2")}
               </div>

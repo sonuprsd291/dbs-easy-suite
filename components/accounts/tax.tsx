@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { AccountSelect, btnGhost, CsvButton, Page, PageHead, Toast, api, btnPrimary, card, csvMoney, downloadCsv, field, fmtDate, fyOf, inr, isMoney, presets, rupeesIn, today, useAcMeta, type Msg } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 type Heads = { igst: number; cgst: number; sgst: number };
 type Gst = {
@@ -41,13 +42,13 @@ export function TaxPage({ only = "gst" }: { only?: "gst" | "tds" }) {
       </PageHead>
       {tab === "gst" ? (
         <>
-          <select aria-label="Month" className="rounded-lg border bg-background px-2.5 py-2 text-sm" value={month} onChange={(e) => setMonth(e.target.value)}>{months.map((m) => <option key={m} value={m}>{monthName(m)}</option>)}</select>
+          <SelectField aria-label="Month" className="rounded-lg border bg-background px-2.5 py-2 text-sm" value={month} onChange={(e) => setMonth(e.target.value)}>{months.map((m) => <option key={m} value={m}>{monthName(m)}</option>)}</SelectField>
           {!d ? <div className="skeleton h-96 rounded-2xl" /> : <GstView g={d.gst} canWrite={!!canWrite} onPaid={() => { load(); setMsg({ ok: true, text: "GST payment recorded" }); }} setMsg={setMsg} />}
         </>
       ) : (
         <>
-          <select aria-label="Financial year" className="rounded-lg border bg-background px-2.5 py-2 text-sm" value={fy[0]} onChange={(e) => setFy(fyOf(e.target.value))}>
-            {presets().filter((p) => p.id === "fy" || p.id === "lastfy").map((p) => <option key={p.id} value={p.from}>{p.label}</option>)}</select>
+          <SelectField aria-label="Financial year" className="rounded-lg border bg-background px-2.5 py-2 text-sm" value={fy[0]} onChange={(e) => setFy(fyOf(e.target.value))}>
+            {presets().filter((p) => p.id === "fy" || p.id === "lastfy").map((p) => <option key={p.id} value={p.from}>{p.label}</option>)}</SelectField>
           {!d ? <div className="skeleton h-96 rounded-2xl" /> : <TdsView t={d.tds} canWrite={!!canWrite} onPaid={() => { load(); setMsg({ ok: true, text: "TDS deposit recorded" }); }} setMsg={setMsg} />}
         </>
       )}
@@ -152,7 +153,7 @@ function TdsView({ t, canWrite, onPaid, setMsg }: { t: Tds; canWrite: boolean; o
             <label className="space-y-1 sm:col-span-2"><span className="text-xs font-medium text-muted-foreground">Paid from</span><AccountSelect accounts={meta?.accounts ?? []} value={acc} onChange={setAcc} filter={isMoney} ariaLabel="Paid from" /></label>
             <label className="space-y-1"><span className="text-xs font-medium text-muted-foreground">Amount (₹)</span><input className={field} inputMode="decimal" value={amount} placeholder={String(t.payable / 100)} onChange={(e) => setAmount(e.target.value)} /></label>
             <label className="space-y-1"><span className="text-xs font-medium text-muted-foreground">Date</span><input type="date" className={field} value={date} onChange={(e) => setDate(e.target.value)} /></label>
-            <label className="space-y-1"><span className="text-xs font-medium text-muted-foreground">Section</span><select className={field} value={section} onChange={(e) => setSection(e.target.value)}><option value="">Any</option>{[...new Set(meta?.tdsSections.map((s) => s.id.replace(/-.*/, "")))].map((s) => <option key={s}>{s}</option>)}</select></label>
+            <label className="space-y-1"><span className="text-xs font-medium text-muted-foreground">Section</span><SelectField className={field} value={section} onChange={(e) => setSection(e.target.value)}><option value="">Any</option>{[...new Set(meta?.tdsSections.map((s) => s.id.replace(/-.*/, "")))].map((s) => <option key={s}>{s}</option>)}</SelectField></label>
             <label className="space-y-1 sm:col-span-2"><span className="text-xs font-medium text-muted-foreground">Challan no. (CIN)</span><input className={field} value={ref} maxLength={100} onChange={(e) => setRef(e.target.value)} /></label>
           </div>
           <button className={btnPrimary}>Record deposit</button>

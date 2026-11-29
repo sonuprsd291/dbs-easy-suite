@@ -9,6 +9,7 @@ import { useCloseGuard } from "@/components/ui/close-guard";
 import { WaTemplateFields, tplReady, type WaTpl } from "@/components/leads/wa-template-fields";
 import { formatPhone } from "./chat-utils";
 import { toast } from "@/lib/toast";
+import { SelectField } from "@/components/ui/select-field";
 
 type Counts = { queued: number; sent: number; delivered: number; read: number; failed: number; replied: number };
 type Row = { id: string; name: string; template: string; status: "sending" | "done" | "cancelled"; total: number; createdAt: string; finishedAt: string | null; createdByName: string | null; counts: Counts };
@@ -211,9 +212,9 @@ function NewBroadcast({ onClose, onSent }: { onClose: () => void; onSent: () => 
               <Chips options={[...team.map((t) => ({ id: t.id, label: t.name })), { id: "none", label: "Unassigned" }]} value={aud.owners} onChange={(v) => set("owners", v)} empty="" /></div>
             <div className="flex flex-wrap gap-4 items-center text-sm">
               <label className="inline-flex items-center gap-2">Added
-                <select className="rounded-lg border bg-background px-2 py-1 text-sm" value={aud.createdDays} onChange={(e) => set("createdDays", Number(e.target.value))}>
+                <SelectField className="rounded-lg border bg-background px-2 py-1 text-sm" value={aud.createdDays} onChange={(e) => set("createdDays", Number(e.target.value))}>
                   <option value={0}>any time</option><option value={7}>in the last 7 days</option><option value={30}>in the last 30 days</option><option value={90}>in the last 90 days</option><option value={365}>in the last year</option>
-                </select>
+                </SelectField>
               </label>
               <label className="inline-flex items-center gap-2"><input type="checkbox" className="accent-green-600" checked={aud.chattedOnly} onChange={(e) => set("chattedOnly", e.target.checked)} /> Only people who have messaged us</label>
             </div>

@@ -9,6 +9,7 @@ import {
   ItemPicker, KindChip, LocationSelect, Page, PageHead, Toast, TrackText, api, btnGhost, btnPrimary, card, field, fmtDate, inr, qtyText, rupeesIn, toRupees, today,
   useConfirm, useInvMeta, useItems, withUnit, type Item, type Move, type Msg,
 } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 type BomLine = { id: string; itemId: string; name: string; unit: string | null; qty: number };
 type Bom = { id: string; itemId: string; itemName: string; unit: string | null; name: string; outputQty: number; extraCost: number; notes: string | null; lines: BomLine[]; unitCost: number };
@@ -119,8 +120,8 @@ function BomForm({ initial, onDone, onCancel }: { initial: Bom | null; onDone: (
       <h2 className="font-semibold">{initial ? "Edit bill of materials" : "New bill of materials"}</h2>
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <label className="block text-sm sm:col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Finished item</span>
-          <select className={field} value={itemId} onChange={(e) => { setItemId(e.target.value); if (!name) setName(pool.find((i) => i.id === e.target.value)?.name ?? ""); }}>
-            <option value="">Choose…</option>{pool.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select></label>
+          <SelectField className={field} value={itemId} onChange={(e) => { setItemId(e.target.value); if (!name) setName(pool.find((i) => i.id === e.target.value)?.name ?? ""); }}>
+            <option value="">Choose…</option>{pool.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</SelectField></label>
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">One batch makes</span><input className={field} inputMode="decimal" value={out} onChange={(e) => setOut(e.target.value)} /></label>
         {meta?.seesCost && <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Extra cost per batch ₹ (labour…)</span><input className={field} inputMode="decimal" value={extra} onChange={(e) => setExtra(e.target.value)} /></label>}
         <label className="block text-sm sm:col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Name</span><input className={field} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder="e.g. Chair, standard" /></label>
@@ -170,7 +171,7 @@ function NewWO({ boms, onDone, onCancel }: { boms: Bom[]; onDone: (w: WO) => voi
       <h2 className="font-semibold">New work order</h2>
       <div className="grid sm:grid-cols-4 gap-3">
         <label className="block text-sm sm:col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Make</span>
-          <select className={field} value={bomId} onChange={(e) => setBomId(e.target.value)}>{boms.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+          <SelectField className={field} value={bomId} onChange={(e) => setBomId(e.target.value)}>{boms.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</SelectField></label>
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">How many</span><input className={field} inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} autoFocus /></label>
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Due (optional)</span><input type="date" className={field} value={due} min={today()} onChange={(e) => setDue(e.target.value)} /></label>
         <LocationSelect label="Made at" value={loc} onChange={setLoc} locations={meta.locations} />

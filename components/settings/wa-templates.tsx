@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2, MessageSquare, Paperclip, RefreshCw, X } from "lucide-react";
 import { WA_TEMPLATE_PRESETS, type WaPresetScope } from "@/lib/wa-template-presets";
 import type { WaButton, WaTemplate } from "@/lib/wa-templates";
+import { SelectField } from "@/components/ui/select-field";
 
 const field = "w-full rounded-lg border bg-background px-3 py-2 text-sm";
 const btn = "inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm hover:bg-muted shrink-0 whitespace-nowrap";
@@ -122,14 +123,14 @@ export function WhatsAppTemplatesCard() {
           {picked && <p className="text-sm font-medium">{picked.title} <span className="font-normal text-muted-foreground">· Editable draft</span></p>}
           <div className="grid gap-2 sm:grid-cols-[1fr_9rem_5rem]">
             <input className={field} placeholder="template_name (lowercase)" aria-label="Template name" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} maxLength={100} />
-            <select className={field} aria-label="Template category" value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value })}>
-              <option value="UTILITY">Utility</option><option value="MARKETING">Marketing</option></select>
+            <SelectField className={field} aria-label="Template category" value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value })}>
+              <option value="UTILITY">Utility</option><option value="MARKETING">Marketing</option></SelectField>
             <input className={field} value={edit.language} onChange={(e) => setEdit({ ...edit, language: e.target.value.trim() })} aria-label="Language code" />
           </div>
           <div className="grid gap-2 sm:grid-cols-[9rem_1fr]">
-            <select className={field} aria-label="Header" value={edit.headerFormat} onChange={(e) => setEdit({ ...edit, headerFormat: e.target.value, file: null })}>
+            <SelectField className={field} aria-label="Header" value={edit.headerFormat} onChange={(e) => setEdit({ ...edit, headerFormat: e.target.value, file: null })}>
               <option value="NONE">No header</option><option value="TEXT">Text header</option><option value="IMAGE">Image header</option>
-              <option value="VIDEO">Video header</option><option value="DOCUMENT">PDF header</option></select>
+              <option value="VIDEO">Video header</option><option value="DOCUMENT">PDF header</option></SelectField>
             {edit.headerFormat === "TEXT" && <input className={field} placeholder="Header text (max 60 characters)" maxLength={60} value={edit.headerText} onChange={(e) => setEdit({ ...edit, headerText: e.target.value })} />}
             {accept[edit.headerFormat] && (
               <label className={btn + " cursor-pointer justify-start min-w-0"}>
@@ -157,8 +158,8 @@ export function WhatsAppTemplatesCard() {
           <input className={field} placeholder="Footer (optional, max 60 characters)" maxLength={60} value={edit.footer} onChange={(e) => setEdit({ ...edit, footer: e.target.value })} />
           {edit.buttons.map((b, i) => (
             <div key={i} className="grid gap-2 sm:grid-cols-[9rem_1fr_1fr_auto]">
-              <select className={field} aria-label="Button type" value={b.type} onChange={(e) => setBtn(i, { type: e.target.value as WaButton["type"] })}>
-                <option value="QUICK_REPLY">Quick reply</option><option value="URL">Open link</option><option value="PHONE_NUMBER">Call number</option></select>
+              <SelectField className={field} aria-label="Button type" value={b.type} onChange={(e) => setBtn(i, { type: e.target.value as WaButton["type"] })}>
+                <option value="QUICK_REPLY">Quick reply</option><option value="URL">Open link</option><option value="PHONE_NUMBER">Call number</option></SelectField>
               <input className={field} placeholder="Button text (max 25)" maxLength={25} value={b.text} onChange={(e) => setBtn(i, { text: e.target.value })} />
               {b.type === "URL" ? <input className={field} placeholder="https://…" value={b.url ?? ""} onChange={(e) => setBtn(i, { url: e.target.value })} />
                 : b.type === "PHONE_NUMBER" ? <input className={field} placeholder="+91…" value={b.phone ?? ""} onChange={(e) => setBtn(i, { phone: e.target.value })} /> : <span />}

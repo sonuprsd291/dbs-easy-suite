@@ -7,6 +7,7 @@ import { AlertTriangle, Loader2, Plus, Search, Wrench, X } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { deviceName, isOpen } from "@/lib/packs/repair/shared";
 import { aOr, useRepairConfig, DeviceFields, IntakeFields, EMPTY_DRAFT, StatusChip, api, bodyOf, btn, btnPrimary, inp, lbl, rupees, shortDate, useJobs, type JobDraft, type JobView, type Tech } from "./common";
+import { SelectField } from "@/components/ui/select-field";
 
 type Filter = string;
 
@@ -67,10 +68,10 @@ export function RepairJobsPage() {
               <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search job no., ${lc}, serial, customer, phone`} className={`${inp} pl-9`} aria-label="Search jobs" />
             </div>
             {!tech && (
-              <select aria-label="Technician" value={techFilter} onChange={(e) => setTechFilter(e.target.value)} className={`${inp} w-auto`}>
+              <SelectField aria-label="Technician" value={techFilter} onChange={(e) => setTechFilter(e.target.value)} className={`${inp} w-auto`}>
                 <option value="">All technicians</option><option value="none">Not given yet</option>
                 {data?.technicians.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-              </select>
+              </SelectField>
             )}
           </div>
 

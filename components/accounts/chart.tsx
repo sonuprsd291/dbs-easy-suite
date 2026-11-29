@@ -9,6 +9,7 @@ import {
   Amt, CsvButton, KIND_LABEL, Page, PageHead, PeriodPicker, Toast, api, btnGhost, btnPrimary, card, csvMoney, downloadCsv, field, fmtDate, fyOf, inr, rupeesIn, sourceHref,
   toRupees, today, useAcMeta, useConfirm, type AcType, type Msg,
 } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 type Acc = {
   id: string; code: string; name: string; type: AcType; sub: string; sysKey: string | null; description: string | null; bankName: string | null; accountNo: string | null;
@@ -119,9 +120,9 @@ function AccountForm({ initial, onDone, onCancel, onDelete, setMsg }: { initial:
         {L("Code", <input className={field} maxLength={12} value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} placeholder="Auto" />)}
       </div>
       <div className="grid sm:grid-cols-2 gap-3">
-        {L("Type", <select className={field} disabled={sys} value={f.type} onChange={(e) => { const nt = e.target.value as AcType; setF({ ...f, type: nt, sub: meta?.types.find((x) => x.id === nt)?.subs[0].id ?? "" }); }}>
-          {meta?.types.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select>)}
-        {L("Group", <select className={field} disabled={sys} value={f.sub} onChange={(e) => setF({ ...f, sub: e.target.value })}>{t?.subs.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>)}
+        {L("Type", <SelectField className={field} disabled={sys} value={f.type} onChange={(e) => { const nt = e.target.value as AcType; setF({ ...f, type: nt, sub: meta?.types.find((x) => x.id === nt)?.subs[0].id ?? "" }); }}>
+          {meta?.types.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</SelectField>)}
+        {L("Group", <SelectField className={field} disabled={sys} value={f.sub} onChange={(e) => setF({ ...f, sub: e.target.value })}>{t?.subs.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</SelectField>)}
       </div>
       {isBank && <div className="grid sm:grid-cols-3 gap-3">
         {L("Bank", <input className={field} maxLength={80} value={f.bankName} onChange={(e) => setF({ ...f, bankName: e.target.value })} />)}
@@ -131,8 +132,8 @@ function AccountForm({ initial, onDone, onCancel, onDelete, setMsg }: { initial:
       {(f.type === "asset" || f.type === "liability" || f.type === "equity") && (
         <div className="grid sm:grid-cols-[1fr_1fr] gap-3">
           {L(`Opening balance on ${fmtDate(meta?.settings.startDate)} (₹)`, <input className={field} inputMode="decimal" value={f.opening} onChange={(e) => setF({ ...f, opening: e.target.value })} placeholder="0" />)}
-          {L("Which side", <select className={field} value={f.openingSide} onChange={(e) => setF({ ...f, openingSide: e.target.value })}>
-            <option value="normal">{f.type === "asset" ? "Have (normal)" : "Owe (normal)"}</option><option value={normalDebit ? "cr" : "dr"}>{f.type === "asset" ? "Overdrawn / negative" : "Negative"}</option></select>)}
+          {L("Which side", <SelectField className={field} value={f.openingSide} onChange={(e) => setF({ ...f, openingSide: e.target.value })}>
+            <option value="normal">{f.type === "asset" ? "Have (normal)" : "Owe (normal)"}</option><option value={normalDebit ? "cr" : "dr"}>{f.type === "asset" ? "Overdrawn / negative" : "Negative"}</option></SelectField>)}
         </div>
       )}
       {L("Description", <input className={field} maxLength={300} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="Optional" />)}
@@ -173,8 +174,8 @@ export function LedgerPage({ id }: { id: string }) {
       <PageHead title={d?.account.name ?? "Ledger"} sub={d ? `${d.account.code} · balance ${inr(show(d.closing))} on ${fmtDate(d.to)}` : ""}><CsvButton onClick={csv} /></PageHead>
       <div className="flex flex-wrap items-center gap-2">
         <PeriodPicker from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} />
-        {d && d.parties.length > 0 && <select aria-label="Party" className="rounded-lg border bg-background px-2.5 py-2 text-sm" value={party} onChange={(e) => setParty(e.target.value)}>
-          <option value="">Everyone</option>{d.parties.map((p) => <option key={p} value={p}>{p}</option>)}</select>}
+        {d && d.parties.length > 0 && <SelectField aria-label="Party" className="rounded-lg border bg-background px-2.5 py-2 text-sm" value={party} onChange={(e) => setParty(e.target.value)}>
+          <option value="">Everyone</option>{d.parties.map((p) => <option key={p} value={p}>{p}</option>)}</SelectField>}
       </div>
       {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
       {!d ? <div className="skeleton h-64 rounded-2xl" /> : (

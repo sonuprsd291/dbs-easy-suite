@@ -10,6 +10,7 @@ import {
   Page, PageHead, StockChip, Toast, api, btnGhost, btnPrimary, card, downloadCsv, field, inr, qtyText, rupeesIn, toRupees, today, useInvMeta, useItems, useSuppliers,
   type Item, type Msg,
 } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 type Filter = "all" | "low" | "out";
 
@@ -70,14 +71,14 @@ export function ItemsList() {
       <div className="flex flex-wrap items-center gap-2">
         <input aria-label="Search items" className={`${field} !py-2 flex-1 min-w-[200px]`} placeholder="Search name, SKU, barcode or HSN" value={q} onChange={(e) => setQ(e.target.value)} />
         {(meta?.locations.length ?? 0) > 1 && (
-          <select aria-label="Location" className="rounded-lg border bg-background px-2.5 py-2 text-sm" value={loc} onChange={(e) => setLoc(e.target.value)}>
+          <SelectField aria-label="Location" className="rounded-lg border bg-background px-2.5 py-2 text-sm" value={loc} onChange={(e) => setLoc(e.target.value)}>
             <option value="">All locations</option>{meta!.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-          </select>
+          </SelectField>
         )}
         {(meta?.categories.length ?? 0) > 0 && (
-          <select aria-label="Category" className="rounded-lg border bg-background px-2.5 py-2 text-sm" value={cat} onChange={(e) => setCat(e.target.value)}>
+          <SelectField aria-label="Category" className="rounded-lg border bg-background px-2.5 py-2 text-sm" value={cat} onChange={(e) => setCat(e.target.value)}>
             <option value="">All categories</option>{meta!.categories.map((c) => <option key={c}>{c}</option>)}
-          </select>
+          </SelectField>
         )}
       </div>
       <div role="tablist" aria-label="Show" className="flex gap-1.5">
@@ -155,17 +156,17 @@ export function ItemForm({ initial, onSaved, onCancel }: { initial?: Item; onSav
         <L label="SKU / item code"><input className={field} value={f.sku} onChange={set("sku")} maxLength={60} /></L>
         <L label="Category"><input className={field} value={f.category} onChange={set("category")} maxLength={60} list="inv-cats" />
           <datalist id="inv-cats">{meta?.categories.map((c) => <option key={c} value={c} />)}</datalist></L>
-        <L label="Unit"><select className={field} value={f.unit} onChange={set("unit")}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select></L>
+        <L label="Unit"><SelectField className={field} value={f.unit} onChange={set("unit")}>{UNITS.map((u) => <option key={u}>{u}</option>)}</SelectField></L>
         <L label="HSN / SAC"><input className={field} value={f.hsn} onChange={set("hsn")} maxLength={20} inputMode="numeric" /></L>
-        <L label="GST %"><select className={field} value={f.gstRate} onChange={set("gstRate")}>{["0", "0.25", "3", "5", "12", "18", "28", "40"].map((g) => <option key={g}>{g}</option>)}</select></L>
+        <L label="GST %"><SelectField className={field} value={f.gstRate} onChange={set("gstRate")}>{["0", "0.25", "3", "5", "12", "18", "28", "40"].map((g) => <option key={g}>{g}</option>)}</SelectField></L>
         <L label="Barcode"><input className={field} value={f.barcode} onChange={set("barcode")} maxLength={60} placeholder="Scan or type" /></L>
         <L label="Selling price (₹, before GST)"><input className={field} value={f.rate} onChange={set("rate")} inputMode="decimal" placeholder="0" /></L>
         {cost && <L label="Cost price (₹)"><input className={field} value={f.costRate} onChange={set("costRate")} inputMode="decimal" placeholder="0" /></L>}
         <L label="Reorder level"><input className={field} value={f.reorderLevel} onChange={set("reorderLevel")} inputMode="decimal" placeholder="Tell me when stock falls to…" /></L>
-        <L label="Numbers to track"><select className={field} value={f.tracking} onChange={set("tracking")} disabled={!!initial && Math.abs(initial.qty) > 1e-9}
+        <L label="Numbers to track"><SelectField className={field} value={f.tracking} onChange={set("tracking")} disabled={!!initial && Math.abs(initial.qty) > 1e-9}
           title={initial && Math.abs(initial.qty) > 1e-9 ? "Can only change while the item has no stock" : undefined}>
-          <option value="none">Quantity only</option><option value="serial">Serial number on each piece</option><option value="batch">Batch numbers with expiry</option></select></L>
-        <L label="Usual supplier"><select className={field} value={f.supplierId} onChange={set("supplierId")}><option value="">None</option>{suppliers?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></L>
+          <option value="none">Quantity only</option><option value="serial">Serial number on each piece</option><option value="batch">Batch numbers with expiry</option></SelectField></L>
+        <L label="Usual supplier"><SelectField className={field} value={f.supplierId} onChange={set("supplierId")}><option value="">None</option>{suppliers?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</SelectField></L>
       </div>
       <L label="Description (optional)"><textarea className={field} rows={2} value={f.description} onChange={set("description")} maxLength={500} /></L>
       {initial && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.trackStock} onChange={set("trackStock")} /> Track stock for this item <span className="text-muted-foreground">(off for services)</span></label>}
@@ -292,7 +293,7 @@ function ImportPanel({ onDone, onCancel, onImported }: { onDone: (text: string) 
           {mapped.includes("qty") && meta && (
             <div className="flex flex-wrap gap-3">
               <label className="text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Opening stock goes to</span>
-                <select className="rounded-lg border bg-background px-2.5 py-2 text-sm" value={loc} onChange={(e) => setLoc(e.target.value)}>{meta.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
+                <SelectField className="rounded-lg border bg-background px-2.5 py-2 text-sm" value={loc} onChange={(e) => setLoc(e.target.value)}>{meta.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</SelectField></label>
               <label className="text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">As on</span>
                 <input type="date" className="rounded-lg border bg-background px-2.5 py-1.5 text-sm" value={date} max={today()} onChange={(e) => setDate(e.target.value)} /></label>
             </div>

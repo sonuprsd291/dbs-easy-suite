@@ -5,6 +5,7 @@ import { Database, Download, FileUp, History, Loader2, RefreshCw, Trash2, FileTe
 import { parseCsv } from "@/lib/csv";
 import { useTeam } from "@/components/auth/use-team";
 import { loadTemplates, type Template } from "@/components/leads/template-picker";
+import { SelectField } from "@/components/ui/select-field";
 
 const card = "rounded-xl border bg-card p-6 space-y-3";
 const btn = "shrink-0 whitespace-nowrap px-3 py-1.5 rounded-lg border text-sm hover:bg-muted disabled:opacity-60 inline-flex items-center gap-1.5";
@@ -134,20 +135,20 @@ export function ImportExportCard() {
             {all.map((fd) => (
               <label key={fd.key} className="flex items-center gap-2 text-sm min-w-0">
                 <span className="w-28 shrink-0 truncate">{fd.label}</span>
-                <select className={field} value={map[fd.key] ?? ""} onChange={(e) => setMap((m) => { const n = { ...m }; if (e.target.value === "") delete n[fd.key]; else n[fd.key] = Number(e.target.value); return n; })}>
+                <SelectField className={field} value={map[fd.key] ?? ""} onChange={(e) => setMap((m) => { const n = { ...m }; if (e.target.value === "") delete n[fd.key]; else n[fd.key] = Number(e.target.value); return n; })}>
                   <option value="">— skip —</option>
                   {rows[0].map((h, i) => <option key={i} value={i}>{h || `Column ${i + 1}`}</option>)}
-                </select>
+                </SelectField>
               </label>
             ))}
           </div>
           <div className="grid gap-2 sm:grid-cols-3">
             <label className="text-sm space-y-1"><span className="text-muted-foreground text-xs">Put in stage</span>
-              <select className={field} value={stageId} onChange={(e) => setStageId(e.target.value)}><option value="">First stage</option>{stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+              <SelectField className={field} value={stageId} onChange={(e) => setStageId(e.target.value)}><option value="">First stage</option>{stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</SelectField></label>
             <label className="text-sm space-y-1"><span className="text-muted-foreground text-xs">Assign to</span>
-              <select className={field} value={assignedTo} onChange={(e) => setAssignedTo(e.target.value)}><option value="">Nobody (assign later)</option>{team.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+              <SelectField className={field} value={assignedTo} onChange={(e) => setAssignedTo(e.target.value)}><option value="">Nobody (assign later)</option>{team.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</SelectField></label>
             <label className="text-sm space-y-1"><span className="text-muted-foreground text-xs">If phone/email already exists</span>
-              <select className={field} value={dups} onChange={(e) => setDups(e.target.value as "skip" | "create")}><option value="skip">Skip it</option><option value="create">Import anyway</option></select></label>
+              <SelectField className={field} value={dups} onChange={(e) => setDups(e.target.value as "skip" | "create")}><option value="skip">Skip it</option><option value="create">Import anyway</option></SelectField></label>
           </div>
           <div className="rounded-lg border overflow-x-auto">
             <table className="text-xs w-full"><tbody>
@@ -220,8 +221,8 @@ export function TemplatesCard() {
         <div className="space-y-2 rounded-lg border p-3">
           <div className="grid gap-2 sm:grid-cols-[1fr_9rem]">
             <input className={field} placeholder="Template name" value={edit.name ?? ""} onChange={(e) => setEdit({ ...edit, name: e.target.value })} maxLength={80} />
-            <select className={field} value={edit.channel ?? "any"} onChange={(e) => setEdit({ ...edit, channel: e.target.value as Template["channel"] })}>
-              <option value="any">WhatsApp &amp; email</option><option value="whatsapp">WhatsApp only</option><option value="email">Email only</option></select>
+            <SelectField className={field} value={edit.channel ?? "any"} onChange={(e) => setEdit({ ...edit, channel: e.target.value as Template["channel"] })}>
+              <option value="any">WhatsApp &amp; email</option><option value="whatsapp">WhatsApp only</option><option value="email">Email only</option></SelectField>
           </div>
           {edit.channel !== "whatsapp" && <input className={field} placeholder="Email subject (optional)" value={edit.subject ?? ""} onChange={(e) => setEdit({ ...edit, subject: e.target.value })} maxLength={200} />}
           <textarea className={field + " resize-y"} rows={5} placeholder={"Hi {{first_name}}, thanks for your interest…"} value={edit.body ?? ""} onChange={(e) => setEdit({ ...edit, body: e.target.value })} maxLength={4000} />
@@ -339,11 +340,11 @@ export function MetaMappingCard() {
                   <div className="text-sm font-medium break-words">{q.label}</div>
                   <div className="text-xs text-muted-foreground break-words">{q.sample ? `e.g. “${q.sample.slice(0, 60)}”` : q.name}{q.count ? ` · ${q.count} leads not filed` : ""}</div>
                 </div>
-                <select value={map[q.name] ?? ""} onChange={(e) => setMap((m) => { const n = { ...m }; if (e.target.value) n[q.name] = e.target.value; else delete n[q.name]; return n; })} className={sel} aria-label={`Field for ${q.label}`}>
+                <SelectField value={map[q.name] ?? ""} onChange={(e) => setMap((m) => { const n = { ...m }; if (e.target.value) n[q.name] = e.target.value; else delete n[q.name]; return n; })} className={sel} aria-label={`Field for ${q.label}`}>
                   <option value="">{q.auto ? "Automatic (matched by name)" : "Automatic (not matched)"}</option>
                   {["Built-in", "Custom fields"].map((g) => <optgroup key={g} label={g}>{targets.filter((t) => t.group === g).map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</optgroup>)}
                   <option value="ignore">Don&apos;t save this answer</option>
-                </select>
+                </SelectField>
               </li>
             ))}
           </ul>

@@ -6,6 +6,7 @@ import { Plus, X } from "lucide-react";
 import { api, btnGhost, btnPrimary, field, fmtDate, PRIORITY, RepeatPicker, repeatLabel, repeatPhrase, Toast, todayISO, useConfirm, useMeta, type Priority, type Repeat, type Stage, type Task } from "./shared";
 import { TaskGroup } from "./overview";
 import { Reminder, TaskDrawer } from "./project-page";
+import { SelectField } from "@/components/ui/select-field";
 
 type Msg = { ok: boolean; text: string } | null;
 
@@ -95,15 +96,15 @@ export function MyTasks() {
 
         <div className="flex flex-wrap gap-2">
           <input aria-label="Search tasks" placeholder="Search tasks" className={sel + " flex-1 min-w-[160px]"} value={q} onChange={(e) => setQ(e.target.value)} />
-          <select aria-label="Project" className={sel + " max-w-[220px]"} value={proj} onChange={(e) => setProj(e.target.value)}>
+          <SelectField aria-label="Project" className={sel + " max-w-[220px]"} value={proj} onChange={(e) => setProj(e.target.value)}>
             <option value="">All tasks</option><option value="none">No project</option>
             {projects.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </select>
+          </SelectField>
           {scope === "all" && meta && (
-            <select aria-label="Assigned to" className={sel} value={who} onChange={(e) => setWho(e.target.value)}>
+            <SelectField aria-label="Assigned to" className={sel} value={who} onChange={(e) => setWho(e.target.value)}>
               <option value="">Anyone</option><option value="none">Nobody (unassigned)</option>
               {meta.team.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </select>
+            </SelectField>
           )}
         </div>
         {!data || !today ? <div className="skeleton h-48 rounded-xl" /> : g.count === 0 ? (
@@ -154,9 +155,9 @@ function NewTask({ meta, onDone, onCancel, setMsg }: { meta: NonNullable<ReturnT
         {L("What needs doing", <input className={field} required autoFocus placeholder="e.g. Post on Instagram" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />, true)}
         {L("Repeat", <RepeatPicker className={field} value={f.repeat} onChange={(r) => setF({ ...f, repeat: r })} />)}
         {L(f.repeat === "none" ? "Due" : "First due", <input className={field} type="date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} />)}
-        {L("Assigned to", <select className={field} value={f.assigneeId} onChange={(e) => setF({ ...f, assigneeId: e.target.value })}><option value="">Nobody</option>{meta.team.map((m) => <option key={m.id} value={m.id}>{m.name}{m.id === meta.me.id ? " (me)" : ""}</option>)}</select>)}
-        {L("Project (optional)", <select className={field} value={f.projectId} onChange={(e) => setF({ ...f, projectId: e.target.value })}><option value="">No project</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
-        {L("Priority", <select className={field} value={f.priority} onChange={(e) => setF({ ...f, priority: e.target.value as Priority })}>{Object.entries(PRIORITY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>)}
+        {L("Assigned to", <SelectField className={field} value={f.assigneeId} onChange={(e) => setF({ ...f, assigneeId: e.target.value })}><option value="">Nobody</option>{meta.team.map((m) => <option key={m.id} value={m.id}>{m.name}{m.id === meta.me.id ? " (me)" : ""}</option>)}</SelectField>)}
+        {L("Project (optional)", <SelectField className={field} value={f.projectId} onChange={(e) => setF({ ...f, projectId: e.target.value })}><option value="">No project</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</SelectField>)}
+        {L("Priority", <SelectField className={field} value={f.priority} onChange={(e) => setF({ ...f, priority: e.target.value as Priority })}>{Object.entries(PRIORITY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</SelectField>)}
         <div className="sm:col-span-2 grid"><Reminder value={f.remindAt} onChange={(v) => setF({ ...f, remindAt: v })} /></div>
         {L("Notes (optional)", <textarea className={field} rows={2} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />, true)}
       </div>

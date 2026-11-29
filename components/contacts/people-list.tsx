@@ -8,6 +8,7 @@ import { RowsSkeleton } from "@/components/ui/skeletons";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { useShortcutActions } from "@/components/shortcuts/shortcuts";
 import { Avatar, ContactsShell, LabelChip, NewButton, card, inp, parseLabels, type PersonRow, type Team } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 /** Contacts → People: everyone you deal with, searchable and filterable by label and owner */
 export function PeopleList() {
@@ -53,10 +54,10 @@ export function PeopleList() {
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
           <input aria-label="Search people" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, phone, email or company" className={`${inp} !bg-card pl-9`} />
         </div>
-        <select aria-label="Owner" className={`${inp} !w-auto !bg-card`} value={owner} onChange={(e) => setOwner(e.target.value)}>
+        <SelectField aria-label="Owner" className={`${inp} !w-auto !bg-card`} value={owner} onChange={(e) => setOwner(e.target.value)}>
           <option value="">Any owner</option>{user && <option value={user.id}>Mine</option>}<option value="none">No owner</option>
           {team.filter((t) => t.id !== user?.id).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-        </select>
+        </SelectField>
       </div>
       {!rows ? <RowsSkeleton rows={6} /> : shown.length === 0 ? (
         <p className="text-center text-muted-foreground py-16">{q || label || owner ? "No one matches." : "No people yet. New leads and customers show up here automatically."}</p>

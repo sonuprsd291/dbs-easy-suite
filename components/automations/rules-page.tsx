@@ -7,6 +7,7 @@ import { useConfirm } from "@/components/invoices/shared";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { WA_TEMPLATE_PRESETS, presetValues } from "@/lib/wa-template-presets";
 import type { WaTemplate } from "@/lib/wa-templates";
+import { SelectField } from "@/components/ui/select-field";
 
 type App = "invoice" | "core";
 type Trigger = { id: string; label: string; days?: "before" | "after"; daysText?: string; stage?: boolean };
@@ -416,9 +417,9 @@ function Editor({ app, m, draft, setDraft, save, busy, err, cancel }: {
       <div className="space-y-2">
         <p className="text-sm font-medium">When</p>
         <div className="flex flex-wrap gap-2 items-center">
-          <select className={input + " sm:w-auto"} value={draft.trigger} onChange={(e) => setDraft({ ...draft, trigger: e.target.value, config: {} })}>
+          <SelectField className={input + " sm:w-auto"} value={draft.trigger} onChange={(e) => setDraft({ ...draft, trigger: e.target.value, config: {} })}>
             {m.triggers.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
-          </select>
+          </SelectField>
           {t?.days && (
             <span className="flex items-center gap-2 text-sm">
               <input className={input + " w-20"} type="number" min={t.days === "after" ? 1 : 0} max={365} value={draft.config.days ?? (t.days === "after" ? 1 : 2)}
@@ -427,10 +428,10 @@ function Editor({ app, m, draft, setDraft, save, busy, err, cancel }: {
             </span>
           )}
           {t?.stage && (
-            <select className={input + " sm:w-auto"} value={draft.config.stageId ?? ""} onChange={(e) => setDraft({ ...draft, config: { ...draft.config, stageId: e.target.value } })}>
+            <SelectField className={input + " sm:w-auto"} value={draft.config.stageId ?? ""} onChange={(e) => setDraft({ ...draft, config: { ...draft.config, stageId: e.target.value } })}>
               <option value="">Choose a stage</option>
               {m.stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
+            </SelectField>
           )}
         </div>
       </div>
@@ -464,11 +465,11 @@ function Editor({ app, m, draft, setDraft, save, busy, err, cancel }: {
             {a.type === "notify_team" && (
               <div className="grid sm:grid-cols-3 gap-2">
                 <L label="Who">
-                  <select className={input} value={String(a.to ?? "creator")} onChange={(e) => setAction(i, { to: e.target.value })}>
+                  <SelectField className={input} value={String(a.to ?? "creator")} onChange={(e) => setAction(i, { to: e.target.value })}>
                     <option value="creator">{app === "core" ? "The lead owner / document creator" : "Whoever made the document"}</option>
                     <option value="admins">All admins</option>
                     {m.team.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-                  </select>
+                  </SelectField>
                 </L>
                 <div className="sm:col-span-2"><L label="Message"><input className={input} value={String(a.message ?? "")} onChange={(e) => setAction(i, { message: e.target.value })} /></L></div>
               </div>
@@ -476,25 +477,25 @@ function Editor({ app, m, draft, setDraft, save, busy, err, cancel }: {
             {a.type === "create_document" && (
               <div className="grid sm:grid-cols-3 gap-2">
                 <L label="Create">
-                  <select className={input} value={String(a.docType ?? "quote")} onChange={(e) => setAction(i, { docType: e.target.value })}>
+                  <SelectField className={input} value={String(a.docType ?? "quote")} onChange={(e) => setAction(i, { docType: e.target.value })}>
                     <option value="quote">A draft quote</option><option value="invoice">A draft invoice</option>
-                  </select>
+                  </SelectField>
                 </L>
                 <L label="Item description"><input className={input} value={String(a.itemText ?? "")} onChange={(e) => setAction(i, { itemText: e.target.value })} /></L>
                 <L label="GST %">
-                  <select className={input} value={String(a.gstRate ?? 18)} onChange={(e) => setAction(i, { gstRate: Number(e.target.value) })}>
+                  <SelectField className={input} value={String(a.gstRate ?? 18)} onChange={(e) => setAction(i, { gstRate: Number(e.target.value) })}>
                     {[0, 5, 12, 18, 28].map((g) => <option key={g} value={g}>{g}%</option>)}
-                  </select>
+                  </SelectField>
                 </L>
                 <p className="sm:col-span-3 text-xs text-muted-foreground">Uses the lead&apos;s name, phone, email and deal value. It stays a draft so someone checks it before it goes out.</p>
               </div>
             )}
             {a.type === "move_lead" && (
               <L label="Move the lead to">
-                <select className={input + " sm:w-auto"} value={String(a.stageId ?? "")} onChange={(e) => setAction(i, { stageId: e.target.value })}>
+                <SelectField className={input + " sm:w-auto"} value={String(a.stageId ?? "")} onChange={(e) => setAction(i, { stageId: e.target.value })}>
                   <option value="">Choose a stage</option>
                   {m.stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
+                </SelectField>
               </L>
             )}
           </div>

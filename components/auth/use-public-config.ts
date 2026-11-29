@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 export type PublicConfig = { brandName: string; brandColor: string; logoUrl: string; soundUrl: string; vapidPublicKey: string; whatsappEnabled: boolean; modules: string[]; licensed?: string[]; cardView: string; easy?: Record<string, string[]>; features?: Partial<Record<string, boolean>>; mobileMenu?: Partial<Record<string, { bar: string[]; more: string[]; hidden: string[] }>>; googleLogin?: boolean };
 
@@ -44,7 +44,11 @@ function refreshWhenVisible() {
   if (document.visibilityState === "visible") refreshPublicConfig();
 }
 
+const noSub = () => () => {};
+
 export function usePublicConfig() {
+  // During hydration render what the server rendered (the defaults); the cached config shows right after
+  const hydrated = useSyncExternalStore(noSub, () => true, () => false);
   const [cfg, setCfg] = useState<PublicConfig>(resolved ?? FALLBACK);
   const [loaded, setLoaded] = useState(resolved !== undefined);
   useEffect(() => {
@@ -67,5 +71,5 @@ export function usePublicConfig() {
       }
     };
   }, []);
-  return { ...cfg, loaded };
+  return hydrated ? { ...cfg, loaded } : { ...FALLBACK, loaded: false };
 }

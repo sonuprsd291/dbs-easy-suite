@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { SelectField } from "@/components/ui/select-field";
 
 const KEYS = ["goals.valueTarget", "goals.dealsTarget", "game.leaderboard", "game.winAlerts", "game.digests", "game.tz"] as const;
 const ZONES = ["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Europe/London", "America/New_York", "America/Los_Angeles", "Australia/Sydney", "UTC"];
@@ -57,9 +58,9 @@ export function GoalsCard() {
       </div>
 
       <label className="space-y-1.5 block max-w-xs"><span className="text-sm font-medium">Team time zone</span>
-        <select value={v["game.tz"] ?? "Asia/Kolkata"} onChange={(e) => setV({ ...v, "game.tz": e.target.value })} className={inp}>
+        <SelectField value={v["game.tz"] ?? "Asia/Kolkata"} onChange={(e) => setV({ ...v, "game.tz": e.target.value })} className={inp}>
           {ZONES.map((z) => <option key={z} value={z}>{z.replace("_", " ")}</option>)}
-        </select>
+        </SelectField>
         <span className="text-xs text-muted-foreground block">Decides when a day ends for streaks and when summaries go out.</span>
       </label>
 

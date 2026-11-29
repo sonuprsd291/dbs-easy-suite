@@ -8,6 +8,7 @@ import {
   ItemPicker, LocationSelect, Page, PageHead, SerialInput, SerialPicker, api, btnGhost, btnPrimary, card, field, fmtDate, qtyText, rupeesIn, toRupees, today,
   useInvMeta, useItems, useTracking, withUnit, type Item, type TrackInfo,
 } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 type Kind = "in" | "out" | "transfer" | "adjust";
 /** One row on the form. Batch items in a count get one row per batch; everything else one row per item. */
@@ -214,10 +215,10 @@ export function RecordStock() {
                   )}
                   {it.tracking === "batch" && (kind === "out" || kind === "transfer") && (
                     <L label="Batch">
-                      <select aria-label={`Batch of ${it.name}`} className={`${field} !w-auto`} value={l.batchId} onChange={(e) => upd(l.key, { batchId: e.target.value })}>
+                      <SelectField aria-label={`Batch of ${it.name}`} className={`${field} !w-auto`} value={l.batchId} onChange={(e) => upd(l.key, { batchId: e.target.value })}>
                         <option value="">Earliest expiry first</option>
                         {batchesHere(t).map((b) => <option key={b.id} value={b.id}>{b.batchNo}{b.expiry ? ` · exp ${fmtDate(b.expiry)}` : ""} · {qtyText(b.byLocation[loc] ?? 0)} here</option>)}
-                      </select>
+                      </SelectField>
                     </L>
                   )}
                   {it.tracking === "batch" && kind === "adjust" && lines.filter((x) => x.item.id === it.id).at(-1)?.key === l.key && (

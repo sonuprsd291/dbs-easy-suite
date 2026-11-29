@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { SelectField } from "@/components/ui/select-field";
 
 const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || "DBS Easy Business Suite";
 const brandColor = process.env.NEXT_PUBLIC_BRAND_COLOR || "#2563eb";
@@ -117,10 +118,10 @@ export default function LeadFormPage() {
                   {f.type === "long_text" ? (
                     <textarea name={`cf_${f.key}`} rows={3} style={inputStyle} />
                   ) : f.type === "select" ? (
-                    <select name={`cf_${f.key}`} defaultValue="" style={selectStyle}>
+                    <SelectField name={`cf_${f.key}`} defaultValue="" style={selectStyle}>
                       <option value="">Select…</option>
                       {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
-                    </select>
+                    </SelectField>
                   ) : (
                     <input name={`cf_${f.key}`} style={inputStyle}
                       type={f.type === "number" ? "number" : f.type === "date" ? "date" : f.type === "url" ? "url" : "text"} />

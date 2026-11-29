@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
 import { api, BILLING, btnGhost, btnPrimary, field, PRIORITY, RepeatPicker, Toast, useConfirm, useMeta, type BillingType, type Priority, type Repeat, type Stage } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 type TTask = { title: string; dueInDays: number | null; priority: Priority; repeat: Repeat; checklist: string[] };
 type Template = { id: string; name: string; billingType: BillingType; tasks: TTask[] };
@@ -124,7 +125,7 @@ function TemplateEditor({ t, onCancel, onSave }: { t: Template; onCancel: () => 
       <div className="grid sm:grid-cols-3 gap-3">
         <label className="space-y-1 sm:col-span-3"><span className="block text-xs font-medium text-muted-foreground">Template name</span><input className={field} required value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} placeholder="e.g. Logo design" /></label>
         <label className="space-y-1"><span className="block text-xs font-medium text-muted-foreground">Project type</span>
-          <select className={field} value={v.billingType} onChange={(e) => setV({ ...v, billingType: e.target.value as BillingType })}>{Object.entries(BILLING).map(([k, b]) => <option key={k} value={k}>{b.label}</option>)}</select></label>
+          <SelectField className={field} value={v.billingType} onChange={(e) => setV({ ...v, billingType: e.target.value as BillingType })}>{Object.entries(BILLING).map(([k, b]) => <option key={k} value={k}>{b.label}</option>)}</SelectField></label>
       </div>
       <div className="space-y-2">
         <p className="text-xs font-medium text-muted-foreground">Tasks: “Due after” counts days from the project&apos;s start date.</p>
@@ -137,7 +138,7 @@ function TemplateEditor({ t, onCancel, onSave }: { t: Template; onCancel: () => 
               </div>
               <div className="flex flex-wrap gap-2 items-center">
                 <label className="flex items-center gap-1 text-xs text-muted-foreground">Due after<input className={small + " w-16"} type="number" min="0" value={x.dueInDays ?? ""} onChange={(e) => setTask(i, { dueInDays: e.target.value === "" ? null : Number(e.target.value) })} />days</label>
-                <select aria-label="Priority" className={small} value={x.priority} onChange={(e) => setTask(i, { priority: e.target.value as Priority })}>{Object.entries(PRIORITY).map(([k, p]) => <option key={k} value={k}>{p.label}</option>)}</select>
+                <SelectField aria-label="Priority" className={small} value={x.priority} onChange={(e) => setTask(i, { priority: e.target.value as Priority })}>{Object.entries(PRIORITY).map(([k, p]) => <option key={k} value={k}>{p.label}</option>)}</SelectField>
                 <RepeatPicker compact className={small} value={x.repeat} onChange={(r) => setTask(i, { repeat: r })} />
               </div>
               <textarea className={field + " text-xs"} rows={Math.max(1, x.checklist.length)} placeholder="Checklist (one item per line, optional)" value={x.checklist.join("\n")} onChange={(e) => setTask(i, { checklist: e.target.value.split("\n") })} />

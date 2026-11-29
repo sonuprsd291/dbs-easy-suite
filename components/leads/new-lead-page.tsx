@@ -16,6 +16,7 @@ import { useCurrentUser } from "@/components/auth/use-current-user";
 import { useTeam } from "@/components/auth/use-team";
 import { SOURCE_OPTIONS } from "@/lib/lead-fields";
 import { toast } from "@/lib/toast";
+import { SelectField } from "@/components/ui/select-field";
 
 type Stage = { id: string; name: string; color: string; type?: string };
 type Dupe = { id: string; name: string; company: string | null; phone: string | null; email: string | null; stage: string; createdAt: string };
@@ -61,10 +62,10 @@ function Section({ icon: Icon, title, hint, children, id }: { icon: typeof User;
 
 function LabelPick({ value, onChange, aria }: { value: string; onChange: (v: string) => void; aria: string }) {
   return (
-    <select aria-label={aria} value={value} onChange={(e) => onChange(e.target.value)}
+    <SelectField aria-label={aria} value={value} onChange={(e) => onChange(e.target.value)}
       className="h-10 rounded-lg border border-input bg-background px-2 text-sm text-muted-foreground focus:outline-none focus:ring-2 focus:ring-indigo-500 shrink-0">
       <option value="">Label</option>{LABELS.map((l) => <option key={l}>{l}</option>)}
-    </select>
+    </SelectField>
   );
 }
 

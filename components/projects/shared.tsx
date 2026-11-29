@@ -6,6 +6,7 @@ import { BASE_LABEL, DAY_SHORT, REPEAT_BASES, WEEK_ORDER, daysRepeat, repeatDays
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/components/invoices/shared";
+import { SelectField } from "@/components/ui/select-field";
 
 export { api, btnGhost, btnPrimary, field, useConfirm, Toast, Portal, Shell, fmtDate } from "@/components/invoices/shared";
 
@@ -38,11 +39,11 @@ export function RepeatPicker({ value, onChange, className, compact }: { value: R
   const days = repeatDays(value);
   return (
     <span className="block space-y-1.5">
-      <select aria-label="Repeat" className={className} value={days ? "custom" : value}
+      <SelectField aria-label="Repeat" className={className} value={days ? "custom" : value}
         onChange={(e) => onChange(e.target.value === "custom" ? daysRepeat([new Date().getDay() || 1]) : (e.target.value as Repeat))}>
         {REPEAT_BASES.map((k) => <option key={k} value={k}>{compact && k === "none" ? "Once" : BASE_LABEL[k]}</option>)}
         <option value="custom">On certain days of the week…</option>
-      </select>
+      </SelectField>
       {days && (
         <span role="group" aria-label="Repeat on" className="flex flex-wrap gap-1">
           {WEEK_ORDER.map((d) => {

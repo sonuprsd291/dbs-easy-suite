@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import type { WaProfile } from "@/lib/wa-profile";
+import { SelectField } from "@/components/ui/select-field";
 
 const field = "w-full rounded-lg border bg-background px-3 py-2 text-sm";
 const VERTICALS = ["UNDEFINED", "OTHER", "AUTO", "BEAUTY", "APPAREL", "EDU", "ENTERTAIN", "EVENT_PLAN", "FINANCE", "GROCERY", "GOVT", "HOTEL", "HEALTH", "NONPROFIT", "PROF_SERVICES", "RETAIL", "TRAVEL", "RESTAURANT", "NOT_A_BIZ"];
@@ -84,9 +85,9 @@ export function WhatsAppProfileCard() {
             <div className="grid sm:grid-cols-2 gap-3">
               <label className="block text-sm">Email<input className={field} type="email" value={form.email} onChange={(e) => set({ email: e.target.value })} /></label>
               <label className="block text-sm">Category
-                <select className={field} value={form.vertical || "UNDEFINED"} onChange={(e) => set({ vertical: e.target.value })}>
+                <SelectField className={field} value={form.vertical || "UNDEFINED"} onChange={(e) => set({ vertical: e.target.value })}>
                   {VERTICALS.map((v) => <option key={v} value={v}>{pretty(v)}</option>)}
-                </select></label>
+                </SelectField></label>
             </div>
             <label className="block text-sm">Address<input className={field} maxLength={256} value={form.address} onChange={(e) => set({ address: e.target.value })} /></label>
             <label className="block text-sm">Websites <span className="text-xs text-muted-foreground">(up to 2, one per line)</span>

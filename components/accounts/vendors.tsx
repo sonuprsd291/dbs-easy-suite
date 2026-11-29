@@ -10,6 +10,7 @@ import { GST_STATES, stateFromGstin } from "@/lib/gst";
 import { EmptyState } from "@/components/ui/stat-card";
 import { BillStatus, type BillRow } from "./expenses";
 import { Page, PageHead, Toast, api, btnGhost, btnPrimary, card, field, fmtDate, inr, useAcMeta, useConfirm, type Msg } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 type Vendor = {
   id: string; name: string; gstin: string | null; pan: string | null; state: string | null; email: string | null; phone: string | null; address: string | null;
@@ -87,11 +88,11 @@ export function VendorForm({ initial, onSaved, onCancel }: { initial?: Vendor; o
         {L("GSTIN", <GstinField inputClassName={field} value={f.gstin} filled={!!f.name.trim() && !!(f.address ?? "").trim()} onChange={(v) => setF({ ...f, gstin: v, state: stateFromGstin(v) || f.state, pan: v.length >= 12 ? v.slice(2, 12) : f.pan })}
           onFetched={(d) => setF((x) => ({ ...x, name: x.name.trim() ? x.name : d.tradeName || d.legalName, pan: d.pan, state: d.state || x.state, address: gstAddressText(d) || x.address }))} />)}
         {L("PAN", <input className={field + " uppercase"} maxLength={10} value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} />)}
-        {L("State", <select className={field} value={f.state} onChange={(e) => setF({ ...f, state: e.target.value })}><option value="">Not set</option>{GST_STATES.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}</select>)}
+        {L("State", <SelectField className={field} value={f.state} onChange={(e) => setF({ ...f, state: e.target.value })}><option value="">Not set</option>{GST_STATES.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}</SelectField>)}
         {L("Phone", <input className={field} type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />)}
         {L("Email", <input className={field} type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />)}
-        {L("Usual TDS", <select className={field} value={f.tdsSection} onChange={(e) => setF({ ...f, tdsSection: e.target.value, tdsRate: String(meta?.tdsSections.find((s) => s.id === e.target.value)?.rate ?? 0) })}>
-          <option value="">No TDS</option>{meta?.tdsSections.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>)}
+        {L("Usual TDS", <SelectField className={field} value={f.tdsSection} onChange={(e) => setF({ ...f, tdsSection: e.target.value, tdsRate: String(meta?.tdsSections.find((s) => s.id === e.target.value)?.rate ?? 0) })}>
+          <option value="">No TDS</option>{meta?.tdsSections.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</SelectField>)}
         {f.tdsSection && L("TDS rate %", <input className={field} inputMode="decimal" value={f.tdsRate} onChange={(e) => setF({ ...f, tdsRate: e.target.value })} />)}
         {L("Address", <textarea className={field + " resize-y"} rows={2} maxLength={500} value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} />, "sm:col-span-2")}
       </div>

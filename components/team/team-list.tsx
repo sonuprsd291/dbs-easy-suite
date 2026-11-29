@@ -8,6 +8,7 @@ import { usePublicConfig } from "@/components/auth/use-public-config";
 import { enabledApps } from "@/lib/apps";
 import { RowsSkeleton } from "@/components/ui/skeletons";
 import { APP_ROLES, Avatar, RoleBadge, appRoleLabel, btnPrimary, call, fmtWhen, hasApp, input, roleLabel, type AppRoles, type Person } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 export function TeamList() {
   const router = useRouter();
@@ -61,18 +62,18 @@ export function TeamList() {
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
             <input aria-label="Search name, email, title or department" className={input + " pl-9"} placeholder="Search name, email, title or department" value={q} onChange={(e) => setQ(e.target.value)} />
           </label>
-          <select aria-label="Role" className={sel} value={role} onChange={(e) => setRole(e.target.value)}>
+          <SelectField aria-label="Role" className={sel} value={role} onChange={(e) => setRole(e.target.value)}>
             <option value="all">All roles</option><option value="owner">Owner</option><option value="admin">Admin</option><option value="member">Member</option>
-          </select>
+          </SelectField>
           {apps.length > 1 && (
-            <select aria-label="App" className={sel} value={app} onChange={(e) => setApp(e.target.value)}>
+            <SelectField aria-label="App" className={sel} value={app} onChange={(e) => setApp(e.target.value)}>
               <option value="all">All apps</option>
               {apps.map((a) => <option key={a.id} value={a.module}>{a.short}</option>)}
-            </select>
+            </SelectField>
           )}
-          <select aria-label="Status" className={sel} value={status} onChange={(e) => setStatus(e.target.value)}>
+          <SelectField aria-label="Status" className={sel} value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="active">Active</option><option value="inactive">Inactive</option><option value="all">Everyone</option>
-          </select>
+          </SelectField>
         </div>
 
         <div className="rounded-xl border bg-card overflow-x-auto">
@@ -146,10 +147,10 @@ function AddMember({ apps, onDone }: { apps: ReturnType<typeof enabledApps>; onD
         <input className={input} placeholder="Full name" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
         <input className={input} placeholder="Email" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
         <input className={input} placeholder="Temporary password (min 8)" type="text" minLength={8} required value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
-        <select aria-label="Role" className={input} value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as "admin" | "user" })}>
+        <SelectField aria-label="Role" className={input} value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as "admin" | "user" })}>
           <option value="user">Member: uses the apps ticked below</option>
           <option value="admin">Admin: every app, settings and team</option>
-        </select>
+        </SelectField>
         <input className={input} placeholder="Job title (optional)" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
         <input className={input} placeholder="Department (optional)" value={f.department} onChange={(e) => setF({ ...f, department: e.target.value })} />
       </div>
@@ -185,9 +186,9 @@ export function AppAccess({ apps, picked, roles, onToggle, onRole }: {
             </label>
             {def && (
               <div className="flex items-center gap-2">
-                <select aria-label={`Role in ${a.name}`} disabled={!on} className="px-2.5 py-1.5 rounded-lg border bg-background text-sm" value={cur} onChange={(e) => onRole(def.key, e.target.value)}>
+                <SelectField aria-label={`Role in ${a.name}`} disabled={!on} className="px-2.5 py-1.5 rounded-lg border bg-background text-sm" value={cur} onChange={(e) => onRole(def.key, e.target.value)}>
                   {def.options.filter((o) => ((!o.pack || modules.includes(o.pack)) && (!o.feature || features?.[o.feature])) || o.value === cur).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                </select>
+                </SelectField>
                 <span className="text-xs text-muted-foreground w-52">{def.options.find((o) => o.value === cur)?.hint}</span>
               </div>
             )}

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, Mail, RefreshCw } from "lucide-react";
 import type { EmailLogEntry, EmailStatus } from "@/lib/email-log";
+import { SelectField } from "@/components/ui/select-field";
 
 type Filters = { q: string; status: EmailStatus | "" };
 type Page = { entries: EmailLogEntry[]; nextBefore: number | null };
@@ -75,14 +76,14 @@ export function EmailLogCard() {
         <input type="search" aria-label="Search email log" placeholder="Search by subject or recipient" value={draft.q}
           onChange={event => setDraft(value => ({ ...value, q: event.target.value }))} maxLength={200}
           className="min-w-0 rounded-lg border bg-background px-3 py-2 text-sm" />
-        <select aria-label="Email status" value={draft.status}
+        <SelectField aria-label="Email status" value={draft.status}
           onChange={event => setDraft(value => ({ ...value, status: event.target.value as Filters["status"] }))}
           className="rounded-lg border bg-background px-3 py-2 text-sm">
           <option value="">All statuses</option>
           <option value="accepted">Accepted</option>
           <option value="partial">Partially accepted</option>
           <option value="failed">Failed</option>
-        </select>
+        </SelectField>
         <button type="submit" disabled={busy} className="rounded-lg border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50">Search</button>
       </form>
 

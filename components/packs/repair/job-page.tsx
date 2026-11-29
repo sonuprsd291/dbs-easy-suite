@@ -11,6 +11,7 @@ import { useEasyMode } from "@/components/packs/registry";
 import { InvoicePreview } from "@/components/invoices/invoice-preview";
 import { createDraft, type QuickLead } from "@/components/invoices/quick-invoice";
 import { billableLines, useRepairConfig, DeviceFields, IntakeFields, StatusChip, api, bodyOf, btn, btnPrimary, draftOf, inp, lbl, rupees, shortDate, type JobDraft, type JobPart, type JobView, type Tech } from "./common";
+import { SelectField } from "@/components/ui/select-field";
 
 type DocStates = Partial<Record<"receipt" | "invoice" | "paid", { status: string; error: string | null; at: string }>>;
 type Resp = { job: JobView; role: "manager" | "technician" | "sales"; technicians: Tech[]; customerToken?: string | null };
@@ -174,9 +175,9 @@ export function RepairJobPage({ id }: { id: string }) {
 
           {/* Status: one click forward, or pick any */}
           <div className="flex flex-wrap items-center gap-2">
-            <select aria-label="Status" value={job.status} onChange={(e) => void setStatus(e.target.value)} className={`${inp} w-full sm:w-60`} disabled={!!saving}>
+            <SelectField aria-label="Status" value={job.status} onChange={(e) => void setStatus(e.target.value)} className={`${inp} w-full sm:w-60`} disabled={!!saving}>
               {statuses.filter((s) => s.on || s.id === job.status).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-            </select>
+            </SelectField>
             {next && (
               <button className={btnPrimary + " h-10"} onClick={() => void setStatus(next.id)} disabled={!!saving}>
                 {saving === next.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowRight className="w-4 h-4" />} Mark {next.label.toLowerCase()}
@@ -286,7 +287,7 @@ export function RepairJobPage({ id }: { id: string }) {
               <div className="grid gap-3 sm:grid-cols-3 text-sm">
                 <p><span className="text-muted-foreground">Service: </span>{SERVICE_TYPES.find((x) => x.id === job.serviceType)?.label}</p>
                 <div><label htmlFor="t-power" className={lbl}>Power</label>
-                  <select id="t-power" value={draft.power} onChange={(e) => { setDraft({ ...draft, power: e.target.value }); setDirty(true); }} className={inp}>{POWER.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select></div>
+                  <SelectField id="t-power" value={draft.power} onChange={(e) => { setDraft({ ...draft, power: e.target.value }); setDirty(true); }} className={inp}>{POWER.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</SelectField></div>
                 <div className="flex flex-col gap-2 justify-end">
                   {(["liquid", "physical"] as const).map((k) => <label key={k} className="flex items-center gap-2"><input type="checkbox" className="w-4 h-4 accent-indigo-600" checked={draft[k] === "1"} onChange={(e) => { setDraft({ ...draft, [k]: e.target.checked ? "1" : "" }); setDirty(true); }} /> {k === "liquid" ? "Liquid damage" : "Physical damage"}</label>)}
                 </div>
@@ -310,7 +311,7 @@ export function RepairJobPage({ id }: { id: string }) {
                       const upd = (patch: Partial<JobPart>) => { setParts((l) => l.map((x, j) => (j === i ? { ...x, ...patch } : x))); setDirty(true); };
                       return (
                         <tr key={p.id}>
-                          <td className="p-1"><select aria-label="Type" value={p.kind} onChange={(e) => upd({ kind: e.target.value as JobPart["kind"] })} className={`${inp} h-9 px-2`}><option value="part">Part</option><option value="service">Service</option></select></td>
+                          <td className="p-1"><SelectField aria-label="Type" value={p.kind} onChange={(e) => upd({ kind: e.target.value as JobPart["kind"] })} className={`${inp} h-9 px-2`}><option value="part">Part</option><option value="service">Service</option></SelectField></td>
                           <td className="p-1"><input aria-label="Item" value={p.name} list={p.kind === "part" && stockParts.length ? "stock-parts" : undefined}
                             onChange={(e) => { const sp = stockParts.find((x) => x.name.toLowerCase() === e.target.value.trim().toLowerCase()); upd({ name: e.target.value, ...(sp && !p.rate ? { rate: sp.rate } : {}) }); }}
                             placeholder={p.kind === "part" ? "Display panel 14\"" : "Labour"} className={`${inp} h-9`} />
@@ -343,16 +344,16 @@ export function RepairJobPage({ id }: { id: string }) {
               <div className="grid gap-4 sm:grid-cols-3">
                 <div><label htmlFor="j-warrantyDays" className={lbl}>Repair warranty</label>
                   <div className="flex gap-2">
-                    <select id="j-warrantyDays" value={WARRANTY_DAYS.some((w) => String(w.d) === hand.warrantyDays) && !customW ? hand.warrantyDays : "custom"} onChange={(e) => { if (e.target.value === "custom") setCustomW(true); else { setCustomW(false); setHand({ ...hand, warrantyDays: e.target.value }); } setDirty(true); }} className={inp}>
+                    <SelectField id="j-warrantyDays" value={WARRANTY_DAYS.some((w) => String(w.d) === hand.warrantyDays) && !customW ? hand.warrantyDays : "custom"} onChange={(e) => { if (e.target.value === "custom") setCustomW(true); else { setCustomW(false); setHand({ ...hand, warrantyDays: e.target.value }); } setDirty(true); }} className={inp}>
                       {WARRANTY_DAYS.map((w) => <option key={w.d} value={w.d}>{w.label}</option>)}
                       <option value="custom">Custom…</option>
-                    </select>
+                    </SelectField>
                     {(customW || !WARRANTY_DAYS.some((w) => String(w.d) === hand.warrantyDays)) && <input aria-label="Warranty days" inputMode="numeric" value={hand.warrantyDays} onChange={(e) => { setHand({ ...hand, warrantyDays: e.target.value.replace(/\D/g, "").slice(0, 4) }); setDirty(true); }} className={`${inp} w-24 tabular-nums`} placeholder="days" />}
                   </div></div>
                 <div><label htmlFor="j-paymentMode" className={lbl}>Payment mode</label>
-                  <select id="j-paymentMode" value={hand.paymentMode} onChange={(e) => { setHand({ ...hand, paymentMode: e.target.value }); setDirty(true); }} className={inp}>
+                  <SelectField id="j-paymentMode" value={hand.paymentMode} onChange={(e) => { setHand({ ...hand, paymentMode: e.target.value }); setDirty(true); }} className={inp}>
                     <option value="">Not paid yet</option>{PAYMENT_MODES.map((m) => <option key={m}>{m}</option>)}
-                  </select></div>
+                  </SelectField></div>
                 <div><span className={lbl}>Payment screenshot</span>
                   <div className="flex items-center gap-2">
                     {job.paymentProofId && <a href={`/api/repair/jobs/${job.id}/file?kind=proof&v=${photoV}`} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline text-sm">View</a>}

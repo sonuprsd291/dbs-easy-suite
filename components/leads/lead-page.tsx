@@ -33,6 +33,7 @@ import { ChatPanel } from "@/components/inbox/chat-panel";
 import { LostReasonPrompt } from "@/components/pipeline/lost-reason";
 import { WhatsAppMenu } from "@/components/leads/whatsapp-menu";
 import { DateTimeField, formatDue } from "@/components/ui/datetime-field";
+import { SelectField } from "@/components/ui/select-field";
 
 type FullLead = Record<string, unknown> & {
   id: string; name: string; company: string | null; phone: string | null; email: string | null;
@@ -259,11 +260,11 @@ export function LeadPage({ id }: { id: string }) {
                 {packs.map((p) => p.leadHeader && <p.leadHeader key={p.id} lead={slotLead} />)}
                 {branches.length > 0 && (
                   <span className="inline-flex items-center gap-1"><MapPin className="w-3.5 h-3.5" />
-                    <select aria-label="Branch" value={String(lead.branchId ?? "")} onChange={(e) => void changeBranch(e.target.value)}
+                    <SelectField aria-label="Branch" value={String(lead.branchId ?? "")} onChange={(e) => void changeBranch(e.target.value)}
                       className="bg-transparent text-sm text-foreground hover:underline cursor-pointer focus:outline-none rounded">
                       <option value="">No branch</option>
                       {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                    </select>
+                    </SelectField>
                   </span>
                 )}
               </div>
@@ -557,10 +558,10 @@ function Row({ icon: Icon, children, copy }: { icon: React.ComponentType<{ class
 
 function LabelSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} aria-label="Type" className="h-9 shrink-0 rounded-lg border bg-background px-2 text-sm">
+    <SelectField value={value} onChange={(e) => onChange(e.target.value)} aria-label="Type" className="h-9 shrink-0 rounded-lg border bg-background px-2 text-sm">
       <option value="">Type</option>
       {LABELS.map((l) => <option key={l} value={l}>{l}</option>)}
-    </select>
+    </SelectField>
   );
 }
 

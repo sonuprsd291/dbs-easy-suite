@@ -5,6 +5,7 @@ import { useState } from "react";
 import { FileText } from "lucide-react";
 import { BILLING_KEYS, panFromGstin, type Billing } from "@/lib/billing";
 import { GST_STATES, stateFromGstin } from "@/lib/gst";
+import { SelectField } from "@/components/ui/select-field";
 
 export type BillingForm = Record<(typeof BILLING_KEYS)[number], string>;
 export const emptyBilling = (): BillingForm => Object.fromEntries(BILLING_KEYS.map((k) => [k, ""])) as BillingForm;
@@ -46,10 +47,10 @@ export function BillingFields({ value, onChange, kind }: { value: BillingForm; o
         {L("City", <input className={inp} value={value.billingCity} maxLength={80} onChange={(e) => set({ billingCity: e.target.value })} />)}
         {L("PIN code", <input className={inp} value={value.billingPincode} maxLength={10} inputMode="numeric" onChange={(e) => set({ billingPincode: e.target.value })} />)}
         {L("State", (
-          <select className={inp} value={value.billingState} onChange={(e) => set({ billingState: e.target.value })}>
+          <SelectField className={inp} value={value.billingState} onChange={(e) => set({ billingState: e.target.value })}>
             <option value="">Choose state</option>
             {GST_STATES.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}
-          </select>
+          </SelectField>
         ), false, "Sets the place of supply (CGST+SGST or IGST)")}
         {L("Country", <input className={inp} value={value.billingCountry} maxLength={60} placeholder="India" onChange={(e) => set({ billingCountry: e.target.value })} />)}
         <label className="col-span-2 flex items-center gap-2 text-sm">

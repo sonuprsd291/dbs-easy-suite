@@ -5,6 +5,7 @@ import { useState } from "react";
 import { FileSpreadsheet, Plus, Sparkles, Trash2 } from "lucide-react";
 import { PRESETS, TERM_KEYS, type Terms } from "@/lib/packs/bottling/terms";
 import { NoAccess, Page, PageHead, ROLE_LABEL, Toast, api, btnGhost, btnPrimary, card, field, inr, plural, rupeesIn, termsOf, toRupees, usePlantMeta, type Meta } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 type Msg = { ok: boolean; text: string } | null;
 
@@ -49,7 +50,7 @@ function Brands({ meta, post }: P) {
       <div className="flex flex-wrap gap-2 items-end">
         <L label="Brand"><input className={field} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></L>
         <L label="Party (client)"><input className={field} value={f.party} onChange={(e) => setF({ ...f, party: e.target.value })} /></L>
-        <L label="Type"><select className={field} value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}><option value="client">Client</option><option value="own">Own</option><option value="event">Event</option><option value="generic">Generic</option></select></L>
+        <L label="Type"><SelectField className={field} value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}><option value="client">Client</option><option value="own">Own</option><option value="event">Event</option><option value="generic">Generic</option></SelectField></L>
         <button className={btnPrimary} disabled={!f.name.trim()} onClick={async () => { if (await post({ action: "brand", ...f }, `${f.name} added`)) setF({ name: "", party: "", kind: "client" }); }}>Add brand</button>
       </div>
       <ul className="flex flex-wrap gap-2 text-sm">{meta.brands.map((b) => <li key={b.id} className={`rounded-full border px-3 py-1 ${b.active ? "" : "opacity-50 line-through"}`}>{b.name}{b.party ? <span className="text-muted-foreground"> · {b.party}</span> : null}<span className="text-[10px] text-muted-foreground ml-1">{b.kind}</span>
@@ -66,13 +67,13 @@ function Materials({ meta, post }: P) {
   return (
     <Sec id="materials" title="Materials" sub={`One SKU per physical material. ${plural(T.sleeve)} are per brand and size, ${plural(T.cap).toLowerCase()} per ${T.capType.toLowerCase()}, ${plural(T.box).toLowerCase()} per pack format; anything else (preforms, liquid, film…) is an other material. Set a reorder level and the usual supplier so low stock and shortfalls raise purchase orders. Material a client sends you is their stock: tick “Client supplies it” and it's kept apart, never bought or valued as yours.`}>
       <div className="flex flex-wrap gap-2 items-end">
-        <L label="Kind"><select className={field} value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}><option value="sleeve">{T.sleeve}</option><option value="cap">{T.cap}</option><option value="box">{T.box}</option><option value="other">Other (preform, liquid, film…)</option></select></L>
-        {f.kind === "sleeve" && <><L label="Brand"><select className={field} value={f.brandId} onChange={(e) => setF({ ...f, brandId: e.target.value })}><option value="">Choose…</option>{meta.brands.filter((b) => b.active).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></L>
-          <L label="Size"><select className={field} value={f.sizeMl} onChange={(e) => setF({ ...f, sizeMl: e.target.value })}><option value="">Choose…</option>{meta.settings.sizes.map((s) => <option key={s} value={s}>{s} {T.sizeUnit}</option>)}</select></L></>}
-        {f.kind !== "sleeve" && f.clientSupplied && <L label="Client's brand"><select className={field} value={f.brandId} onChange={(e) => setF({ ...f, brandId: e.target.value })}><option value="">Choose…</option>{meta.brands.filter((b) => b.active && b.party).map((b) => <option key={b.id} value={b.id}>{b.name} · {b.party}</option>)}</select></L>}
-        {f.kind === "cap" && <L label={T.capType}><select className={field} value={f.capType} onChange={(e) => setF({ ...f, capType: e.target.value })}><option value="">Choose…</option>{meta.settings.capTypes.map((c) => <option key={c}>{c}</option>)}</select></L>}
+        <L label="Kind"><SelectField className={field} value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}><option value="sleeve">{T.sleeve}</option><option value="cap">{T.cap}</option><option value="box">{T.box}</option><option value="other">Other (preform, liquid, film…)</option></SelectField></L>
+        {f.kind === "sleeve" && <><L label="Brand"><SelectField className={field} value={f.brandId} onChange={(e) => setF({ ...f, brandId: e.target.value })}><option value="">Choose…</option>{meta.brands.filter((b) => b.active).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</SelectField></L>
+          <L label="Size"><SelectField className={field} value={f.sizeMl} onChange={(e) => setF({ ...f, sizeMl: e.target.value })}><option value="">Choose…</option>{meta.settings.sizes.map((s) => <option key={s} value={s}>{s} {T.sizeUnit}</option>)}</SelectField></L></>}
+        {f.kind !== "sleeve" && f.clientSupplied && <L label="Client's brand"><SelectField className={field} value={f.brandId} onChange={(e) => setF({ ...f, brandId: e.target.value })}><option value="">Choose…</option>{meta.brands.filter((b) => b.active && b.party).map((b) => <option key={b.id} value={b.id}>{b.name} · {b.party}</option>)}</SelectField></L>}
+        {f.kind === "cap" && <L label={T.capType}><SelectField className={field} value={f.capType} onChange={(e) => setF({ ...f, capType: e.target.value })}><option value="">Choose…</option>{meta.settings.capTypes.map((c) => <option key={c}>{c}</option>)}</SelectField></L>}
         {(f.kind === "box" || f.kind === "other") && <L label="Name"><input className={field} value={f.name} placeholder={f.kind === "box" ? `${T.box} – Generic × 24` : "Preform 12 g / Oil (bulk)"} onChange={(e) => setF({ ...f, name: e.target.value })} /></L>}
-        {f.kind === "other" && <L label="Counted in"><select className={field} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>{["pcs", "kg", "g", "litre", "ml", "m", "roll", "sheet"].map((u) => <option key={u}>{u}</option>)}</select></L>}
+        {f.kind === "other" && <L label="Counted in"><SelectField className={field} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>{["pcs", "kg", "g", "litre", "ml", "m", "roll", "sheet"].map((u) => <option key={u}>{u}</option>)}</SelectField></L>}
         <label className="flex items-center gap-1.5 text-sm pb-2"><input type="checkbox" checked={f.clientSupplied} onChange={(e) => setF({ ...f, clientSupplied: e.target.checked })} /> Client supplies it</label>
         <button className={btnPrimary} onClick={async () => { if (await post({ action: "material", ...f, unit: f.kind === "other" ? f.unit : null, sizeMl: Number(f.sizeMl) || null }, "Material added")) setF({ ...f, name: "" }); }}>Add</button>
         <button className={btnGhost} onClick={() => post({ action: "generate" }, "Done")}><Sparkles className="w-4 h-4" /> Make all {plural(T.sleeve).toLowerCase()} and {plural(T.cap).toLowerCase()}</button>
@@ -87,7 +88,7 @@ function Materials({ meta, post }: P) {
                   <Link href={`/inventory/items/${m.itemId}`} className="mr-auto hover:underline">{m.name}{m.clientSupplied && <span className="text-[10px] text-amber-700 dark:text-amber-300"> · {meta.brands.find((b) => b.id === m.brandId)?.party ?? "client"}&apos;s</span>}</Link>
                   {e ? <>
                     <input className={`${field} !w-24`} aria-label={`Reorder level for ${m.name}`} placeholder="Reorder at" inputMode="numeric" value={e.reorderLevel} onChange={(x) => setEdit({ ...edit, [m.itemId]: { ...e, reorderLevel: x.target.value } })} />
-                    <select className={`${field} !w-40`} aria-label={`Supplier for ${m.name}`} value={e.supplierId} onChange={(x) => setEdit({ ...edit, [m.itemId]: { ...e, supplierId: x.target.value } })}><option value="">Usual supplier…</option>{meta.suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+                    <SelectField className={`${field} !w-40`} aria-label={`Supplier for ${m.name}`} value={e.supplierId} onChange={(x) => setEdit({ ...edit, [m.itemId]: { ...e, supplierId: x.target.value } })}><option value="">Usual supplier…</option>{meta.suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</SelectField>
                     <button className="text-indigo-600 text-sm" onClick={async () => { if (await post({ action: "reorder", itemId: m.itemId, reorderLevel: Number(e.reorderLevel) || 0, supplierId: e.supplierId }, "Saved")) setEdit((x) => { const n = { ...x }; delete n[m.itemId]; return n; }); }}>Save</button>
                   </> : <button className="text-xs text-muted-foreground hover:text-foreground" onClick={() => setEdit({ ...edit, [m.itemId]: { reorderLevel: "", supplierId: "" } })}>Reorder level / supplier</button>}
                 </li>); })}
@@ -107,7 +108,7 @@ function Packs({ meta, post }: P) {
       <div className="flex flex-wrap gap-2 items-end">
         <L label="Name"><input className={field} value={f.name} placeholder={`24 ${T.units} / ${T.pack}`} onChange={(e) => setF({ ...f, name: e.target.value })} /></L>
         <L label={`${T.units[0].toUpperCase() + T.units.slice(1)} per ${T.pack}`}><input className={`${field} !w-24`} inputMode="numeric" value={f.perBox} onChange={(e) => setF({ ...f, perBox: e.target.value.replace(/\D/g, "") })} /></L>
-        <L label={`${T.box} material`}><select className={field} value={f.boxItemId} onChange={(e) => setF({ ...f, boxItemId: e.target.value })}><option value="">Make a new {T.box.toLowerCase()} SKU</option>{meta.materials.filter((m) => m.kind === "box").map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</select></L>
+        <L label={`${T.box} material`}><SelectField className={field} value={f.boxItemId} onChange={(e) => setF({ ...f, boxItemId: e.target.value })}><option value="">Make a new {T.box.toLowerCase()} SKU</option>{meta.materials.filter((m) => m.kind === "box").map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</SelectField></L>
         <button className={btnPrimary} disabled={!f.perBox} onClick={async () => { if (await post({ action: "pack", ...f, perBox: Number(f.perBox) }, "Pack format added")) setF({ name: "", perBox: "24", boxItemId: "" }); }}>Add</button>
       </div>
       <ul className="divide-y rounded-xl border text-sm">{meta.packs.map((p) => <li key={p.id} className="flex gap-2 px-3 py-2"><span className="mr-auto">{p.name}</span><span className="text-muted-foreground">{p.perBox} per {T.pack} · {p.boxName}</span></li>)}</ul>
@@ -123,11 +124,11 @@ function Products({ meta, post }: P) {
   return (
     <Sec id="products" title="Products" sub={`What you make: brand + size + ${T.cap.toLowerCase()} + pack format. Its recipe is 1 ${T.sleeve.toLowerCase()} and 1 ${T.cap.toLowerCase()} per ${T.unit}, 1 ${T.box.toLowerCase()} per ${T.pack}, plus any other materials you add (preform, liquid, film…). Finished goods are kept in ${T.packs}, by batch.`}>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
-        <L label="Brand"><select className={field} value={f.brandId} onChange={(e) => setF({ ...f, brandId: e.target.value })}><option value="">Choose…</option>{meta.brands.filter((b) => b.active).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></L>
-        <L label="Size"><select className={field} value={f.sizeMl} onChange={(e) => setF({ ...f, sizeMl: e.target.value })}><option value="">Choose…</option>{meta.settings.sizes.map((s) => <option key={s} value={s}>{s} {T.sizeUnit}</option>)}</select></L>
-        <L label="Pack format"><select className={field} value={f.packId} onChange={(e) => setF({ ...f, packId: e.target.value })}><option value="">Choose…</option>{meta.packs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></L>
-        <L label={T.cap}><select className={field} value={f.capItemId} onChange={(e) => setF({ ...f, capItemId: e.target.value })}><option value="">Choose…</option>{meta.materials.filter((m) => m.kind === "cap").map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</select></L>
-        <L label={T.sleeve}><select className={field} value={f.sleeveItemId || sleeve?.itemId || ""} onChange={(e) => setF({ ...f, sleeveItemId: e.target.value })}><option value="">None</option>{meta.materials.filter((m) => m.kind === "sleeve").map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</select></L>
+        <L label="Brand"><SelectField className={field} value={f.brandId} onChange={(e) => setF({ ...f, brandId: e.target.value })}><option value="">Choose…</option>{meta.brands.filter((b) => b.active).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</SelectField></L>
+        <L label="Size"><SelectField className={field} value={f.sizeMl} onChange={(e) => setF({ ...f, sizeMl: e.target.value })}><option value="">Choose…</option>{meta.settings.sizes.map((s) => <option key={s} value={s}>{s} {T.sizeUnit}</option>)}</SelectField></L>
+        <L label="Pack format"><SelectField className={field} value={f.packId} onChange={(e) => setF({ ...f, packId: e.target.value })}><option value="">Choose…</option>{meta.packs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</SelectField></L>
+        <L label={T.cap}><SelectField className={field} value={f.capItemId} onChange={(e) => setF({ ...f, capItemId: e.target.value })}><option value="">Choose…</option>{meta.materials.filter((m) => m.kind === "cap").map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</SelectField></L>
+        <L label={T.sleeve}><SelectField className={field} value={f.sleeveItemId || sleeve?.itemId || ""} onChange={(e) => setF({ ...f, sleeveItemId: e.target.value })}><option value="">None</option>{meta.materials.filter((m) => m.kind === "sleeve").map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</SelectField></L>
         {meta.prices && <L label={`MRP per ${T.unit} ₹`}><input className={field} inputMode="decimal" value={f.mrp} onChange={(e) => setF({ ...f, mrp: e.target.value })} /></L>}
         <L label="Wastage allowance % (blank = default)"><input className={field} inputMode="decimal" value={f.wastePct} onChange={(e) => setF({ ...f, wastePct: e.target.value })} /></L>
         <button className={btnPrimary} onClick={async () => { if (await post({ action: "product", ...f, sizeMl: Number(f.sizeMl), sleeveItemId: f.sleeveItemId || sleeve?.itemId || null, mrp: f.mrp ? rupeesIn(f.mrp) : 0 }, "Product added")) setF({ ...f, brandId: "", sleeveItemId: "", mrp: "" }); }}>Add product</button>
@@ -154,10 +155,10 @@ function Recipe({ meta, productId, post, onDone }: P & { productId: string; onDo
       <p className="text-xs text-muted-foreground">Everything else this product uses, e.g. 1 preform per {T.unit}, 0.5 litre of oil per {T.unit}, 1 m of shrink film per {T.pack}. Production takes these out of stock too, and the material check counts them.</p>
       {lines.map((l, i) => (
         <div key={i} className="flex flex-wrap gap-2 items-center">
-          <select aria-label="Material" className={`${field} !w-56`} value={l.itemId} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, itemId: e.target.value } : x)))}><option value="">Choose material…</option>{opts.map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</select>
+          <SelectField aria-label="Material" className={`${field} !w-56`} value={l.itemId} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, itemId: e.target.value } : x)))}><option value="">Choose material…</option>{opts.map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</SelectField>
           <input aria-label="Quantity" inputMode="decimal" className={`${field} !w-24`} value={l.qty} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, qty: e.target.value.replace(/[^\d.]/g, "") } : x)))} />
           <span className="text-xs text-muted-foreground">{meta.materials.find((m) => m.itemId === l.itemId)?.unit ?? ""}</span>
-          <select aria-label="Per" className={`${field} !w-32`} value={l.per} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, per: e.target.value as "unit" | "pack" } : x)))}><option value="unit">per {T.unit}</option><option value="pack">per {T.pack}</option></select>
+          <SelectField aria-label="Per" className={`${field} !w-32`} value={l.per} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, per: e.target.value as "unit" | "pack" } : x)))}><option value="unit">per {T.unit}</option><option value="pack">per {T.pack}</option></SelectField>
           <button aria-label="Remove" className="p-1 text-muted-foreground hover:text-red-600" onClick={() => setLines(lines.filter((_, j) => j !== i))}><Trash2 className="w-4 h-4" /></button>
         </div>
       ))}
@@ -180,7 +181,7 @@ function Business({ meta, post }: P) {
   return (
     <Sec id="business" title="Your business (owner)" sub="Pick what you make: every screen, report and the client portal then uses your words. The workflow is the same for any private-label or contract packing plant.">
       <div className="flex flex-wrap gap-2 items-end">
-        <L label="Kind of business"><select className={field} value={preset} onChange={(e) => { setPreset(e.target.value); const pr = PRESETS.find((x) => x.id === e.target.value); if (pr) setT(pr.terms); }}>{PRESETS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select></L>
+        <L label="Kind of business"><SelectField className={field} value={preset} onChange={(e) => { setPreset(e.target.value); const pr = PRESETS.find((x) => x.id === e.target.value); if (pr) setT(pr.terms); }}>{PRESETS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</SelectField></L>
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
         {TERM_KEYS.map((k) => <L key={k} label={LABELS[k]}><input className={field} value={t[k]} maxLength={30} onChange={(e) => setT({ ...t, [k]: e.target.value })} /></L>)}

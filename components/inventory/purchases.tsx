@@ -10,6 +10,7 @@ import {
   ItemPicker, KindChip, LocationSelect, POChip, Page, PageHead, SerialInput, Toast, api, btnGhost, btnPrimary, card, field, fmtDate, inr, qtyText, rupeesIn, toRupees, today,
   useConfirm, useInvMeta, useItems, useSuppliers, withUnit, type Item, type Move, type Msg, type PO,
 } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 // ── List + reorder ──────────────────────────────────────────────────────────
 
@@ -55,10 +56,10 @@ function OrdersList() {
     <>
       <div className="flex flex-wrap gap-2">
         <input aria-label="Search orders" className={`${sel} flex-1 min-w-[180px]`} placeholder="Search PO, supplier or item" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select aria-label="Status" className={sel} value={status} onChange={(e) => setStatus(e.target.value)}>
+        <SelectField aria-label="Status" className={sel} value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">All</option><option value="open">Open</option><option value="draft">Draft</option><option value="ordered">Ordered</option><option value="partial">Part received</option><option value="received">Received</option><option value="closed">Closed</option><option value="cancelled">Cancelled</option>
-        </select>
-        {(suppliers?.length ?? 0) > 1 && <select aria-label="Supplier" className={sel} value={vendor} onChange={(e) => setVendor(e.target.value)}><option value="">All suppliers</option>{suppliers!.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>}
+        </SelectField>
+        {(suppliers?.length ?? 0) > 1 && <SelectField aria-label="Supplier" className={sel} value={vendor} onChange={(e) => setVendor(e.target.value)}><option value="">All suppliers</option>{suppliers!.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</SelectField>}
       </div>
       {rows === null ? <div className="skeleton h-64 rounded-2xl" /> : shown.length === 0 ? (
         <div className={card}><EmptyState icon={ShoppingCart} title={rows.length ? "No match" : "No purchase orders yet"} text={rows.length ? "Try another search." : "Make a purchase order when you buy stock. When the goods arrive, receive them against it and stock goes up by itself."} /></div>
@@ -211,7 +212,7 @@ export function POEditor({ id }: { id?: string }) {
                     <td className="px-3 py-2"><span className="block font-medium">{l.item.name}</span><span className="block text-xs text-muted-foreground">{withUnit(l.item.qty, l.item.unit)} in stock</span></td>
                     <td className="px-2 py-2 text-right"><input inputMode="decimal" aria-label={`Quantity of ${l.item.name}`} className={`${field} !w-20 text-right`} value={l.qty} onChange={(e) => upd(l.item.id, "qty", e.target.value)} autoFocus={!l.qty} /></td>
                     <td className="px-2 py-2 text-right"><input inputMode="decimal" aria-label={`Price of ${l.item.name}`} className={`${field} !w-24 text-right`} value={l.rate} onChange={(e) => upd(l.item.id, "rate", e.target.value)} /></td>
-                    <td className="px-2 py-2 text-right"><select aria-label={`GST for ${l.item.name}`} className={`${field} !w-20`} value={l.gstRate} onChange={(e) => upd(l.item.id, "gstRate", e.target.value)}>{["0", "0.25", "3", "5", "12", "18", "28", "40"].map((g) => <option key={g}>{g}</option>)}</select></td>
+                    <td className="px-2 py-2 text-right"><SelectField aria-label={`GST for ${l.item.name}`} className={`${field} !w-20`} value={l.gstRate} onChange={(e) => upd(l.item.id, "gstRate", e.target.value)}>{["0", "0.25", "3", "5", "12", "18", "28", "40"].map((g) => <option key={g}>{g}</option>)}</SelectField></td>
                     <td className="px-2 py-2 text-right tabular-nums">{inr(amount(l), true)}</td>
                     <td className="px-2 py-2"><button aria-label={`Remove ${l.item.name}`} className="p-1.5 rounded hover:bg-muted text-muted-foreground" onClick={() => setLines(lines.filter((x) => x.item.id !== l.item.id))}><Trash2 className="w-4 h-4" /></button></td>
                   </tr>

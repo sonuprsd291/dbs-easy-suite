@@ -7,6 +7,7 @@ import { Package, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { GST_RATES, formatINR, parseRupees } from "@/lib/gst";
 import { api, btnGhost, btnPrimary, field, useConfirm, useInvoiceRole, Toast } from "./shared";
 import { UNITS } from "@/lib/units";
+import { SelectField } from "@/components/ui/select-field";
 
 export type SavedItem = { id: string; name: string; description: string | null; hsn: string | null; unit: string | null; rate: number; gstRate: number; uses: number };
 type Form = { id?: string; name: string; hsn: string; unit: string; rate: string; gstRate: string; description: string };
@@ -72,7 +73,7 @@ export function ItemsPage() {
               <L label="HSN / SAC" wide={2}><input className={field} value={form.hsn} onChange={(e) => setForm({ ...form, hsn: e.target.value })} maxLength={20} placeholder="Optional" /></L>
               <L label="Price (₹)" wide={2}><input className={field + " text-right"} inputMode="decimal" value={form.rate} onChange={(e) => setForm({ ...form, rate: e.target.value })} placeholder="0" /></L>
               <L label="Unit" wide={2}><input className={field} value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} maxLength={20} placeholder="nos, hrs, months" list="item-units" /><datalist id="item-units">{UNITS.map((u) => <option key={u} value={u} />)}</datalist></L>
-              <L label="GST" wide={2}><select className={field} value={form.gstRate} onChange={(e) => setForm({ ...form, gstRate: e.target.value })}>{GST_RATES.map((r) => <option key={r} value={r}>{r}%</option>)}</select></L>
+              <L label="GST" wide={2}><SelectField className={field} value={form.gstRate} onChange={(e) => setForm({ ...form, gstRate: e.target.value })}>{GST_RATES.map((r) => <option key={r} value={r}>{r}%</option>)}</SelectField></L>
             </div>
             <div className="flex gap-2"><button className={btnPrimary} disabled={busy || !form.name.trim()} onClick={save}>{form.id ? "Save changes" : "Save item"}</button><button className={btnGhost} onClick={() => setForm(null)}>Cancel</button></div>
           </section>

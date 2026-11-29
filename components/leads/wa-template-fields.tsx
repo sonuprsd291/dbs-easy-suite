@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { presetAutomationValues, type WaPresetScope } from "@/lib/wa-template-presets";
 import type { WaTemplate } from "@/lib/wa-templates";
+import { SelectField } from "@/components/ui/select-field";
 
 type Loaded = { list: WaTemplate[] | null; error: string };
 let cache: Promise<Loaded> | null = null;
@@ -42,7 +43,7 @@ export function WaTemplateFields({ value, onChange, field, hint, presetScope }: 
   return (
     <div className="space-y-1.5">
       {approved.length > 0 ? (
-        <select aria-label="Approved template" className={field} value={cur ? `${cur.name}|${cur.language}` : missingSelection ? "__saved" : ""}
+        <SelectField aria-label="Approved template" className={field} value={cur ? `${cur.name}|${cur.language}` : missingSelection ? "__saved" : ""}
           onChange={(e) => {
             if (e.target.value === "__saved") return;
             const t = approved.find((x) => `${x.name}|${x.language}` === e.target.value);
@@ -51,7 +52,7 @@ export function WaTemplateFields({ value, onChange, field, hint, presetScope }: 
           <option value="">Choose an approved template…</option>
           {missingSelection && <option value="__saved">{value.name} ({value.language})</option>}
           {approved.map((t) => <option key={t.id} value={`${t.name}|${t.language}`}>{t.name} ({t.language})</option>)}
-        </select>
+        </SelectField>
       ) : null}
       {(approved.length === 0 || missingSelection) && (
         <div className="flex gap-1.5">

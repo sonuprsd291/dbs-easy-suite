@@ -9,6 +9,7 @@ import { useCurrentUser } from "@/components/auth/use-current-user";
 import { enabledApps } from "@/lib/apps";
 import { AppAccess } from "./team-list";
 import { Avatar, RoleBadge, btnGhost, btnPrimary, call, fmtWhen, input, type AppRoles, type Person } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 type Detail = { user: Person; stats: { leads: number; openTasks: number; invoices: number }; activity: { id: string; action: string; detail: string | null; createdAt: string }[] };
 const TABS = [["profile", "Profile"], ["access", "Access"], ["security", "Security"], ["activity", "Activity"]] as const;
@@ -98,10 +99,10 @@ function ProfileTab({ p, team, save }: { p: Person; team: Person[]; save: Save }
         <L label="Job title"><input className={input} value={f.title} onChange={set("title")} placeholder="Sales executive" /></L>
         <L label="Department"><input className={input} value={f.department} onChange={set("department")} placeholder="Sales" /></L>
         <L label="Reports to">
-          <select className={input} value={f.managerId} onChange={set("managerId")}>
+          <SelectField className={input} value={f.managerId} onChange={set("managerId")}>
             <option value="">Nobody</option>
             {team.filter((x) => x.id !== p.id && x.active).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-          </select>
+          </SelectField>
         </L>
         <L label="Joined on"><input className={input} type="date" value={f.joinedOn} onChange={set("joinedOn")} /></L>
       </div>
@@ -206,10 +207,10 @@ function SecurityTab({ p, team, save }: { p: Person; team: Person[]; save: Save 
       {leaving && (
         <div role="dialog" aria-label="Move leads" className="pt-4 space-y-3">
           <p className="text-sm font-medium">{leaving === "delete" ? `Delete ${p.name}?` : `Deactivate ${p.name}?`} Who should get their leads?</p>
-          <select className={input + " max-w-xs"} value={moveTo} onChange={(e) => setMoveTo(e.target.value)}>
+          <SelectField className={input + " max-w-xs"} value={moveTo} onChange={(e) => setMoveTo(e.target.value)}>
             <option value="">Nobody (leave unassigned)</option>
             {others.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-          </select>
+          </SelectField>
           {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
           <div className="flex gap-2">
             <button className={leaving === "delete" ? `${btnPrimary} bg-red-600 hover:bg-red-700` : btnPrimary} onClick={leave}>{leaving === "delete" ? "Delete account" : "Deactivate"}</button>

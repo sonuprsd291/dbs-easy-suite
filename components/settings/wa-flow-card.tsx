@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, ListChecks, Loader2, Plus, Trash2 } from "lucide-react";
 import { WaTemplateSelect } from "./wa-template-select";
 import { DEFAULT_FLOW, SAVE_LABELS, askText, parseFlow, sid, type FlowConfig, type FlowKind, type FlowStep } from "@/lib/wa-flow-rules";
+import { SelectField } from "@/components/ui/select-field";
 
 const field = "rounded-lg border bg-background px-2.5 py-1.5 text-sm";
 const KINDS: { value: FlowKind; label: string }[] = [
@@ -64,10 +65,10 @@ export function WhatsAppFlowCard() {
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className="accent-indigo-600 w-4 h-4" checked={cfg.on} onChange={(e) => set({ on: e.target.checked })} /> Ask these questions</label>
           <label className="flex items-center gap-2 text-sm">Ask
-            <select aria-label="Who gets the questions" className={field} value={cfg.who} onChange={(e) => set({ who: e.target.value as FlowConfig["who"] })}>
+            <SelectField aria-label="Who gets the questions" className={field} value={cfg.who} onChange={(e) => set({ who: e.target.value as FlowConfig["who"] })}>
               <option value="new">people messaging for the first time</option>
               <option value="unanswered">anyone with an answer still missing</option>
-            </select>
+            </SelectField>
           </label>
         </div>
 
@@ -85,14 +86,14 @@ export function WhatsAppFlowCard() {
               </div>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pl-7 text-sm">
                 <label className="flex items-center gap-1.5">Save to
-                  <select aria-label="Save answer to" className={field} value={s.save} onChange={(e) => { const save = e.target.value as FlowStep["save"]; const cf = custom.find((f) => `custom:${f.key}` === save); setStep(s.id, { save, kind: cf?.options?.length ? "choice" : kindFor(save), options: cf?.options?.length ? cf.options : s.options }); }}>
+                  <SelectField aria-label="Save answer to" className={field} value={s.save} onChange={(e) => { const save = e.target.value as FlowStep["save"]; const cf = custom.find((f) => `custom:${f.key}` === save); setStep(s.id, { save, kind: cf?.options?.length ? "choice" : kindFor(save), options: cf?.options?.length ? cf.options : s.options }); }}>
                     {saveOpts.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                  </select>
+                  </SelectField>
                 </label>
                 <label className="flex items-center gap-1.5">Answer
-                  <select aria-label="Answer type" className={field} value={s.kind} onChange={(e) => setStep(s.id, { kind: e.target.value as FlowKind })}>
+                  <SelectField aria-label="Answer type" className={field} value={s.kind} onChange={(e) => setStep(s.id, { kind: e.target.value as FlowKind })}>
                     {KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
-                  </select>
+                  </SelectField>
                 </label>
                 <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-indigo-600" checked={s.optional} onChange={(e) => setStep(s.id, { optional: e.target.checked })} /> They can reply SKIP</label>
                 {s.kind === "pin" && pinAreas && <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-indigo-600" checked={!!s.inArea} onChange={(e) => setStep(s.id, { inArea: e.target.checked })} /> Must be in one of your branches&apos; areas</label>}
@@ -135,10 +136,10 @@ export function WhatsAppFlowCard() {
                 <div><p className="text-sm mb-1">If that field is empty</p><input aria-label="Welcome value fallback" className={field + " w-full"} value={cfg.invite.fallback} onChange={(e) => set({ invite: { ...cfg.invite, fallback: e.target.value } })} placeholder="our Service Center" /></div>
               </div>
               <div><p className="text-sm mb-1">Their reply to the welcome answers</p>
-                <select aria-label="Welcome reply answers" className={field} value={cfg.invite.answers} onChange={(e) => set({ invite: { ...cfg.invite, answers: e.target.value } })}>
+                <SelectField aria-label="Welcome reply answers" className={field} value={cfg.invite.answers} onChange={(e) => set({ invite: { ...cfg.invite, answers: e.target.value } })}>
                   <option value="">Nothing: then ask the first open question</option>
                   {cfg.steps.map((s, i) => <option key={s.id} value={s.id}>Question {i + 1}: {s.ask.slice(0, 50)}</option>)}
-                </select></div>
+                </SelectField></div>
               <div><p className="text-sm mb-1">When their PIN code is missing or wrong</p><WaTemplateSelect label="PIN request template" name={cfg.invite.pinTemplate} language={cfg.invite.lang} onChange={(n, l) => set({ invite: { ...cfg.invite, pinTemplate: n, lang: l } })} hint="Should ask for their 6-digit PIN: their reply is taken as the PIN." /></div>
             </div>
           )}

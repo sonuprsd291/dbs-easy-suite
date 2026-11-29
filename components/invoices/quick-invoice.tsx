@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Loader2, Plus, X } from "lucide-react";
 import { InvoicePreview, type PreviewInvoice } from "./invoice-preview";
+import { SelectField } from "@/components/ui/select-field";
 
 /** A line in rupees (the invoice API works in paise) */
 export type QuickLine = { description: string; qty: number; rate: number; gstRate?: number };
@@ -80,7 +81,7 @@ export function QuickInvoice({ type, lead, onClose, onChanged, prefill }: {
                 <input aria-label="Item" autoFocus={i === 0} value={l.description} onChange={(e) => set(i, { description: e.target.value })} placeholder="What you're billing for" className={inp} />
                 <input aria-label="Qty" inputMode="decimal" value={l.qty || ""} onChange={(e) => set(i, { qty: Number(e.target.value.replace(/[^\d.]/g, "")) })} className={`${inp} tabular-nums`} />
                 <input aria-label="Rate" inputMode="decimal" value={l.rate || ""} onChange={(e) => set(i, { rate: Number(e.target.value.replace(/[^\d.]/g, "")) })} placeholder="0" className={`${inp} tabular-nums`} />
-                <select aria-label="GST" value={l.gstRate ?? 0} onChange={(e) => set(i, { gstRate: Number(e.target.value) })} className={inp}>{GST.map((g) => <option key={g} value={g}>{g}%</option>)}</select>
+                <SelectField aria-label="GST" value={l.gstRate ?? 0} onChange={(e) => set(i, { gstRate: Number(e.target.value) })} className={inp}>{GST.map((g) => <option key={g} value={g}>{g}%</option>)}</SelectField>
                 <button aria-label="Remove line" disabled={lines.length === 1} onClick={() => setLines((x) => x.filter((_, j) => j !== i))} className="p-1.5 rounded text-muted-foreground hover:text-red-500 hover:bg-muted disabled:opacity-30"><X className="w-4 h-4" /></button>
               </div>
             ))}

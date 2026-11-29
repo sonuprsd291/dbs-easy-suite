@@ -9,6 +9,7 @@ import { useCurrentUser } from "@/components/auth/use-current-user";
 import { LeadCustomFields } from "@/components/pipeline/lead-custom-fields";
 import { formatPhone } from "./chat-utils";
 import type { ChatConversation } from "./chat-panel";
+import { SelectField } from "@/components/ui/select-field";
 
 interface Stage { id: string; name: string; color: string }
 interface FullLead {
@@ -134,9 +135,9 @@ export function ContactPanel({ conv, onChanged, onClose }: { conv: ChatConversat
               <label className={label} htmlFor="cp-stage">Status</label>
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: stage?.color ?? "#94a3b8" }} />
-                <select id="cp-stage" className={field} value={lead.stageId} onChange={(e) => patch({ stageId: e.target.value }, "Status updated")}>
+                <SelectField id="cp-stage" className={field} value={lead.stageId} onChange={(e) => patch({ stageId: e.target.value }, "Status updated")}>
                   {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
+                </SelectField>
               </div>
             </div>
 
@@ -166,10 +167,10 @@ export function ContactPanel({ conv, onChanged, onClose }: { conv: ChatConversat
             {isAdmin && team.length > 0 && (
               <div>
                 <label className={label} htmlFor="cp-owner">Owner</label>
-                <select id="cp-owner" className={field} value={lead.assignedTo ?? ""} onChange={(e) => patch({ assignedTo: e.target.value || null }, "Owner updated")}>
+                <SelectField id="cp-owner" className={field} value={lead.assignedTo ?? ""} onChange={(e) => patch({ assignedTo: e.target.value || null }, "Owner updated")}>
                   <option value="">Unassigned</option>
                   {team.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                </select>
+                </SelectField>
               </div>
             )}
 

@@ -9,6 +9,7 @@ import { Sidebar } from "@/components/layout/sidebar";
 import { Dropdown } from "@/components/ui/dropdown";
 import { useTeam } from "@/components/auth/use-team";
 import { COND_FIELDS, COND_OPS, describeConds, type Cond } from "@/lib/automation-fields";
+import { SelectField } from "@/components/ui/select-field";
 
 type Obj = Record<string, unknown>;
 type Trigger = "new_lead" | "stage_changed" | "lead_idle" | "task_overdue" | "lead_replied" | "followup_due" | "lead_unassigned" | "no_response";
@@ -355,21 +356,21 @@ function Editor({ draft, stages, team, onClose, onSaved }: { draft: Draft; stage
                       </div>
                     )}
                     <div className="grid gap-2 sm:grid-cols-[1.2fr_1fr_1.4fr_auto] items-start">
-                      <select aria-label="Field" className={field} value={c.field} onChange={(e) => setCond(i, { field: e.target.value, value: "" })}>
+                      <SelectField aria-label="Field" className={field} value={c.field} onChange={(e) => setCond(i, { field: e.target.value, value: "" })}>
                         {[...new Set(COND_FIELDS.map((f) => f.group))].map((g) => (
                           <optgroup key={g} label={g}>{COND_FIELDS.filter((f) => f.group === g).map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}</optgroup>
                         ))}
                         {custom.length > 0 && <optgroup label="Your custom fields">{custom.map((f) => <option key={f.key} value={`custom.${f.key}`}>{f.label}</option>)}</optgroup>}
-                      </select>
-                      <select aria-label="Condition" className={field} value={c.op} onChange={(e) => setCond(i, { op: e.target.value })}>
+                      </SelectField>
+                      <SelectField aria-label="Condition" className={field} value={c.op} onChange={(e) => setCond(i, { op: e.target.value })}>
                         {COND_OPS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
-                      </select>
+                      </SelectField>
                       {!needs ? <span /> : kind === "stage" && (c.op === "is" || c.op === "is_not") ? (
-                        <select aria-label="Stage" className={field} value={c.value} onChange={(e) => setCond(i, { value: e.target.value })}><option value="">Choose…</option>{stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+                        <SelectField aria-label="Stage" className={field} value={c.value} onChange={(e) => setCond(i, { value: e.target.value })}><option value="">Choose…</option>{stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</SelectField>
                       ) : kind === "owner" && (c.op === "is" || c.op === "is_not") ? (
-                        <select aria-label="Owner" className={field} value={c.value} onChange={(e) => setCond(i, { value: e.target.value })}><option value="">Choose…</option>{team.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>
+                        <SelectField aria-label="Owner" className={field} value={c.value} onChange={(e) => setCond(i, { value: e.target.value })}><option value="">Choose…</option>{team.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</SelectField>
                       ) : kind === "source" && (c.op === "is" || c.op === "is_not") ? (
-                        <select aria-label="Source" className={field} value={c.value} onChange={(e) => setCond(i, { value: e.target.value })}><option value="">Choose…</option>{SOURCES.filter((x) => x[0]).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+                        <SelectField aria-label="Source" className={field} value={c.value} onChange={(e) => setCond(i, { value: e.target.value })}><option value="">Choose…</option>{SOURCES.filter((x) => x[0]).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</SelectField>
                       ) : (
                         <input aria-label="Value" className={field} value={c.value} onChange={(e) => setCond(i, { value: e.target.value })} placeholder={c.op === "contains" || c.op === "is" ? "value, or several separated by commas" : "value"} inputMode={c.op === "gt" || c.op === "lt" ? "decimal" : undefined} />
                       )}

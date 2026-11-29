@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Bot, Loader2, Plus, Trash2 } from "lucide-react";
 import { DEFAULT_WELCOME, matchRule, type KeywordRule } from "@/lib/wa-auto-rules";
+import { SelectField } from "@/components/ui/select-field";
 
 const field = "rounded-lg border bg-background px-2.5 py-1.5 text-sm";
 const newRule = (): KeywordRule => ({ id: Math.random().toString(36).slice(2, 10), keywords: "", match: "contains", reply: "", on: true });
@@ -80,10 +81,10 @@ export function WhatsAppAutoRepliesCard() {
               <li key={r.id} className={`rounded-lg border p-3 space-y-2 ${r.on ? "" : "opacity-60"}`}>
                 <div className="flex flex-wrap items-center gap-2">
                   <input className={field + " flex-1 min-w-40"} placeholder="Keywords: price, rate, cost" aria-label="Keywords" value={r.keywords} onChange={(e) => setRule(r.id, { keywords: e.target.value })} />
-                  <select className={field} aria-label="How to match" value={r.match} onChange={(e) => setRule(r.id, { match: e.target.value as KeywordRule["match"] })}>
+                  <SelectField className={field} aria-label="How to match" value={r.match} onChange={(e) => setRule(r.id, { match: e.target.value as KeywordRule["match"] })}>
                     <option value="contains">Message contains it</option>
                     <option value="exact">Message is exactly it</option>
-                  </select>
+                  </SelectField>
                   <label className="inline-flex items-center gap-1.5 text-xs"><input type="checkbox" className="accent-indigo-600" checked={r.on} onChange={(e) => setRule(r.id, { on: e.target.checked })} /> On</label>
                   <button onClick={() => setRules((rs) => rs.filter((x) => x.id !== r.id))} aria-label="Remove this reply" className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-red-600"><Trash2 className="w-4 h-4" /></button>
                 </div>

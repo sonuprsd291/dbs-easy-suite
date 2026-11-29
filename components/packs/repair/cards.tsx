@@ -8,6 +8,7 @@ import { WaTemplateSelect } from "@/components/settings/wa-template-select";
 import { refreshPublicConfig, usePublicConfig } from "@/components/auth/use-public-config";
 import { api, btn, btnPrimary, inp, lbl, reloadRepairConfig, useRepairConfig } from "./common";
 import { DEFAULT_VALUES, MESSAGE_VALUES } from "@/lib/packs/repair/shared";
+import { SelectField } from "@/components/ui/select-field";
 
 type Summary = { role: string; open: number; byStatus: Record<string, number>; overdue: number; unassigned: number; mine: number;
   today: { in: number; promised: number }; ready: number; due: number; dueInvoices: number; techLoad: { name: string; open: number }[] };
@@ -95,10 +96,10 @@ function StatusMessage({ label, color, m, set }: { id: string; label: string; co
           <div className="flex flex-wrap gap-2">
             {Array.from({ length: vars }, (_, i) => (
               <label key={i} className="flex items-center gap-1 text-xs">{`{{${i + 1}}}`}
-                <select aria-label={`Value ${i + 1} for ${label}`} value={params[i] ?? ""} className="rounded-md border bg-background px-1.5 py-1 text-xs"
+                <SelectField aria-label={`Value ${i + 1} for ${label}`} value={params[i] ?? ""} className="rounded-md border bg-background px-1.5 py-1 text-xs"
                   onChange={(e) => { const p = Array.from({ length: vars }, (_, j) => params[j] ?? DEFAULT_VALUES[j] ?? "name"); p[i] = e.target.value; set({ ...cur, params: p }); }}>
                   {MESSAGE_VALUES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
-                </select></label>
+                </SelectField></label>
             ))}
           </div>
         )}
@@ -272,10 +273,10 @@ function StatusesSection({ list, stages, set, onPipeline }: { list: StatusDef[];
               <label className="flex items-center gap-1.5 text-xs whitespace-nowrap" title={REQUIRED_STATUSES.includes(x.id) ? "Always on" : undefined}>
                 <input type="checkbox" className="accent-indigo-600" checked={x.on} disabled={REQUIRED_STATUSES.includes(x.id)} onChange={(e) => upd(i, { on: e.target.checked })} /> On</label>
             </div>
-            <select aria-label={`Lead stage for ${x.label}`} value={x.stage ?? ""} onChange={(e) => upd(i, { stage: e.target.value || null })} disabled={x.kind === "cancelled"} className={`${inp} h-8 col-span-2 sm:col-span-1`}>
+            <SelectField aria-label={`Lead stage for ${x.label}`} value={x.stage ?? ""} onChange={(e) => upd(i, { stage: e.target.value || null })} disabled={x.kind === "cancelled"} className={`${inp} h-8 col-span-2 sm:col-span-1`}>
               <option value="">{x.kind === "cancelled" ? "Lead stays" : "Lead: no change"}</option>
               {stages.map((s) => <option key={s.id} value={s.id}>Lead → {s.name}{s.type === "won" ? " (won)" : ""}</option>)}
-            </select>
+            </SelectField>
             <div className="flex items-center gap-0.5 col-span-2 sm:col-span-1 justify-end">
               <button type="button" className="p-1.5 rounded hover:bg-muted disabled:opacity-30" aria-label={`Move ${x.label} up`} disabled={fixed(x) || i === 0} onClick={() => move(i, -1)}><ArrowUp className="w-3.5 h-3.5" /></button>
               <button type="button" className="p-1.5 rounded hover:bg-muted disabled:opacity-30" aria-label={`Move ${x.label} down`} disabled={fixed(x) || fixed(list[i + 1] ?? x)} onClick={() => move(i, 1)}><ArrowDown className="w-3.5 h-3.5" /></button>

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/components/invoices/shared";
 import { DEFAULT_TERMS, type Terms } from "@/lib/packs/bottling/terms";
+import { SelectField } from "@/components/ui/select-field";
 export { up, plural, sizeText, type Terms } from "@/lib/packs/bottling/terms";
 /** The business's own words (bottle/box, pouch/carton…) */
 export const termsOf = (meta: { settings?: { terms?: Terms } } | null | undefined): Terms => meta?.settings?.terms ?? DEFAULT_TERMS;
@@ -50,9 +51,9 @@ export function PlantSelect({ meta, value, onChange, all }: { meta: Meta; value:
   if (meta.plants.length < 2 && !all) return null;
   if (meta.plants.length < 2) return null;
   return (
-    <select aria-label="Plant" className="rounded-lg border bg-background px-2.5 py-2 text-sm" value={value} onChange={(e) => onChange(e.target.value)}>
+    <SelectField aria-label="Plant" className="rounded-lg border bg-background px-2.5 py-2 text-sm" value={value} onChange={(e) => onChange(e.target.value)}>
       {all && <option value="">All plants</option>}{meta.plants.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-    </select>
+    </SelectField>
   );
 }
 

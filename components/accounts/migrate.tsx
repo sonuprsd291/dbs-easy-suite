@@ -6,6 +6,7 @@ import { AlertTriangle, ArrowLeft, CheckCircle2, Download, FileSpreadsheet, Load
 import { FILE_KINDS, SOURCES, TEMPLATES, type FileKind, type SourceId } from "@/lib/migrate/sources";
 import type { MData, FileInfo } from "@/lib/migrate/normalize";
 import { api, btnGhost, btnPrimary, card, field, fmtDate, inr, useAcMeta, useConfirm, type AccLite, type Msg } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 type Target = { to: "new"; type: string; sub: string } | { to: "account"; id: string } | { to: "customer" } | { to: "vendor" } | { to: "skip" };
 type Row = { key: string; name: string; group: string; opening: number; guessed: boolean; target: Target; sysName?: string };
@@ -193,11 +194,11 @@ function Review({ found, rows, checks, accounts, types, setTarget, setKind, busy
   const docsOf = (name: string, kind: "invoice" | "bill") => found.data.docs.filter((d) => d.kind === kind && d.party.toLowerCase() === name.toLowerCase());
   const balanced = checks.difference === 0;
   const pick = (r: Row) => (
-    <select aria-label={`Where ${r.name} goes`} className={`${field} py-1`} value={enc(r.target)} onChange={(e) => setTarget(r.key, dec(e.target.value))}>
+    <SelectField aria-label={`Where ${r.name} goes`} className={`${field} py-1`} value={enc(r.target)} onChange={(e) => setTarget(r.key, dec(e.target.value))}>
       <optgroup label="Create a new account">{types.flatMap((t) => t.subs.filter((s) => s.id !== "receivable" && s.id !== "payable").map((s) => <option key={`${t.id}:${s.id}`} value={`new:${t.id}:${s.id}`}>New · {t.label} · {s.label}</option>))}</optgroup>
       <optgroup label="Use an account already here">{accOpts.map((a) => <option key={a.id} value={`acc:${a.id}`}>{a.code} {a.name}</option>)}</optgroup>
       <optgroup label="Not an account"><option value="customer">A customer (owes us)</option><option value="vendor">A vendor (we owe them)</option><option value="skip">Skip</option></optgroup>
-    </select>
+    </SelectField>
   );
   return (
     <>
@@ -207,9 +208,9 @@ function Review({ found, rows, checks, accounts, types, setTarget, setKind, busy
           <li key={f.key} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
             <span className="min-w-0 flex-1"><span className="font-medium break-all">{f.file}</span>{f.sheet !== f.file && <span className="text-muted-foreground"> · {f.sheet}</span>}
               <span className="block text-xs text-muted-foreground">{f.rows} rows{f.columns.length ? ` · ${f.columns.slice(0, 5).join(" · ")}` : ""}</span></span>
-            <select aria-label={`What ${f.file} holds`} className={`${field} w-auto`} value={f.kind} disabled={busy} onChange={(e) => setKind(f.key, e.target.value as FileKind)}>
+            <SelectField aria-label={`What ${f.file} holds`} className={`${field} w-auto`} value={f.kind} disabled={busy} onChange={(e) => setKind(f.key, e.target.value as FileKind)}>
               {FILE_KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
-            </select>
+            </SelectField>
           </li>))}</ul>
         {found.warnings.map((w, i) => <p key={i} className="text-xs text-muted-foreground">{w}</p>)}
       </section>

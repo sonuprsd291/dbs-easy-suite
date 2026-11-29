@@ -7,6 +7,7 @@ import { ArrowLeft, ClipboardList, Link2, Plus, ShoppingCart, Truck, X } from "l
 import { EmptyState } from "@/components/ui/stat-card";
 import { PortalLinks } from "./portal-admin";
 import { Chip, NoAccess, NumField, Page, PageHead, PlantSelect, RUN_STATUS, Toast, api, btnGhost, btnPrimary, card, field, fmtDate, inr, qtyText, rupeesIn, today, useConfirm, usePlant, usePlantMeta, type Meta, termsOf, plural } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 type Track = { orderedBoxes: number; packed: number; dispatched: number; pendingBottles: number; late: boolean };
 type Order = { id: string; ref: string; date: string; locationId: string; party: string; productId: string; bottles: number; rate: number; deliverTo: string | null; materialBy: string | null; requiredDate: string | null; status: string; notes: string | null; track: Track; ready: boolean | null };
@@ -90,7 +91,7 @@ function OrderForm({ meta, initial, onDone, onCancel }: { meta: Meta; initial?: 
         <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Party</span><input className={`${field} h-11`} list="btl-parties" value={f.party} onChange={(e) => set("party")(e.target.value)} />
           <datalist id="btl-parties">{parties.map((x) => <option key={x} value={x} />)}</datalist></label>
         <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Product</span>
-          <select className={`${field} h-11`} value={f.productId} onChange={(e) => set("productId")(e.target.value)}><option value="">Choose brand, size and pack…</option>{meta.products.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+          <SelectField className={`${field} h-11`} value={f.productId} onChange={(e) => set("productId")(e.target.value)}><option value="">Choose brand, size and pack…</option>{meta.products.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</SelectField></label>
         <NumField label={`Quantity (${T.units})`} value={f.bottles} onChange={set("bottles")} hint={p && b ? `${Math.floor(b / p.perBox)} ${T.packs}${b % p.perBox ? ` + ${b % p.perBox} loose: not a whole number of ${T.packs}` : ""}` : undefined} />
         {meta.prices && <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Rate per {T.unit} ₹</span><input inputMode="decimal" className={`${field} h-11`} value={f.rate} onChange={(e) => set("rate")(e.target.value)} /></label>}
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Material needed by</span><input type="date" className={`${field} h-11`} value={f.materialBy} onChange={(e) => set("materialBy")(e.target.value)} /></label>

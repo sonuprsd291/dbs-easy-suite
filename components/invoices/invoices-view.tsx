@@ -8,6 +8,7 @@ import { Archive, ArchiveRestore, FilePlus2, FileText, Search, Trash2, X } from 
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { formatINR } from "@/lib/gst";
 import { StatusBadge, fmtDate, api, btnGhost, btnPrimary, field, useInvoiceRole, useConfirm, Toast, type ListItem } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 type Summary = { outstanding: number; overdue: number; billed: number; collected: number };
 const INVOICE_FILTERS = ["all", "unpaid", "draft", "sent", "partial", "overdue", "paid", "cancelled", "archived"];
@@ -100,9 +101,9 @@ export function InvoicesView() {
                 className={`px-3 py-1 rounded-md text-sm ${type === t ? "bg-foreground text-background font-medium" : "text-muted-foreground"}`}>{t === "invoice" ? "Invoices" : "Quotes"}</button>
             ))}
           </div>
-          <select aria-label="Status" className={field + " !w-auto"} value={status} onChange={(e) => setStatus(e.target.value)}>
+          <SelectField aria-label="Status" className={field + " !w-auto"} value={status} onChange={(e) => setStatus(e.target.value)}>
             {filters.map((f) => <option key={f} value={f}>{LABEL[f] ?? f[0].toUpperCase() + f.slice(1)}</option>)}
-          </select>
+          </SelectField>
           <div className="relative ml-auto w-full sm:w-64">
             <Search className="w-4 h-4 absolute left-2.5 top-2.5 text-muted-foreground pointer-events-none" />
             <input aria-label="Search customer or number" className={field + " pl-8"} placeholder="Search customer or number" value={q} onChange={(e) => setQ(e.target.value)} />

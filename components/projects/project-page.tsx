@@ -12,6 +12,7 @@ import {
   RepeatPicker, remindLabel, StatusPill, Toast, todayISO, useConfirm, useMeta, type Activity, type Meta, type Priority, type Project, type Stage, type Task,
 } from "./shared";
 import { ProjectForm } from "./projects-list";
+import { SelectField } from "@/components/ui/select-field";
 
 type Client = { id: string; name: string; company: string | null; phone: string | null; email: string | null } | null;
 type TimeLog = { id: string; taskId: string | null; userId: string | null; userName: string | null; taskTitle: string | null; minutes: number; date: string; note: string | null };
@@ -193,16 +194,16 @@ export function ProjectPage({ id }: { id: string }) {
               <Search className="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
               <input aria-label="Search tasks" className={field + " pl-8"} placeholder="Search tasks" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
             </label>
-            <select aria-label="Assigned to" className={sel} value={filter.who} onChange={(e) => setFilter({ ...filter, who: e.target.value })}>
+            <SelectField aria-label="Assigned to" className={sel} value={filter.who} onChange={(e) => setFilter({ ...filter, who: e.target.value })}>
               <option value="">Anyone</option><option value="me">Me</option><option value="none">Unassigned</option>
               {meta.team.filter((m) => m.id !== meta.me.id).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </select>
-            <select aria-label="Priority" className={sel} value={filter.priority} onChange={(e) => setFilter({ ...filter, priority: e.target.value })}>
+            </SelectField>
+            <SelectField aria-label="Priority" className={sel} value={filter.priority} onChange={(e) => setFilter({ ...filter, priority: e.target.value })}>
               <option value="">Any priority</option>{Object.entries(PRIORITY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-            </select>
-            <select aria-label="Due" className={sel} value={filter.due} onChange={(e) => setFilter({ ...filter, due: e.target.value })}>
+            </SelectField>
+            <SelectField aria-label="Due" className={sel} value={filter.due} onChange={(e) => setFilter({ ...filter, due: e.target.value })}>
               <option value="">Any due date</option><option value="overdue">Overdue</option><option value="week">Due in 7 days</option><option value="none">No due date</option>
-            </select>
+            </SelectField>
             {filtered && <button className="text-sm text-indigo-600 hover:underline" onClick={() => setFilter(NO_FILTER)}>Clear ({shown.length} of {tasks.length})</button>}
           </div>
         )}
@@ -415,7 +416,7 @@ function LogTime({ projectId, tasks, taskId, onDone, setMsg, compact }: { projec
       <label className="space-y-1"><span className="block text-xs text-muted-foreground">Date</span><input className={field} type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
       {tasks && (
         <label className="space-y-1"><span className="block text-xs text-muted-foreground">Task (optional)</span>
-          <select className={field} value={f.taskId} onChange={(e) => setF({ ...f, taskId: e.target.value })}><option value="">General</option>{tasks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</select>
+          <SelectField className={field} value={f.taskId} onChange={(e) => setF({ ...f, taskId: e.target.value })}><option value="">General</option>{tasks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</SelectField>
         </label>
       )}
       <label className={`space-y-1 ${compact ? "col-span-2" : ""}`}><span className="block text-xs text-muted-foreground">What you did</span><input className={field} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
@@ -549,27 +550,27 @@ export function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, on
 
             <div className="grid grid-cols-2 gap-3">
               <label><span className={label}>Column</span>
-                <select className={field} value={t.stage} onChange={(e) => set({ stage: e.target.value })}>{stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+                <SelectField className={field} value={t.stage} onChange={(e) => set({ stage: e.target.value })}>{stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</SelectField>
               </label>
               <label><span className={label}>Assigned to</span>
-                <select className={field} value={t.assigneeId ?? ""} onChange={(e) => set({ assigneeId: e.target.value || null, assigneeName: meta.team.find((m) => m.id === e.target.value)?.name ?? null })}>
+                <SelectField className={field} value={t.assigneeId ?? ""} onChange={(e) => set({ assigneeId: e.target.value || null, assigneeName: meta.team.find((m) => m.id === e.target.value)?.name ?? null })}>
                   <option value="">Nobody</option>{meta.team.map((m) => <option key={m.id} value={m.id}>{m.name}{m.id === meta.me.id ? " (me)" : ""}</option>)}
-                </select>
+                </SelectField>
               </label>
               <label><span className={label}>Due</span><input className={field} type="date" value={t.dueDate ?? ""} onChange={(e) => set({ dueDate: e.target.value || null })} /></label>
               <label><span className={label}>Priority</span>
-                <select className={field} value={t.priority} onChange={(e) => set({ priority: e.target.value as Priority })}>{Object.entries(PRIORITY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>
+                <SelectField className={field} value={t.priority} onChange={(e) => set({ priority: e.target.value as Priority })}>{Object.entries(PRIORITY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</SelectField>
               </label>
               <div className="col-span-2"><span className={label}>Repeat</span>
                 <RepeatPicker className={field} value={t.repeat} onChange={(r) => set({ repeat: r })} />
                 {t.repeat !== "none" && <span className="block text-xs text-muted-foreground mt-1">When it&apos;s marked done, the next one is added with its new due date.</span>}
               </div>
               <label className="col-span-2"><span className={label}>Project</span>
-                <select className={field} value={t.projectId ?? ""} onChange={(e) => set({ projectId: e.target.value || null, projectName: projects?.find((x) => x.id === e.target.value)?.name ?? null })}>
+                <SelectField className={field} value={t.projectId ?? ""} onChange={(e) => set({ projectId: e.target.value || null, projectName: projects?.find((x) => x.id === e.target.value)?.name ?? null })}>
                   <option value="">No project (a task on its own)</option>
                   {t.projectId && !projects?.some((x) => x.id === t.projectId) && <option value={t.projectId}>{t.projectName}</option>}
                   {(projects ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-                </select>
+                </SelectField>
               </label>
               <Reminder value={t.remindAt} onChange={(v) => set({ remindAt: v })} />
             </div>

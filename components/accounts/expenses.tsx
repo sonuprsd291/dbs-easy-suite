@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Paperclip, Plus, ReceiptText, Search } from "lucide-react";
 import { EmptyState } from "@/components/ui/stat-card";
 import { CsvButton, Page, PageHead, api, btnGhost, btnPrimary, card, csvMoney, downloadCsv, field, fmtDate, inr, presets, useAcMeta } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 export type BillRow = {
   id: string; kind: "bill" | "expense"; number: string; vendorName: string; billNo: string | null; date: string; dueDate: string | null;
@@ -76,14 +77,14 @@ export function ExpensesList({ kind }: { kind: "expense" | "bill" }) {
         <label className="relative flex-1 min-w-[200px]"><span className="sr-only">Search</span>
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
           <input className={field + " !py-2 pl-9"} placeholder={isBill ? "Search vendor, bill# or item" : "Search vendor, account or reference"} value={q} onChange={(e) => setQ(e.target.value)} /></label>
-        <select aria-label="Status" className={sel} value={status} onChange={(e) => setStatus(e.target.value)}>
+        <SelectField aria-label="Status" className={sel} value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">{isBill ? "All bills" : "All expenses"}</option>
           {isBill && <><option value="unpaid">Unpaid</option><option value="overdue">Overdue</option><option value="partial">Partially paid</option></>}
           <option value="paid">Paid</option><option value="void">Void</option>
-        </select>
-        <select aria-label="Period" className={sel} value={period} onChange={(e) => setPeriod(e.target.value)}>
+        </SelectField>
+        <SelectField aria-label="Period" className={sel} value={period} onChange={(e) => setPeriod(e.target.value)}>
           <option value="all">Any date</option>{presets().map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-        </select>
+        </SelectField>
       </div>
       {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
 

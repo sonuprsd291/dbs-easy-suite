@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import { formatINR } from "@/lib/gst";
 import { api, fmtDate } from "@/components/invoices/shared";
+import { SelectField } from "@/components/ui/select-field";
 
 export { api, btnGhost, btnPrimary, field, fmtDate, Shell, Toast, useConfirm } from "@/components/invoices/shared";
 
@@ -154,9 +155,9 @@ export function ItemPicker({ items, onPick, exclude = [], placeholder = "Search 
 export function LocationSelect({ value, onChange, locations, label, exclude, className = "" }: { value: string; onChange: (id: string) => void; locations: Location[]; label: string; exclude?: string; className?: string }) {
   return (
     <label className={`block text-sm ${className}`}><span className="block text-xs font-medium text-muted-foreground mb-1">{label}</span>
-      <select className="w-full rounded-lg border bg-background px-2.5 py-2 text-sm" value={value} onChange={(e) => onChange(e.target.value)}>
+      <SelectField className="w-full rounded-lg border bg-background px-2.5 py-2 text-sm" value={value} onChange={(e) => onChange(e.target.value)}>
         {locations.filter((l) => l.id !== exclude).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-      </select>
+      </SelectField>
     </label>
   );
 }

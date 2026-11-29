@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import { formatINR } from "@/lib/gst";
 import { api, btnGhost, field } from "@/components/invoices/shared";
+import { SelectField } from "@/components/ui/select-field";
 
 export { api, btnGhost, btnPrimary, field, fmtDate, Portal, Shell, Toast, useConfirm } from "@/components/invoices/shared";
 
@@ -78,10 +79,10 @@ export function PeriodPicker({ from, to, onChange, single }: { from: string; to:
           <input type="date" className={sel} value={to} onChange={(e) => e.target.value && onChange(e.target.value, e.target.value)} /></label>
       ) : (
         <>
-          <select aria-label="Period" className={sel} value={cur} onChange={(e) => { const p = ps.find((x) => x.id === e.target.value); if (p) onChange(p.from, p.to); }}>
+          <SelectField aria-label="Period" className={sel} value={cur} onChange={(e) => { const p = ps.find((x) => x.id === e.target.value); if (p) onChange(p.from, p.to); }}>
             {ps.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
             <option value="custom">Custom dates</option>
-          </select>
+          </SelectField>
           <input aria-label="From" type="date" className={sel} value={from} max={to} onChange={(e) => e.target.value && onChange(e.target.value, to)} />
           <span className="text-muted-foreground text-sm">to</span>
           <input aria-label="To" type="date" className={sel} value={to} min={from} onChange={(e) => e.target.value && onChange(from, e.target.value)} />
@@ -98,13 +99,13 @@ export function AccountSelect({ accounts, value, onChange, filter, placeholder =
   const list = accounts.filter((a) => (!a.archived || a.id === value) && (!filter || filter(a)));
   const groups: [AcType, string][] = [["expense", "Expenses"], ["income", "Income"], ["asset", "Assets"], ["liability", "Liabilities"], ["equity", "Equity"]];
   return (
-    <select aria-label={ariaLabel} disabled={disabled} className={`${field} ${className}`} value={value} onChange={(e) => onChange(e.target.value)}>
+    <SelectField aria-label={ariaLabel} disabled={disabled} className={`${field} ${className}`} value={value} onChange={(e) => onChange(e.target.value)}>
       <option value="">{placeholder}</option>
       {groups.map(([t, label]) => {
         const xs = list.filter((a) => a.type === t);
         return xs.length ? <optgroup key={t} label={label}>{xs.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</optgroup> : null;
       })}
-    </select>
+    </SelectField>
   );
 }
 export const isMoney = (a: AccLite) => a.sub === "bank" || a.sub === "cash" || a.sub === "credit_card";

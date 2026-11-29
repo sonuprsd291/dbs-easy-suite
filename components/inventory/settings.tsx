@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Plus, Star, Warehouse } from "lucide-react";
 import { Page, PageHead, Toast, api, btnGhost, btnPrimary, card, field, useConfirm, useInvMeta, type Location, type Msg } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 export function InventorySettings() {
   const { meta, refresh } = useInvMeta();
@@ -152,7 +153,7 @@ function LocationForm({ initial, onDone }: { initial?: Location; onDone: (m: Msg
       <label className="text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Address (optional)</span><input className={field} value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} maxLength={300} /></label>
       {meta?.branches ? (
         <label className="text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Branch (optional)</span>
-          <select className={field} value={f.branchId} onChange={(e) => setF({ ...f, branchId: e.target.value })}><option value="">None</option>{meta.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+          <SelectField className={field} value={f.branchId} onChange={(e) => setF({ ...f, branchId: e.target.value })}><option value="">None</option>{meta.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</SelectField></label>
       ) : <span />}
       {err && <p role="alert" className="sm:col-span-3 text-sm text-red-600">{err}</p>}
       <div className="sm:col-span-3 flex gap-2"><button className={btnPrimary} disabled={busy}>{busy ? "Saving…" : "Save"}</button><button type="button" className={btnGhost} onClick={() => onDone(null)}>Cancel</button></div>

@@ -13,6 +13,7 @@ import { LinkLeadMenu } from "./link-lead-menu";
 import { ChatPanel } from "./chat-panel";
 import { ContactPanel } from "./contact-panel";
 import { avatarColor, formatLeft, formatPhone, initial, listTime, replyWindow, type InboxLead } from "./chat-utils";
+import { SelectField } from "@/components/ui/select-field";
 
 interface Conversation {
   id: string;
@@ -309,11 +310,11 @@ export function InboxView() {
                     {conv.lead && (
                       <label className="hidden sm:inline-flex items-center gap-1 h-8 pl-2 pr-1 rounded-lg border text-xs hover:bg-muted" title="Who handles this chat">
                         <UserRound className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                        <select aria-label="Assign chat" className="bg-transparent text-xs font-medium max-w-24 focus:outline-none cursor-pointer"
+                        <SelectField aria-label="Assign chat" className="bg-transparent text-xs font-medium max-w-24 focus:outline-none cursor-pointer"
                           value={conv.lead.assignedTo ?? ""} onChange={async (e) => { await assign(conv, e.target.value); await reload(); }}>
                           <option value="">Unassigned</option>
                           {team.map((t) => <option key={t.id} value={t.id}>{t.id === me?.id ? `${t.name} (you)` : t.name}</option>)}
-                        </select>
+                        </SelectField>
                       </label>
                     )}
                     {conv.status === "closed" ? (

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Banknote, HandCoins, Plus, Search, Users } from "lucide-react";
 import { EmptyState } from "@/components/ui/stat-card";
 import { CsvButton, Page, PageHead, api, btnPrimary, card, csvMoney, downloadCsv, field, fmtDate, inr, presets } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 /** A Zoho-style list: search, period, table on desktop, cards on phones, CSV. */
 function useList<T>(type: string, period: string) {
@@ -24,7 +25,7 @@ function Filters({ q, setQ, period, setPeriod, placeholder, onCsv }: { q: string
     <div className="flex flex-wrap gap-2">
       <label className="relative flex-1 min-w-[200px]"><span className="sr-only">Search</span><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
         <input className={field + " !py-2 pl-9"} placeholder={placeholder} value={q} onChange={(e) => setQ(e.target.value)} /></label>
-      {setPeriod && <select aria-label="Period" className={sel} value={period} onChange={(e) => setPeriod(e.target.value)}><option value="all">Any date</option>{presets().map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select>}
+      {setPeriod && <SelectField aria-label="Period" className={sel} value={period} onChange={(e) => setPeriod(e.target.value)}><option value="all">Any date</option>{presets().map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</SelectField>}
       <CsvButton onClick={onCsv} />
     </div>
   );

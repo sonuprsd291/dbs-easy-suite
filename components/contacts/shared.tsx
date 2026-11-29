@@ -7,6 +7,7 @@ import { Building2, Plus, Users, X } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import type { Billing } from "@/lib/billing";
 import type { FieldDef } from "@/lib/contact-fields";
+import { SelectField } from "@/components/ui/select-field";
 
 export type Team = { id: string; name: string }[];
 export type PersonRow = Billing & {
@@ -150,9 +151,9 @@ export function CoreInputs({ defs, value, set, team, only }: { defs: FieldDef[];
       {defs.filter((f) => !only || only.includes(f.key)).map((f) => (
         <Field key={f.key} label={f.label} hint={f.hint}>
           {f.type === "select" ? (
-            <select className={inp} value={value[f.key] ?? ""} onChange={(e) => set(f.key, e.target.value)}><option value="">Not set</option>{f.options!.map((o) => <option key={o}>{o}</option>)}</select>
+            <SelectField className={inp} value={value[f.key] ?? ""} onChange={(e) => set(f.key, e.target.value)}><option value="">Not set</option>{f.options!.map((o) => <option key={o}>{o}</option>)}</SelectField>
           ) : f.type === "user" ? (
-            <select className={inp} value={value[f.key] ?? ""} onChange={(e) => set(f.key, e.target.value)}><option value="">No one</option>{team.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>
+            <SelectField className={inp} value={value[f.key] ?? ""} onChange={(e) => set(f.key, e.target.value)}><option value="">No one</option>{team.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</SelectField>
           ) : (
             <>
               <input className={inp} type={f.type === "url" ? "text" : f.type} maxLength={f.max} value={value[f.key] ?? ""} list={f.suggest ? `dl-${f.key}` : undefined}

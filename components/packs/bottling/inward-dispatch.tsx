@@ -7,6 +7,7 @@ import { FileText, PackageCheck, Plus, Trash2, Truck, Undo2, X } from "lucide-re
 import { EmptyState } from "@/components/ui/stat-card";
 import { PhotoPicker, PhotoStrip, uploadPhoto, type Photo } from "./photos";
 import { NoAccess, NumField, Page, PageHead, PlantSelect, Toast, api, btnGhost, btnPrimary, card, downloadCsv, field, fmtDate, today, useConfirm, usePlant, usePlantMeta, type Meta, termsOf, up, plural } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 type Msg = { ok: boolean; text: string } | null;
 type Grn = { id: string; ref: string; date: string; locationId: string; vendorName: string; invoiceNo: string; poId: string | null; status: string; by: string | null; fromClient: boolean; photos: Photo[]; lines: { itemId: string; name: string; received: number; rejected: number; lot: string | null }[] };
@@ -102,22 +103,22 @@ function GrnForm({ meta, onDone, onCancel }: { meta: Meta; onDone: (t: string) =
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Date</span><input type="date" className={`${field} h-11`} value={date} max={today()} onChange={(e) => setDate(e.target.value)} /></label>
         {client === null ? (
           <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Supplier</span>
-            <select className={`${field} h-11`} value={vendorId} onChange={(e) => { setVendorId(e.target.value); setPoId(""); }}><option value="">Choose…</option>{meta.suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+            <SelectField className={`${field} h-11`} value={vendorId} onChange={(e) => { setVendorId(e.target.value); setPoId(""); }}><option value="">Choose…</option>{meta.suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</SelectField></label>
         ) : (
           <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Client (their own material)</span>
-            <select className={`${field} h-11`} value={client} onChange={(e) => { setClient(e.target.value); setLines([{ itemId: "", received: "", rejected: "", lot: "" }]); }}><option value="">Choose…</option>{meta.clients.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
+            <SelectField className={`${field} h-11`} value={client} onChange={(e) => { setClient(e.target.value); setLines([{ itemId: "", received: "", rejected: "", lot: "" }]); }}><option value="">Choose…</option>{meta.clients.map((c) => <option key={c} value={c}>{c}</option>)}</SelectField></label>
         )}
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">{client === null ? "Supplier invoice no." : "Client's challan no."}</span><input className={`${field} h-11 ${dup ? "border-red-500" : ""}`} value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} />
           {dup && <span className="text-[11px] text-red-600">Already received</span>}</label>
         {client === null && vendorPos.length > 0 && <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Against purchase order</span>
-          <select className={`${field} h-11`} value={poId} onChange={(e) => pickPo(e.target.value)}><option value="">None</option>{vendorPos.map((p) => <option key={p.id} value={p.id}>{p.ref}</option>)}</select></label>}
+          <SelectField className={`${field} h-11`} value={poId} onChange={(e) => pickPo(e.target.value)}><option value="">None</option>{vendorPos.map((p) => <option key={p.id} value={p.id}>{p.ref}</option>)}</SelectField></label>}
       </div>
       <ul className="space-y-2">
         {lines.map((l, i) => (
           <li key={i} className="rounded-xl border p-3 grid grid-cols-2 sm:grid-cols-[2fr_1fr_1fr_1fr_auto] gap-2 items-end">
             <label className="block text-sm col-span-2 sm:col-span-1"><span className="block text-xs font-medium text-muted-foreground mb-1">Material</span>
-              <select className={`${field} h-11`} value={l.itemId} disabled={!!poId} onChange={(e) => upd(i, "itemId", e.target.value)}><option value="">Choose…</option>
-                {(["sleeve", "cap", "box", "other"] as const).map((k) => <optgroup key={k} label={{ sleeve: plural(termsOf(meta).sleeve), cap: plural(termsOf(meta).cap), box: plural(termsOf(meta).box), other: "Other" }[k]}>{mats.filter((m) => m.kind === k).map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</optgroup>)}</select></label>
+              <SelectField className={`${field} h-11`} value={l.itemId} disabled={!!poId} onChange={(e) => upd(i, "itemId", e.target.value)}><option value="">Choose…</option>
+                {(["sleeve", "cap", "box", "other"] as const).map((k) => <optgroup key={k} label={{ sleeve: plural(termsOf(meta).sleeve), cap: plural(termsOf(meta).cap), box: plural(termsOf(meta).box), other: "Other" }[k]}>{mats.filter((m) => m.kind === k).map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</optgroup>)}</SelectField></label>
             <NumField label="Received" value={l.received} onChange={(v) => upd(i, "received", v)} />
             <NumField label="Rejected" value={l.rejected} onChange={(v) => upd(i, "rejected", v)} />
             <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Lot no.{meta.settings.lots ? "" : " (optional)"}</span><input className={`${field} h-11`} value={l.lot} onChange={(e) => upd(i, "lot", e.target.value)} /></label>
@@ -221,9 +222,9 @@ function DispatchForm({ meta, orderId, onDone, onCancel }: { meta: Meta; orderId
         {meta.plants.length > 1 && <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Plant</span><PlantSelect meta={meta} value={plant} onChange={setPlant} /></label>}
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Date</span><input type="date" className={`${field} h-11`} value={f.date} max={today()} onChange={(e) => set("date")(e.target.value)} /></label>
         <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Order</span>
-          <select className={`${field} h-11`} value={f.orderId} onChange={(e) => set("orderId")(e.target.value)}><option value="">No order</option>{plantOrders.map((x) => <option key={x.id} value={x.id}>{x.ref} · {x.party} · {meta.products.find((p) => p.id === x.productId)?.name}</option>)}</select></label>
+          <SelectField className={`${field} h-11`} value={f.orderId} onChange={(e) => set("orderId")(e.target.value)}><option value="">No order</option>{plantOrders.map((x) => <option key={x.id} value={x.id}>{x.ref} · {x.party} · {meta.products.find((p) => p.id === x.productId)?.name}</option>)}</SelectField></label>
         {!f.orderId && <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Product</span>
-          <select className={`${field} h-11`} value={f.productId} onChange={(e) => set("productId")(e.target.value)}><option value="">Choose…</option>{meta.products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
+          <SelectField className={`${field} h-11`} value={f.productId} onChange={(e) => set("productId")(e.target.value)}><option value="">Choose…</option>{meta.products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</SelectField></label>}
         <NumField label={`${up(T.packs)} dispatched`} value={f.boxes} onChange={set("boxes")} hint={product ? `${have} ${T.packs} in stock · ${Number(f.boxes || 0) * product.perBox} ${T.units}` : undefined} />
         <NumField label={`Damaged / replacement ${T.packs}`} value={f.damaged} onChange={set("damaged")} />
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Vehicle no.</span><input className={`${field} h-11 uppercase`} value={f.vehicle} onChange={(e) => set("vehicle")(e.target.value)} /></label>

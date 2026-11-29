@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 export type CurrentUser = {
   id: string;
@@ -17,33 +17,30 @@ let cache: Promise<CurrentUser | null> | null = null;
 /** The answer once known (undefined = not loaded yet), so screens can render straight away on later visits. */
 let resolved: CurrentUser | null | undefined;
 
+const listeners = new Set<() => void>();
+const settle = (u: CurrentUser | null | undefined) => { resolved = u; listeners.forEach((l) => l()); return u ?? null; };
+const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
+
 function load(): Promise<CurrentUser | null> {
   if (!cache) {
     cache = fetch("/api/auth/me")
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => (resolved = d?.user ?? null))
-      .catch(() => (resolved = null));
+      .then((d) => settle(d?.user ?? null))
+      .catch(() => settle(null));
   }
   return cache;
 }
 
 export function clearCurrentUser() {
   cache = null;
-  resolved = undefined;
+  settle(undefined);
 }
 
 export function useCurrentUser() {
-  const [user, setUser] = useState<CurrentUser | null>(resolved ?? null);
-  const [loading, setLoading] = useState(resolved === undefined);
-  useEffect(() => {
-    let alive = true;
-    load().then((u) => {
-      if (!alive) return;
-      setUser(u);
-      setLoading(false);
-    });
-    return () => { alive = false; };
-  }, []);
+  // While the page hydrates, render as the server did (no user yet), so a sign-in check that finishes mid-hydration can't make the markup disagree
+  const user = useSyncExternalStore(subscribe, () => resolved ?? null, () => null);
+  const loading = useSyncExternalStore(subscribe, () => resolved === undefined, () => true);
+  useEffect(() => { load(); }, []);
   return { user, loading, isAdmin: user?.role === "admin" };
 }
 

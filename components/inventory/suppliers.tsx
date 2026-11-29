@@ -7,6 +7,7 @@ import { GstinField, gstAddressText } from "@/components/ui/gst-fetch";
 import { EmptyState } from "@/components/ui/stat-card";
 import { stateFromGstin } from "@/lib/gst";
 import { Page, PageHead, Toast, api, btnGhost, btnPrimary, card, field, useInvMeta, useSuppliers, type Msg, type Supplier } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 export function SuppliersPage() {
   const { meta } = useInvMeta();
@@ -89,9 +90,9 @@ export function SupplierSelect({ value, onChange, suppliers, onAdded, canAdd, la
     <div className="space-y-2">
       <L label={label}>
         <div className="flex gap-2">
-          <select className={field} value={value} onChange={(e) => onChange(e.target.value)}>
+          <SelectField className={field} value={value} onChange={(e) => onChange(e.target.value)}>
             <option value="">Choose…</option>{suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
+          </SelectField>
           {canAdd && <button type="button" className={btnGhost} onClick={() => setAdding((a) => !a)} aria-label="New supplier"><Plus className="w-4 h-4" /></button>}
         </div>
       </L>

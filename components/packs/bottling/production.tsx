@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Check, Factory, Plus, ShieldCheck, ShieldX, Undo2, X } from "lucide-react";
 import { EmptyState } from "@/components/ui/stat-card";
 import { Chip, NoAccess, NumField, Page, PageHead, PlantSelect, RUN_STATUS, Toast, api, btnGhost, btnPrimary, card, downloadCsv, field, fmtDate, termsOf, today, up, useConfirm, usePlant, usePlantMeta, type Meta } from "./shared";
+import { SelectField } from "@/components/ui/select-field";
 
 type Run = { id: string; number: number; date: string; shift: string | null; locationId: string; orderId: string | null; productId: string; product: string; perBox: number; filled: number; loosePrev: number; rejected: number; test: number;
   boxes: number; looseLeft: number; sleeveWaste: number; capWaste: number; boxWaste: number; extraWaste: string | null; qc: "pass" | "fail" | null; qcNote: string | null; qcBy: string | null; batchNo: string; status: string; notes: string | null; createdBy: string | null; by: string | null; approver: string | null; createdAt: string;
@@ -154,11 +155,11 @@ function RunForm({ meta, initial, onDone, onCancel }: { meta: Meta; initial: Run
         {meta.plants.length > 1 && <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Plant</span><PlantSelect meta={meta} value={plant} onChange={setPlant} /></label>}
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Date</span><input type="date" className={`${field} h-11`} value={f.date} max={today()} onChange={(e) => set("date")(e.target.value)} /></label>
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Shift</span>
-          <select className={`${field} h-11`} value={f.shift} onChange={(e) => set("shift")(e.target.value)}><option value="">–</option><option>Day</option><option>Night</option><option>General</option></select></label>
+          <SelectField className={`${field} h-11`} value={f.shift} onChange={(e) => set("shift")(e.target.value)}><option value="">–</option><option>Day</option><option>Night</option><option>General</option></SelectField></label>
         <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Order</span>
-          <select className={`${field} h-11`} value={f.orderId} onChange={(e) => set("orderId")(e.target.value)}><option value="">Stock production (no order)</option>{plantOrders.map((o) => <option key={o.id} value={o.id}>{o.ref} · {o.party} · {meta.products.find((p) => p.id === o.productId)?.name}</option>)}</select></label>
+          <SelectField className={`${field} h-11`} value={f.orderId} onChange={(e) => set("orderId")(e.target.value)}><option value="">Stock production (no order)</option>{plantOrders.map((o) => <option key={o.id} value={o.id}>{o.ref} · {o.party} · {meta.products.find((p) => p.id === o.productId)?.name}</option>)}</SelectField></label>
         {!f.orderId && <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Product</span>
-          <select className={`${field} h-11`} value={f.productId} onChange={(e) => set("productId")(e.target.value)}><option value="">Choose…</option>{meta.products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
+          <SelectField className={`${field} h-11`} value={f.productId} onChange={(e) => set("productId")(e.target.value)}><option value="">Choose…</option>{meta.products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</SelectField></label>}
       </div>
       {product && <p className="text-xs text-muted-foreground">{product.perBox} {t.units} per {t.pack} · uses {[product.sleeveItemId, product.capItemId, product.boxItemId, ...product.extras.map((x) => x.itemId)].map((id) => id && meta.materials.find((m) => m.itemId === id)?.name).filter(Boolean).join(", ")}</p>}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

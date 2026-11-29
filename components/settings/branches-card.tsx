@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2, MapPin, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { useTeam } from "@/components/auth/use-team";
 import { usePublicConfig } from "@/components/auth/use-public-config";
+import { SelectField } from "@/components/ui/select-field";
 
 type Details = Partial<Record<"displayName" | "address" | "phone" | "email" | "gstin" | "bankName" | "accountNo" | "ifsc" | "bankBranch" | "upi" | "upiQr" | "stamp" | "terms" | "reviewUrl" | "tagline" | "website" | "footer", string>>;
 type Branch = { id: string; name: string; pins: string[]; members: string[]; supportName: string | null; supportPhone: string | null; leads: number; onlyField: string | null; onlyValue: string | null; details: Details };
@@ -103,9 +104,9 @@ export function BranchesCard({ part = "core" }: { part?: "core" | "crm" }) {
         {cfg && list && list.length > 1 && (
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <label htmlFor="br-default" className="font-medium">Main branch</label>
-            <select id="br-default" className={`${inp} w-56`} value={cfg.defaultId ?? ""} onChange={(e) => saveCfg({ defaultId: e.target.value || null })}>
+            <SelectField id="br-default" className={`${inp} w-56`} value={cfg.defaultId ?? ""} onChange={(e) => saveCfg({ defaultId: e.target.value || null })}>
               <option value="">None</option>{list.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
+            </SelectField>
             <span className="text-xs text-muted-foreground">Its details print on receipts and invoices for leads with no branch.</span>
           </div>
         )}
@@ -143,16 +144,16 @@ export function BranchesCard({ part = "core" }: { part?: "core" | "crm" }) {
         <div className="rounded-xl border bg-card p-6 space-y-4">
           <div><h2 className="text-base font-semibold">When a branch gets a lead</h2><p className="text-sm text-muted-foreground mt-0.5">Happens for new leads with a known PIN, and when a lead moves to another branch.</p></div>
           <label className="flex items-center justify-between gap-3 text-sm"><span>Who owns the lead</span>
-            <select aria-label="Who owns the lead" className={`${inp} w-56`} value={cfg.owner} onChange={(e) => saveCfg({ owner: e.target.value as Settings["owner"] })}>
+            <SelectField aria-label="Who owns the lead" className={`${inp} w-56`} value={cfg.owner} onChange={(e) => saveCfg({ owner: e.target.value as Settings["owner"] })}>
               <option value="turns">The branch team take turns</option>
               <option value="branch">The whole branch (no single owner)</option>
-            </select></label>
+            </SelectField></label>
           {cfg.owner === "branch" && <p className="text-xs text-muted-foreground -mt-2">Everyone in the branch sees the lead and gets the alert until someone takes it.</p>}
           <label className="flex items-center justify-between gap-3 text-sm"><span>Move new leads to stage</span>
-            <select className={`${inp} w-56`} value={cfg.stageId ?? ""} onChange={(e) => saveCfg({ stageId: e.target.value || null })}>
+            <SelectField className={`${inp} w-56`} value={cfg.stageId ?? ""} onChange={(e) => saveCfg({ stageId: e.target.value || null })}>
               <option value="">Leave the stage as it is</option>
               {stages.filter((s) => s.type !== "won" && s.type !== "lost").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select></label>
+            </SelectField></label>
           {([["task", "Give the new owner a call task (due in 30 minutes)"], ["email", "Email the branch team (needs email set up)"], ["reassign", "When a lead changes branch, give it to the new branch's team"]] as const).map(([k, label]) => (
             <label key={k} className="flex items-center justify-between gap-3 text-sm"><span>{label}</span>
               <input type="checkbox" className="w-4 h-4" checked={cfg[k]} onChange={(e) => saveCfg({ [k]: e.target.checked })} /></label>
@@ -174,12 +175,12 @@ export function BranchesCard({ part = "core" }: { part?: "core" | "crm" }) {
               <p className="text-xs text-muted-foreground mt-1">Separate with commas: the first digits (&quot;110&quot; = every PIN starting 110), a full PIN, or a range like 400001-400104. The closest match wins.</p></div>
             <div><span className="block text-[13px] font-medium mb-1.5">Only for some leads <span className="font-normal text-muted-foreground">(optional)</span></span>
               <div className="flex gap-2">
-                <select aria-label="Only when field" value={edit.onlyField ?? ""} onChange={(e) => setEdit({ ...edit, onlyField: e.target.value || null, onlyValue: e.target.value ? edit.onlyValue ?? "" : null })} className={inp}>
+                <SelectField aria-label="Only when field" value={edit.onlyField ?? ""} onChange={(e) => setEdit({ ...edit, onlyField: e.target.value || null, onlyValue: e.target.value ? edit.onlyValue ?? "" : null })} className={inp}>
                   <option value="">Every lead</option>
                   {fields.map((f) => <option key={f.key} value={f.key}>When {f.label} is…</option>)}
-                </select>
+                </SelectField>
                 {edit.onlyField && (fields.find((f) => f.key === edit.onlyField)?.options?.length
-                  ? <select aria-label="Value" value={edit.onlyValue ?? ""} onChange={(e) => setEdit({ ...edit, onlyValue: e.target.value })} className={inp}><option value="">Pick…</option>{fields.find((f) => f.key === edit.onlyField)!.options!.map((o) => <option key={o}>{o}</option>)}</select>
+                  ? <SelectField aria-label="Value" value={edit.onlyValue ?? ""} onChange={(e) => setEdit({ ...edit, onlyValue: e.target.value })} className={inp}><option value="">Pick…</option>{fields.find((f) => f.key === edit.onlyField)!.options!.map((o) => <option key={o}>{o}</option>)}</SelectField>
                   : <input aria-label="Value" value={edit.onlyValue ?? ""} onChange={(e) => setEdit({ ...edit, onlyValue: e.target.value })} placeholder="Printer" className={inp} />)}
               </div>
               <p className="text-xs text-muted-foreground mt-1">E.g. a printer branch that shares PINs with the laptop branches: leads with Device = Printer go here, the rest go to the usual branch.</p></div>
