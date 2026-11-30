@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Sidebar } from "@/components/layout/sidebar";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { PushCard } from "@/components/settings/push-card";
+import { AiAssistants } from "@/components/account/ai-assistants";
 
 const input = "w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500";
 
@@ -208,6 +209,7 @@ export default function AccountPage() {
           <EmailAlerts isAdmin={isAdmin} />
           <CalendarFeed />
           <TwoStep />
+          <AiAssistants />
           <form id="password" onSubmit={submit} className="scroll-mt-6 rounded-xl border bg-card p-6 space-y-4">
             <h2 className="text-base font-semibold">Change password</h2>
             <input className={input} type="password" placeholder="Current password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />

@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/lib/session";
 
 // Reachable without signing in
-const PUBLIC_PAGES = ["/login", "/setup", "/form", "/crm-track.js", "/i", "/r", "/p"];
+const PUBLIC_PAGES = ["/login", "/setup", "/form", "/crm-track.js", "/i", "/r", "/p", "/.well-known"];
 const PUBLIC_API = [
   "/api/auth/login",
   "/api/auth/logout",
@@ -17,6 +17,9 @@ const PUBLIC_API = [
   "/api/calendar", // private .ics feed (the secret link is the credential)
   "/api/brand", // logo image (shown on the login page and as the favicon)
   "/api/pub-invoice", // customer view of an invoice/quote (the secret link is the credential)
+  "/api/mcp", // AI assistants (MCP): checks its own bearer token
+  "/api/oauth/token", // OAuth token endpoint (PKCE)
+  "/api/oauth/register", // OAuth dynamic client registration
   "/api/pub-plant", // client portal of the Bottling Plant pack (the secret link is the credential; read-only)
 ];
 // Signed in, admin role only
@@ -24,7 +27,7 @@ const ADMIN_PAGES = ["/settings", "/users", "/crm/automations", "/crm/settings",
 
 const under = (path: string, list: string[]) => list.some((p) => path === p || path.startsWith(p + "/"));
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
-const EXTERNAL_WRITE_API = new Set(["/api/form", "/api/leads/inbound", "/api/leads/inbound/fields",
+const EXTERNAL_WRITE_API = new Set(["/api/form", "/api/leads/inbound", "/api/leads/inbound/fields", "/api/mcp", "/api/oauth/token", "/api/oauth/register",
   "/api/whatsapp/webhook", "/api/meta/leads/webhook"]);
 
 function originOf(value: string | null | undefined): string | null {
@@ -65,7 +68,8 @@ export function proxy(req: NextRequest) {
   if (!session) {
     if (isApi) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const url = new URL("/login", req.url);
-    if (pathname !== "/") url.searchParams.set("next", pathname);
+    // The OAuth consent screen needs its query back after signing in
+    if (pathname !== "/") url.searchParams.set("next", pathname.startsWith("/oauth/") ? pathname + req.nextUrl.search : pathname);
     return NextResponse.redirect(url);
   }
 

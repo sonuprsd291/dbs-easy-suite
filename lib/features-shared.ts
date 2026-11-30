@@ -6,6 +6,7 @@ export const FEATURES = [
   { id: "quickInvoice", label: "Quote and invoice from the lead, in a popup", blurb: "The lead page's Quote and Invoice buttons make the draft right there and preview it, instead of opening the invoice editor." },
   { id: "manufacturing", label: "Manufacturing (Inventory)", blurb: "Bills of materials and work orders: making an item uses up its components and adds the finished goods at cost. Needs DBS Easy Inventory." },
   { id: "multiOwner", label: "More than one owner per lead", blurb: "A lead can have extra owners besides the main one. They see the lead and its chat, get a notification when added, and it counts as theirs under \"My leads\". Reports still credit the main owner." },
+  { id: "aiAccess", label: "AI assistants (MCP)", blurb: "Let people connect Claude or another AI assistant to this workspace. It works as that person, with exactly their access, from My account → AI assistants." },
   { id: "activityDetail", label: "Detailed activity log", blurb: "Every change to a lead's details and every invoice action (made, edited, sent, payment, deleted) goes on the lead's activity, with who did it." },
 ] as const;
 export type FeatureId = (typeof FEATURES)[number]["id"];
