@@ -44,6 +44,8 @@ export interface Task {
   position: number; completedAt: string | null; createdBy: string | null; createdAt: string; updatedAt: string;
   /** One-off reminder (ISO time) for the assignee and whoever set it; remindedAt once sent. */
   remindAt: string | null; remindBy: string | null; remindedAt: string | null;
+  /** true = left out of the client's month-end report (internal work) */
+  clientHidden: boolean;
 }
 export interface TaskRow extends Task { assigneeName: string | null; projectName: string | null; commentCount: number; minutes: number; createdByName: string | null }
 export interface Comment { id: string; taskId: string; userId: string | null; userName: string | null; body: string; createdAt: string }
@@ -55,7 +57,7 @@ const TASK_TABLE = `
   title TEXT NOT NULL, description TEXT, stage TEXT NOT NULL, priority TEXT NOT NULL DEFAULT 'normal',
   assigneeId TEXT, dueDate TEXT, repeat TEXT NOT NULL DEFAULT 'none', checklist TEXT NOT NULL DEFAULT '[]',
   position REAL NOT NULL DEFAULT 0, completedAt TEXT, createdBy TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL,
-  remindAt TEXT, remindBy TEXT, remindedAt TEXT, dueNotice TEXT`;
+  remindAt TEXT, remindBy TEXT, remindedAt TEXT, dueNotice TEXT, clientHidden INTEGER NOT NULL DEFAULT 0`;
 const ACTIVITY_TABLE = `id TEXT PRIMARY KEY, projectId TEXT, taskId TEXT, userId TEXT, kind TEXT NOT NULL, text TEXT NOT NULL, createdAt TEXT NOT NULL`;
 
 let ready = false;
@@ -100,6 +102,10 @@ function d() {
     if (!pc.includes("invoiceId")) g.exec("ALTER TABLE Project ADD COLUMN invoiceId TEXT");
     if (!pc.includes("completedAt")) g.exec("ALTER TABLE Project ADD COLUMN completedAt TEXT");
     for (const c of ["remindAt", "remindBy", "remindedAt", "dueNotice"]) if (!tc.includes(c)) g.exec(`ALTER TABLE ProjectTask ADD COLUMN ${c} TEXT`);
+    // v4: month-end client reports (a task can be kept off them; a note per project or client per month)
+    if (!tc.includes("clientHidden")) g.exec("ALTER TABLE ProjectTask ADD COLUMN clientHidden INTEGER NOT NULL DEFAULT 0");
+    g.exec(`CREATE TABLE IF NOT EXISTS ProjectReportNote (
+      scope TEXT NOT NULL, month TEXT NOT NULL, body TEXT NOT NULL, updatedBy TEXT, updatedAt TEXT NOT NULL, PRIMARY KEY (scope, month))`);
     g.exec("UPDATE Project SET billingType = 'fixed' WHERE billingType = 'hourly'; UPDATE ProjectTemplate SET billingType = 'fixed' WHERE billingType = 'hourly'");
     // v3: tasks (and their history) can stand on their own, outside any project. SQLite can't drop
     // NOT NULL in place, so the two tables are rebuilt once, with foreign keys paused so comments survive.
@@ -123,6 +129,8 @@ function d() {
   return g;
 }
 
+/** The database with the Projects tables ready (for lib/projects-report.ts). */
+export const projectsDb = () => d();
 const now = () => new Date().toISOString();
 /** Today's date in the team's timezone (Core settings), so "due today" flips at local midnight. */
 export const teamTz = () => db.settings.get("game.tz") || "Asia/Kolkata";
@@ -257,14 +265,15 @@ export function deleteProject(id: string) {
     g.prepare("DELETE FROM ProjectTime WHERE projectId = ?").run(id);
     g.prepare("DELETE FROM ProjectTask WHERE projectId = ?").run(id);
     g.prepare("DELETE FROM ProjectActivity WHERE projectId = ?").run(id);
+    g.prepare("DELETE FROM ProjectReportNote WHERE scope = ?").run(`p:${id}`);
     g.prepare("DELETE FROM Project WHERE id = ?").run(id);
   })();
 }
 
 // ── Tasks ───────────────────────────────────────────────────────────────────
 
-type TaskRaw = Omit<Task, "checklist"> & { checklist: string };
-const parseTask = <T extends TaskRaw>(r: T) => ({ ...r, checklist: (() => { try { return JSON.parse(r.checklist); } catch { return []; } })() });
+type TaskRaw = Omit<Task, "checklist" | "clientHidden"> & { checklist: string; clientHidden: number | boolean };
+const parseTask = <T extends TaskRaw>(r: T) => ({ ...r, clientHidden: !!r.clientHidden, checklist: (() => { try { return JSON.parse(r.checklist); } catch { return []; } })() });
 
 const TASK_SELECT = `SELECT k.*, u.name AS assigneeName, p.name AS projectName, cb.name AS createdByName,
   (SELECT COUNT(*) FROM ProjectComment c WHERE c.taskId = k.id) AS commentCount,
@@ -286,16 +295,16 @@ export function listTasks(f: { projectId?: string; assigneeId?: string; open?: b
 
 export type TaskInput = {
   projectId: string | null; title: string; description?: string | null; stage?: string; priority?: Priority; assigneeId?: string | null;
-  dueDate?: string | null; repeat?: Repeat; checklist?: { text: string; done: boolean }[]; position?: number; remindAt?: string | null;
+  dueDate?: string | null; repeat?: Repeat; checklist?: { text: string; done: boolean }[]; position?: number; remindAt?: string | null; clientHidden?: boolean;
 };
 
 export function createTask(v: TaskInput, userId: string | null): TaskRow {
   const id = createId(), ts = now();
   const stage = v.stage && getStages().some((s) => s.id === v.stage) ? v.stage : getStages()[0].id;
   const pos = v.position ?? ((d().prepare("SELECT COALESCE(MAX(position), 0) AS m FROM ProjectTask WHERE projectId IS ? AND stage = ?").get(v.projectId, stage) as { m: number }).m + 1);
-  d().prepare(`INSERT INTO ProjectTask (id, projectId, title, description, stage, priority, assigneeId, dueDate, repeat, checklist, position, completedAt, createdBy, createdAt, updatedAt, remindAt, remindBy)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, v.projectId, v.title, v.description ?? null, stage, v.priority ?? "normal", v.assigneeId ?? null, v.dueDate ?? null,
-    v.repeat ?? "none", JSON.stringify(v.checklist ?? []), pos, doneIds().includes(stage) ? ts : null, userId, ts, ts, v.remindAt ?? null, v.remindAt ? userId : null);
+  d().prepare(`INSERT INTO ProjectTask (id, projectId, title, description, stage, priority, assigneeId, dueDate, repeat, checklist, position, completedAt, createdBy, createdAt, updatedAt, remindAt, remindBy, clientHidden)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, v.projectId, v.title, v.description ?? null, stage, v.priority ?? "normal", v.assigneeId ?? null, v.dueDate ?? null,
+    v.repeat ?? "none", JSON.stringify(v.checklist ?? []), pos, doneIds().includes(stage) ? ts : null, userId, ts, ts, v.remindAt ?? null, v.remindAt ? userId : null, v.clientHidden ? 1 : 0);
   return getTask(id)!;
 }
 
@@ -312,8 +321,8 @@ export function updateTask(id: string, v: Partial<TaskInput>, userId: string | n
   const remindChanged = v.remindAt !== undefined && v.remindAt !== cur.remindAt;
   const remindBy = remindChanged ? (v.remindAt ? userId : null) : cur.remindBy;
   const remindedAt = remindChanged ? null : cur.remindedAt;
-  d().prepare(`UPDATE ProjectTask SET projectId=?, title=?, description=?, stage=?, priority=?, assigneeId=?, dueDate=?, repeat=?, checklist=?, position=?, completedAt=?, remindAt=?, remindBy=?, remindedAt=?, updatedAt=? WHERE id=?`)
-    .run(m.projectId ?? null, m.title, m.description, m.stage, m.priority, m.assigneeId, m.dueDate, m.repeat, JSON.stringify(m.checklist ?? []), m.position, completedAt, m.remindAt ?? null, remindBy, remindedAt, now(), id);
+  d().prepare(`UPDATE ProjectTask SET projectId=?, title=?, description=?, stage=?, priority=?, assigneeId=?, dueDate=?, repeat=?, checklist=?, position=?, completedAt=?, remindAt=?, remindBy=?, remindedAt=?, clientHidden=?, updatedAt=? WHERE id=?`)
+    .run(m.projectId ?? null, m.title, m.description, m.stage, m.priority, m.assigneeId, m.dueDate, m.repeat, JSON.stringify(m.checklist ?? []), m.position, completedAt, m.remindAt ?? null, remindBy, remindedAt, m.clientHidden ? 1 : 0, now(), id);
   let next: TaskRow | null = null;
   if (nowDone && !wasDone && m.repeat !== "none") {
     // Repeat: same task, next day / weekday / week / month, back in the first column with the checklist unticked
@@ -322,7 +331,7 @@ export function updateTask(id: string, v: Partial<TaskInput>, userId: string | n
     const shift = Date.parse(due + "T00:00:00Z") - Date.parse(from + "T00:00:00Z");
     const remindAt = m.remindAt ? new Date(Date.parse(m.remindAt) + shift).toISOString() : null;
     next = createTask({ projectId: m.projectId ?? null, title: m.title, description: m.description, priority: m.priority, assigneeId: m.assigneeId,
-      dueDate: due, repeat: m.repeat, checklist: (m.checklist ?? []).map((c) => ({ ...c, done: false })), remindAt }, userId);
+      dueDate: due, repeat: m.repeat, checklist: (m.checklist ?? []).map((c) => ({ ...c, done: false })), remindAt, clientHidden: m.clientHidden }, userId);
   }
   return { task: getTask(id)!, next };
 }

@@ -28,7 +28,7 @@ export type Task = {
   id: string; projectId: string | null; projectName: string | null; title: string; description: string | null; stage: string; priority: Priority;
   assigneeId: string | null; assigneeName: string | null; dueDate: string | null; repeat: Repeat;
   checklist: { text: string; done: boolean }[]; position: number; completedAt: string | null; commentCount: number; minutes: number; createdBy: string | null;
-  createdByName: string | null; createdAt: string; remindAt: string | null;
+  createdByName: string | null; createdAt: string; remindAt: string | null; clientHidden: boolean;
 };
 export type Activity = { id: string; projectId: string | null; taskId: string | null; userName: string | null; kind: string; text: string; taskTitle: string | null; projectName: string | null; createdAt: string };
 export type { Repeat } from "@/lib/task-repeat";

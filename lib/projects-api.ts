@@ -80,6 +80,7 @@ export function cleanTask(b: Record<string, unknown>, partial = false): { error:
     if (!b.remindAt) v.remindAt = null;
     else { const t = Date.parse(String(b.remindAt)); if (!Number.isFinite(t)) return { error: "Reminder must be a date and time" }; v.remindAt = new Date(t).toISOString(); }
   }
+  if (b.clientHidden !== undefined) v.clientHidden = !!b.clientHidden;
   if (b.position !== undefined) { const p = Number(b.position); if (!Number.isFinite(p)) return { error: "Bad position" }; v.position = p; }
   return { value: v };
 }
