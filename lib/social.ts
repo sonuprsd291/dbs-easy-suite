@@ -105,9 +105,16 @@ export async function connect(): Promise<{ pageName: string; igUsername: string 
   db.settings.set("social.pageName", page.name ?? "");
   db.settings.set("social.igId", page.instagram_business_account?.id ?? "");
   db.settings.set("social.igUsername", page.instagram_business_account?.username ?? "");
-  // Subscribe to as much as the token allows: messages need pages_messaging, comments need pages_manage_metadata
+  // Subscribe to as much as the token allows, always keeping what the Page is already subscribed to
+  // (e.g. leadgen for Instant Forms): Meta replaces the whole list on each call
+  let current: string[] = [];
+  try {
+    const s = await graph<{ data?: { id?: string; subscribed_fields?: string[] }[] }>(`${encodeURIComponent(pageId)}/subscribed_apps`, tok);
+    current = s.data?.[0]?.subscribed_fields ?? [];
+  } catch { current = ["leadgen"]; /* can't read the list: keep Instant Forms subscribed to be safe */ }
   const DM = ["messages", "message_echoes", "messaging_postbacks"];
-  const tries = [[...DM, "feed", "leadgen"], [...DM, "feed"], ["feed", "leadgen"], ["feed"]];
+  const keep = (set: string[]) => [...new Set([...current, ...set])];
+  const tries = [keep([...DM, "feed"]), keep(["feed"])];
   let warning: string | null = null, lastErr = "";
   let done = false;
   for (const set of tries) {
@@ -116,7 +123,7 @@ export async function connect(): Promise<{ pageName: string; igUsername: string 
       break;
     } catch (e) { lastErr = e instanceof Error ? e.message : String(e); }
   }
-  if (!done) throw new GraphError(`Couldn't subscribe the Page to messages or comments: ${lastErr}. The token needs pages_manage_metadata, plus pages_messaging for DMs.`);
+  if (!done) throw new GraphError(`Couldn't subscribe the Page to messages or comments (nothing was changed): ${lastErr}. The token needs pages_manage_metadata, plus pages_messaging for DMs.`);
   if (!page.instagram_business_account) warning = [warning, "No Instagram professional account is linked to this Page yet. Link it in Meta Business Suite (Settings → Linked accounts), then Reconnect."].filter(Boolean).join(" ");
   let subscribed: string[] = [];
   try {
