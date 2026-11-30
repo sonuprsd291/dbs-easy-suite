@@ -3,7 +3,7 @@
 import { FormSkeleton } from "@/components/ui/skeletons";
 import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
-import { ChevronRight, Search, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { refreshPublicConfig } from "@/components/auth/use-public-config";
 import { ConversionTools } from "@/components/settings/conversion-tools";
@@ -241,6 +241,8 @@ export function SettingsView() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<TabId>("overview");
   const [subPick, setSub] = useState("");
+  // Phones show either the menu or one page (desktop shows both side by side)
+  const [mview, setMview] = useState<"menu" | "page">("menu");
 
   // Open the tab named in the link (#whatsapp), also when the hash changes on an already-open page.
   // Runs again once the apps and packs are known, so a link to a pack's tab (#pack:branches) lands there.
@@ -251,7 +253,7 @@ export function SettingsView() {
       if (raw === "search") { wantSearch.current = true; searchRef.current?.focus(); return; }
       const [t, sb = ""] = raw.split("/");
       const h = (ALIAS[t] ?? t) as TabId;
-      if (TABS.some((x) => x.id === h)) { setTab(h); setSub(sb); }
+      if (TABS.some((x) => x.id === h)) { setTab(h); setSub(sb); setMview("page"); }
     };
     fromHash();
     window.addEventListener("hashchange", fromHash);
@@ -259,8 +261,14 @@ export function SettingsView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabKey]);
   function pickTab(t: TabId, sb = "") {
-    setTab(t); setSub(sb); setQ("");
+    if (t !== tab) document.querySelector(".page")?.scrollTo({ top: 0 });
+    setTab(t); setSub(sb); setQ(""); setMview("page");
     history.replaceState(null, "", `#${t}${sb ? `/${sb}` : ""}`);
+  }
+  function backToMenu() {
+    setMview("menu"); setQ("");
+    history.replaceState(null, "", window.location.pathname);
+    document.querySelector(".page")?.scrollTo({ top: 0 });
   }
   // "/" (or Ctrl/⌘+, which also opens Settings from anywhere: see the sidebar) focuses the search box.
   // Ctrl+K is left alone: it belongs to the accounting shortcuts.
@@ -335,56 +343,44 @@ export function SettingsView() {
   ) : (
     <div className="page flex-1 overflow-y-auto">
      <div className="max-w-5xl mx-auto w-full p-4 md:p-8">
+      <div className={mview === "page" ? "hidden md:block" : ""}>
       <h1 className="text-2xl font-bold mb-1">Settings</h1>
       <p className="text-muted-foreground text-sm mb-6">Everything for your company and apps in one place. Values saved here override environment variables.</p>
+      </div>
 
       <div className="md:grid md:grid-cols-[220px_minmax(0,1fr)] md:gap-8">
-      <nav aria-label="Settings" className="md:sticky md:top-0 md:self-start mb-5 md:mb-0 md:max-h-[calc(100dvh-4rem)] md:overflow-y-auto md:pb-6">
+      <nav aria-label="Settings" className={`${mview === "page" ? "hidden md:block" : ""} md:sticky md:top-0 md:self-start mb-5 md:mb-0 md:max-h-[calc(100dvh-4rem)] md:overflow-y-auto md:pb-6`}>
         <label className="relative block mb-3">
           <Search aria-hidden className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
           <input ref={searchRef} type="text" enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search settings" aria-label="Search settings"
             onKeyDown={(e) => { if (e.key === "Enter" && NAV[0]) pickTab(NAV[0].items[0].id); if (e.key === "Escape") setQ(""); }}
-            className="w-full rounded-lg border bg-card pl-9 pr-8 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            className="w-full rounded-xl md:rounded-lg border bg-card pl-9 pr-8 py-2.5 md:py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           {!q && <kbd className="hidden md:block absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground border rounded px-1 py-0.5 pointer-events-none" title="Press / to search">/</kbd>}
           {q && <button type="button" onClick={() => setQ("")} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground"><X className="w-3.5 h-3.5" /></button>}
         </label>
-        {/* Phones: the groups scroll sideways, the open group's sections below. Desktop: the full list. */}
-        <div className={`md:hidden ${words.length ? "hidden" : ""}`}>
-          <div className="flex gap-1 overflow-x-auto -mx-4 px-4 pb-2">
-            {GROUPS.map((g) => (
-              <button key={g.id} onClick={() => pickTab(g.items[0].id)} aria-current={group.id === g.id ? "true" : undefined}
-                ref={(el) => { if (el && group.id === g.id) el.scrollIntoView({ block: "nearest", inline: "center" }); }}
-                className={`px-3 py-1.5 rounded-full text-sm whitespace-nowrap border shrink-0 ${group.id === g.id ? "bg-indigo-600 text-white border-indigo-600 font-medium" : "bg-card text-muted-foreground"}`}>{g.label}</button>
-            ))}
-          </div>
-          {group.items.length > 1 && (
-            <div className="flex gap-1 overflow-x-auto -mx-4 px-4 pt-1">
-              {group.items.map((t) => (
-                <button key={t.id} onClick={() => pickTab(t.id)}
-                  className={`px-3 py-1.5 rounded-lg text-sm whitespace-nowrap ${tab === t.id ? "bg-muted font-medium" : "text-muted-foreground"}`}>{t.label}</button>
-              ))}
-            </div>
-          )}
-        </div>
-        <div className={`space-y-4 ${words.length ? "" : "hidden md:block"}`}>
+        {/* Phones: a full-width list like a phone's own settings; desktop: a compact side menu */}
+        <div className="space-y-5 md:space-y-4">
           {NAV.map((g) => (
             <div key={g.id}>
-              {(g.items.length > 1 || g.items[0].label !== g.label) && <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground px-3 mb-1">{g.label}</div>}
+              {(g.items.length > 1 || g.items[0].label !== g.label) && <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground px-3 md:px-3 mb-1.5 md:mb-1">{g.label}</div>}
+              <div className="rounded-xl border max-md:bg-card max-md:shadow-sm divide-y overflow-hidden md:rounded-none md:border-0 md:divide-y-0 md:overflow-visible">
               {g.items.map((t) => (
                 <button key={t.id} onClick={() => pickTab(t.id)} aria-current={tab === t.id ? "page" : undefined}
-                  className={`w-full text-left px-3 py-1.5 rounded-lg text-sm transition-colors ${tab === t.id ? "bg-foreground text-background font-medium" : "text-muted-foreground hover:text-foreground hover:bg-muted"}`}>
-                  <span className="flex items-center justify-between gap-2">{t.label}{status[t.id] !== undefined && <span title={status[t.id] ? "Connected" : "Not set up"} className={`w-2 h-2 rounded-full shrink-0 ${status[t.id] ? "bg-green-500" : "bg-amber-400"}`} />}</span>
+                  className={`w-full text-left px-4 py-3.5 md:px-3 md:py-1.5 md:rounded-lg text-[15px] md:text-sm transition-colors text-foreground active:bg-muted ${tab === t.id ? "md:bg-foreground md:text-background md:font-medium" : "md:text-muted-foreground md:hover:text-foreground md:hover:bg-muted"}`}>
+                  <span className="flex items-center gap-2"><span className="flex-1">{t.label}</span>{status[t.id] !== undefined && <span title={status[t.id] ? "Connected" : "Not set up"} className={`w-2 h-2 rounded-full shrink-0 ${status[t.id] ? "bg-green-500" : "bg-amber-400"}`} />}<ChevronRight aria-hidden className="w-4 h-4 text-muted-foreground md:hidden" /></span>
                 </button>
               ))}
+              </div>
             </div>
           ))}
           {words.length > 0 && NAV.length === 0 && <p className="px-3 text-sm text-muted-foreground">Nothing matches &ldquo;{q}&rdquo;.</p>}
         </div>
       </nav>
-      <div className="min-w-0">
+      <div className={`min-w-0 ${mview === "menu" ? "hidden md:block" : ""}`}>
+      <button type="button" onClick={backToMenu} className="md:hidden -ml-1.5 mb-3 inline-flex items-center gap-0.5 text-sm font-medium text-indigo-600 py-1"><ChevronLeft className="w-5 h-5" /> Settings</button>
       <div className="mb-5">
         <div className="flex items-center gap-2 flex-wrap">
-          <h2 className="text-lg font-semibold">{TABS.find((t) => t.id === tab)?.label}</h2>
+          <h2 className="text-2xl md:text-lg font-bold md:font-semibold">{TABS.find((t) => t.id === tab)?.label}</h2>
           {status[tab] !== undefined && <span className={`text-xs font-medium rounded-full px-2 py-0.5 ${status[tab] ? "bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-300" : "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300"}`}>{status[tab] ? "Connected" : "Not set up"}</span>}
         </div>
         <p className="text-sm text-muted-foreground">{group.blurb}</p>
