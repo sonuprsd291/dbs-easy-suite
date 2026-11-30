@@ -187,3 +187,18 @@ test("marketing feed: campaign data and money only, never personal details", asy
   for (const pii of ["Feed Person", "90000", "feed@example.com", "abc123", "private"]) assert.equal(text.includes(pii), false, pii);
   assert.equal(landingPath("not a url?q=1"), "not a url");
 });
+
+test("Marketing Hub key: shown once, stored hashed, replaced by a new one", async () => {
+  const { createMarketingKey, marketingKeyMatches, revokeMarketingKey, marketingKeyInfo } = await import("../lib/marketing-feed");
+  const k1 = createMarketingKey();
+  assert.match(k1, /^dbs_mh_/);
+  assert.equal(marketingKeyMatches(k1), true);
+  assert.notEqual(db.settings.get("marketing.feedKeyHash"), k1);
+  const k2 = createMarketingKey();
+  assert.equal(marketingKeyMatches(k1), false);
+  assert.equal(marketingKeyMatches(k2), true);
+  assert.equal(marketingKeyMatches("dbs_pat_x"), false);
+  revokeMarketingKey();
+  assert.equal(marketingKeyInfo().exists, false);
+  assert.equal(marketingKeyMatches(k2), false);
+});
