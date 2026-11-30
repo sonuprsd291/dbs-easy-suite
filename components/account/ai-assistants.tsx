@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Bot, Check, Copy, KeyRound, Plug, Trash2 } from "lucide-react";
 import { SelectField } from "@/components/ui/select-field";
+import { AccountCard, btnPrimary } from "./card";
 
 type Tok = { id: string; name: string; kind: "pat" | "oauth"; scope: "read" | "write"; prefix: string | null; createdAt: string; lastUsedAt: string | null };
 
@@ -79,11 +80,8 @@ export function AiAssistants() {
   if (on === null) return null;
   const apps = tokens.filter((t) => t.kind === "oauth"), pats = tokens.filter((t) => t.kind === "pat");
   return (
-    <section id="ai" className="scroll-mt-6 rounded-xl border bg-card p-6 space-y-5">
-      <div>
-        <h2 className="font-semibold flex items-center gap-2"><Bot className="w-4 h-4 text-indigo-600" /> AI assistants</h2>
-        <p className="text-sm text-muted-foreground mt-1">Connect Claude or another AI assistant to work in this workspace as you: find leads, add notes and tasks, draft quotes. It only sees and changes what you can.</p>
-      </div>
+    <AccountCard id="ai" icon={Bot} title="AI assistants" status={{ on: !!on, label: on ? (apps.length + pats.length ? `${apps.length + pats.length} connected` : "Ready") : "Off" }}
+      description="Connect Claude or another AI assistant to work here as you: find leads, add notes and tasks, draft quotes. It only sees and changes what you can.">
       {!on ? (
         <p className="text-sm rounded-lg bg-muted/60 px-3 py-2.5">Switched off for this workspace. An admin can turn on <span className="font-medium">AI assistants (MCP)</span> in Core settings → Features.</p>
       ) : (<>
@@ -135,7 +133,7 @@ export function AiAssistants() {
             <SelectField aria-label="New token access" value={writes ? scope : "read"} disabled={!writes} onChange={(e) => setScopeNew(e.target.value as "read" | "write")} className="rounded-lg border bg-background px-2 text-sm disabled:opacity-60">
               <option value="read">Read only</option><option value="write">Read and write</option>
             </SelectField>
-            <button type="submit" className="px-3 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 shrink-0">Create token</button>
+            <button type="submit" className={`${btnPrimary} shrink-0`}>Create token</button>
           </form>
           {pats.length > 0 && (
             <ul className="divide-y rounded-lg border">{pats.map((t) => (
@@ -150,6 +148,6 @@ export function AiAssistants() {
         </div>
       </>)}
       {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
-    </section>
+    </AccountCard>
   );
 }
