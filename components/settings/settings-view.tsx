@@ -251,21 +251,32 @@ export function SettingsView() {
     const fromHash = () => {
       const raw = decodeURIComponent(window.location.hash.slice(1));
       if (raw === "search") { wantSearch.current = true; searchRef.current?.focus(); return; }
+      // Back to /settings with no tab: the list on phones, Overview on desktop
+      if (!raw) { setMview("menu"); setTab("overview"); setSub(""); return; }
       const [t, sb = ""] = raw.split("/");
       const h = (ALIAS[t] ?? t) as TabId;
       if (TABS.some((x) => x.id === h)) { setTab(h); setSub(sb); setMview("page"); }
     };
     fromHash();
+    // The browser's or phone's Back button walks back through the sections opened here
+    window.addEventListener("popstate", fromHash);
     window.addEventListener("hashchange", fromHash);
-    return () => window.removeEventListener("hashchange", fromHash);
+    return () => { window.removeEventListener("popstate", fromHash); window.removeEventListener("hashchange", fromHash); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabKey]);
   function pickTab(t: TabId, sb = "") {
     if (t !== tab) document.querySelector(".page")?.scrollTo({ top: 0 });
+    // Opening a section is a step Back can return from; switching its sub-tabs is not
+    const url = `#${t}${sb ? `/${sb}` : ""}`;
+    if (t !== tab || mview === "menu") { history.pushState({ settingsStep: true }, "", url); openedHere.current = true; }
+    else history.replaceState(history.state, "", url);
     setTab(t); setSub(sb); setQ(""); setMview("page");
-    history.replaceState(null, "", `#${t}${sb ? `/${sb}` : ""}`);
   }
+  // "‹ Settings": the same as Back when we opened this page from the list, so the two never disagree
+  const openedHere = useRef(false);
   function backToMenu() {
+    if (openedHere.current && window.location.hash) { history.back(); return; }
+    // Arrived straight on this page (a link from elsewhere): the list takes its place, so Back still leaves Settings
     setMview("menu"); setQ("");
     history.replaceState(null, "", window.location.pathname);
     document.querySelector(".page")?.scrollTo({ top: 0 });
