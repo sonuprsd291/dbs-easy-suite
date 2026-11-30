@@ -45,7 +45,7 @@ export function SocialInboxCard() {
           <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-pink-500 via-fuchsia-500 to-indigo-500 text-white grid place-items-center shrink-0"><MessageCircle className="w-4 h-4" /></span>
           <div className="min-w-0">
             <h2 className="text-base font-semibold">Instagram &amp; Facebook inbox</h2>
-            <p className="text-sm text-muted-foreground">Instagram DMs, Messenger chats and comments on your posts arrive in the CRM's Social inbox, separate from WhatsApp.</p>
+            <p className="text-sm text-muted-foreground">Instagram DMs, Messenger chats and comments on your posts arrive in the CRM&apos;s Social inbox, separate from WhatsApp.</p>
           </div>
         </div>
         {connected && (

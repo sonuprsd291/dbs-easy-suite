@@ -100,7 +100,7 @@ export function PipelineBoard() {
   /** Save a new stage order (optimistic; reverts if the server refuses). */
   async function saveStageOrder(ids: string[]) {
     const snapshot = stages;
-    lastBoard.current = "";
+    forgetBoard();
     setStages(ids.map((sid) => stages.find((s) => s.id === sid)!).filter(Boolean));
     const res = await fetch("/api/stages/reorder", {
       method: "POST",
@@ -154,7 +154,7 @@ export function PipelineBoard() {
     const lead = stages.flatMap((s) => s.leads).find((l) => l.id === leadId);
     if (!lead || lead.stageId === stageId) return;
     const snapshot = stages;
-    lastBoard.current = "";
+    forgetBoard();
     setStages((prev) =>
       prev.map((s) => ({
         ...s,
@@ -174,6 +174,8 @@ export function PipelineBoard() {
   }
 
   const lastBoard = useRef("");
+  /** The next refresh redraws the board even if the server sends the same data */
+  function forgetBoard() { lastBoard.current = ""; }
   const fetchPipeline = useCallback(async () => {
     try {
       const res = await fetch("/api/pipeline");
@@ -258,7 +260,7 @@ export function PipelineBoard() {
 
     const lead = sourceStage.leads.find((l) => l.id === activeLeadId)!;
 
-    lastBoard.current = "";
+    forgetBoard();
     setStages((prev) =>
       prev.map((s) => {
         if (s.id === sourceStage.id) return { ...s, leads: s.leads.filter((l) => l.id !== activeLeadId) };

@@ -6,6 +6,8 @@ import { ArrowLeft, Check, CheckCircle2, ExternalLink, Eye, EyeOff, Loader2, Mes
 import { toast } from "@/lib/toast";
 import { FacebookIcon, InstagramIcon } from "./channel-icons";
 import { avatarColor, initial, listTime } from "./chat-utils";
+import { LinkLeadMenu } from "./link-lead-menu";
+import { SocialLeadDialog } from "./social-lead-dialog";
 
 type Comment = {
   id: string; platform: "instagram" | "facebook"; commentId: string; parentId: string | null; postId: string | null; postUrl: string | null; postText: string | null;
@@ -106,6 +108,7 @@ function Thread({ c, replies, onBack, onChanged }: { c: Comment; replies: Commen
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   const [dmChat, setDmChat] = useState<string | null>(null);
+  const [leadForm, setLeadForm] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
   const firstName = who(c).replace(/^@/, "").split(" ")[0];
 
@@ -135,9 +138,23 @@ function Thread({ c, replies, onBack, onChanged }: { c: Comment; replies: Commen
         {c.leadId ? (
           <Link href={`/crm/leads/${c.leadId}`} className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs font-medium hover:bg-muted">Open lead <ExternalLink className="w-3 h-3" /></Link>
         ) : (
-          <button onClick={async () => { const d = await act("lead"); if (d?.leadId) toast("Added as a lead"); }} disabled={!!busy} className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs font-medium hover:bg-muted disabled:opacity-50">
-            {busy === "lead" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserPlus className="w-3.5 h-3.5" />} <span className="hidden sm:inline">Add as lead</span>
-          </button>
+          <>
+            <button onClick={() => setLeadForm(true)} disabled={!!busy} title="Create a lead from this person"
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs font-medium hover:bg-muted disabled:opacity-50">
+              {busy === "link" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserPlus className="w-3.5 h-3.5" />} <span className="hidden sm:inline">Create lead</span>
+            </button>
+            <LinkLeadMenu phone="" onPick={async (leadId) => { if (await act("link", { leadId })) toast("Linked to the lead"); }} />
+          </>
+        )}
+        {leadForm && (
+          <SocialLeadDialog
+            defaults={{ name: who(c), source: c.platform, medium: "comment", note: `Commented: "${(c.text ?? "").slice(0, 300)}"${c.postUrl ? `\nOn: ${c.postUrl}` : ""}` }}
+            onClose={() => setLeadForm(false)}
+            link={{ commentId: c.id }}
+            onDone={async (leadId, created) => {
+              if (created) { setLeadForm(false); toast("Lead created"); await onChanged(); return; }
+              if (await act("link", { leadId })) { setLeadForm(false); toast("Linked to the lead"); }
+            }} />
         )}
         <button onClick={() => act(c.hidden ? "unhide" : "hide")} disabled={!!busy} title={c.hidden ? "Show it on the post again" : "Hide it from everyone except them"}
           className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-medium hover:bg-muted disabled:opacity-50">
