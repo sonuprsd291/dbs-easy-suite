@@ -5,7 +5,8 @@
  * paying customers. It carries NO personal data: no names, phone numbers, emails, addresses, IPs, notes
  * or chat text. Click IDs are reported only as present/absent.
  */
-import { getDb } from "@/lib/db";
+import crypto from "crypto";
+import db, { getDb } from "@/lib/db";
 
 export const FEED_PAGE = 500;
 
@@ -117,4 +118,26 @@ export function leadFeed(since: string | null, after: string | null): { leads: F
   const page = rows.slice(0, FEED_PAGE).map(toFeedLead);
   const last = page[page.length - 1];
   return { leads: page, next: more && last ? `${last.createdAt}|${last.id}` : null };
+}
+
+// ── Marketing Hub key: read-only access to this feed only (separate from AI assistant tokens) ──
+const KEY_SETTING = "marketing.feedKeyHash";
+const sha = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
+
+/** Makes a new key (the old one stops working). Only its hash is stored; the key is shown once. */
+export function createMarketingKey(): string {
+  const key = `dbs_mh_${crypto.randomBytes(24).toString("base64url")}`;
+  db.settings.set(KEY_SETTING, sha(key));
+  db.settings.set("marketing.feedKeyCreatedAt", new Date().toISOString());
+  return key;
+}
+export function revokeMarketingKey() { db.settings.delete(KEY_SETTING); db.settings.delete("marketing.feedKeyCreatedAt"); }
+export function marketingKeyInfo(): { exists: boolean; createdAt: string | null } {
+  return { exists: !!db.settings.get(KEY_SETTING), createdAt: db.settings.get("marketing.feedKeyCreatedAt") ?? null };
+}
+export function marketingKeyMatches(given: string | null | undefined): boolean {
+  const saved = db.settings.get(KEY_SETTING);
+  if (!given || !saved || !given.startsWith("dbs_mh_") || given.length > 120) return false;
+  const a = Buffer.from(sha(given)), b = Buffer.from(saved);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }

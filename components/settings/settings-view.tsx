@@ -8,6 +8,7 @@ import { Sidebar } from "@/components/layout/sidebar";
 import { refreshPublicConfig } from "@/components/auth/use-public-config";
 import { ConversionTools } from "@/components/settings/conversion-tools";
 import { WebsiteTracking } from "@/components/settings/website-tracking";
+import { MarketingHubKey } from "@/components/settings/marketing-hub-key";
 import { UpdateCard } from "@/components/settings/updates";
 import { SetupChecklist, SetupGuide } from "@/components/settings/setup-guide";
 import { InvoiceSettings } from "@/components/invoices/invoice-settings";
@@ -404,7 +405,7 @@ export function SettingsView({ scope }: { scope: Scope }) {
         {tab === "whatsapp" && <><WhatsAppConnectCard /><WhatsAppProfileCard /><WhatsAppAutoRepliesCard />{features?.waFlow && <WhatsAppFlowCard />}<WhatsAppOfficeHoursCard /><WhatsAppHistoryCard /><WhatsAppTemplatesCard /></>}
         {tab === "data" && (<><BackupCard /><ImportExportCard /><TemplatesCard /><DemoCard /><AuditCard /></>)}
         {tab === "notifications" && <EmailLogCard />}
-        {tab === "tracking" && (<><WebsiteTracking /><ConversionTools /></>)}
+        {tab === "tracking" && (<><WebsiteTracking /><MarketingHubKey /><ConversionTools /></>)}
       </div>
       </div>
       </div>
