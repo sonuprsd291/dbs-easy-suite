@@ -3,7 +3,7 @@
 import { w } from "@/lib/words";
 import { useState, useEffect, useCallback, useDeferredValue, useMemo, useRef } from "react";
 import Link from "next/link";
-import { Search, Phone, MessageSquare, ArrowLeft, ExternalLink, EyeOff, MailOpen, PanelRight, CheckCircle2, RotateCcw, Megaphone, UserRound } from "lucide-react";
+import { Search, Phone, MessageSquare, ArrowLeft, ExternalLink, EyeOff, MailOpen, PanelRight, CheckCircle2, RotateCcw, Megaphone, UserRound, UserPlus } from "lucide-react";
 import { useTeam } from "@/components/auth/use-team";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { toast } from "@/lib/toast";
@@ -12,6 +12,7 @@ import { Sidebar } from "@/components/layout/sidebar";
 import { LinkLeadMenu } from "./link-lead-menu";
 import { ChatPanel } from "./chat-panel";
 import { ContactPanel } from "./contact-panel";
+import { SocialLeadDialog } from "./social-lead-dialog";
 import { avatarColor, formatLeft, formatPhone, initial, listTime, replyWindow, type InboxLead } from "./chat-utils";
 import { SelectField } from "@/components/ui/select-field";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -75,6 +76,7 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
   const { user: me, isAdmin } = useCurrentUser();
   const ownerName = (id?: string | null) => (id ? team.find((t) => t.id === id)?.name ?? null : null);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [leadFormFor, setLeadFormFor] = useState<string | null>(null);
   useEffect(() => {
     try {
       const v = localStorage.getItem("crm.inbox.details");
@@ -353,12 +355,34 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
                         <ExternalLink className="w-3 h-3 shrink-0 text-muted-foreground" />
                       </Link>
                     ) : (
-                      <LinkLeadMenu phone={conv.phone} onPick={async (leadId) => {
-                        await fetch(`/api/whatsapp/conversations/${conv.id}`, {
-                          method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ leadId }),
-                        });
-                        await Promise.all([reload(), fetchConversations()]);
-                      }} />
+                      <>
+                        {channelOf(conv) !== "whatsapp" && (
+                          <button onClick={() => setLeadFormFor(conv.id)} title="Create a lead from this chat"
+                            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-medium hover:bg-muted">
+                            <UserPlus className="w-3.5 h-3.5" /> <span className="hidden xl:inline">Create lead</span>
+                          </button>
+                        )}
+                        <LinkLeadMenu phone={conv.phone} onPick={async (leadId) => {
+                          await fetch(`/api/whatsapp/conversations/${conv.id}`, {
+                            method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ leadId }),
+                          });
+                          await Promise.all([reload(), fetchConversations()]);
+                        }} />
+                      </>
+                    )}
+                    {leadFormFor === conv.id && channelOf(conv) !== "whatsapp" && (
+                      <SocialLeadDialog
+                        defaults={{
+                          name: displayName(conv), source: channelOf(conv) === "instagram" ? "instagram" : "facebook", medium: "dm",
+                          note: [conv.handle ? `Instagram: @${conv.handle}` : "", [...conv.messages].reverse().find((m) => m.direction === "inbound" && m.body)?.body?.slice(0, 500) ?? ""].filter(Boolean).join("\n"),
+                        }}
+                        onClose={() => setLeadFormFor(null)}
+                        onDone={async (leadId, created) => {
+                          const r = await fetch(`/api/whatsapp/conversations/${conv.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ leadId }) }).catch(() => null);
+                          if (!r?.ok) { toast("Couldn't link the chat to the lead"); return; }
+                          setLeadFormFor(null); toast(created ? "Lead created" : "Linked to the lead");
+                          await Promise.all([reload(), fetchConversations()]);
+                        }} />
                     )}
                     {conv.lead && (
                       <label className={`${panelOpen ? "hidden" : "hidden xl:inline-flex"} items-center gap-1 h-8 pl-2 pr-1 rounded-lg border text-xs hover:bg-muted`} title="Who handles this chat">

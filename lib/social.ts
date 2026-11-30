@@ -7,12 +7,10 @@
  * account linked to that Page). Meta sends events to the same webhook as Instant Forms.
  * Switched on by the "socialInbox" feature.
  */
-import { autoAssign } from "./assign";
 import { getSetting, META_GRAPH_VERSION } from "./config";
 import { createId } from "@paralleldrive/cuid2";
 import db, { getDb, type Conversation } from "./db";
 import { featureOn } from "./features";
-import { applyFieldRules } from "./field-rules";
 import { leadAudience, notify } from "./notifications";
 
 const GRAPH = `${process.env.META_GRAPH_BASE || "https://graph.facebook.com"}/${META_GRAPH_VERSION}`;
@@ -173,20 +171,28 @@ async function profile(ch: Exclude<Channel, "whatsapp">, userId: string): Promis
   } catch { return { name: null, handle: null }; }
 }
 
-/** A new person writing becomes a lead (or is matched to the lead already linked to the chat) */
-function ensureLead(conv: Conversation, ch: Exclude<Channel, "whatsapp">, name: string | null, handle: string | null) {
-  if (conv.leadId) { const l = db.lead.findById(conv.leadId); if (l) return { lead: l, created: false }; }
-  const stage = db.stage.first();
-  if (!stage) return null;
-  const lead = autoAssign(applyFieldRules(db.lead.create({
-    name: name || (handle ? `@${handle}` : ch === "instagram" ? "Instagram user" : "Facebook user"),
-    source: ch === "instagram" ? "instagram" : "facebook", stageId: stage.id,
-    utmSource: ch === "instagram" ? "instagram" : "facebook", utmMedium: "dm",
-    ...(handle ? { notes: `Instagram: @${handle}` } : {}),
-  })));
-  db.conversation.linkLead(conv.id, lead.id);
-  db.leadNote.add(lead.id, null, `${CHANNEL_LABEL[ch]} chat started`, "system");
-  return { lead: db.lead.findById(lead.id)!, created: true };
+/**
+ * New chats are not leads until someone on the team creates one (Create lead in the chat).
+ * A chat is linked on its own only when a comment from the same person was already made a lead.
+ */
+function linkKnownLead(conv: Conversation, ch: Exclude<Channel, "whatsapp">, userId: string) {
+  if (conv.leadId) { const l = db.lead.findById(conv.leadId); if (l) return l; }
+  const row = sd().prepare("SELECT leadId FROM SocialComment WHERE fromId = ? AND platform = ? AND leadId IS NOT NULL LIMIT 1")
+    .get(userId, ch === "instagram" ? "instagram" : "facebook") as { leadId: string } | undefined;
+  const lead = row ? db.lead.findById(row.leadId) : null;
+  if (lead) db.conversation.linkLead(conv.id, lead.id);
+  return lead;
+}
+
+/** Link the commenter (all their comments, and their DM chat if there is one) to a lead */
+export function linkCommentLead(c: SocialComment, leadId: string) {
+  const g = sd();
+  if (c.fromId) g.prepare("UPDATE SocialComment SET leadId = ? WHERE fromId = ? AND platform = ?").run(leadId, c.fromId, c.platform);
+  else g.prepare("UPDATE SocialComment SET leadId = ? WHERE id = ?").run(leadId, c.id);
+  if (c.fromId) {
+    const conv = db.conversation.findByWaId(keyFor(c.platform === "instagram" ? "instagram" : "messenger", c.fromId));
+    if (conv && !conv.leadId) db.conversation.linkLead(conv.id, leadId);
+  }
 }
 
 type MsgEvent = {
@@ -220,10 +226,9 @@ async function onMessage(ch: Exclude<Channel, "whatsapp">, ownIds: string[], e: 
     replyToWaId: m.reply_to?.mid ?? null, createdAt: e.timestamp ? new Date(e.timestamp).toISOString() : undefined, quiet: echo,
   });
   if (echo) return;
-  const r = ensureLead(conv, ch, who.name, who.handle);
-  const name = r?.lead.name ?? who.name ?? CHANNEL_LABEL[ch];
-  if (r?.created) notify(leadAudience(r.lead), { kind: "lead", title: `New ${CHANNEL_LABEL[ch]} lead`, body: `${name}: ${text}`.slice(0, 140), url: `/crm/leads/${r.lead.id}` });
-  else notify(r ? leadAudience(r.lead) : leadAudience({}), { kind: "message", title: `${name} · ${CHANNEL_LABEL[ch]}`, body: text.slice(0, 140), url: "/crm/social", group: `chat:${conv.id}` });
+  const lead = linkKnownLead(conv, ch, userId);
+  const name = lead?.name ?? who.name ?? CHANNEL_LABEL[ch];
+  notify(lead ? leadAudience(lead) : leadAudience({}), { kind: "message", title: `${name} · ${CHANNEL_LABEL[ch]}`, body: text.slice(0, 140), url: "/crm/social", group: `chat:${conv.id}` });
 }
 
 /** Reply in a DM (24 hours after their last message; Meta's rule) */
@@ -334,24 +339,6 @@ export async function setHidden(c: SocialComment, hidden: boolean) {
 }
 
 export function setCommentStatus(id: string, status: "open" | "done") { sd().prepare("UPDATE SocialComment SET status = ? WHERE id = ?").run(status, id); }
-
-/** The commenter as a lead (or the lead already made from them) */
-export function leadFromComment(c: SocialComment, userId: string) {
-  if (c.leadId && db.lead.findById(c.leadId)) return db.lead.findById(c.leadId)!;
-  const same = c.fromId ? sd().prepare("SELECT leadId FROM SocialComment WHERE fromId = ? AND leadId IS NOT NULL LIMIT 1").get(c.fromId) as { leadId: string } | undefined : undefined;
-  let lead = same?.leadId ? db.lead.findById(same.leadId) : null;
-  if (!lead) {
-    const stage = db.stage.first();
-    lead = autoAssign(applyFieldRules(db.lead.create({
-      name: c.fromName || (c.fromHandle ? `@${c.fromHandle}` : "Social user"), source: c.platform, stageId: stage?.id,
-      utmSource: c.platform, utmMedium: "comment", notes: `Commented: "${(c.text ?? "").slice(0, 300)}"${c.postUrl ? `\nOn: ${c.postUrl}` : ""}`,
-    })));
-    db.leadNote.add(lead.id, userId, `Lead made from a ${c.platform === "instagram" ? "Instagram" : "Facebook"} comment`, "system");
-  }
-  if (c.fromId) sd().prepare("UPDATE SocialComment SET leadId = ? WHERE fromId = ?").run(lead.id, c.fromId);
-  else sd().prepare("UPDATE SocialComment SET leadId = ? WHERE id = ?").run(lead.id, c.id);
-  return lead;
-}
 
 // ── Webhook ───────────────────────────────────────────────────────────────
 
