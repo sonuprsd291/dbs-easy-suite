@@ -19,6 +19,8 @@ export type FeedLead = {
   ad: { group: string | null; groupId: string | null; name: string | null; id: string | null; placement: string | null; network: string | null; device: string | null; matchType: string | null; headline: string | null };
   clicks: { google: boolean; meta: boolean; microsoft: boolean; tiktok: boolean; whatsappAd: boolean };
   landingPath: string | null;
+  /** Host of the page the visitor came from (e.g. www.google.com) */
+  referrerHost: string | null;
   invoiced: number; paid: number;
 };
 
@@ -33,6 +35,13 @@ export function landingPath(url: unknown): string | null {
   const u = s(url, 2000);
   if (!u) return null;
   try { const p = new URL(u); return (p.host + p.pathname).slice(0, 300); } catch { return u.split(/[?#]/)[0].slice(0, 300) || null; }
+}
+
+/** Just the host of a referrer URL. */
+export function hostOf(url: unknown): string | null {
+  const u = s(url, 2000);
+  if (!u) return null;
+  try { return new URL(u).host.toLowerCase().slice(0, 120) || null; } catch { return null; }
 }
 
 function extraOf(raw: unknown): Record<string, unknown> {
@@ -67,6 +76,7 @@ export function toFeedLead(r: Row): FeedLead {
       whatsappAd: !!x.ctwa_clid,
     },
     landingPath: landingPath(r.landingPage),
+    referrerHost: hostOf(r.referrer),
     invoiced: Math.round(Number(r.invoiced) || 0) / 100,
     paid: Math.round(Number(r.paid) || 0) / 100,
   };
@@ -96,7 +106,7 @@ export function leadFeed(since: string | null, after: string | null): { leads: F
     args.push(u, u, id ?? "");
   }
   const fields = ["id", "createdAt", "updatedAt", "stageChangedAt", "source", "formName", "value", "utmSource", "utmMedium", "utmCampaign", "utmContent", "utmTerm", "utmId",
-    "adGroup", "adGroupId", "ad", "adId", "placement", "network", "device", "matchType", "gclid", "gbraid", "wbraid", "fbclid", "fbc", "msclkid", "ttclid", "landingPage", "extra"];
+    "adGroup", "adGroupId", "ad", "adId", "placement", "network", "device", "matchType", "gclid", "gbraid", "wbraid", "fbclid", "fbc", "msclkid", "ttclid", "landingPage", "referrer", "extra"];
   const rows = db.prepare(
     `SELECT ${fields.map(pick).join(", ")}, s.name AS stageName, s.type AS stageType, ${money}
      FROM Lead l LEFT JOIN Stage s ON s.id = l.stageId

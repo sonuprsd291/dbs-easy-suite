@@ -171,7 +171,7 @@ test("marketing feed: campaign data and money only, never personal details", asy
   const stage = db.stage.first()!;
   db.lead.create({
     name: "Feed Person", phone: "+91 90000 11111", email: "feed@example.com", stageId: stage.id, source: "website", value: 25000,
-    utmSource: "google", utmMedium: "cpc", utmCampaign: "Brand – Bengaluru", gclid: "abc123", landingPage: "https://x.com/quote?email=feed@example.com#top",
+    utmSource: "google", utmMedium: "cpc", utmCampaign: "Brand – Bengaluru", gclid: "abc123", landingPage: "https://x.com/quote?email=feed@example.com#top", referrer: "https://www.google.com/search?q=private",
     extra: JSON.stringify({ ctwa_clid: "c1", ad_id: "998", ad_headline: "Carton water" }),
   });
   const { leads } = leadFeed("2000-01-01", null);
@@ -182,7 +182,8 @@ test("marketing feed: campaign data and money only, never personal details", asy
   assert.equal(f.clicks.whatsappAd, true);
   assert.equal(f.ad.id, "998");
   assert.equal(f.landingPath, "x.com/quote");
+  assert.equal(f.referrerHost, "www.google.com");
   const text = JSON.stringify(leads);
-  for (const pii of ["Feed Person", "90000", "feed@example.com", "abc123"]) assert.equal(text.includes(pii), false, pii);
+  for (const pii of ["Feed Person", "90000", "feed@example.com", "abc123", "private"]) assert.equal(text.includes(pii), false, pii);
   assert.equal(landingPath("not a url?q=1"), "not a url");
 });
