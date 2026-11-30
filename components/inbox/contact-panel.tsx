@@ -10,6 +10,7 @@ import { LeadCustomFields } from "@/components/pipeline/lead-custom-fields";
 import { formatPhone } from "./chat-utils";
 import type { ChatConversation } from "./chat-panel";
 import { SelectField } from "@/components/ui/select-field";
+import { SocialLeadDialog } from "./social-lead-dialog";
 
 interface Stage { id: string; name: string; color: string }
 interface FullLead {
@@ -34,6 +35,9 @@ export function ContactPanel({ conv, onChanged, onClose }: { conv: ChatConversat
   const { isAdmin } = useCurrentUser();
   const [draft, setDraft] = useState({ name: "", company: "", email: "", value: "" });
   const [create, setCreate] = useState({ name: conv.name ?? "", email: "", company: "" });
+  const [leadForm, setLeadForm] = useState(false);
+  const [noAccess, setNoAccess] = useState(false); // linked to a lead this person can't open (someone else's)
+  const social = conv.channel === "instagram" || conv.channel === "messenger";
 
   const load = useCallback(async () => {
     const [s, t] = await Promise.all([
@@ -43,6 +47,7 @@ export function ContactPanel({ conv, onChanged, onClose }: { conv: ChatConversat
     setStages(s); setKnown(t);
     if (leadId) {
       const r = await fetch(`/api/leads/${leadId}`, { cache: "no-store" }).catch(() => null);
+      setNoAccess(r?.status === 404);
       if (r?.ok) {
         const l: FullLead = await r.json();
         setLead(l);
@@ -90,7 +95,7 @@ export function ContactPanel({ conv, onChanged, onClose }: { conv: ChatConversat
   const label = "text-[11px] uppercase tracking-wide text-muted-foreground mb-1 block";
 
   return (
-    <aside aria-label="Customer details" className="w-full lg:w-80 shrink-0 border-l bg-card flex flex-col min-h-0 h-full fixed inset-y-0 right-0 z-30 max-w-sm shadow-xl lg:static lg:shadow-none lg:max-w-none">
+    <aside aria-label="Customer details" className="w-full xl:w-80 shrink-0 border-l bg-card flex flex-col min-h-0 h-full fixed inset-y-0 right-0 z-30 max-w-sm shadow-xl xl:static xl:shadow-none xl:max-w-none">
       <div className="px-4 py-3 border-b flex items-center gap-2">
         <h2 className="font-semibold text-sm flex-1">Customer details</h2>
         {saved && <span className="text-xs text-green-600 dark:text-green-400">{saved}</span>}
@@ -107,6 +112,28 @@ export function ContactPanel({ conv, onChanged, onClose }: { conv: ChatConversat
               <p className="text-sm font-medium">{conv.name ?? formatPhone(conv.phone)}</p>
               <p className="text-xs text-muted-foreground">{conv.phone ? formatPhone(conv.phone) : conv.handle ? `@${conv.handle}` : "No phone number"} · not in your CRM yet</p>
             </div>
+            {social ? (
+              <>
+                <p className="text-xs text-muted-foreground">Create a lead when this chat turns out to be a real enquiry.</p>
+                <button onClick={() => setLeadForm(true)}
+                  className="w-full h-9 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium inline-flex items-center justify-center gap-1.5">
+                  <Plus className="w-4 h-4" /> Create lead
+                </button>
+                {leadForm && (
+                  <SocialLeadDialog
+                    defaults={{ name: conv.name ?? (conv.handle ? `@${conv.handle}` : ""), source: conv.channel === "instagram" ? "instagram" : "facebook", medium: "dm",
+                      note: [conv.handle ? `Instagram: @${conv.handle}` : "", [...conv.messages].reverse().find((m) => m.direction === "inbound" && m.body)?.body?.slice(0, 500) ?? ""].filter(Boolean).join("\n") }}
+                    onClose={() => setLeadForm(false)}
+                    link={{ conversationId: conv.id }}
+                    onDone={async (id, created) => {
+                      if (created) { setLeadForm(false); await onChanged(); return; }
+                      const r = await fetch(`/api/whatsapp/conversations/${conv.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ leadId: id }) }).catch(() => null);
+                      if (!r?.ok) { setError("Couldn't link the chat to the lead"); return; }
+                      setLeadForm(false); await onChanged();
+                    }} />
+                )}
+              </>
+            ) : (
             <div className="space-y-3">
               <div><label className={label} htmlFor="cp-name">Name</label><input id="cp-name" className={field} value={create.name} onChange={(e) => setCreate({ ...create, name: e.target.value })} /></div>
               <div><label className={label} htmlFor="cp-company">Company</label><input id="cp-company" className={field} value={create.company} onChange={(e) => setCreate({ ...create, company: e.target.value })} /></div>
@@ -116,7 +143,15 @@ export function ContactPanel({ conv, onChanged, onClose }: { conv: ChatConversat
                 <Plus className="w-4 h-4" /> Add to CRM as a lead
               </button>
             </div>
+            )}
           </>
+        ) : !lead && noAccess ? (
+          <div className="space-y-1">
+            <p className="text-sm font-medium">{conv.lead?.name ?? conv.name}</p>
+            <p className="text-xs text-muted-foreground">
+              This chat is on {team.find((t) => t.id === conv.lead?.assignedTo)?.name ?? "someone else"}&apos;s lead. You can still reply here; the lead&apos;s details are with its owner.
+            </p>
+          </div>
         ) : !lead ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
         ) : (
