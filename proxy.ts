@@ -20,6 +20,7 @@ const PUBLIC_API = [
   "/api/mcp", // AI assistants (MCP): checks its own bearer token
   "/api/oauth/token", // OAuth token endpoint (PKCE)
   "/api/oauth/register", // OAuth dynamic client registration
+  "/api/marketing/leads", // Marketing Hub lead feed: checks its own bearer token
   "/api/pub-plant", // client portal of the Bottling Plant pack (the secret link is the credential; read-only)
 ];
 // Signed in, admin role only
