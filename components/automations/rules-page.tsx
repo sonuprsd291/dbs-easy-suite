@@ -311,7 +311,7 @@ function Recipes({ m, onCustomise, onChanged, toggle }: { m: Meta; onCustomise: 
       </div>
       {(!ch.email || !ch.whatsapp) && (
         <p className="text-xs rounded-lg border border-amber-300/60 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200 px-3 py-2">
-          {!ch.email && "Email isn't connected yet (Core settings → Email & push). "}{!ch.whatsapp && "WhatsApp isn't connected yet (Core settings → WhatsApp). "}Messages on a channel that isn&apos;t connected are skipped.
+          {!ch.email && "Email isn't connected yet (Settings → Email & push). "}{!ch.whatsapp && "WhatsApp isn't connected yet (Settings → WhatsApp). "}Messages on a channel that isn&apos;t connected are skipped.
         </p>
       )}
       {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
@@ -396,7 +396,7 @@ function Recipes({ m, onCustomise, onChanged, toggle }: { m: Meta; onCustomise: 
           </ul>
         </div>
       ))}
-      <p className="text-xs text-muted-foreground">Reminders switched on after a template is approved use it automatically. You can still pick a different template under Edit → WhatsApp, or manage all templates in Core settings → WhatsApp.</p>
+      <p className="text-xs text-muted-foreground">Reminders switched on after a template is approved use it automatically. You can still pick a different template under Edit → WhatsApp, or manage all templates in Settings → WhatsApp.</p>
     </section>
   );
 }

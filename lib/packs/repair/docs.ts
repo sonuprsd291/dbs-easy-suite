@@ -62,7 +62,7 @@ export function docStates(jobId: string): Partial<Record<DocKind, { status: stri
 /** Put a document in the queue (once per job and kind, unless `again`), and try it straight away. */
 export async function queueDoc(job: RepairJob, kind: DocKind, again = false) {
   const cfg = repairSettings().docs[kind];
-  if (!cfg.template) return { ok: false as const, error: `Pick a WhatsApp template for the ${DOC_LABEL[kind].toLowerCase()} in CRM settings → Repair jobs` };
+  if (!cfg.template) return { ok: false as const, error: `Pick a WhatsApp template for the ${DOC_LABEL[kind].toLowerCase()} in Settings → Repair jobs` };
   const g = d();
   const prev = g.prepare("SELECT * FROM RepairDoc WHERE jobId = ? AND kind = ? ORDER BY createdAt DESC LIMIT 1").get(job.id, kind) as DocRow | undefined;
   if (prev && !again && prev.status !== "failed") return { ok: true as const };

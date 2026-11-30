@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { getGoogleConfig, getMetaConfig, getSetting, getWAConfig } from "@/lib/config";
 import { isMailConfigured } from "@/lib/mailer";
 
-/** Which shared connections (set up once in Core settings) are ready. Yes/no only: no keys are returned. */
+/** Which shared connections (set up once in Settings) are ready. Yes/no only: no keys are returned. */
 export async function GET(req: NextRequest) {
   await connection();
   const auth = requireUser(req);

@@ -115,7 +115,7 @@ function StatusMessage({ label, color, m, set }: { id: string; label: string; co
   );
 }
 
-/** CRM settings → Repair jobs: numbering, warranty, the job sheet's terms, WhatsApp per status, and what delivery does. */
+/** Settings → Repair jobs: numbering, warranty, the job sheet's terms, WhatsApp per status, and what delivery does. */
 export function RepairSettingsCard() {
   const [v, setV] = useState<RS | null>(null);
   const [stages, setStages] = useState<{ id: string; name: string; type: string }[]>([]);
@@ -191,7 +191,7 @@ export function RepairSettingsCard() {
 
       <section className="space-y-3">
         <div><h3 className="text-sm font-semibold">Ask for a Google review</h3>
-          <p className="text-xs text-muted-foreground mt-0.5">Sent once when a device is delivered: {"{{1}}"} first name, {"{{2}}"} the review link of the lead&apos;s branch (Repair Service pack → Branches), or this one. It waits until all the customer&apos;s items are delivered.</p></div>
+          <p className="text-xs text-muted-foreground mt-0.5">Sent once when a device is delivered: {"{{1}}"} first name, {"{{2}}"} the review link of the lead&apos;s branch (Settings → Branches), or this one. It waits until all the customer&apos;s items are delivered.</p></div>
         <WaTemplateSelect label="Review request template" name={v.review.template} language={v.review.lang} onChange={(n, l) => setV({ ...v, review: { template: n, lang: l } })} />
         <input aria-label="Default review link" value={v.reviewUrl} onChange={(e) => setV({ ...v, reviewUrl: e.target.value })} placeholder="https://g.page/r/…/review" className={inp} />
       </section>

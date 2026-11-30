@@ -31,7 +31,7 @@ export async function emailDocument(inv: InvoiceFull, to?: string | RecipientInp
   const input = typeof to === "object" && to !== null ? to : { to: to?.trim() || inv.customerEmail };
   const parsed = parseInvoiceRecipients(input);
   if (!parsed.recipients) return { ok: false, error: parsed.error, status: 400 };
-  if (!isMailConfigured()) return { ok: false, status: 400, error: "Email isn't connected yet. An admin can add it in Core settings → Email & push." };
+  if (!isMailConfigured()) return { ok: false, status: 400, error: "Email isn't connected yet. An admin can add it in Settings → Email & push." };
   const { label, from, amountLine } = lines(inv);
   const link = publicLink(inv, base);
   const text = `Hello ${inv.customerName},\n\nPlease find ${label.toLowerCase()} ${inv.number} from ${from} attached.\n${amountLine}\n\nView online: ${link}\n\nThank you,\n${from}`;

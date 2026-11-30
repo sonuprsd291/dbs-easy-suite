@@ -16,7 +16,7 @@ export const repairPack: PackClient = {
   leadTabs: [{ key: "devices", label: "Devices", icon: Wrench, Component: LeadDevicesTab }],
   leadHeader: LeadRepairBadge,
   homeCards: [RepairHomeCard],
-  settings: { scope: "crm", group: "Repair Service pack", blurb: "Repair jobs, technicians and job sheets", items: [{ id: "repair", label: "Repair jobs", Component: RepairSettingsCard }, { id: "branches", label: "Branches", Component: RepairBranchesSettings }] },
+  settings: { scope: "crm", group: "Repair Service pack", blurb: "Repair jobs, technicians and job sheets", items: [{ id: "repair", label: "Repair jobs", Component: RepairSettingsCard, hub: "sales" }, { id: "branches", label: "Branches", Component: RepairBranchesSettings, hub: "business" }] },
   roleHome: { app: "crm", role: "technician", home: "/crm/repair", paths: ["/crm/repair"] },
   // Easy mode keeps: Today, Pipeline, Tasks, WhatsApp and Team Chat (plus Repair jobs)
   billing: unbilledFor,

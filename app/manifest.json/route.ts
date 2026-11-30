@@ -2,7 +2,7 @@ import { NextResponse, connection } from "next/server";
 import db from "@/lib/db";
 import { getBrand } from "@/lib/config";
 
-/** PWA manifest built from Settings → Branding, so the installed app uses your name, colour and logo. */
+/** PWA manifest built from Settings → Company profile, so the installed app uses your name, colour and logo. */
 export async function GET() {
   await connection();
   const b = getBrand();

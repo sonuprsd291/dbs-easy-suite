@@ -13,7 +13,7 @@ export function seesAllLeads(user: { role: string; appRoles?: AppRoles | string 
 
 const crmRole = (user: Who) => (typeof user.appRoles === "object" && user.appRoles ? user.appRoles : parseAppRoles(user.appRoles as string | null | undefined)).crm;
 
-/** Branch managers see every lead in the branches they belong to (CRM settings → Branches). */
+/** Branch managers see every lead in the branches they belong to (Settings → Branches). */
 export const isBranchManager = (user: Who) => user.role !== "admin" && crmRole(user) === "branch" && featureOn("branches");
 
 /** Extra owners of a lead (only while "More than one owner per lead" is on) */

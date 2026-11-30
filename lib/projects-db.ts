@@ -124,7 +124,7 @@ function d() {
 }
 
 const now = () => new Date().toISOString();
-/** Today's date in the team's timezone (Core settings), so "due today" flips at local midnight. */
+/** Today's date in the team's timezone (Settings), so "due today" flips at local midnight. */
 export const teamTz = () => db.settings.get("game.tz") || "Asia/Kolkata";
 export function dayKey(t: number = Date.now()): string {
   try { return new Intl.DateTimeFormat("en-CA", { timeZone: teamTz() }).format(new Date(t)); } catch { return new Date(t).toISOString().slice(0, 10); }

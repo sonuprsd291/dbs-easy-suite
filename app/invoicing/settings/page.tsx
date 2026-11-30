@@ -1,5 +1,5 @@
-import { SettingsView } from "@/components/settings/settings-view";
+import { SettingsRedirect } from "@/components/settings/settings-redirect";
 
 export default function InvoicingSettingsPage() {
-  return <SettingsView scope="invoice" />;
+  return <SettingsRedirect to="invoice" />;
 }

@@ -1,6 +1,6 @@
 /**
  * "Sign in with Google" (OpenID Connect, authorization-code flow). Optional: shown on the login page only
- * once Core settings → Google sign-in has a Client ID and secret. Only people already on the team can
+ * once Settings → Google sign-in has a Client ID and secret. Only people already on the team can
  * sign in this way (matched by their Google email); it never creates accounts.
  */
 import crypto from "crypto";

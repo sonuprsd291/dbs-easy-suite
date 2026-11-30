@@ -410,3 +410,8 @@ input[type="checkbox"].switch:checked { background: var(--primary); }
 input[type="checkbox"].switch:checked::before { transform: translateX(1rem); }
 input[type="checkbox"].switch:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 input[type="checkbox"].switch:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* A full page (Team, Projects, Inventory settings) shown inside the Settings hub: drop its own scroll area, width and title */
+.settings-embed .page { overflow: visible; flex: none; }
+.settings-embed .page > div { max-width: none; padding: 0; }
+.settings-embed :has(> h1), .settings-embed [data-standalone] { display: none; }

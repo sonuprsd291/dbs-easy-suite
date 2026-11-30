@@ -43,7 +43,7 @@ export function TeamList() {
   return (
     <div className="page flex-1 overflow-y-auto">
       <div className="max-w-5xl mx-auto w-full p-4 md:p-8 space-y-6">
-        <Link href="/settings" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Settings</Link>
+        <Link href="/settings" data-standalone className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Settings</Link>
         <div className="flex flex-wrap items-end gap-3">
           <div className="mr-auto">
             <h1 className="text-2xl font-bold">Team</h1>

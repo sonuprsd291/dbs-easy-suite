@@ -36,7 +36,7 @@ export type PackClient = {
   leadTabs?: { key: string; label: string; icon: LucideIcon; Component: ComponentType<{ lead: SlotLead; onChanged: () => void }> }[];
   leadHeader?: ComponentType<{ lead: SlotLead }>;
   homeCards?: ComponentType[];
-  settings?: { scope: "crm" | "invoice" | "core"; group: string; blurb: string; items: { id: string; label: string; Component: ComponentType }[] };
+  settings?: { scope: "crm" | "invoice" | "core"; group: string; blurb: string; items: { id: string; label: string; Component: ComponentType; /** Settings group it joins (e.g. "sales"); omitted = its own group */ hub?: string }[] };
   /** A role that only exists because of this pack, and the page it starts on */
   roleHome?: { app: AppId; role: string; home: string; paths: string[] };
   easy?: { nav: string[] };

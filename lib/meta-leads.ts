@@ -38,7 +38,7 @@ const formNames = new Map<string, string>();
 /** Fetch one lead from Meta and store it. Safe to call twice for the same id. */
 export async function importLeadgen(leadgenId: string, opts: { revive?: boolean } = {}): Promise<"created" | "duplicate"> {
   const { token } = getLeadAdsConfig();
-  if (!token) throw new Error("No Meta access token saved (Core settings → Meta)");
+  if (!token) throw new Error("No Meta access token saved (Settings → Meta)");
   if (!db.metaLead.claim(leadgenId, opts.revive)) return "duplicate";
   try {
     const l = await graph<GraphLead>(

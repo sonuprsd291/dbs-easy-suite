@@ -453,7 +453,7 @@ export function ChatPanel({
                 <div role="listbox" aria-label="Quick replies" className="absolute bottom-full left-0 right-0 mb-2 z-30 rounded-xl border bg-popover text-popover-foreground shadow-lg overflow-hidden">
                   <p className="px-3 pt-2 pb-1 text-[11px] font-medium text-muted-foreground flex items-center gap-1"><Zap className="w-3 h-3" /> Quick replies</p>
                   {qrItems.length === 0 ? (
-                    <p className="px-3 pb-3 text-xs text-muted-foreground">{saved.length ? "No saved reply matches." : "No saved replies yet."} Admins add them in Core settings → Data &amp; logs → Message templates.</p>
+                    <p className="px-3 pb-3 text-xs text-muted-foreground">{saved.length ? "No saved reply matches." : "No saved replies yet."} Admins add them in Settings → Data &amp; logs → Message templates.</p>
                   ) : (
                     <ul className="max-h-64 overflow-y-auto pb-1">
                       {qrItems.map((t, i) => (

@@ -2,7 +2,7 @@
 
 import { BranchesCard } from "@/components/settings/branches-card";
 
-/** CRM settings → Repair Service pack → Branches */
+/** Settings → Branches */
 export function RepairBranchesSettings() {
   return <BranchesCard part="core" />;
 }

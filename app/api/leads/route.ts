@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
   if (typeof body.name !== "string" || !body.name.trim()) {
     return NextResponse.json({ error: "Name is required" }, { status: 400 });
   }
-  // One open lead per phone number (CRM settings → Fields & rules): no second open lead, even when forced
+  // One open lead per phone number (Settings → Pipeline & fields): no second open lead, even when forced
   if (oneOpenLeadOn()) {
     const open = openLeadForPhone(typeof body.phone === "string" ? body.phone : null);
     if (open) {

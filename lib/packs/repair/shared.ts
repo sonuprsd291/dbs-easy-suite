@@ -4,7 +4,7 @@
  */
 /**
  * Statuses. Each has a fixed kind (what it means to the app: messages, timestamps, the customer page, the lead's stage)
- * and a label, colour and on/off each business chooses (CRM settings → Repair jobs → Statuses). A business can add its
+ * and a label, colour and on/off each business chooses (Settings → Repair jobs → Statuses). A business can add its
  * own steps too (kind "working"). The defaults are short, like a typical service-centre ERP:
  * Received → Repair in progress → Ready → Payment received → Delivered, with the visit / pickup steps only for those bookings.
  */
@@ -102,7 +102,7 @@ export const MESSAGE_VALUES = [
 ] as const;
 export const DEFAULT_VALUES = ["name", "code", "device", "link"];
 
-/** Defaults only: each business sets its own lists in CRM settings → Repair jobs */
+/** Defaults only: each business sets its own lists in Settings → Repair jobs */
 export const DEVICE_TYPES = ["Laptop", "Desktop", "MacBook", "Printer", "Monitor", "Tablet", "Phone", "Other"] as const;
 export const DEFAULT_BRANDS = ["Dell", "HP", "Lenovo", "Apple", "Asus", "Acer", "MSI", "Samsung", "Canon", "Epson", "Brother"];
 /** "Laptop, Desktop\nPrinter" → ["Laptop", "Desktop", "Printer"] */

@@ -33,7 +33,7 @@ export function cleanJobInput(body: Record<string, unknown>, who: PublicUser, cr
   const out: Partial<RepairJob> = {};
   const set = <K extends keyof RepairJob>(k: K, v: RepairJob[K] | undefined) => { if (k in body && v !== undefined) out[k] = v; };
   const cfg = repairSettings();
-  // Types and brands come from the business's own lists (CRM settings → Repair jobs)
+  // Types and brands come from the business's own lists (Settings → Repair jobs)
   if ("deviceType" in body && body.deviceType) {
     const t = typeof body.deviceType === "string" ? cfg.deviceTypes.find((x) => x.toLowerCase() === (body.deviceType as string).trim().toLowerCase()) : undefined;
     if (!t && creating) return { error: `Pick a ${cfg.itemLabel.toLowerCase()} type from the list` };

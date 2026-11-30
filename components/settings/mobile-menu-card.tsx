@@ -14,7 +14,7 @@ type Place = "bar" | "more" | "hidden";
 type Row = { href: string; label: string; admin: boolean; place: Place };
 
 /**
- * Core settings → Mobile menu: for each app, which pages sit in the phone's bottom bar (and in what order),
+ * Settings → Mobile menu: for each app, which pages sit in the phone's bottom bar (and in what order),
  * which go under More, and which are hidden on phones. The computer's sidebar doesn't change.
  */
 export function MobileMenuCard() {

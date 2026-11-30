@@ -9,7 +9,7 @@ import { SelectField } from "@/components/ui/select-field";
 const inp = "w-full rounded-lg border bg-background px-3 py-2 text-sm";
 const MASK = "••••••••";
 
-/** Core settings → GST lookup: which GST API to use, its key, and a test. */
+/** Settings → GST lookup: which GST API to use, its key, and a test. */
 export function GstLookupCard() {
   const [f, setF] = useState({ provider: "gstincheck" as GstProvider, apiKey: "", url: "", header: "" });
   const [hasKey, setHasKey] = useState(false);

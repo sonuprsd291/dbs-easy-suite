@@ -15,7 +15,9 @@ const L = ({ label, hint, children, wide }: { label: string; hint?: string; chil
   </label>
 );
 
-export function InvoiceSettings() {
+/** part="business": your details, GST, logo and payment (Settings → Company profile); part="numbering": series and defaults (Settings → Invoice numbering). */
+export function InvoiceSettings({ part }: { part?: "business" | "numbering" } = {}) {
+  const showBiz = part !== "numbering", showNum = part !== "business";
   const [f, setF] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -42,6 +44,7 @@ export function InvoiceSettings() {
 
   return (
     <div className="space-y-6">
+      {showBiz && <>
       <section className="rounded-xl border bg-card p-6 space-y-4">
         <div><h2 className="text-base font-semibold">Business details</h2><p className="text-sm text-muted-foreground">Printed on every quote and invoice. Each document keeps a copy, so changing these later doesn&apos;t alter old ones.</p></div>
         <div className="grid sm:grid-cols-2 gap-3">
@@ -90,6 +93,8 @@ export function InvoiceSettings() {
         </div>
       </section>
 
+      </>}
+      {showNum && <>
       <section className="rounded-xl border bg-card p-6 space-y-4">
         <div><h2 className="text-base font-semibold">Numbering &amp; defaults</h2><p className="text-sm text-muted-foreground">Next invoice: <b>{s("nextInvoicePreview")}</b>. Moving from Zoho or another app? Pick the same style and set the next number to carry on your series.</p></div>
         <div className="grid sm:grid-cols-4 gap-3">
@@ -105,6 +110,7 @@ export function InvoiceSettings() {
           <L label="Default customer notes" wide><textarea className={field + " resize-y"} rows={2} value={s("notes")} onChange={(e) => set("notes", e.target.value)} /></L>
         </div>
       </section>
+      </>}
 
       <div className="flex items-center gap-3">
         <button className={btnPrimary} disabled={busy} onClick={save}>{busy && <Loader2 className="w-4 h-4 animate-spin" />} Save</button>

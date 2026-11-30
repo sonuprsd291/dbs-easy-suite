@@ -119,7 +119,7 @@ export function WhatsAppFlowCard() {
           <h3 className="text-sm font-medium">Last message</h3>
           {pinAreas && <>
           <textarea rows={2} maxLength={600} aria-label="Last message, branch found" className={field + " w-full resize-y"} value={cfg.done} onChange={(e) => set({ done: e.target.value })} />
-          <p className="text-xs text-muted-foreground -mt-1">When their PIN matches a branch with a support number. {"{{branch}}"}, {"{{support_name}}"} and {"{{support_phone}}"} come from CRM settings → Repair Service pack → Branches.</p>
+          <p className="text-xs text-muted-foreground -mt-1">When their PIN matches a branch with a support number. {"{{branch}}"}, {"{{support_name}}"} and {"{{support_phone}}"} come from Settings → Branches.</p>
           </>}
           <textarea rows={2} maxLength={600} aria-label="Last message, no branch" className={field + " w-full resize-y"} value={cfg.doneNoBranch} onChange={(e) => set({ doneNoBranch: e.target.value })} />
           <p className="text-xs text-muted-foreground -mt-1">{pinAreas ? "Otherwise. " : ""}{"{{name}}"} is their first name, {"{{business}}"} your business name.</p>

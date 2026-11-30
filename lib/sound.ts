@@ -36,7 +36,7 @@ function tone(c: AudioContext, freq: number, start: number, dur: number, vol = 0
 }
 
 let custom = "";
-/** The team's own alert sound (Settings → Account), or "" to use the built-in chimes. */
+/** The team's own alert sound (Settings → Email & push), or "" to use the built-in chimes. */
 export function setCustomSound(url: string) { custom = url || ""; }
 
 /** With a custom sound, every alert plays it. Otherwise: lead = bright three-note rise; message = soft double blip; task = single ping. */

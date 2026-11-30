@@ -19,7 +19,7 @@ export const resetGstConfigured = () => { configured = null; };
 type Record_ = GstDetails & { source: string };
 
 /**
- * A GSTIN box. With a GST API set up (Core settings → GST lookup) it has a "Fetch" button that fills
+ * A GSTIN box. With a GST API set up (Settings → GST lookup) it has a "Fetch" button that fills
  * the registered name and address. Without one it works for free: it checks the number, shows the
  * state, PAN and kind of taxpayer, offers details already in your records, and reads details pasted
  * from the GST portal's search page.

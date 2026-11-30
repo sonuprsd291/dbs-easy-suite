@@ -3,7 +3,7 @@
 import { FormSkeleton } from "@/components/ui/skeletons";
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Search, X } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { refreshPublicConfig } from "@/components/auth/use-public-config";
 import { ConversionTools } from "@/components/settings/conversion-tools";
@@ -15,7 +15,6 @@ import { InvoiceSettings } from "@/components/invoices/invoice-settings";
 import { ModulesCard } from "@/components/settings/modules-card";
 import { LicenceCard } from "@/components/settings/licence-card";
 import { SoundCard } from "@/components/settings/sound-card";
-import { ConnectionsCard } from "@/components/settings/connections-card";
 import { GstLookupCard } from "./gst-lookup-card";
 import { usePacks } from "@/components/packs/registry";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -35,6 +34,9 @@ import { EmailLogCard } from "@/components/settings/email-log";
 import { WhatsAppHistoryCard } from "@/components/settings/wa-history";
 import { AuditCard, BackupCard, DemoCard, ImportExportCard, MetaMappingCard, MetaSyncCard, TemplatesCard } from "@/components/settings/data-tools";
 import { SocialInboxCard } from "./social-card";
+import { TeamList } from "@/components/team/team-list";
+import { ProjectsSettings } from "@/components/projects/projects-settings";
+import { InventorySettings } from "@/components/inventory/settings";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -47,57 +49,54 @@ interface FieldDef {
   hint?: string;
 }
 
-type TabId = `pack:${string}` | "mobilemenu" | "team" | "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "metaforms" | "connections" | "automations" | "gst" | "signin" | "social";
+type TabId = `pack:${string}` | "overview" | "mobilemenu" | "team" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "automations" | "gst" | "signin" | "social" | "projects" | "inventory";
 
-export type Scope = "core" | "crm" | "invoice";
-type Group = { id: string; label: string; blurb: string; items: { id: TabId; label: string }[] };
+type Item = { id: TabId; label: string; keywords?: string; module?: string };
+type Group = { id: string; label: string; blurb: string; module?: string; items: Item[] };
 
-/** Core holds the company, team and every credential; each app keeps only how it behaves. */
-const SCOPES: Record<Scope, { base: string; title: string; intro: string; groups: Group[] }> = {
-  core: {
-    base: "/settings", title: "Core settings", intro: "Your company, team and the connections every app shares. Values saved here override environment variables.",
-    groups: [
-      { id: "account", label: "Company", blurb: "Your company, team and install", items: [{ id: "account", label: "Workspace" }, { id: "team", label: "Team" }, { id: "mobilemenu", label: "Mobile menu" }, { id: "general", label: "Branding" }, { id: "automations", label: "Cross-app automations" }] },
-      { id: "connections", label: "Connections", blurb: "Accounts and keys used by every app", items: [
-        { id: "notifications", label: "Email & push" },
-        { id: "whatsapp", label: "WhatsApp" },
-        { id: "meta", label: "Meta" },
-        { id: "social", label: "Instagram & Facebook" },
-        { id: "google", label: "Google Ads" },
-        { id: "signin", label: "Google sign-in" },
-        { id: "gst", label: "GST lookup" },
-      ] },
-      { id: "data", label: "Data", blurb: "Backups, import/export and logs", items: [{ id: "data", label: "Data & logs" }] },
-    ],
-  },
-  crm: {
-    base: "/crm/settings", title: "CRM settings", intro: "How the CRM works for your team. Accounts and keys live in Core settings.",
-    groups: [
-      { id: "crm", label: "CRM", blurb: "Leads, pipeline and follow-ups", items: [
-        { id: "fields", label: "Fields & rules" },
-        { id: "assignment", label: "Lead assignment" },
-        { id: "goals", label: "Goals & rewards" },
-        { id: "tracking", label: "Website & tracking" },
-        { id: "metaforms", label: "Meta lead forms" },
-        { id: "connections", label: "Connections" },
-      ] },
-    ],
-  },
-  invoice: {
-    base: "/invoicing/settings", title: "Invoicing settings", intro: "Your billing details, numbering and defaults. Accounts and keys live in Core settings.",
-    groups: [
-      { id: "invoice", label: "Invoicing", blurb: "Quotes, invoices and payments", items: [
-        { id: "invoice", label: "Business & numbering" },
-        { id: "connections", label: "Connections" },
-      ] },
-    ],
-  },
-};
+/**
+ * One settings hub for every app, grouped by what you're trying to do. A group or item tied to an app
+ * (module) or industry pack shows only once that is added. Pack items say which group they join (`hub`).
+ */
+const HUB: Group[] = [
+  { id: "overview", label: "Overview", blurb: "What's set up and what's left", items: [{ id: "overview", label: "Overview", keywords: "setup checklist licence license products apps modules update version" }] },
+  { id: "business", label: "Business", blurb: "Who you are, on screen and on paper", items: [
+    { id: "general", label: "Company profile", keywords: "name logo brand colour color address gstin gst pan bank upi signature tax compliance e-invoice" },
+  ] },
+  { id: "people", label: "People", blurb: "Your team and what they see", items: [
+    { id: "team", label: "Team", keywords: "users people staff roles access invite password" },
+    { id: "mobilemenu", label: "Mobile menu", keywords: "phone bottom bar navigation" },
+  ] },
+  { id: "sales", label: "Sales", blurb: "Leads, pipeline and follow-ups", module: "crm", items: [
+    { id: "fields", label: "Pipeline & fields", keywords: "custom fields required rules stages" },
+    { id: "assignment", label: "Lead assignment", keywords: "round robin owner routing pin branch one open lead" },
+    { id: "goals", label: "Goals & rewards", keywords: "targets points game leaderboard" },
+  ] },
+  { id: "messaging", label: "Messaging", blurb: "Channels your customers reach you on", items: [
+    { id: "whatsapp", label: "WhatsApp", keywords: "cloud api auto reply welcome keyword stop question flow office hours out of office templates history" },
+    { id: "social", label: "Instagram & Facebook", keywords: "dm messenger comments social inbox page" },
+    { id: "notifications", label: "Email & push", keywords: "smtp mail push notifications vapid sound alert" },
+  ] },
+  { id: "billing", label: "Billing", blurb: "Quotes, invoices and payments", module: "invoice", items: [
+    { id: "invoice", label: "Invoice numbering", keywords: "prefix series number due days terms notes quote" },
+  ] },
+  { id: "projects", label: "Projects", blurb: "Boards and templates", module: "projects", items: [{ id: "projects", label: "Projects", keywords: "board columns templates" }] },
+  { id: "inventory", label: "Inventory", blurb: "Stock rules and connected apps", module: "inventory", items: [{ id: "inventory", label: "Inventory", keywords: "stock locations warehouse low stock negative purchase order approval manufacturing" }] },
+  { id: "marketing", label: "Marketing", blurb: "Ads, lead forms and tracking", items: [
+    { id: "meta", label: "Meta", keywords: "facebook instagram pixel conversions api capi instant forms lead ads mapping sync" },
+    { id: "google", label: "Google Ads", keywords: "conversions gclid" },
+    { id: "tracking", label: "Website & tracking", module: "crm", keywords: "website form wordpress plugin utm marketing hub key" },
+  ] },
+  { id: "automations", label: "Automations", blurb: "Rules that work across your apps", items: [{ id: "automations", label: "Automations", keywords: "rules triggers workflow" }] },
+  { id: "security", label: "Security & integrations", blurb: "Sign-in and outside services", items: [
+    { id: "signin", label: "Google sign-in", keywords: "oauth login sso" },
+    { id: "gst", label: "GST lookup", keywords: "gstin api" },
+  ] },
+  { id: "data", label: "Data", blurb: "Backups, import/export and logs", items: [{ id: "data", label: "Data & logs", keywords: "backup restore import export csv audit log demo templates" }] },
+];
 
-/** Which connections each app relies on (shown on its Connections tab). */
-const APP_CONNECTIONS: Record<Scope, ("email" | "whatsapp" | "metaLeads" | "metaCapi" | "google")[]> = {
-  core: [], crm: ["email", "whatsapp", "metaLeads", "metaCapi", "google"], invoice: ["email", "whatsapp"],
-};
+/** Old tab names (bookmarks, links in emails and guides) → where that now lives */
+const ALIAS: Record<string, TabId> = { account: "overview", connections: "overview", metaforms: "meta", branches: "pack:branches", repair: "pack:repair", brand: "general" };
 
 const TAB_OF: Record<string, TabId> = { brand: "general", whatsapp: "whatsapp", meta: "meta", meta_leads: "meta", google: "google", login_google: "signin", email: "notifications", push: "notifications" };
 
@@ -207,44 +206,49 @@ const SECTIONS: SectionDef[] = [
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export function SettingsView({ scope }: { scope: Scope }) {
-  const S = SCOPES[scope];
-  // Industry packs add their own section to the settings of the app they plug into
+export function SettingsView() {
+  // Industry packs add their own items to the group they belong to
   const packs = usePacks();
-  const packItems = packs.filter((p) => p.settings?.scope === scope).map((p) => ({ group: p.settings!, items: p.settings!.items.map((i) => ({ ...i, id: `pack:${i.id}` as TabId })) }));
-  // Industry packs and apps that aren't added leave no trace in the settings
   const { features, modules } = usePublicConfig();
-  const GROUPS: Group[] = [...S.groups, ...packItems.map(({ group, items }) => ({ id: `pack-${group.group}`, label: group.group, blurb: group.blurb, items: items.map(({ id, label }) => ({ id, label })) }))];
+  const on = (m?: string) => !m || modules.includes(m);
+  const packItems = packs.flatMap((p) => (p.settings?.items ?? []).map((i) => ({ ...i, id: `pack:${i.id}` as TabId, hub: i.hub ?? `pack-${p.id}`, group: p.settings! })));
+  const GROUPS: Group[] = [
+    ...HUB.filter((g) => on(g.module)).map((g) => ({ ...g, items: [...g.items.filter((i) => on(i.module)), ...packItems.filter((i) => i.hub === g.id).map(({ id, label }) => ({ id, label }))] })),
+    // A pack item that names no group gets its own
+    ...packs.filter((p) => packItems.some((i) => i.hub === `pack-${p.id}` && i.group === p.settings)).map((p) => ({ id: `pack-${p.id}`, label: p.settings!.group, blurb: p.settings!.blurb, items: packItems.filter((i) => i.hub === `pack-${p.id}`).map(({ id, label }) => ({ id, label })) })),
+  ];
   const TABS = GROUPS.flatMap((g) => g.items);
   const groupOf = (t: TabId) => GROUPS.find((g) => g.items.some((i) => i.id === t)) ?? GROUPS[0];
+  const [q, setQ] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<TabId>(GROUPS[0].items[0].id);
+  const [tab, setTab] = useState<TabId>("overview");
 
-  // Open the tab named in the link (#whatsapp), also when the hash changes on an already-open page
+  // Open the tab named in the link (#whatsapp), also when the hash changes on an already-open page.
+  // Runs again once the apps and packs are known, so a link to a pack's tab (#pack:branches) lands there.
+  const tabKey = TABS.map((t) => t.id).join(",");
   useEffect(() => {
     const fromHash = () => {
-      const h = window.location.hash.slice(1) as TabId;
+      const raw = decodeURIComponent(window.location.hash.slice(1));
+      const h = (ALIAS[raw] ?? raw) as TabId;
       if (TABS.some((t) => t.id === h)) setTab(h);
     };
     fromHash();
     window.addEventListener("hashchange", fromHash);
     return () => window.removeEventListener("hashchange", fromHash);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [tabKey]);
   function pickTab(t: TabId) {
-    if (t === "team") { window.location.assign("/settings/team"); return; }
-    // A tab that lives in another settings area (e.g. the checklist pointing at CRM): go there
-    if (!TABS.some((x) => x.id === t)) {
-      const other = (Object.values(SCOPES)).find((s) => s.groups.some((g) => g.items.some((i) => i.id === t)));
-      if (other) { window.location.assign(`${other.base}#${t}`); return; }
-    }
-    setTab(t);
+    setTab(t); setQ("");
     history.replaceState(null, "", `#${t}`);
   }
+  // Search: by name, group or everyday words ("logo", "STOP", "PIN")
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const hit = (g: Group, i: Item) => words.every((w) => `${i.label} ${g.label} ${i.keywords ?? ""}`.toLowerCase().includes(w));
+  const NAV = words.length ? GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => hit(g, i)) })).filter((g) => g.items.length) : GROUPS;
 
   const load = useCallback(async () => {
     try {
@@ -297,40 +301,50 @@ export function SettingsView({ scope }: { scope: Scope }) {
   ) : (
     <div className="page flex-1 overflow-y-auto">
      <div className="max-w-5xl mx-auto w-full p-4 md:p-8">
-      <h1 className="text-2xl font-bold mb-1">{S.title}</h1>
-      <p className="text-muted-foreground text-sm mb-6">{S.intro}{scope !== "core" && <> <Link href="/settings" className="text-indigo-600 hover:underline">Open Core settings</Link></>}</p>
+      <h1 className="text-2xl font-bold mb-1">Settings</h1>
+      <p className="text-muted-foreground text-sm mb-6">Everything for your company and apps in one place. Values saved here override environment variables.</p>
 
-      {/* Category switcher (phones: segmented row; desktop: left rail below) */}
-      <div className="md:hidden mb-4 space-y-3">
-        {GROUPS.length > 1 && <div role="tablist" aria-label="Settings category" className="grid gap-1 rounded-xl border p-1 bg-card" style={{ gridTemplateColumns: `repeat(${GROUPS.length}, minmax(0, 1fr))` }}>
-          {GROUPS.map((g) => (
-            <button key={g.id} role="tab" aria-selected={group.id === g.id} onClick={() => pickTab(g.items[0].id)}
-              className={`py-1.5 rounded-lg text-xs font-medium ${group.id === g.id ? "bg-foreground text-background" : "text-muted-foreground"}`}>{g.label}</button>
+      <div className="md:grid md:grid-cols-[220px_minmax(0,1fr)] md:gap-8">
+      <nav aria-label="Settings" className="md:sticky md:top-0 md:self-start mb-5 md:mb-0 md:max-h-[calc(100dvh-4rem)] md:overflow-y-auto md:pb-6">
+        <label className="relative block mb-3">
+          <Search aria-hidden className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+          <input type="text" enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search settings" aria-label="Search settings"
+            onKeyDown={(e) => { if (e.key === "Enter" && NAV[0]) pickTab(NAV[0].items[0].id); if (e.key === "Escape") setQ(""); }}
+            className="w-full rounded-lg border bg-card pl-9 pr-8 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          {q && <button type="button" onClick={() => setQ("")} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground"><X className="w-3.5 h-3.5" /></button>}
+        </label>
+        {/* Phones: the groups scroll sideways, the open group's sections below. Desktop: the full list. */}
+        <div className={`md:hidden ${words.length ? "hidden" : ""}`}>
+          <div className="flex gap-1 overflow-x-auto -mx-4 px-4 pb-2">
+            {GROUPS.map((g) => (
+              <button key={g.id} onClick={() => pickTab(g.items[0].id)} aria-current={group.id === g.id ? "true" : undefined}
+                ref={(el) => { if (el && group.id === g.id) el.scrollIntoView({ block: "nearest", inline: "center" }); }}
+                className={`px-3 py-1.5 rounded-full text-sm whitespace-nowrap border shrink-0 ${group.id === g.id ? "bg-indigo-600 text-white border-indigo-600 font-medium" : "bg-card text-muted-foreground"}`}>{g.label}</button>
+            ))}
+          </div>
+          {group.items.length > 1 && (
+            <div className="flex gap-1 overflow-x-auto -mx-4 px-4 pt-1">
+              {group.items.map((t) => (
+                <button key={t.id} onClick={() => pickTab(t.id)}
+                  className={`px-3 py-1.5 rounded-lg text-sm whitespace-nowrap ${tab === t.id ? "bg-muted font-medium" : "text-muted-foreground"}`}>{t.label}</button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className={`space-y-4 ${words.length ? "" : "hidden md:block"}`}>
+          {NAV.map((g) => (
+            <div key={g.id}>
+              {(g.items.length > 1 || g.items[0].label !== g.label) && <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground px-3 mb-1">{g.label}</div>}
+              {g.items.map((t) => (
+                <button key={t.id} onClick={() => pickTab(t.id)} aria-current={tab === t.id ? "page" : undefined}
+                  className={`w-full text-left px-3 py-1.5 rounded-lg text-sm transition-colors ${tab === t.id ? "bg-foreground text-background font-medium" : "text-muted-foreground hover:text-foreground hover:bg-muted"}`}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
           ))}
-        </div>}
-        {group.items.length > 1 && (
-          <div className="flex gap-1 overflow-x-auto -mx-1 px-1 pb-1">
-            {group.items.map((t) => (
-              <button key={t.id} onClick={() => pickTab(t.id)}
-                className={`px-3 py-1.5 rounded-lg text-sm whitespace-nowrap ${tab === t.id ? "bg-muted font-medium" : "text-muted-foreground"}`}>{t.label}</button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="md:grid md:grid-cols-[200px_minmax(0,1fr)] md:gap-8">
-      <nav aria-label="Settings" className="hidden md:block sticky top-0 self-start space-y-5">
-        {GROUPS.map((g) => (
-          <div key={g.id}>
-            <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground px-3 mb-1">{g.label}</div>
-            {g.items.map((t) => (
-              <button key={t.id} onClick={() => pickTab(t.id)} aria-current={tab === t.id ? "page" : undefined}
-                className={`w-full text-left px-3 py-1.5 rounded-lg text-sm transition-colors ${tab === t.id ? "bg-foreground text-background font-medium" : "text-muted-foreground hover:text-foreground hover:bg-muted"}`}>
-                {t.label}
-              </button>
-            ))}
-          </div>
-        ))}
+          {words.length > 0 && NAV.length === 0 && <p className="px-3 text-sm text-muted-foreground">Nothing matches &ldquo;{q}&rdquo;.</p>}
+        </div>
       </nav>
       <div className="min-w-0">
       <div className="mb-5">
@@ -340,9 +354,13 @@ export function SettingsView({ scope }: { scope: Scope }) {
 
       <div key={tab} className="space-y-8 fade-in-fast">
         {tab === "assignment" && <><SetupGuide id="assignment" /><LeadAssignment />{features?.branches && modules.includes("repair") && <BranchesCard part="crm" />}</>}
+        {tab === "overview" && <><SetupChecklist values={values} onGo={(t) => pickTab(t as TabId)} /><AccountPane /></>}
+        {tab === "team" && <div className="settings-embed"><TeamList /></div>}
+        {tab === "projects" && <div className="settings-embed"><ProjectsSettings /></div>}
+        {tab === "inventory" && <div className="settings-embed"><InventorySettings /></div>}
         {tab === "mobilemenu" && <MobileMenuCard />}
         {tab === "social" && <SocialInboxCard />}
-        {packItems.flatMap((p) => p.items).filter((i) => i.id === tab).map((i) => <i.Component key={i.id} />)}
+        {packItems.filter((i) => i.id === tab).map((i) => <i.Component key={i.id} />)}
         {SECTIONS.filter((s) => TAB_OF[s.id] === tab).map((section) => (
           <div key={section.id} className="rounded-xl border bg-card p-6 space-y-5">
             <div>
@@ -387,18 +405,16 @@ export function SettingsView({ scope }: { scope: Scope }) {
             </div>
           </div>
         ))}
-        {tab === "general" && <SetupChecklist values={values} onGo={(t) => pickTab(t as TabId)} />}
+        {tab === "general" && modules.includes("invoice") && <InvoiceSettings part="business" />}
         {tab === "fields" && <><CustomFieldsManager /><FieldRules /></>}
-        {tab === "account" && <AccountPane />}
         {tab === "goals" && <GoalsCard />}
-        {tab === "invoice" && <InvoiceSettings />}
-        {tab === "metaforms" && <><MetaMappingCard /><MetaSyncCard /></>}
-        {tab === "connections" && <ConnectionsCard need={APP_CONNECTIONS[scope]} />}
+        {tab === "invoice" && <InvoiceSettings part="numbering" />}
+        {tab === "meta" && modules.includes("crm") && <><MetaMappingCard /><MetaSyncCard /></>}
         {tab === "automations" && <RulesPage app="core" embedded />}
         {tab === "gst" && <GstLookupCard />}
         {tab === "whatsapp" && <><WhatsAppProfileCard /><WhatsAppAutoRepliesCard /><WhatsAppFlowCard /><WhatsAppOfficeHoursCard /><WhatsAppHistoryCard /><WhatsAppTemplatesCard /></>}
         {tab === "data" && (<><BackupCard /><ImportExportCard /><TemplatesCard /><DemoCard /><AuditCard /></>)}
-        {tab === "notifications" && <EmailLogCard />}
+        {tab === "notifications" && <><SoundCard /><EmailLogCard /></>}
         {tab === "tracking" && (<><WebsiteTracking /><MarketingHubKey /><ConversionTools /></>)}
       </div>
       </div>
@@ -424,13 +440,12 @@ function AccountPane() {
       <UpdateCard />
       <LicenceCard />
       <ModulesCard />
-      <SoundCard />
       <div className="grid gap-3 sm:grid-cols-2">
         <Link href="/account" className={link}>
           <div><div className="text-sm font-medium">Your account</div><div className="text-xs text-muted-foreground">Password, two-step sign-in, this device&apos;s notifications</div></div>
           <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
         </Link>
-        <Link href="/settings/team" className={link}>
+        <Link href="/settings#team" className={link}>
           <div><div className="text-sm font-medium">Team</div><div className="text-xs text-muted-foreground">Add people and choose what they can see</div></div>
           <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
         </Link>

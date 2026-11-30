@@ -7,7 +7,7 @@ import { connect, socialConfig, socialOn } from "@/lib/social";
 
 const mask = (t: string) => (t ? `${t.slice(0, 4)}…${t.slice(-4)}` : "");
 
-/** Core settings → Instagram & Facebook: what's connected */
+/** Settings → Instagram & Facebook: what's connected */
 export async function GET(req: NextRequest) {
   const auth = requireAdmin(req);
   if ("error" in auth) return auth.error;

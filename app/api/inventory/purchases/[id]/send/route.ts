@@ -18,7 +18,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const po = purchases.get((await params).id);
   if (!po) return bad("Purchase order not found", 404);
   if (po.status === "draft" || po.status === "pending") return bad("Mark it as ordered (or get it approved) before sending");
-  if (!isMailConfigured()) return bad("Set up email in Core settings → Email & push first");
+  if (!isMailConfigured()) return bad("Set up email in Settings → Email & push first");
   const b = (await req.json().catch(() => ({}))) as { to?: unknown };
   const to = (typeof b.to === "string" && b.to.trim()) || vendors.get(po.vendorId)?.email || "";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return bad("The supplier has no email address: add one, or type it in");

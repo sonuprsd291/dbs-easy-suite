@@ -12,7 +12,7 @@ function Check({ ok, children }: { ok: boolean; children: React.ReactNode }) {
   return <li className="flex items-start gap-2">{ok ? <CheckCircle2 className="w-4 h-4 text-green-600 shrink-0 mt-0.5" /> : <XCircle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />}<span>{children}</span></li>;
 }
 
-/** Core settings → Instagram & Facebook: connect the Page (and its Instagram account) for DMs and comments */
+/** Settings → Instagram & Facebook: connect the Page (and its Instagram account) for DMs and comments */
 export function SocialInboxCard() {
   const [s, setS] = useState<Status | null>(null);
   const [pageId, setPageId] = useState("");
@@ -72,7 +72,7 @@ export function SocialInboxCard() {
       <div className={card}>
         <h3 className="text-sm font-semibold flex items-center gap-2"><AtSign className="w-4 h-4 text-muted-foreground" /> Set up in Meta (once)</h3>
         <ul className="text-sm space-y-1.5">
-          <Check ok={s.webhook.appSecret}>App Secret saved (Core settings → Meta → Instant Forms)</Check>
+          <Check ok={s.webhook.appSecret}>App Secret saved (Settings → Meta → Instant Forms)</Check>
           <Check ok={s.webhook.verifyToken}>Webhook verify token saved (same place)</Check>
           <Check ok={connected}>Page connected above (this also subscribes the Page to messages and comments)</Check>
         </ul>

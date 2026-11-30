@@ -3,7 +3,7 @@
  * WhatsApp chats, and comments on your posts land in a Comments list where you can reply publicly,
  * reply privately by DM, hide them, or turn the person into a lead.
  *
- * Uses the Facebook Page connected in Core settings → Instagram & Facebook (and the Instagram professional
+ * Uses the Facebook Page connected in Settings → Instagram & Facebook (and the Instagram professional
  * account linked to that Page). Meta sends events to the same webhook as Instant Forms.
  * Switched on by the "socialInbox" feature.
  */
@@ -86,7 +86,7 @@ async function graph<T>(path: string, token: string, init?: { method?: string; b
 let pageTokenCache: { key: string; token: string; at: number } | null = null;
 async function pageToken(): Promise<string> {
   const { pageId, token } = socialConfig();
-  if (!pageId || !token) throw new GraphError("Connect your Facebook Page first (Core settings → Instagram & Facebook).");
+  if (!pageId || !token) throw new GraphError("Connect your Facebook Page first (Settings → Instagram & Facebook).");
   const key = `${pageId}:${token.slice(-12)}`;
   if (pageTokenCache?.key === key && Date.now() - pageTokenCache.at < 3600_000) return pageTokenCache.token;
   let t = token;
