@@ -1,6 +1,6 @@
-# DBS Meta connect service. Put it behind your reverse proxy at https://connect.marketingwithdbs.com
+# DBS connect service (Meta, Google, Microsoft, LinkedIn). Put it behind your reverse proxy at https://connect.marketingwithdbs.com
 services:
-  meta-connect:
+  connect:
     image: node:22-alpine
     working_dir: /app
     command: node server.js
@@ -11,8 +11,8 @@ services:
       PORT: "3300"
     volumes:
       - ./server.js:/app/server.js:ro
-      - meta-connect-data:/data
+      - connect-data:/data
     ports:
       - "127.0.0.1:3300:3300"
 volumes:
-  meta-connect-data:
+  connect-data:

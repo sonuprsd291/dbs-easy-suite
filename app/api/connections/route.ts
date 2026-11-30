@@ -14,6 +14,6 @@ export async function GET(req: NextRequest) {
     whatsapp: !!(wa.phoneNumberId && wa.accessToken && wa.appSecret),
     metaLeads: !!(getSetting("meta.appSecret", "META_APP_SECRET") && getSetting("meta.leadVerifyToken", "META_LEAD_VERIFY_TOKEN") && (getSetting("meta.leadsToken", "META_LEADS_TOKEN") || meta.accessToken)),
     metaCapi: !!(meta.pixelId && meta.accessToken),
-    google: !!(g.customerId && g.refreshToken && g.clientId && g.clientSecret),
+    google: !!(g.customerId && g.refreshToken && ((g.clientId && g.clientSecret) || getSetting("google.via", "GOOGLE_ADS_VIA") === "connect")),
   }, { headers: { "Cache-Control": "private, no-store" } });
 }

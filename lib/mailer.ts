@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import db from "@/lib/db";
 import { recordEmail } from "@/lib/email-log";
+import { accessToken as connectAccessToken } from "@/lib/connect";
 
 function setting(key: string, env: string, fallback = ""): string {
   try { return db.settings.get(key) || process.env[env] || fallback; } catch { return process.env[env] || fallback; }
@@ -19,9 +20,45 @@ export function getSmtpConfig() {
   };
 }
 
+/** Outlook / Microsoft 365 connected with "Continue with Microsoft" (through the DBS connect service) */
+export function getMicrosoftMail() {
+  const on = setting("mail.provider", "MAIL_PROVIDER") === "microsoft";
+  const refreshToken = setting("mail.msRefreshToken", "MAIL_MS_REFRESH_TOKEN");
+  return on && refreshToken ? { refreshToken, email: setting("mail.msEmail", "MAIL_MS_EMAIL"), name: setting("mail.msName", "MAIL_MS_NAME") } : null;
+}
+
 export function isMailConfigured(): boolean {
+  if (getMicrosoftMail()) return true;
   const c = getSmtpConfig();
   return !!(c.host && c.from);
+}
+
+const graphRecipients = (v?: string | string[]) =>
+  (Array.isArray(v) ? v : (v ?? "").split(",")).map((x) => x.trim()).filter(Boolean).map((x) => {
+    const m = /^(.*)<([^>]+)>\s*$/.exec(x);
+    return { emailAddress: m ? { name: m[1].trim().replace(/^"|"$/g, ""), address: m[2].trim() } : { address: x } };
+  });
+
+/** Sends through Microsoft Graph as the connected mailbox. Graph accepts it or throws; it doesn't report per-recipient results. */
+async function sendViaMicrosoft(ms: NonNullable<ReturnType<typeof getMicrosoftMail>>, opts: MailOptions) {
+  const token = await connectAccessToken("microsoft", ms.refreshToken, (rt) => db.settings.set("mail.msRefreshToken", rt));
+  const message = {
+    subject: opts.subject,
+    body: opts.html ? { contentType: "HTML", content: opts.html } : { contentType: "Text", content: opts.text },
+    toRecipients: graphRecipients(opts.to), ccRecipients: graphRecipients(opts.cc), bccRecipients: graphRecipients(opts.bcc),
+    ...(opts.replyTo ? { replyTo: graphRecipients(opts.replyTo) } : {}),
+    ...(opts.attachments?.length ? { attachments: opts.attachments.map((a) => ({
+      "@odata.type": "#microsoft.graph.fileAttachment", name: a.filename, contentType: a.contentType || "application/octet-stream", contentBytes: a.content.toString("base64"),
+    })) } : {}),
+  };
+  const r = await fetch(`${process.env.MS_GRAPH_API || "https://graph.microsoft.com/v1.0"}/me/sendMail`, {
+    method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ message, saveToSentItems: true }), signal: AbortSignal.timeout(30000),
+  });
+  if (!r.ok) {
+    const d = (await r.json().catch(() => ({}))) as { error?: { message?: string } };
+    throw Object.assign(new Error(d.error?.message || `Outlook refused the email (${r.status})`), { ms: true });
+  }
 }
 
 export const escapeHtml = (s: string) =>
@@ -59,6 +96,18 @@ export async function sendMail(opts: MailOptions) {
     attachments: opts.attachments?.map(file => file.filename).join(", ") ?? "",
     preview: opts.text.slice(0, 2000).replace(/https?:\/\/[^\s<>]+/gi, "[link hidden]").slice(0, 600),
   };
+  const ms = getMicrosoftMail();
+  if (ms) {
+    try {
+      await sendViaMicrosoft(ms, opts);
+      const all = [opts.to, opts.cc, opts.bcc].flatMap((v) => graphRecipients(v).map((x) => x.emailAddress.address));
+      recordEmail({ ...metadata, status: "accepted", accepted: all.join(", "), rejected: "", error: "" });
+      return { accepted: all, rejected: [] as string[], messageId: "", response: "Sent with Outlook" };
+    } catch (error) {
+      recordEmail({ ...metadata, status: "failed", accepted: "", rejected: "", error: error instanceof Error ? `Outlook: ${error.message}`.slice(0, 300) : "Outlook could not send the email." });
+      throw error;
+    }
+  }
   const configured = !!(c.host && c.from);
   try {
     if (!configured) throw new Error("Email isn't set up yet. An admin can add SMTP details in Core settings → Email & push.");

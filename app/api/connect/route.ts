@@ -1,0 +1,48 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/auth";
+import { audit } from "@/lib/audit";
+import db from "@/lib/db";
+import { availableKinds } from "@/lib/connect";
+
+const get = (k: string) => db.settings.get(k) || "";
+
+/** What the DBS connect service offers, and what is connected through it */
+export async function GET(req: NextRequest) {
+  const auth = requireAdmin(req);
+  if ("error" in auth) return auth.error;
+  const kinds = await availableKinds();
+  const exp = Number(get("linkedin.expiresAt")) || 0;
+  return NextResponse.json({
+    kinds,
+    google: get("google.via") === "connect" && get("google.refreshToken") ? { email: get("google.connectEmail") } : null,
+    microsoft: get("mail.provider") === "microsoft" && get("mail.msRefreshToken") ? { email: get("mail.msEmail"), name: get("mail.msName") } : null,
+    linkedin: get("linkedin.accessToken") ? { name: get("linkedin.name"), email: get("linkedin.email"), picture: get("linkedin.picture"), expiresAt: exp, expired: !!exp && exp < Date.now() } : null,
+    pixel: get("meta.via") === "connect" && get("meta.pixelId") ? { id: get("meta.pixelId") } : null,
+    signIn: get("login.googleVia") === "connect",
+  }, { headers: { "Cache-Control": "private, no-store" } });
+}
+
+/** { kind: "google" | "microsoft" | "linkedin" | "pixel" } → forget that sign-in. { signIn: boolean } → team Google sign-in through DBS. */
+export async function POST(req: NextRequest) {
+  const auth = requireAdmin(req);
+  if ("error" in auth) return auth.error;
+  const b = (await req.json().catch(() => ({}))) as { disconnect?: string; signIn?: boolean };
+  if (typeof b.signIn === "boolean") {
+    db.settings.set("login.googleVia", b.signIn ? "connect" : "");
+    audit(auth.user.id, "settings.update", `Google sign-in through DBS ${b.signIn ? "on" : "off"}`);
+    return NextResponse.json({ ok: true });
+  }
+  const keys: Record<string, string[]> = {
+    google: ["google.refreshToken", "google.via", "google.connectEmail"],
+    microsoft: ["mail.provider", "mail.msRefreshToken", "mail.msEmail", "mail.msName"],
+    linkedin: ["linkedin.accessToken", "linkedin.refreshToken", "linkedin.expiresAt", "linkedin.id", "linkedin.name", "linkedin.email", "linkedin.picture"],
+    pixel: ["meta.pixelId", "meta.accessToken", "meta.via"],
+  };
+  const list = keys[b.disconnect ?? ""];
+  if (!list) return NextResponse.json({ error: "Unknown connection" }, { status: 400 });
+  if (b.disconnect === "google" && get("google.via") !== "connect") return NextResponse.json({ error: "Not connected through DBS" }, { status: 400 });
+  if (b.disconnect === "pixel" && get("meta.via") !== "connect") return NextResponse.json({ error: "Not connected through DBS" }, { status: 400 });
+  for (const k of list) db.settings.set(k, "");
+  audit(auth.user.id, `${b.disconnect}.disconnect`, "DBS connect");
+  return NextResponse.json({ ok: true });
+}

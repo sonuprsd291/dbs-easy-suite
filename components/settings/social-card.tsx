@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AtSign, CheckCircle2, Copy, Loader2, MessageCircle, XCircle } from "lucide-react";
 import { FacebookIcon as Facebook, InstagramIcon as Instagram } from "@/components/inbox/channel-icons";
-import { ConnectButton } from "./meta-connect";
+import { ConnectButton, useConnectStatus } from "./easy-connect";
 
 type Status = { via?: string; on: boolean; pageId: string; pageName: string; igUsername: string; hasToken: boolean; ownToken: boolean; tokenHint: string; webhook: { url: string; verifyToken: boolean; appSecret: boolean } };
 const card = "rounded-xl border bg-card p-5 space-y-4";
@@ -16,6 +16,8 @@ function Check({ ok, children }: { ok: boolean; children: React.ReactNode }) {
 /** Core settings → Instagram & Facebook: connect the Page (and its Instagram account) for DMs and comments */
 export function SocialInboxCard() {
   const [s, setS] = useState<Status | null>(null);
+  const [cs] = useConnectStatus();
+  const easy = !!cs?.kinds.includes("facebook");
   const [pageId, setPageId] = useState("");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
@@ -55,9 +57,11 @@ export function SocialInboxCard() {
             <div className="rounded-lg border px-3 py-2.5 flex items-center gap-2.5"><Instagram className="w-4 h-4 text-pink-600" /><span className="min-w-0"><span className="block text-sm font-medium truncate">{s.igUsername ? `@${s.igUsername}` : "Not linked"}</span><span className="block text-xs text-muted-foreground">{s.igUsername ? "Instagram DMs + comments" : "Link an Instagram professional account to this Page"}</span></span></div>
           </div>
         )}
-        <ConnectButton kind="facebook" label={connected ? "Reconnect with Facebook" : "Continue with Facebook"} />
-        <p className="text-xs text-muted-foreground">Sign in with Facebook and tick your Page and its Instagram account. Everything else is set up for you.</p>
-        <details className="rounded-lg border px-3.5 py-2.5 group" open={!!s.ownToken && s.via !== "connect"}>
+        {easy && <>
+          <ConnectButton kind="facebook" label={connected ? "Reconnect with Facebook" : "Continue with Facebook"} />
+          <p className="text-xs text-muted-foreground">Sign in with Facebook and tick your Page and its Instagram account. Everything else is set up for you.</p>
+        </>}
+        <details className="rounded-lg border px-3.5 py-2.5 group" open={!easy || (!!s.ownToken && s.via !== "connect")}>
           <summary className="text-sm font-medium cursor-pointer select-none">Advanced: use your own Meta app and token</summary>
           <div className="space-y-4 pt-3">
         <div className="grid sm:grid-cols-2 gap-3">

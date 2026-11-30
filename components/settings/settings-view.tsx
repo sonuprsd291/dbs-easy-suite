@@ -36,7 +36,7 @@ import { EmailLogCard } from "@/components/settings/email-log";
 import { WhatsAppHistoryCard } from "@/components/settings/wa-history";
 import { AuditCard, BackupCard, DemoCard, ImportExportCard, MetaMappingCard, MetaSyncCard, TemplatesCard } from "@/components/settings/data-tools";
 import { SocialInboxCard } from "./social-card";
-import { WhatsAppConnectCard } from "./meta-connect";
+import { ConnectCards, WhatsAppConnectCard, linkedInTabOn, useConnectStatus } from "./easy-connect";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -49,7 +49,7 @@ interface FieldDef {
   hint?: string;
 }
 
-type TabId = `pack:${string}` | "features" | "mobilemenu" | "branches" | "team" | "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "metaforms" | "connections" | "automations" | "gst" | "signin" | "social";
+type TabId = `pack:${string}` | "features" | "mobilemenu" | "branches" | "team" | "account" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "metaforms" | "connections" | "automations" | "gst" | "signin" | "social" | "linkedin";
 
 export type Scope = "core" | "crm" | "invoice";
 type Group = { id: string; label: string; blurb: string; items: { id: TabId; label: string }[] };
@@ -67,6 +67,7 @@ const SCOPES: Record<Scope, { base: string; title: string; intro: string; groups
         { id: "social", label: "Instagram & Facebook" },
         { id: "google", label: "Google Ads" },
         { id: "signin", label: "Google sign-in" },
+        { id: "linkedin", label: "LinkedIn" },
         { id: "gst", label: "GST lookup" },
       ] },
       { id: "data", label: "Data", blurb: "Backups, import/export and logs", items: [{ id: "data", label: "Data & logs" }] },
@@ -217,7 +218,8 @@ export function SettingsView({ scope }: { scope: Scope }) {
   // Optional features that are off leave no trace in the settings
   const { features, modules } = usePublicConfig();
   const FEATURE_TABS: Partial<Record<TabId, string>> = { branches: "branches", social: "socialInbox" };
-  const shown = S.groups.map((g) => ({ ...g, items: g.items.filter((i) => !FEATURE_TABS[i.id] || !features || features[FEATURE_TABS[i.id]!]) }));
+  const [connect] = useConnectStatus();
+  const shown = S.groups.map((g) => ({ ...g, items: g.items.filter((i) => (!FEATURE_TABS[i.id] || !features || features[FEATURE_TABS[i.id]!]) && (i.id !== "linkedin" || linkedInTabOn(connect))) }));
   const GROUPS: Group[] = [...shown, ...packItems.map(({ group, items }) => ({ id: `pack-${group.group}`, label: group.group, blurb: group.blurb, items: items.map(({ id, label }) => ({ id, label })) }))];
   const TABS = GROUPS.flatMap((g) => g.items);
   const groupOf = (t: TabId) => GROUPS.find((g) => g.items.some((i) => i.id === t)) ?? GROUPS[0];
@@ -239,6 +241,8 @@ export function SettingsView({ scope }: { scope: Scope }) {
     return () => window.removeEventListener("hashchange", fromHash);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // The LinkedIn tab appears once the connect service has answered: open it if the link asked for it
+  useEffect(() => { if (window.location.hash === "#linkedin" && linkedInTabOn(connect)) setTab("linkedin"); }, [connect]);
   function pickTab(t: TabId) {
     if (t === "team") { window.location.assign("/settings/team"); return; }
     // A tab that lives in another settings area (e.g. the checklist pointing at CRM): go there
@@ -348,6 +352,7 @@ export function SettingsView({ scope }: { scope: Scope }) {
         {tab === "mobilemenu" && <MobileMenuCard />}
         {tab === "branches" && <BranchesCard part="core" />}
         {tab === "social" && <SocialInboxCard />}
+        <ConnectCards tab={tab} />
         {packItems.flatMap((p) => p.items).filter((i) => i.id === tab).map((i) => <i.Component key={i.id} />)}
         {SECTIONS.filter((s) => TAB_OF[s.id] === tab).map((section) => (
           <div key={section.id} className="rounded-xl border bg-card p-6 space-y-5">

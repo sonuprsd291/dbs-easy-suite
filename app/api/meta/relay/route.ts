@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { acceptsIncoming } from "@/lib/licence";
-import { verifyRelay } from "@/lib/meta-connect";
+import { verifyRelay } from "@/lib/connect";
 import { processPagePayload } from "@/lib/meta-page-events";
 import { processWhatsAppPayload } from "@/lib/wa-webhook";
 

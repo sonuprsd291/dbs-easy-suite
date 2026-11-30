@@ -17,7 +17,10 @@ export function googleLoginConfig() {
     clientSecret: getSetting("login.googleClientSecret", "GOOGLE_LOGIN_CLIENT_SECRET"),
   };
 }
-export const googleLoginOn = () => { const c = googleLoginConfig(); return !!(c.clientId && c.clientSecret); };
+const ownClient = () => { const c = googleLoginConfig(); return !!(c.clientId && c.clientSecret); };
+/** "own": this install's own Google client. "connect": DBS's Google app through the connect service (no setup). */
+export const googleLoginMode = (): "own" | "connect" | null => ownClient() ? "own" : getSetting("login.googleVia", "GOOGLE_LOGIN_VIA") === "connect" ? "connect" : null;
+export const googleLoginOn = () => googleLoginMode() !== null;
 
 /** This workspace's public address (APP_URL, or what the browser used) */
 export function publicOrigin(req: NextRequest): string {

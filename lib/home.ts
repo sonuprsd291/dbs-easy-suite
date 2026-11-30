@@ -121,7 +121,7 @@ function adminSection() {
     team: { active: users.filter((x) => x.active).length, total: users.length, admins: users.filter((x) => x.active && x.role === "admin").length, seatLimit: seats.limit },
     connections: [
       { id: "whatsapp", label: "WhatsApp", ok: !!(wa.phoneNumberId && wa.accessToken), href: "/settings#whatsapp" },
-      { id: "email", label: "Email (SMTP)", ok: isMailConfigured(), href: "/settings#notifications" },
+      { id: "email", label: "Email", ok: isMailConfigured(), href: "/settings#notifications" },
       { id: "meta", label: "Meta lead forms", ok: !!(meta.accessToken || db.settings.get("meta.leadsToken")), href: "/settings#meta" },
     ],
     backup: backups[0] ? { at: backups[0].createdAt, count: backups.length } : null,
