@@ -3,20 +3,23 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { WhatsAppIcon } from "@/components/inbox/channel-icons";
+import { EmailSetupCard } from "./email-setup";
 
 /**
  * One-click connections through the DBS connect service: Facebook & Instagram, WhatsApp, Google Ads, Outlook email,
  * team Google sign-in and LinkedIn. A button only shows when the connect service has that sign-in set up.
  */
 
-export type ConnectKind = "facebook" | "whatsapp" | "google" | "microsoft" | "linkedin";
+export type ConnectKind = "facebook" | "whatsapp" | "google" | "microsoft" | "zoho" | "linkedin";
 export type ConnectStatus = {
   kinds: string[];
   google: { email: string } | null;
   microsoft: { email: string; name: string } | null;
+  zoho: { email: string; name: string } | null;
   linkedin: { name: string; email: string; picture: string; expiresAt: number; expired: boolean } | null;
   pixel: { id: string } | null;
   signIn: boolean;
+  mail: { via: "microsoft" | "zoho" | "smtp" | null; smtpFrom: string };
 };
 
 // One request per page load, shared by every card
@@ -48,6 +51,9 @@ const GoogleMark = () => (
 const MicrosoftMark = () => (
   <svg viewBox="0 0 24 24" className="w-5 h-5" aria-hidden><path fill="#F25022" d="M1 1h10.5v10.5H1z" /><path fill="#7FBA00" d="M12.5 1H23v10.5H12.5z" /><path fill="#00A4EF" d="M1 12.5h10.5V23H1z" /><path fill="#FFB900" d="M12.5 12.5H23V23H12.5z" /></svg>
 );
+const ZohoMark = () => (
+  <svg viewBox="0 0 24 24" className="w-5 h-5" aria-hidden><rect width="24" height="24" rx="5" fill="#E42527" /><path fill="#fff" d="M7 7h10v2.2l-6.6 7.6H17V19H7v-2.2l6.6-7.6H7z" /></svg>
+);
 const LinkedInMark = () => (
   <svg viewBox="0 0 24 24" className="w-5 h-5" aria-hidden><path fill="currentColor" d="M20.4 20.5h-3.6v-5.6c0-1.3 0-3-1.8-3s-2.1 1.4-2.1 2.9v5.7H9.4V9h3.4v1.6h.1c.5-.9 1.6-1.8 3.4-1.8 3.6 0 4.3 2.4 4.3 5.5v6.2zM5.3 7.4a2.1 2.1 0 1 1 0-4.2 2.1 2.1 0 0 1 0 4.2zM7.1 20.5H3.6V9h3.5v11.5zM22.2 0H1.8C.8 0 0 .8 0 1.7v20.6c0 .9.8 1.7 1.8 1.7h20.4c1 0 1.8-.8 1.8-1.7V1.7C24 .8 23.2 0 22.2 0z" /></svg>
 );
@@ -57,6 +63,7 @@ const STYLE: Record<ConnectKind, { cls: string; icon: React.ReactNode }> = {
   whatsapp: { cls: "bg-[#1877F2] hover:bg-[#166fe0] text-white", icon: <WhatsAppIcon className="w-5 h-5" /> },
   google: { cls: "bg-white hover:bg-gray-50 text-gray-800 border border-gray-300", icon: <GoogleMark /> },
   microsoft: { cls: "bg-white hover:bg-gray-50 text-gray-800 border border-gray-300", icon: <MicrosoftMark /> },
+  zoho: { cls: "bg-white hover:bg-gray-50 text-gray-800 border border-gray-300", icon: <ZohoMark /> },
   linkedin: { cls: "bg-[#0A66C2] hover:bg-[#095aab] text-white", icon: <LinkedInMark /> },
 };
 
@@ -84,7 +91,7 @@ export function ConnectButton({ kind, label }: { kind: ConnectKind; label: strin
 
 const card = "rounded-xl border bg-card p-5 space-y-3";
 
-function Connected({ children, onDisconnect }: { children: React.ReactNode; onDisconnect?: () => void }) {
+export function Connected({ children, onDisconnect }: { children: React.ReactNode; onDisconnect?: () => void }) {
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border px-3.5 py-2.5">
       <CheckCircle2 className="w-4 h-4 text-green-600 shrink-0" aria-hidden />
@@ -94,7 +101,7 @@ function Connected({ children, onDisconnect }: { children: React.ReactNode; onDi
   );
 }
 
-async function disconnect(kind: string, what: string, reload: () => void) {
+export async function disconnect(kind: string, what: string, reload: () => void) {
   if (!confirm(`Disconnect ${what}?`)) return;
   await fetch("/api/connect", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ disconnect: kind }) }).catch(() => null);
   reload();
@@ -144,22 +151,6 @@ function GoogleAdsCard({ s, reload }: { s: ConnectStatus; reload: () => void }) 
       {s.google && <Connected onDisconnect={() => disconnect("google", "Google Ads", reload)}>Signed in as <b>{s.google.email}</b>. Now fill in the Customer ID and conversion action IDs below.</Connected>}
       {s.kinds.includes("google") && <ConnectButton kind="google" label={s.google ? "Sign in again" : "Continue with Google"} />}
       {s.google && <p className="text-xs text-muted-foreground">While connected this way, the OAuth Client ID, Client Secret and Refresh Token fields below aren&apos;t used.</p>}
-    </div>
-  );
-}
-
-/** Core settings → Email & push: send as an Outlook / Microsoft 365 mailbox instead of SMTP */
-function MicrosoftMailCard({ s, reload }: { s: ConnectStatus; reload: () => void }) {
-  if (!s.kinds.includes("microsoft") && !s.microsoft) return null;
-  return (
-    <div className={card}>
-      <div>
-        <h2 className="text-base font-semibold">Send email with Outlook / Microsoft 365</h2>
-        <p className="text-sm text-muted-foreground">Sign in with Microsoft and the suite sends alerts, quotes and invoices from that mailbox. Sent emails also appear in its Sent Items. No SMTP details needed.</p>
-      </div>
-      {s.microsoft && <Connected onDisconnect={() => disconnect("microsoft", "Outlook email (the SMTP details below are used again)", reload)}>Sending as <b>{s.microsoft.email}</b>{s.microsoft.name ? ` (${s.microsoft.name})` : ""}</Connected>}
-      {s.kinds.includes("microsoft") && <ConnectButton kind="microsoft" label={s.microsoft ? "Use a different mailbox" : "Continue with Microsoft"} />}
-      <p className="text-xs text-muted-foreground">{s.microsoft ? "While connected, the SMTP details below aren't used." : "Gmail or another provider? Use the SMTP details below."}</p>
     </div>
   );
 }
@@ -215,7 +206,7 @@ export function ConnectCards({ tab }: { tab: string }) {
   if (!s) return null;
   if (tab === "meta") return <MetaPixelCard s={s} reload={reload} />;
   if (tab === "google") return <GoogleAdsCard s={s} reload={reload} />;
-  if (tab === "notifications") return <MicrosoftMailCard s={s} reload={reload} />;
+  if (tab === "notifications") return <EmailSetupCard s={s} reload={reload} />;
   if (tab === "signin") return <GoogleSignInCard s={s} reload={reload} />;
   if (tab === "linkedin") return <LinkedInCard s={s} reload={reload} />;
   return null;

@@ -3,6 +3,7 @@ import { requireAdmin } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import db from "@/lib/db";
 import { availableKinds } from "@/lib/connect";
+import { getSmtpConfig, mailProvider } from "@/lib/mailer";
 
 const get = (k: string) => db.settings.get(k) || "";
 
@@ -16,13 +17,15 @@ export async function GET(req: NextRequest) {
     kinds,
     google: get("google.via") === "connect" && get("google.refreshToken") ? { email: get("google.connectEmail") } : null,
     microsoft: get("mail.provider") === "microsoft" && get("mail.msRefreshToken") ? { email: get("mail.msEmail"), name: get("mail.msName") } : null,
+    zoho: get("mail.provider") === "zoho" && get("mail.zohoRefreshToken") ? { email: get("mail.zohoEmail"), name: get("mail.zohoName") } : null,
     linkedin: get("linkedin.accessToken") ? { name: get("linkedin.name"), email: get("linkedin.email"), picture: get("linkedin.picture"), expiresAt: exp, expired: !!exp && exp < Date.now() } : null,
     pixel: get("meta.via") === "connect" && get("meta.pixelId") ? { id: get("meta.pixelId") } : null,
     signIn: get("login.googleVia") === "connect",
+    mail: { via: mailProvider(), smtpFrom: getSmtpConfig().from },
   }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
-/** { kind: "google" | "microsoft" | "linkedin" | "pixel" } → forget that sign-in. { signIn: boolean } → team Google sign-in through DBS. */
+/** { disconnect: "google" | "microsoft" | "zoho" | "linkedin" | "pixel" } → forget that sign-in. { signIn: boolean } → team Google sign-in through DBS. */
 export async function POST(req: NextRequest) {
   const auth = requireAdmin(req);
   if ("error" in auth) return auth.error;
@@ -35,12 +38,14 @@ export async function POST(req: NextRequest) {
   const keys: Record<string, string[]> = {
     google: ["google.refreshToken", "google.via", "google.connectEmail"],
     microsoft: ["mail.provider", "mail.msRefreshToken", "mail.msEmail", "mail.msName"],
+    zoho: ["mail.provider", "mail.zohoRefreshToken", "mail.zohoAccountsServer", "mail.zohoApi", "mail.zohoAccountId", "mail.zohoEmail", "mail.zohoName"],
     linkedin: ["linkedin.accessToken", "linkedin.refreshToken", "linkedin.expiresAt", "linkedin.id", "linkedin.name", "linkedin.email", "linkedin.picture"],
     pixel: ["meta.pixelId", "meta.accessToken", "meta.via"],
   };
   const list = keys[b.disconnect ?? ""];
   if (!list) return NextResponse.json({ error: "Unknown connection" }, { status: 400 });
   if (b.disconnect === "google" && get("google.via") !== "connect") return NextResponse.json({ error: "Not connected through DBS" }, { status: 400 });
+  if ((b.disconnect === "microsoft" || b.disconnect === "zoho") && get("mail.provider") !== b.disconnect) return NextResponse.json({ error: "Not connected" }, { status: 400 });
   if (b.disconnect === "pixel" && get("meta.via") !== "connect") return NextResponse.json({ error: "Not connected through DBS" }, { status: 400 });
   for (const k of list) db.settings.set(k, "");
   audit(auth.user.id, `${b.disconnect}.disconnect`, "DBS connect");

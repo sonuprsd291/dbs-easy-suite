@@ -13,6 +13,7 @@ import { connect as subscribePage } from "@/lib/social";
  *  whatsapp:  { kind, handoff } → saves the number and token
  *  google:    { kind, handoff } → Google Ads conversions sign-in
  *  microsoft: { kind, handoff } → sends email from that Outlook / Microsoft 365 mailbox
+ *  zoho:      { kind, handoff } → sends email from that Zoho Mail mailbox
  *  linkedin:  { kind, handoff } → LinkedIn account
  */
 export async function POST(req: NextRequest) {
@@ -46,6 +47,15 @@ export async function POST(req: NextRequest) {
       db.settings.setMany({ "mail.provider": "microsoft", "mail.msRefreshToken": r.refreshToken, "mail.msEmail": r.email, "mail.msName": r.name });
       done(kind, handoff);
       audit(auth.user.id, "email.connect", `${r.email} via Microsoft sign-in`);
+      return NextResponse.json({ done: true, kind, email: r.email });
+    }
+    if (r.kind === "zoho") {
+      db.settings.setMany({
+        "mail.provider": "zoho", "mail.zohoRefreshToken": r.refreshToken, "mail.zohoAccountsServer": r.accountsServer, "mail.zohoApi": r.mailApi,
+        "mail.zohoAccountId": r.accountId, "mail.zohoEmail": r.email, "mail.zohoName": r.name,
+      });
+      done(kind, handoff);
+      audit(auth.user.id, "email.connect", `${r.email} via Zoho sign-in`);
       return NextResponse.json({ done: true, kind, email: r.email });
     }
     if (r.kind === "linkedin") {

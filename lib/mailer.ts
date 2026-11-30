@@ -27,8 +27,26 @@ export function getMicrosoftMail() {
   return on && refreshToken ? { refreshToken, email: setting("mail.msEmail", "MAIL_MS_EMAIL"), name: setting("mail.msName", "MAIL_MS_NAME") } : null;
 }
 
+/** Zoho Mail connected with "Continue with Zoho" (through the DBS connect service) */
+export function getZohoMail() {
+  const on = setting("mail.provider", "MAIL_PROVIDER") === "zoho";
+  const z = {
+    refreshToken: setting("mail.zohoRefreshToken", "MAIL_ZOHO_REFRESH_TOKEN"), accountsServer: setting("mail.zohoAccountsServer", "MAIL_ZOHO_ACCOUNTS_SERVER"),
+    api: setting("mail.zohoApi", "MAIL_ZOHO_API"), accountId: setting("mail.zohoAccountId", "MAIL_ZOHO_ACCOUNT_ID"), email: setting("mail.zohoEmail", "MAIL_ZOHO_EMAIL"),
+  };
+  return on && z.refreshToken && z.api && z.accountId && z.email ? z : null;
+}
+
+/** Which way email goes out */
+export function mailProvider(): "microsoft" | "zoho" | "smtp" | null {
+  if (getMicrosoftMail()) return "microsoft";
+  if (getZohoMail()) return "zoho";
+  const c = getSmtpConfig();
+  return c.host && c.from ? "smtp" : null;
+}
+
 export function isMailConfigured(): boolean {
-  if (getMicrosoftMail()) return true;
+  if (getMicrosoftMail() || getZohoMail()) return true;
   const c = getSmtpConfig();
   return !!(c.host && c.from);
 }
@@ -59,6 +77,36 @@ async function sendViaMicrosoft(ms: NonNullable<ReturnType<typeof getMicrosoftMa
     const d = (await r.json().catch(() => ({}))) as { error?: { message?: string } };
     throw Object.assign(new Error(d.error?.message || `Outlook refused the email (${r.status})`), { ms: true });
   }
+}
+
+/** Sends through the Zoho Mail API as the connected mailbox. Zoho has no Reply-To field, so replies go to that mailbox. */
+async function sendViaZoho(z: NonNullable<ReturnType<typeof getZohoMail>>, opts: MailOptions) {
+  const token = await connectAccessToken("zoho", z.refreshToken, undefined, { accountsServer: z.accountsServer });
+  const base = `${z.api.replace(/\/+$/, "")}/api/accounts/${encodeURIComponent(z.accountId)}/messages`;
+  const headers = { Authorization: `Zoho-oauthtoken ${token}` };
+  const fail = async (r: Response, what: string) => {
+    const d = (await r.json().catch(() => ({}))) as { data?: { moreInfo?: string }; status?: { description?: string } };
+    return new Error(d.data?.moreInfo || d.status?.description || `Zoho refused the ${what} (${r.status})`);
+  };
+  const attachments = [];
+  for (const a of opts.attachments ?? []) {
+    const r = await fetch(`${base}/attachments?fileName=${encodeURIComponent(a.filename)}`, {
+      method: "POST", headers: { ...headers, "Content-Type": "application/octet-stream" }, body: new Uint8Array(a.content), signal: AbortSignal.timeout(60000),
+    });
+    if (!r.ok) throw await fail(r, "attachment");
+    const d = (await r.json()) as { data?: { storeName: string; attachmentPath: string; attachmentName: string } | { storeName: string; attachmentPath: string; attachmentName: string }[] };
+    attachments.push(...(Array.isArray(d.data) ? d.data : d.data ? [d.data] : []));
+  }
+  const list = (v?: string | string[]) => graphRecipients(v).map((x) => x.emailAddress.address).join(",");
+  const r = await fetch(base, {
+    method: "POST", headers: { ...headers, "Content-Type": "application/json" }, signal: AbortSignal.timeout(30000),
+    body: JSON.stringify({
+      fromAddress: z.email, toAddress: list(opts.to), ...(opts.cc?.length ? { ccAddress: list(opts.cc) } : {}), ...(opts.bcc?.length ? { bccAddress: list(opts.bcc) } : {}),
+      subject: opts.subject, content: opts.html || escapeHtml(opts.text).replace(/\n/g, "<br>"), mailFormat: "html", askReceipt: "no",
+      ...(attachments.length ? { attachments } : {}),
+    }),
+  });
+  if (!r.ok) throw await fail(r, "email");
 }
 
 export const escapeHtml = (s: string) =>
@@ -96,15 +144,16 @@ export async function sendMail(opts: MailOptions) {
     attachments: opts.attachments?.map(file => file.filename).join(", ") ?? "",
     preview: opts.text.slice(0, 2000).replace(/https?:\/\/[^\s<>]+/gi, "[link hidden]").slice(0, 600),
   };
-  const ms = getMicrosoftMail();
-  if (ms) {
+  const ms = getMicrosoftMail(), zoho = ms ? null : getZohoMail();
+  if (ms || zoho) {
+    const label = ms ? "Outlook" : "Zoho Mail";
     try {
-      await sendViaMicrosoft(ms, opts);
+      if (ms) await sendViaMicrosoft(ms, opts); else await sendViaZoho(zoho!, opts);
       const all = [opts.to, opts.cc, opts.bcc].flatMap((v) => graphRecipients(v).map((x) => x.emailAddress.address));
       recordEmail({ ...metadata, status: "accepted", accepted: all.join(", "), rejected: "", error: "" });
-      return { accepted: all, rejected: [] as string[], messageId: "", response: "Sent with Outlook" };
+      return { accepted: all, rejected: [] as string[], messageId: "", response: `Sent with ${label}` };
     } catch (error) {
-      recordEmail({ ...metadata, status: "failed", accepted: "", rejected: "", error: error instanceof Error ? `Outlook: ${error.message}`.slice(0, 300) : "Outlook could not send the email." });
+      recordEmail({ ...metadata, status: "failed", accepted: "", rejected: "", error: error instanceof Error ? `${label}: ${error.message}`.slice(0, 300) : `${label} could not send the email.` });
       throw error;
     }
   }

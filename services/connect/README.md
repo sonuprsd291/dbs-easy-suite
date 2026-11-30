@@ -10,6 +10,7 @@ Customers never create an app, a client ID, a token or a webhook.
 | Continue with Google | Core settings → Google Ads | Google | Refresh token for the Data Manager API (conversions) |
 | Let the team sign in with Google | Core settings → Google sign-in | Google | The person's verified email, per sign-in |
 | Continue with Microsoft | Core settings → Email & push | Microsoft | Refresh token to send mail as that Outlook / Microsoft 365 mailbox |
+| Continue with Zoho | Core settings → Email & push | Zoho | Refresh token, data centre and account id to send mail as that Zoho Mail mailbox |
 | Continue with LinkedIn | Core settings → LinkedIn | LinkedIn | Access token and profile (connect only for now) |
 
 A provider left empty in `.env` is off: its button doesn't show on any install (installs read `/health`).
@@ -17,11 +18,11 @@ A provider left empty in `.env` is off: its button doesn't show on any install (
 ```
 Install (crm.client.com)               Connect service (connect.marketingwithdbs.com)              Provider
   Settings → Continue with …   ─▶ /start ─▶ sign-in dialog ───────────────────────────────────────────▶
-  /settings/connect?kind&handoff ◀── /cb, /cb/google, /cb/microsoft, /cb/linkedin, /wa/finish
+  /settings/connect?kind&handoff ◀── /cb, /cb/google, /cb/microsoft, /cb/zoho, /cb/linkedin, /wa/finish
   POST /exchange (nonce) ─────────▶ hands over the result once
   POST /register (Meta only) ─────▶ remembers which install owns which Page / IG / WABA
   /api/meta/relay ◀──── signed POST ── /webhook ◀──────────────────────────────────────────── Meta webhooks
-  POST /token (refresh token) ────▶ fresh Google / Microsoft / LinkedIn access token (the client secrets stay here)
+  POST /token (refresh token) ────▶ fresh Google / Microsoft / Zoho / LinkedIn access token (the client secrets stay here)
 ```
 
 Tokens are never stored by the service. It keeps only `DATA_DIR/routes.json` (Meta asset id → install URL + relay secret).
@@ -47,6 +48,7 @@ Or with Docker (`docker compose up -d` in this folder). Put it behind HTTPS at `
 | `META_APP_ID`, `META_APP_SECRET`, `META_VERIFY_TOKEN`, `FB_CONFIG_ID`, `WA_CONFIG_ID`, `GRAPH_VERSION` | Meta app |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth client |
 | `MS_CLIENT_ID`, `MS_CLIENT_SECRET` | Microsoft Entra app |
+| `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET` | Zoho API Console client |
 | `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` | LinkedIn app |
 
 Installs use `https://connect.marketingwithdbs.com` by default. Override per install with the `META_CONNECT_URL`
@@ -102,6 +104,26 @@ SMTP with an App Password.
    and the Application (client) ID into `MS_CLIENT_ID`.
 4. **Branding & properties → Publisher verification** with the DBS Microsoft Partner (MPN) ID, so customers see a verified
    publisher and their Microsoft 365 admins can allow the app. Some companies require their admin to approve the app once.
+
+## Zoho app (once, by DBS) — free
+
+1. api-console.zoho.com (sign in with the DBS Zoho account) → **Add client → Server-based Applications**.
+   Name **DBS Connect**, homepage `https://marketingwithdbs.com`, redirect URI `https://connect.marketingwithdbs.com/cb/zoho`.
+2. Open the client → **Settings → Multi-DC**: switch on every data centre (India, US, EU, Australia, Japan, Canada,
+   Saudi Arabia, UK, China), so customers on any Zoho region can sign in.
+3. Copy the client ID and secret into `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`.
+
+The sign-in asks for `ZohoMail.accounts.READ` and `ZohoMail.messages.CREATE` only. No review is needed. Zoho's paid
+Mail plans (Mail Lite, Premium, Workplace) include API access. Zoho doesn't say clearly whether the Forever Free plan
+does, so test with a free account before offering it to free-plan users. Zoho has no Reply-To field: replies go to the
+connected mailbox.
+
+## Email for every other provider
+
+Hostinger, Titan, GoDaddy, Google Workspace, Rediffmail Pro, cPanel hosts and the rest have no sign-in for outside
+apps. The suite's **smart setup** (Core settings → Email & push) asks only for the email address and password, finds
+the SMTP server from the domain's MX records, tests it and sends a test email. Manual SMTP fields with a provider table
+are still there.
 
 ## LinkedIn app (once, by DBS) — free
 

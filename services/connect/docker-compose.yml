@@ -1,4 +1,4 @@
-# DBS connect service (Meta, Google, Microsoft, LinkedIn). Put it behind your reverse proxy at https://connect.marketingwithdbs.com
+# DBS connect service (Meta, Google, Microsoft, Zoho, LinkedIn). Put it behind your reverse proxy at https://connect.marketingwithdbs.com
 services:
   connect:
     image: node:22-alpine

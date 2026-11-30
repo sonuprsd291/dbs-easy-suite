@@ -6,7 +6,7 @@ import { CheckCircle2, Loader2, XCircle } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { FacebookIcon, InstagramIcon } from "@/components/inbox/channel-icons";
 
-type Kind = "facebook" | "whatsapp" | "google" | "microsoft" | "linkedin";
+type Kind = "facebook" | "whatsapp" | "google" | "microsoft" | "zoho" | "linkedin";
 type Page = { id: string; name: string; igId: string | null; igUsername: string | null };
 type Pixel = { id: string; name: string };
 type Done = {
@@ -14,19 +14,20 @@ type Done = {
   displayPhone?: string | null; verifiedName?: string | null; pin?: string | null; email?: string; name?: string;
 };
 
-const KINDS: Kind[] = ["facebook", "whatsapp", "google", "microsoft", "linkedin"];
+const KINDS: Kind[] = ["facebook", "whatsapp", "google", "microsoft", "zoho", "linkedin"];
 const TITLE: Record<Kind, string> = {
   facebook: "Connecting Facebook & Instagram", whatsapp: "Connecting WhatsApp", google: "Connecting Google Ads",
-  microsoft: "Connecting Outlook email", linkedin: "Connecting LinkedIn",
+  microsoft: "Connecting Outlook email", zoho: "Connecting Zoho Mail", linkedin: "Connecting LinkedIn",
 };
 const BACK: Record<Kind, string> = {
-  facebook: "/settings#social", whatsapp: "/settings#whatsapp", google: "/settings#google", microsoft: "/settings#notifications", linkedin: "/settings#linkedin",
+  facebook: "/settings#social", whatsapp: "/settings#whatsapp", google: "/settings#google", microsoft: "/settings#notifications", zoho: "/settings#notifications", linkedin: "/settings#linkedin",
 };
 
 function doneText(d: Done): string {
   switch (d.kind) {
     case "whatsapp": return `WhatsApp is connected${d.displayPhone ? `: ${d.displayPhone}` : ""}${d.verifiedName ? ` (${d.verifiedName})` : ""}.`;
     case "google": return `Google Ads is connected as ${d.email}. Now add your Customer ID and conversion actions.`;
+    case "zoho":
     case "microsoft": return `Email now goes out from ${d.email}.`;
     case "linkedin": return `LinkedIn is connected${d.name || d.email ? ` as ${d.name || d.email}` : ""}.`;
     default: {

@@ -7,10 +7,11 @@
  *  - google:       Google Ads conversions (Data Manager API) → refresh token
  *  - google-login: "Sign in with Google" for the install's team → a verified email address
  *  - microsoft:    Outlook / Microsoft 365 email (Mail.Send) → refresh token
+ *  - zoho:         Zoho Mail (any data centre) → refresh token, mail account id and from address
  *  - linkedin:     Sign In with LinkedIn (OpenID) → access token and profile
  *  - Meta webhooks are received here and forwarded to the install that owns that Page / Instagram / WhatsApp account,
  *    signed with that install's own secret.
- *  - /token refreshes Google / Microsoft / LinkedIn access tokens for installs (the client secrets stay here).
+ *  - /token refreshes Google / Microsoft / Zoho / LinkedIn access tokens for installs (the client secrets stay here).
  *
  * Tokens are handed to the install once (server to server) and not kept here. Only Meta webhook routing
  * (asset id → install URL + secret) is stored, in DATA_DIR/routes.json.
@@ -49,6 +50,12 @@ const OAUTH = {
     id: env("MS_CLIENT_ID"), secret: env("MS_CLIENT_SECRET"),
     auth: env("MS_AUTH_URL", "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"), token: env("MS_TOKEN_URL", "https://login.microsoftonline.com/common/oauth2/v2.0/token"),
   },
+  // Zoho accounts live in several data centres: the sign-in starts at .com and Zoho sends the person's own
+  // accounts server back (accounts-server); tokens are swapped and refreshed there.
+  zoho: {
+    id: env("ZOHO_CLIENT_ID"), secret: env("ZOHO_CLIENT_SECRET"),
+    auth: env("ZOHO_AUTH_URL", "https://accounts.zoho.com/oauth/v2/auth"), token: env("ZOHO_TOKEN_URL", "https://accounts.zoho.com/oauth/v2/token"),
+  },
   linkedin: {
     id: env("LINKEDIN_CLIENT_ID"), secret: env("LINKEDIN_CLIENT_SECRET"),
     auth: env("LINKEDIN_AUTH_URL", "https://www.linkedin.com/oauth/v2/authorization"), token: env("LINKEDIN_TOKEN_URL", "https://www.linkedin.com/oauth/v2/accessToken"),
@@ -56,11 +63,18 @@ const OAUTH = {
 };
 const MS_GRAPH = env("MS_GRAPH_API", "https://graph.microsoft.com/v1.0");
 const LINKEDIN_API = env("LINKEDIN_API", "https://api.linkedin.com/v2");
+// A Zoho accounts server we may send the client secret to. ZOHO_ACCOUNTS_TEST: one extra server, for tests only.
+const zohoServer = (s) => {
+  const v = String(s || "").replace(/\/+$/, "");
+  return /^https:\/\/accounts\.(zoho\.(com|eu|in|com\.au|jp|com\.cn|sa|uk)|zohocloud\.ca)$/.test(v) || (!!env("ZOHO_ACCOUNTS_TEST") && v === env("ZOHO_ACCOUNTS_TEST")) ? v : null;
+};
+const zohoMailApi = (server) => env("ZOHO_MAIL_API") || server.replace("://accounts.", "://mail.");
 // What each sign-in asks for, and which provider app it uses
 const KINDS = {
   google: { provider: "google", scope: "openid email https://www.googleapis.com/auth/datamanager", extra: { access_type: "offline", prompt: "consent", include_granted_scopes: "false" } },
   "google-login": { provider: "google", scope: "openid email", extra: { prompt: "select_account" } },
   microsoft: { provider: "microsoft", scope: "openid email profile offline_access https://graph.microsoft.com/User.Read https://graph.microsoft.com/Mail.Send", extra: { prompt: "select_account" } },
+  zoho: { provider: "zoho", scope: "ZohoMail.accounts.READ,ZohoMail.messages.CREATE", extra: { access_type: "offline", prompt: "consent" } },
   linkedin: { provider: "linkedin", scope: "openid profile email", extra: {} },
 };
 const oauthOn = (provider) => !!(OAUTH[provider]?.id && OAUTH[provider]?.secret);
@@ -174,7 +188,7 @@ async function handle(req, res) {
       const state = rand(), nonce = rand(16);
       pending.set(state, { install, nh, kind, nonce, at: Date.now() });
       const d = new URL(o.auth);
-      d.search = new URLSearchParams({ client_id: o.id, redirect_uri: `${PUBLIC_URL}/cb/${k.provider}`, response_type: "code", scope: k.scope, state, ...(k.provider === "linkedin" ? {} : { nonce }), ...k.extra }).toString();
+      d.search = new URLSearchParams({ client_id: o.id, redirect_uri: `${PUBLIC_URL}/cb/${k.provider}`, response_type: "code", scope: k.scope, state, ...(["linkedin", "zoho"].includes(k.provider) ? {} : { nonce }), ...k.extra }).toString();
       return redirect(res, d.toString());
     }
     if (!metaOn()) return send(res, 503, page("Not set up", `<h1>Not set up yet</h1><p>The connect service is missing its Meta app details.</p>`));
@@ -223,7 +237,7 @@ async function handle(req, res) {
   }
 
   // 2c. Google / Microsoft / LinkedIn come back here
-  const cbm = /^\/cb\/(google|microsoft|linkedin)$/.exec(p);
+  const cbm = /^\/cb\/(google|microsoft|zoho|linkedin)$/.exec(p);
   if (cbm && req.method === "GET") {
     const provider = cbm[1], o = OAUTH[provider];
     const st = pending.get(u.searchParams.get("state") || "");
@@ -231,9 +245,15 @@ async function handle(req, res) {
     pending.delete(u.searchParams.get("state"));
     if (u.searchParams.get("error")) return redirect(res, back(st.install, st.kind, { error: u.searchParams.get("error") === "access_denied" ? "Sign-in was cancelled" : (u.searchParams.get("error_description") || "Sign-in didn't finish").slice(0, 200) }));
     try {
-      const t = await form(o.token, { client_id: o.id, client_secret: o.secret, code: u.searchParams.get("code") || "", redirect_uri: `${PUBLIC_URL}/cb/${provider}`, grant_type: "authorization_code" });
+      let tokenUrl = o.token, zs = null;
+      if (provider === "zoho") {
+        zs = zohoServer(u.searchParams.get("accounts-server") || "https://accounts.zoho.com");
+        if (!zs) throw new Error("Unknown Zoho region");
+        tokenUrl = env("ZOHO_TOKEN_URL") || `${zs}/oauth/v2/token`;
+      }
+      const t = await form(tokenUrl, { client_id: o.id, client_secret: o.secret, code: u.searchParams.get("code") || "", redirect_uri: `${PUBLIC_URL}/cb/${provider}`, grant_type: "authorization_code" });
       const c = t.id_token ? idClaims(t.id_token) : null;
-      if (provider !== "linkedin" && (!c || c.aud !== o.id || c.nonce !== st.nonce || !(c.exp > Date.now() / 1000))) throw new Error("the sign-in couldn't be checked");
+      if (!["linkedin", "zoho"].includes(provider) && (!c || c.aud !== o.id || c.nonce !== st.nonce || !(c.exp > Date.now() / 1000))) throw new Error("the sign-in couldn't be checked");
       let result;
       if (st.kind === "google-login" || st.kind === "google") {
         if (!/^(https:\/\/)?accounts\.google\.com$/.test(String(c.iss)) || c.email_verified !== true || typeof c.email !== "string") throw new Error("Google didn't confirm the email address");
@@ -247,6 +267,15 @@ async function handle(req, res) {
         if (!t.refresh_token) throw new Error("Microsoft didn't give offline access");
         const me = await getJson(`${MS_GRAPH}/me?$select=displayName,mail,userPrincipalName`, t.access_token);
         result = { kind: "microsoft", email: String(me.mail || me.userPrincipalName || c.email || "").toLowerCase(), name: me.displayName || "", refreshToken: t.refresh_token };
+      } else if (provider === "zoho") {
+        if (!t.refresh_token) throw new Error("Zoho didn't give offline access");
+        const api = zohoMailApi(zs);
+        const res2 = await fetch(`${api}/api/accounts`, { headers: { Authorization: `Zoho-oauthtoken ${t.access_token}`, Accept: "application/json" }, signal: AbortSignal.timeout(20000) });
+        const d = await res2.json().catch(() => ({}));
+        const acc = (d.data || []).find((a) => a.primaryEmailAddress) || (d.data || [])[0];
+        if (!res2.ok || !acc) throw new Error(d?.data?.moreInfo || d?.status?.description || "This Zoho account has no mailbox");
+        const from = (acc.sendMailDetails || []).find((x) => x.status !== false && x.fromAddress === acc.primaryEmailAddress)?.fromAddress || acc.primaryEmailAddress || acc.mailboxAddress;
+        result = { kind: "zoho", email: String(from || "").toLowerCase(), name: acc.displayName || "", accountId: String(acc.accountId), accountsServer: zs, mailApi: api, refreshToken: t.refresh_token };
       } else {
         const me = await getJson(`${LINKEDIN_API}/userinfo`, t.access_token);
         result = { kind: "linkedin", id: me.sub || "", name: me.name || "", email: me.email || "", picture: me.picture || "", accessToken: t.access_token,
@@ -313,6 +342,7 @@ async function handle(req, res) {
 
   // 5. Fresh access token for an install that holds a refresh token issued to a DBS app: { provider, refreshToken }
   //    The refresh token is the credential; it is useless without the client secret, which stays here.
+  //    Zoho also needs { accountsServer }, the person's data centre.
   if (p === "/token" && req.method === "POST") {
     if (limited(req)) return send(res, 429, { error: "Too many requests" });
     let b; try { b = JSON.parse(await readBody(req, 10_000)); } catch { return send(res, 400, { error: "Bad request" }); }
@@ -320,8 +350,14 @@ async function handle(req, res) {
     if (!OAUTH[provider] || !rt || rt.length > 4000) return send(res, 400, { error: "Bad request" });
     if (!oauthOn(provider)) return send(res, 503, { error: "This sign-in isn't set up on the connect service" });
     const o = OAUTH[provider];
+    let tokenUrl = o.token;
+    if (provider === "zoho") {
+      const zs = zohoServer(b.accountsServer || "https://accounts.zoho.com");
+      if (!zs) return send(res, 400, { error: "Unknown Zoho region" });
+      tokenUrl = env("ZOHO_TOKEN_URL") || `${zs}/oauth/v2/token`;
+    }
     try {
-      const t = await form(o.token, { client_id: o.id, client_secret: o.secret, refresh_token: rt, grant_type: "refresh_token", ...(provider === "microsoft" ? { scope: KINDS.microsoft.scope } : {}) });
+      const t = await form(tokenUrl, { client_id: o.id, client_secret: o.secret, refresh_token: rt, grant_type: "refresh_token", ...(provider === "microsoft" ? { scope: KINDS.microsoft.scope } : {}) });
       return send(res, 200, { accessToken: t.access_token, expiresIn: Number(t.expires_in) || 3600, refreshToken: t.refresh_token || null });
     } catch (e) {
       return send(res, e.code === "invalid_grant" ? 401 : 502, { error: e.code === "invalid_grant" ? "The sign-in has expired or was removed. Connect again." : e.message, code: e.code });

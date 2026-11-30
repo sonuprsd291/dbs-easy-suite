@@ -1,6 +1,6 @@
 /**
  * One-click connections through the DBS connect service (services/connect): Facebook & Instagram, WhatsApp, Google Ads,
- * Outlook / Microsoft 365 email and LinkedIn, all using apps owned by DBS. Team "Sign in with Google" uses it too
+ * Outlook / Microsoft 365 or Zoho Mail email and LinkedIn, all using apps owned by DBS. Team "Sign in with Google" uses it too
  * (lib/google-login.ts).
  *
  * 1. start(): a secret nonce is kept here; only its hash goes in the browser link to the connect service.
@@ -17,7 +17,7 @@ import db from "@/lib/db";
 export const DEFAULT_CONNECT_URL = "https://connect.marketingwithdbs.com";
 export const connectUrl = () => (db.settings.get("meta.connectUrl") || process.env.META_CONNECT_URL || DEFAULT_CONNECT_URL).replace(/\/+$/, "");
 
-export const KINDS = ["facebook", "whatsapp", "google", "microsoft", "linkedin"] as const;
+export const KINDS = ["facebook", "whatsapp", "google", "microsoft", "zoho", "linkedin"] as const;
 export type Kind = (typeof KINDS)[number];
 export const isKind = (k: unknown): k is Kind => typeof k === "string" && (KINDS as readonly string[]).includes(k);
 const sha = (s: string) => crypto.createHash("sha256").update(s).digest("base64url");
@@ -55,8 +55,9 @@ export type WaResult = { kind: "whatsapp"; wabaId: string; phoneNumberId: string
 
 export type GoogleResult = { kind: "google"; email: string; refreshToken: string };
 export type MicrosoftResult = { kind: "microsoft"; email: string; name: string; refreshToken: string };
+export type ZohoResult = { kind: "zoho"; email: string; name: string; accountId: string; accountsServer: string; mailApi: string; refreshToken: string };
 export type LinkedInResult = { kind: "linkedin"; id: string; name: string; email: string; picture: string; accessToken: string; expiresAt: number; refreshToken: string | null };
-export type Result = FbResult | WaResult | GoogleResult | MicrosoftResult | LinkedInResult;
+export type Result = FbResult | WaResult | GoogleResult | MicrosoftResult | ZohoResult | LinkedInResult;
 
 // The result can be collected only once, so keep it while the admin picks a Page (10 minutes)
 const results = new Map<string, { at: number; r: Result }>();
@@ -106,11 +107,11 @@ export async function availableKinds(): Promise<string[]> {
  * Microsoft rotates refresh tokens: onRotate saves the new one.
  */
 const tokens = new Map<string, { token: string; until: number }>();
-export async function accessToken(provider: "google" | "microsoft" | "linkedin", refreshToken: string, onRotate?: (rt: string) => void): Promise<string> {
+export async function accessToken(provider: "google" | "microsoft" | "zoho" | "linkedin", refreshToken: string, onRotate?: (rt: string) => void, extra?: { accountsServer?: string }): Promise<string> {
   const key = `${provider}:${sha(refreshToken)}`;
   const c = tokens.get(key);
   if (c && c.until > Date.now()) return c.token;
-  const r = await post<{ accessToken: string; expiresIn: number; refreshToken: string | null }>("/token", { provider, refreshToken });
+  const r = await post<{ accessToken: string; expiresIn: number; refreshToken: string | null }>("/token", { provider, refreshToken, ...extra });
   if (!r.accessToken) throw new Error("The connect service didn't return a token");
   tokens.set(key, { token: r.accessToken, until: Date.now() + Math.max(60, (r.expiresIn || 3600) - 300) * 1000 });
   if (r.refreshToken && r.refreshToken !== refreshToken) onRotate?.(r.refreshToken);
