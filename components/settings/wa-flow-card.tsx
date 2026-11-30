@@ -57,7 +57,7 @@ export function WhatsAppFlowCard() {
         <ListChecks className="w-5 h-5 text-emerald-600 mt-0.5 shrink-0" />
         <div>
           <h2 className="text-base font-semibold">Question flow</h2>
-          <p className="text-sm text-muted-foreground mt-0.5">Ask new contacts a few questions, one at a time, and fill in their lead as they answer. The PIN code sends the lead to its branch straight away, and the last message gives them their branch&apos;s contact. When someone on your team replies in the chat, the questions stop.</p>
+          <p className="text-sm text-muted-foreground mt-0.5">Ask new contacts a few questions, one at a time, and fill in their lead as they answer.{pinAreas && <> The PIN code sends the lead to its branch straight away, and the last message gives them their branch&apos;s contact.</>} When someone on your team replies in the chat, the questions stop.</p>
         </div>
       </div>
 
@@ -117,11 +117,13 @@ export function WhatsAppFlowCard() {
 
         <section className="space-y-2">
           <h3 className="text-sm font-medium">Last message</h3>
+          {pinAreas && <>
           <textarea rows={2} maxLength={600} aria-label="Last message, branch found" className={field + " w-full resize-y"} value={cfg.done} onChange={(e) => set({ done: e.target.value })} />
-          <p className="text-xs text-muted-foreground -mt-1">When their PIN matches a branch with a support number. {"{{branch}}"}, {"{{support_name}}"} and {"{{support_phone}}"} come from CRM settings → Branches.</p>
+          <p className="text-xs text-muted-foreground -mt-1">When their PIN matches a branch with a support number. {"{{branch}}"}, {"{{support_name}}"} and {"{{support_phone}}"} come from CRM settings → Repair Service pack → Branches.</p>
+          </>}
           <textarea rows={2} maxLength={600} aria-label="Last message, no branch" className={field + " w-full resize-y"} value={cfg.doneNoBranch} onChange={(e) => set({ doneNoBranch: e.target.value })} />
-          <p className="text-xs text-muted-foreground -mt-1">Otherwise. {"{{name}}"} is their first name, {"{{business}}"} your business name.</p>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-indigo-600 w-4 h-4" checked={cfg.pinFix} onChange={(e) => set({ pinFix: e.target.checked })} /> Afterwards, a message that is just a new PIN code updates the lead and moves it to that branch</label>
+          <p className="text-xs text-muted-foreground -mt-1">{pinAreas ? "Otherwise. " : ""}{"{{name}}"} is their first name, {"{{business}}"} your business name.</p>
+          {pinAreas && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-indigo-600 w-4 h-4" checked={cfg.pinFix} onChange={(e) => set({ pinFix: e.target.checked })} /> Afterwards, a message that is just a new PIN code updates the lead and moves it to that branch</label>}
         </section>
 
         <section className="space-y-2">
