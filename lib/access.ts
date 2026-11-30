@@ -16,16 +16,24 @@ const crmRole = (user: Who) => (typeof user.appRoles === "object" && user.appRol
 /** Branch managers see every lead in the branches they belong to (CRM settings → Branches). */
 export const isBranchManager = (user: Who) => user.role !== "admin" && crmRole(user) === "branch" && featureOn("branches");
 
-export function canSeeLead(user: Who, lead: { assignedTo: string | null; branchId?: string | null } | null | undefined): boolean {
+/** Extra owners of a lead (only while "More than one owner per lead" is on) */
+export function coOwnersOf(lead: { coOwners?: string | null } | null | undefined): string[] {
+  if (!lead?.coOwners || !featureOn("multiOwner")) return [];
+  try { const a = JSON.parse(lead.coOwners); return Array.isArray(a) ? a.filter((x): x is string => typeof x === "string") : []; } catch { return []; }
+}
+/** The main owner or one of the extra owners */
+export const ownsLead = (userId: string, lead: { assignedTo: string | null; coOwners?: string | null }) => lead.assignedTo === userId || coOwnersOf(lead).includes(userId);
+
+export function canSeeLead(user: Who, lead: { assignedTo: string | null; branchId?: string | null; coOwners?: string | null } | null | undefined): boolean {
   if (!lead) return false;
-  if (seesAllLeads(user) || lead.assignedTo === user.id) return true;
+  if (seesAllLeads(user) || ownsLead(user.id, lead)) return true;
   if (!lead.branchId || !userBranchIds(user.id).includes(lead.branchId)) return false;
   // Branch managers see all their branches' leads; in whole-branch mode everyone in the branch sees its unowned leads
   return isBranchManager(user) || (!lead.assignedTo && branchSettings().owner === "branch");
 }
 
 /** Chats: admins see every chat (including ones not linked to a lead yet); members only chats on leads assigned to them. */
-export function canSeeConversation(user: Who, conv: { lead: { assignedTo: string | null; branchId?: string | null } | null } | null | undefined): boolean {
+export function canSeeConversation(user: Who, conv: { lead: { assignedTo: string | null; branchId?: string | null; coOwners?: string | null } | null } | null | undefined): boolean {
   return !!conv && (seesAllLeads(user) || canSeeLead(user, conv.lead));
 }
 

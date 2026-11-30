@@ -8,6 +8,8 @@ import { Phone, MessageSquare, GripVertical } from "lucide-react";
 import { Lead } from "./pipeline-board";
 import { useTeam, initials } from "@/components/auth/use-team";
 import { useCardView } from "./card-view";
+import { coOwnerIds, useBranches } from "./use-branches";
+import { MapPin } from "lucide-react";
 import { getValue } from "@/lib/lead-fields";
 
 export const SOURCE_COLORS: Record<Lead["source"], string> = {
@@ -42,8 +44,12 @@ const noDrag = {
 /** Pure card UI (no drag hooks) — used for the drag preview too. */
 export function LeadCardView({ lead, lifted }: { lead: Lead; lifted?: boolean }) {
   const digits = (lead.phone || "").replace(/\D/g, "");
-  const owner = useTeam().find((t) => t.id === lead.assignedTo);
+  const team = useTeam();
+  const owner = team.find((t) => t.id === lead.assignedTo);
+  const coOwners = coOwnerIds(lead).map((id) => team.find((t) => t.id === id)).filter((t): t is NonNullable<typeof t> => !!t);
   const { view, fields } = useCardView();
+  const branches = useBranches();
+  const branch = view.branch && lead.branchId ? branches.find((b) => b.id === lead.branchId)?.name : undefined;
   const extras = view.extra.map((key) => { const def = fields.find((f) => f.key === key); const raw = getValue(lead as unknown as Record<string, unknown>, key); if (!def || !raw) return null; return { key, label: def.label, value: def.type === "date" && !isNaN(Date.parse(raw)) ? new Date(raw).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : prettyValue(raw) }; }).filter((x): x is { key: string; label: string; value: string } => !!x);
   return (
     <div
@@ -96,6 +102,11 @@ export function LeadCardView({ lead, lifted }: { lead: Lead; lifted?: boolean })
             </dl>
           )}
 
+          {branch && (
+            <p className="mt-1.5 inline-flex max-w-full items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground" title={`Branch: ${branch}`}>
+              <MapPin className="w-2.5 h-2.5 shrink-0" aria-hidden /><span className="truncate">{branch}</span>
+            </p>
+          )}
           {(view.date || view.owner) && <div className="flex items-center justify-between mt-1">
             {view.date ? (
               <p className="text-[10px] text-muted-foreground">
@@ -103,7 +114,10 @@ export function LeadCardView({ lead, lifted }: { lead: Lead; lifted?: boolean })
               </p>
             ) : <span />}
             {view.owner && (owner ? (
-              <span title={`Owner: ${owner.name}`} className="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-700 text-[9px] font-semibold flex items-center justify-center">{initials(owner.name)}</span>
+              <span className="flex items-center -space-x-1.5" title={`Owner: ${[owner, ...coOwners].map((t) => t.name).join(", ")}`}>
+                {[owner, ...coOwners].slice(0, 3).map((t) => <span key={t.id} className="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-700 text-[9px] font-semibold flex items-center justify-center ring-2 ring-card">{initials(t.name)}</span>)}
+                {coOwners.length > 2 && <span className="w-5 h-5 rounded-full bg-muted text-[9px] font-semibold flex items-center justify-center ring-2 ring-card">+{coOwners.length - 2}</span>}
+              </span>
             ) : (
               <span className="text-[10px] text-amber-600 dark:text-amber-400">Unassigned</span>
             ))}

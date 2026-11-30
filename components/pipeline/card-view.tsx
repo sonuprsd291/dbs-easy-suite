@@ -6,10 +6,11 @@ import { refreshPublicConfig, usePublicConfig } from "@/components/auth/use-publ
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { BUILTIN_FIELDS, fieldDefs, type CustomFieldLike, type FieldDef } from "@/lib/lead-fields";
 import { inSelectList } from "@/components/ui/select-field";
+import { useBranches } from "./use-branches";
 
 /** What a lead card on the board shows. Saved per person in the browser; an admin can set the team default. */
-export type CardView = { company: boolean; source: boolean; value: boolean; actions: boolean; date: boolean; owner: boolean; extra: string[] };
-export const DEFAULT_VIEW: CardView = { company: true, source: true, value: true, actions: true, date: true, owner: true, extra: [] };
+export type CardView = { company: boolean; source: boolean; value: boolean; actions: boolean; date: boolean; owner: boolean; branch: boolean; extra: string[] };
+export const DEFAULT_VIEW: CardView = { company: true, source: true, value: true, actions: true, date: true, owner: true, branch: false, extra: [] };
 
 const KEY = "crm.cardView";
 const EVT = "crm:cardview";
@@ -19,7 +20,7 @@ function parse(raw: string | null | undefined): CardView | null {
   try {
     const o = JSON.parse(raw) as Partial<CardView>;
     const b = (k: keyof Omit<CardView, "extra">) => (typeof o[k] === "boolean" ? (o[k] as boolean) : DEFAULT_VIEW[k]);
-    return { company: b("company"), source: b("source"), value: b("value"), actions: b("actions"), date: b("date"), owner: b("owner"),
+    return { company: b("company"), source: b("source"), value: b("value"), actions: b("actions"), date: b("date"), owner: b("owner"), branch: b("branch"),
       extra: Array.isArray(o.extra) ? o.extra.filter((x): x is string => typeof x === "string").slice(0, 8) : [] };
   } catch { return null; }
 }
@@ -63,6 +64,7 @@ const GROUPS: { title: string; match: (f: FieldDef) => boolean }[] = [
 export function CardViewMenu() {
   const { view, personal, fields } = useCardView();
   const { isAdmin } = useCurrentUser();
+  const branches = useBranches();
   const [open, setOpen] = useState(false);
   const [msg, setMsg] = useState("");
   const ref = useRef<HTMLDivElement>(null);
@@ -85,7 +87,7 @@ export function CardViewMenu() {
     const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ "board.cardView": JSON.stringify(view) }) }).catch(() => null);
     if (r?.ok) { save(null); refreshPublicConfig(); setMsg("Saved for everyone"); } else setMsg("Could not save");
   }
-  const rows: [keyof Omit<CardView, "extra">, string][] = [["company", "Company"], ["source", "Source badge"], ["value", "Deal value"], ["actions", "Call and WhatsApp buttons"], ["date", "Date added"], ["owner", "Owner"]];
+  const rows: [keyof Omit<CardView, "extra">, string][] = [["company", "Company"], ["source", "Source badge"], ["value", "Deal value"], ["actions", "Call and WhatsApp buttons"], ["date", "Date added"], ["owner", "Owner"], ...(branches.length ? [["branch", "Branch"] as [keyof Omit<CardView, "extra">, string]] : [])];
   const Box = ({ on }: { on: boolean }) => <span className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${on ? "bg-indigo-600 border-indigo-600 text-white" : "bg-background"}`}>{on && <Check className="w-3 h-3" />}</span>;
 
   return (

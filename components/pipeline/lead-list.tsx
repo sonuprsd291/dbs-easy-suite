@@ -10,6 +10,7 @@ import { fieldDefs, getValue, type FieldDef } from "@/lib/lead-fields";
 import type { Lead, Stage } from "./pipeline-board";
 import { SOURCE_COLORS, SOURCE_LABELS, formatValue } from "./lead-card";
 import { inSelectList } from "@/components/ui/select-field";
+import { coOwnerIds, useBranches } from "./use-branches";
 
 type Row = Lead & Record<string, unknown> & { stageName: string; stageColor: string; stagePos: number };
 
@@ -19,6 +20,8 @@ const SPECIAL: FieldDef[] = [
   { key: "owner", label: "Owner", type: "text" },
   { key: "contact", label: "Contact", type: "text" },
 ];
+/** Only offered when the business has branches */
+const BRANCH_COL: FieldDef = { key: "branch", label: "Branch", type: "text" };
 const DEFAULT_COLS = ["stage", "value", "source", "owner", "contact", "utmCampaign", "createdAt"];
 const COLS_KEY = "crm-list-columns";
 
@@ -37,12 +40,15 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead, onChanged, is
   const [limit, setLimit] = useState(50);
   const team = useTeam();
   const ownerName = (id?: string) => team.find((t) => t.id === id)?.name ?? "";
+  const branches = useBranches();
+  const branchName = (id?: string | null) => (id ? branches.find((b) => b.id === id)?.name ?? "" : "");
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: "createdAt", dir: -1 });
   const customDefs = useCustomFields(true);
   const catalog = useMemo<FieldDef[]>(() => {
     const f = fieldDefs(customDefs).filter((d) => d.key !== "name");
-    return [...SPECIAL, ...f.filter((d) => !SPECIAL.some((s) => s.key === d.key))];
-  }, [customDefs]);
+    const special = branches.length ? [...SPECIAL, BRANCH_COL] : SPECIAL;
+    return [...special, ...f.filter((d) => !special.some((s) => s.key === d.key))];
+  }, [customDefs, branches.length]);
   const defOf = (key: string) => catalog.find((d) => d.key === key);
 
   const [cols, setCols] = useState<string[]>(DEFAULT_COLS);
@@ -61,6 +67,7 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead, onChanged, is
       case "name": return r.name.toLowerCase();
       case "stage": return r.stagePos;
       case "owner": return ownerName(r.assignedTo).toLowerCase() || "￿";
+      case "branch": return branchName(r.branchId).toLowerCase() || "￿";
       case "contact": return (r.email || r.phone || "").toLowerCase();
       case "value": return r.value;
     }
@@ -141,7 +148,9 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead, onChanged, is
           </td>
         );
       case "owner":
-        return <td key={key} className="px-3 py-2.5 text-xs whitespace-nowrap">{ownerName(r.assignedTo) || <span className="text-amber-600 dark:text-amber-400">Unassigned</span>}</td>;
+        return <td key={key} className="px-3 py-2.5 text-xs whitespace-nowrap">{ownerName(r.assignedTo) ? [r.assignedTo, ...coOwnerIds(r)].map((u) => ownerName(u)).filter(Boolean).join(", ") : <span className="text-amber-600 dark:text-amber-400">Unassigned</span>}</td>;
+      case "branch":
+        return <td key={key} className="px-3 py-2.5 text-xs whitespace-nowrap">{branchName(r.branchId)}</td>;
       case "contact":
         return (
           <td key={key} className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>

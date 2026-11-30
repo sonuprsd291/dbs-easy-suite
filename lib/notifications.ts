@@ -1,13 +1,19 @@
 import webpush from "web-push";
 import db from "@/lib/db";
+import { featureOn } from "@/lib/features";
 import { isPushEndpoint } from "@/lib/push-endpoint";
 import { ensurePushKeys, getPushConfig } from "@/lib/config";
 
 export type NotifyInput = { kind: "lead" | "message" | "assigned" | "task" | "team-chat" | "stock"; title: string; body?: string; url?: string; group?: string };
 
 /** Who should hear about a lead: its owner if it has one, otherwise the admins (members only see their own leads). */
-export function leadAudience(lead: { assignedTo?: string | null; branchId?: string | null }): string[] | "all" {
-  if (lead.assignedTo) return [lead.assignedTo];
+export function leadAudience(lead: { assignedTo?: string | null; branchId?: string | null; coOwners?: string | null }): string[] | "all" {
+  if (lead.assignedTo) {
+    // Extra owners hear about it too, when that feature is on
+    let extra: string[] = [];
+    try { const a = lead.coOwners && featureOn("multiOwner") ? JSON.parse(lead.coOwners) : []; if (Array.isArray(a)) extra = a.map(String); } catch { /* bad JSON */ }
+    return [...new Set([lead.assignedTo, ...extra])];
+  }
   // No owner but in a branch: that branch's team
   if (lead.branchId) {
     try {

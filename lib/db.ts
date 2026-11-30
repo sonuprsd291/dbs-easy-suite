@@ -314,6 +314,8 @@ function migrate(d: Database.Database) {
   if (!leadCols.includes("contactId")) d.exec("ALTER TABLE Lead ADD COLUMN contactId TEXT");
   d.exec("CREATE INDEX IF NOT EXISTS idx_lead_contact ON Lead(contactId)");
   if (!leadCols.includes("branchId")) d.exec("ALTER TABLE Lead ADD COLUMN branchId TEXT");
+  // Extra owners besides assignedTo (JSON array of user ids), used when "More than one owner per lead" is on
+  if (!leadCols.includes("coOwners")) d.exec("ALTER TABLE Lead ADD COLUMN coOwners TEXT");
   if (!leadCols.includes("isDemo")) d.exec("ALTER TABLE Lead ADD COLUMN isDemo INTEGER NOT NULL DEFAULT 0");
   const userCols = cols("User");
   // Which apps a user may open (JSON list of module ids); NULL = every app. Admins always see everything.
@@ -458,6 +460,8 @@ export interface Lead {
   contactId?: string | null;
   /** Branch (outlet) this lead belongs to, set from its PIN code or by hand */
   branchId?: string | null;
+  /** JSON array of extra owner ids */
+  coOwners?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -854,7 +858,7 @@ export const lead = {
 
   update(
     id: string,
-    data: Partial<Pick<Lead, "name" | "company" | "value" | "phone" | "email" | "extraPhones" | "extraEmails" | "phoneLabel" | "emailLabel" | "stageId" | "assignedTo" | "nextFollowUpAt" | "lostReason" | "firstResponseAt" | "tags" | "branchId"> & { followUpRemindedAt: string | null } & Partial<Record<"address" | "city" | "state" | "zip", string | null>>>
+    data: Partial<Pick<Lead, "name" | "company" | "value" | "phone" | "email" | "extraPhones" | "extraEmails" | "phoneLabel" | "emailLabel" | "stageId" | "assignedTo" | "nextFollowUpAt" | "lostReason" | "firstResponseAt" | "tags" | "branchId" | "coOwners"> & { followUpRemindedAt: string | null } & Partial<Record<"address" | "city" | "state" | "zip", string | null>>>
   ): FullLead {
     const db = getDb();
     const now = new Date().toISOString();
@@ -1003,16 +1007,16 @@ export const conversation = {
   },
 
   /** The inbox list: one query, only what the list shows (a short preview and the lead's id/name/owner). */
-  listForInbox(): (Conversation & { lead: { id: string; name: string; company: string | null; assignedTo: string | null; branchId: string | null } | null })[] {
+  listForInbox(): (Conversation & { lead: { id: string; name: string; company: string | null; assignedTo: string | null; branchId: string | null; coOwners: string | null } | null })[] {
     const rows = getDb().prepare(
       `SELECT c.id, c.waId, c.leadId, c.name, c.phone, substr(c.lastMsg, 1, 160) AS lastMsg, c.lastMsgAt, c.unread, c.status, c.optedOut, c.createdAt, c.updatedAt,
-              l.id AS l_id, l.name AS l_name, l.company AS l_company, l.assignedTo AS l_assignedTo, l.branchId AS l_branchId
+              l.id AS l_id, l.name AS l_name, l.company AS l_company, l.assignedTo AS l_assignedTo, l.branchId AS l_branchId, l.coOwners AS l_coOwners
        FROM Conversation c LEFT JOIN Lead l ON l.id = c.leadId
        ORDER BY c.lastMsgAt DESC, c.createdAt DESC`
-    ).all() as (Conversation & { l_id: string | null; l_name: string; l_company: string | null; l_assignedTo: string | null; l_branchId: string | null })[];
-    return rows.map(({ l_id, l_name, l_company, l_assignedTo, l_branchId, ...c }) => ({
+    ).all() as (Conversation & { l_id: string | null; l_name: string; l_company: string | null; l_assignedTo: string | null; l_branchId: string | null; l_coOwners: string | null })[];
+    return rows.map(({ l_id, l_name, l_company, l_assignedTo, l_branchId, l_coOwners, ...c }) => ({
       ...c,
-      lead: l_id ? { id: l_id, name: l_name, company: l_company, assignedTo: l_assignedTo, branchId: l_branchId } : null,
+      lead: l_id ? { id: l_id, name: l_name, company: l_company, assignedTo: l_assignedTo, branchId: l_branchId, coOwners: l_coOwners } : null,
     }));
   },
 

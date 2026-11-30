@@ -65,6 +65,8 @@ export type Lead = {
   avatar?: string;
   assignedTo?: string;
   branchId?: string;
+  /** JSON array of extra owner ids (only sent when "More than one owner per lead" is on) */
+  coOwners?: string;
   custom?: string;
 };
 

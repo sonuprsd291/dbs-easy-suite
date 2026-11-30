@@ -5,6 +5,7 @@ export const FEATURES = [
   { id: "oneOpenLead", label: "One open lead per phone number", blurb: "A new enquiry from someone who already has an open lead is added to that lead instead of making a second one." },
   { id: "quickInvoice", label: "Quote and invoice from the lead, in a popup", blurb: "The lead page's Quote and Invoice buttons make the draft right there and preview it, instead of opening the invoice editor." },
   { id: "manufacturing", label: "Manufacturing (Inventory)", blurb: "Bills of materials and work orders: making an item uses up its components and adds the finished goods at cost. Needs DBS Easy Inventory." },
+  { id: "multiOwner", label: "More than one owner per lead", blurb: "A lead can have extra owners besides the main one. They see the lead and its chat, get a notification when added, and it counts as theirs under \"My leads\". Reports still credit the main owner." },
   { id: "activityDetail", label: "Detailed activity log", blurb: "Every change to a lead's details and every invoice action (made, edited, sent, payment, deleted) goes on the lead's activity, with who did it." },
 ] as const;
 export type FeatureId = (typeof FEATURES)[number]["id"];

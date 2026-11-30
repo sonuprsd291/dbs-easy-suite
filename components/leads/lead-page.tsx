@@ -118,6 +118,13 @@ export function LeadPage({ id }: { id: string }) {
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => { fetch("/api/branches").then((r) => (r.ok ? r.json() : { branches: [] })).then((d) => setBranches(d.branches ?? [])).catch(() => {}); }, []);
   const customFields = useCustomFields();
+  // Extra owners, when "More than one owner per lead" is on
+  const multiOwner = !!features?.multiOwner;
+  const coOwners: string[] = (() => { try { const a = JSON.parse(String((lead as { coOwners?: string | null } | null)?.coOwners ?? "[]")); return Array.isArray(a) ? a.map(String) : []; } catch { return []; } })();
+  async function setCoOwners(next: string[]) {
+    setError("");
+    try { await patch({ coOwners: next }); setActivityKey((k) => k + 1); } catch (e) { setError(e instanceof Error ? e.message : "Could not change the owners"); }
+  }
   async function changeOwner(v: string) {
     if (!lead || (v || null) === (lead.assignedTo ?? null)) return;
     setError("");
@@ -258,15 +265,6 @@ export function LeadPage({ id }: { id: string }) {
                 <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded-full ${SOURCE_COLORS[lead.source] ?? SOURCE_COLORS.manual}`}>{SOURCE_LABELS[lead.source] ?? lead.source}</span>
                 <span>Added {new Date(lead.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</span>
                 {packs.map((p) => p.leadHeader && <p.leadHeader key={p.id} lead={slotLead} />)}
-                {branches.length > 0 && (
-                  <span className="inline-flex items-center gap-1"><MapPin className="w-3.5 h-3.5" />
-                    <SelectField aria-label="Branch" value={String(lead.branchId ?? "")} onChange={(e) => void changeBranch(e.target.value)}
-                      className="bg-transparent text-sm text-foreground hover:underline cursor-pointer focus:outline-none rounded">
-                      <option value="">No branch</option>
-                      {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                    </SelectField>
-                  </span>
-                )}
               </div>
               {tags.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1.5">{tags.map((t) => <span key={t} className="rounded-md bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-xs font-medium px-2 py-0.5">{t}</span>)}</div>
@@ -351,7 +349,7 @@ export function LeadPage({ id }: { id: string }) {
             <p className="-mt-2 text-sm text-muted-foreground">Lost because: <button onClick={() => setAskLost(true)} className="text-foreground hover:underline">{String(lead.lostReason || "") || "not recorded, add a reason"}</button></p>
           )}
 
-          <dl className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+          <dl className={`grid grid-cols-2 gap-2 ${branches.length > 0 ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
             <div className="rounded-xl bg-muted/50 px-3 py-2.5 min-w-0">
               <dt className="text-[11px] text-muted-foreground flex items-center gap-1"><IndianRupee className="w-3 h-3" /> Deal value</dt>
               {editValue !== null ? (
@@ -368,7 +366,32 @@ export function LeadPage({ id }: { id: string }) {
               <dt className="text-[11px] text-muted-foreground flex items-center gap-1"><UserRound className="w-3 h-3" /> Owner</dt>
               <dd className="mt-0.5"><Dropdown size="sm" aria-label="Owner" value={lead.assignedTo ?? ""} onChange={changeOwner} placeholder="Unassigned" menuWidth="content"
                 options={[{ value: "", label: "Unassigned" }, ...team.map((t) => ({ value: t.id, label: t.name }))]} /></dd>
+              {multiOwner && lead.assignedTo && (
+                <dd className="mt-1.5 flex flex-wrap items-center gap-1">
+                  {coOwners.map((uid) => {
+                    const n = team.find((t) => t.id === uid)?.name ?? "Former teammate";
+                    return (
+                      <span key={uid} className="inline-flex items-center gap-1 rounded-full bg-background border pl-2 pr-1 py-0.5 text-xs">
+                        <span className="truncate max-w-28">{n}</span>
+                        <button type="button" onClick={() => void setCoOwners(coOwners.filter((x) => x !== uid))} aria-label={`Remove ${n} as owner`} title="Remove" className="rounded-full p-0.5 text-muted-foreground hover:text-foreground hover:bg-muted"><X className="w-3 h-3" /></button>
+                      </span>
+                    );
+                  })}
+                  {team.some((t) => t.id !== lead.assignedTo && !coOwners.includes(t.id)) && (
+                    <Dropdown size="sm" aria-label="Add an owner" value="" placeholder="+ Add owner" menuWidth="content" className="!w-auto !h-6 !px-2 !text-xs !border-dashed"
+                      onChange={(v) => v && void setCoOwners([...coOwners, v])}
+                      options={team.filter((t) => t.id !== lead.assignedTo && !coOwners.includes(t.id)).map((t) => ({ value: t.id, label: t.name }))} />
+                  )}
+                </dd>
+              )}
             </div>
+            {branches.length > 0 && (
+              <div className="rounded-xl bg-muted/50 px-3 py-2.5 min-w-0">
+                <dt className="text-[11px] text-muted-foreground flex items-center gap-1"><MapPin className="w-3 h-3" /> Branch</dt>
+                <dd className="mt-0.5"><Dropdown size="sm" aria-label="Branch" value={String(lead.branchId ?? "")} onChange={(v) => void changeBranch(v)} placeholder="No branch" menuWidth="content"
+                  options={[{ value: "", label: "No branch" }, ...branches.map((b) => ({ value: b.id, label: b.name }))]} /></dd>
+              </div>
+            )}
             <div className="rounded-xl bg-muted/50 px-3 py-2.5 min-w-0">
               <dt className="text-[11px] text-muted-foreground flex items-center gap-1"><CalendarClock className="w-3 h-3" /> Next follow-up</dt>
               <dd><a href="#follow-up" className={`text-sm font-semibold hover:underline ${overdue ? "text-red-600" : follow ? "" : "text-muted-foreground font-medium"}`}>{follow ? `${overdue ? "Overdue · " : ""}${formatDue(follow)}` : "Not set"}</a></dd>

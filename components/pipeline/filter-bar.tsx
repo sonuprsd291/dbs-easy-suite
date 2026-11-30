@@ -12,6 +12,7 @@ import { useTeam } from "@/components/auth/use-team";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { customDateBounds, formatPipelineRange, matchesPipelineDate, pipelineDateBounds, type PipelineDateRange } from "@/lib/pipeline-date-range";
 import type { Lead } from "./pipeline-board";
+import { coOwnerIds, useBranches } from "./use-branches";
 
 export type SortKey = "newest" | "oldest" | "value" | "name";
 export type Filters = { owner: string; branch?: string; source: string; period: string; dateRange: PipelineDateRange | null; sort: SortKey; conds: Cond[] };
@@ -45,7 +46,8 @@ export function isFiltered(f: Filters) {
 
 export function matchesFilters(l: Lead, f: Filters, meId: string | undefined, defs: FieldDef[] = [], dates = pipelineDateBounds(f.period, f.dateRange)): boolean {
   if (f.conds.length && !matchAll(l as unknown as Record<string, unknown>, f.conds, defs)) return false;
-  if (f.owner === "me" ? l.assignedTo !== meId : f.owner === "none" ? !!l.assignedTo : f.owner !== "all" && l.assignedTo !== f.owner) return false;
+  const owns = (id: string | undefined) => !!id && (l.assignedTo === id || coOwnerIds(l).includes(id));
+  if (f.owner === "me" ? !owns(meId) : f.owner === "none" ? !!l.assignedTo : f.owner !== "all" && !owns(f.owner)) return false;
   if (f.source !== "all" && l.source !== f.source) return false;
   const br = f.branch ?? "all";
   if (br !== "all" && (br === "none" ? !!l.branchId : l.branchId !== br)) return false;
@@ -92,12 +94,8 @@ export function FilterBar({ filters, onChange, showSort }: { filters: Filters; o
   const defs = fieldDefs(useCustomFields());
   const set = (patch: Partial<Filters>) => onChange({ ...filters, ...patch });
   // Branch filter, only when the business has branches
-  const [branchOpts, setBranchOpts] = useState<{ value: string; label: string }[]>([]);
-  useEffect(() => {
-    fetch("/api/branches").then((r) => (r.ok ? r.json() : { branches: [] })).then((d: { branches: { id: string; name: string }[] }) => {
-      if (d.branches?.length) setBranchOpts([{ value: "all", label: "All branches" }, ...d.branches.map((b) => ({ value: b.id, label: b.name })), { value: "none", label: "No branch" }]);
-    }).catch(() => {});
-  }, []);
+  const branchList = useBranches();
+  const branchOpts = branchList.length ? [{ value: "all", label: "All branches" }, ...branchList.map((b) => ({ value: b.id, label: b.name })), { value: "none", label: "No branch" }] : [];
   const setCond = (i: number, c: Cond) => set({ conds: filters.conds.map((x, xi) => (xi === i ? c : x)) });
   const owners = [
     { value: "all", label: "All owners" },

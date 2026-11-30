@@ -5,7 +5,7 @@ import { announceWin } from "@/lib/game";
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { visibleLead } from "@/lib/access";
+import { coOwnersOf, visibleLead } from "@/lib/access";
 import { requireAdmin, requireUser } from "@/lib/auth";
 import { fireStageConversions } from "@/lib/conversions";
 import { notify } from "@/lib/notifications";
@@ -35,6 +35,16 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (!u || !u.active) return NextResponse.json({ error: "That teammate isn't available" }, { status: 400 });
     assignee = u.id;
   }
+  // Extra owners (only when "More than one owner per lead" is on): active teammates, never the main owner
+  const beforeCo = coOwnersOf(before);
+  let nextCo: string[] | undefined;
+  if (featureOn("multiOwner") && (body.coOwners !== undefined || body.assignedTo !== undefined)) {
+    const want = body.coOwners !== undefined ? (Array.isArray(body.coOwners) ? (body.coOwners as unknown[]).map(String) : []) : beforeCo;
+    for (const uid of want) if (!beforeCo.includes(uid) && !db.user.findById(uid)?.active) return NextResponse.json({ error: "That teammate isn't available" }, { status: 400 });
+    const main = body.assignedTo !== undefined ? assignee : before.assignedTo;
+    const list = [...new Set(want)].filter((u) => u !== main).slice(0, 10);
+    nextCo = list.join() === beforeCo.join() ? undefined : list;
+  }
   const lead = manualLead.update(auth.user.id, id, {
     ...(body.stageId !== undefined && { stageId: body.stageId }),
     ...(body.name !== undefined && { name: body.name }),
@@ -48,6 +58,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     ...(body.extraPhones !== undefined && { extraPhones: (() => { const l = cleanExtras(body.extraPhones, "phone", body.phone !== undefined ? body.phone : before.phone); return l.length ? JSON.stringify(l) : null; })() }),
     ...(body.extraEmails !== undefined && { extraEmails: (() => { const l = cleanExtras(body.extraEmails, "email", body.email !== undefined ? body.email : before.email); return l.length ? JSON.stringify(l) : null; })() }),
     ...(body.assignedTo !== undefined && { assignedTo: assignee }),
+    ...(nextCo !== undefined && { coOwners: nextCo.length ? JSON.stringify(nextCo) : null }),
     ...(body.nextFollowUpAt !== undefined && { followUpRemindedAt: null, nextFollowUpAt: body.nextFollowUpAt && !isNaN(Date.parse(body.nextFollowUpAt)) ? new Date(body.nextFollowUpAt).toISOString() : null }),
     ...(body.tags !== undefined && { tags: cleanTags(body.tags).length ? JSON.stringify(cleanTags(body.tags)) : null }),
     ...(body.lostReason !== undefined && { lostReason: typeof body.lostReason === "string" && body.lostReason.trim() ? body.lostReason.trim().slice(0, 200) : null }),
@@ -89,6 +100,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const who = assignee ? db.user.findById(assignee)?.name ?? "teammate" : null;
     db.leadNote.add(id, auth.user.id, who ? (assignee === auth.user.id ? "Took this lead" : `Assigned to ${who}`) : "Unassigned", "system");
     if (assignee) notify([assignee], { kind: "assigned", title: "Lead assigned to you", body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}`, url: `/crm/leads/${id}` }, auth.user.id);
+  }
+
+  if (nextCo !== undefined) {
+    const nm = (u: string) => db.user.findById(u)?.name ?? "teammate";
+    const added = nextCo.filter((u) => !beforeCo.includes(u)), removed = beforeCo.filter((u) => !nextCo!.includes(u) && u !== lead.assignedTo);
+    if (added.length) db.leadNote.add(id, auth.user.id, `Also assigned to ${added.map(nm).join(", ")}`, "system");
+    if (removed.length) db.leadNote.add(id, auth.user.id, `No longer an owner: ${removed.map(nm).join(", ")}`, "system");
+    const tell = added.filter((u) => u !== auth.user.id);
+    if (tell.length) notify(tell, { kind: "assigned", title: "You were added to a lead", body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}`, url: `/crm/leads/${id}` }, auth.user.id);
   }
 
   // Stage moved → send Qualified / Converted to Meta + Google (in the background)
