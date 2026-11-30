@@ -43,7 +43,7 @@ export function unauthorized(req: NextRequest, why = "Sign in to use this worksp
 }
 
 export async function handleMcp(req: NextRequest): Promise<Response> {
-  if (!featureOn("aiAccess")) return NextResponse.json({ error: "AI assistant access is switched off for this workspace (Core settings → Features)" }, { status: 404 });
+  if (!featureOn("aiAccess")) return NextResponse.json({ error: "AI assistant access is switched off for this workspace (Core settings → Workspace)" }, { status: 404 });
   const bearer = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
   const who = userForToken(bearer);
   if (!who) return unauthorized(req, bearer ? "The token is invalid or expired" : undefined);

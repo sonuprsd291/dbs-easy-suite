@@ -6,7 +6,7 @@ import { featureOn } from "@/lib/features";
 
 /** Checks an authorize request; returns the app's name for the consent screen */
 function check(q: URLSearchParams) {
-  if (!featureOn("aiAccess")) return { error: "AI assistant access is switched off for this workspace. An admin can turn it on in Core settings → Features." };
+  if (!featureOn("aiAccess")) return { error: "AI assistant access is switched off for this workspace. An admin can turn it on in Core settings → Workspace." };
   const client = getClient(q.get("client_id") ?? "");
   if (!client) return { error: "This app isn't registered. Try connecting again from the app." };
   const redirect = q.get("redirect_uri") ?? (client.uris.length === 1 ? client.uris[0] : "");

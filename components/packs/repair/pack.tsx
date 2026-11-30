@@ -6,6 +6,7 @@ import type { PackClient } from "@/components/packs/registry";
 import { LeadDevicesTab, LeadRepairBadge } from "./lead-devices";
 import { RepairHomeCard, RepairSettingsCard } from "./cards";
 import { unbilledFor } from "./common";
+import { RepairBranchesSettings } from "./branches-settings";
 
 export const repairPack: PackClient = {
   id: "repair",
@@ -15,7 +16,7 @@ export const repairPack: PackClient = {
   leadTabs: [{ key: "devices", label: "Devices", icon: Wrench, Component: LeadDevicesTab }],
   leadHeader: LeadRepairBadge,
   homeCards: [RepairHomeCard],
-  settings: { scope: "crm", group: "Repair Service pack", blurb: "Repair jobs, technicians and job sheets", items: [{ id: "repair", label: "Repair jobs", Component: RepairSettingsCard }] },
+  settings: { scope: "crm", group: "Repair Service pack", blurb: "Repair jobs, technicians and job sheets", items: [{ id: "repair", label: "Repair jobs", Component: RepairSettingsCard }, { id: "branches", label: "Branches", Component: RepairBranchesSettings }] },
   roleHome: { app: "crm", role: "technician", home: "/crm/repair", paths: ["/crm/repair"] },
   // Easy mode keeps: Today, Pipeline, Tasks, WhatsApp and Team Chat (plus Repair jobs)
   billing: unbilledFor,

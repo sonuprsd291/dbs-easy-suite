@@ -1,6 +1,6 @@
 /**
  * Optional features: extras the base suite has but keeps out of the way until a business switches them on
- * (Core settings → Company → Features). An industry pack can switch some on by default (e.g. the Repair pack
+ * (each switch sits on the settings page it belongs to, e.g. WhatsApp question flow on Core settings → WhatsApp). An industry pack can switch some on by default (e.g. the Repair pack
  * turns on Branches); the admin can still turn each one off.
  * Setting keys: features.<id> = "1" | "0". Unset = the pack default, or on when it's already in use.
  */

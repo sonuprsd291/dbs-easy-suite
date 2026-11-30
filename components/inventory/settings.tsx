@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Plus, Star, Warehouse } from "lucide-react";
 import { Page, PageHead, Toast, api, btnGhost, btnPrimary, card, field, useConfirm, useInvMeta, type Location, type Msg } from "./shared";
 import { SelectField } from "@/components/ui/select-field";
+import { FeatureSwitch } from "@/components/settings/features-card";
 
 export function InventorySettings() {
   const { meta, refresh } = useInvMeta();
@@ -51,6 +52,7 @@ export function InventorySettings() {
           onBlur={(e) => { const n = Math.max(0, Math.round(Number(e.target.value) * 100)); if (Number.isFinite(n) && n !== meta.settings.poApproveAbove) void api("/api/inventory/settings", { method: "POST", body: JSON.stringify({ poApproveAbove: n }) }).then((r) => say(r.ok ? { ok: true, text: "Saved" } : { ok: false, text: "Couldn't save" })); }} /></label>
       </section>
       <TermsCard initial={meta.settings.poTerms} onMsg={say} />
+      {meta.admin && <FeatureSwitch id="manufacturing" onSaved={() => void refresh()} />}
       <Toast msg={msg} onClose={() => setMsg(null)} />
     </Page>
   );

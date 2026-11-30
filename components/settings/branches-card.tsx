@@ -25,7 +25,7 @@ const btnP = "inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-indigo-600
 
 /**
  * Branches are part of Core, so every app can use them.
- * part="core" (Core settings → Branches): the branches, who works there, their support contact and what they print.
+ * part="core" (CRM settings → Repair Service pack → Branches): the branches, who works there, their support contact and what they print.
  * part="crm" (CRM settings → Lead assignment, with the Repair Service pack): the PIN codes each branch covers and what
  * happens when a branch gets a lead. PIN routing is a lead assignment rule that comes with the pack.
  */
@@ -115,7 +115,7 @@ export function BranchesCard({ part = "core" }: { part?: "core" | "crm" }) {
       {part === "crm" && (
         <div className="rounded-xl border bg-card p-6 space-y-4">
           <div><h2 className="text-base font-semibold">Branch by PIN code</h2>
-            <p className="text-sm text-muted-foreground mt-0.5">A new lead goes to the branch that covers its PIN code, and that branch&apos;s team takes it. Leads with no PIN, or a PIN no branch covers, follow the rules above. Add branches and their team in <a href="/settings#branches" className="text-indigo-600 hover:underline">Core settings → Branches</a>.</p></div>
+            <p className="text-sm text-muted-foreground mt-0.5">A new lead goes to the branch that covers its PIN code, and that branch&apos;s team takes it. Leads with no PIN, or a PIN no branch covers, follow the rules above. Add branches and their team in <a href="/crm/settings#pack:branches" className="text-indigo-600 hover:underline">Repair Service pack → Branches</a>.</p></div>
           <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 px-3 py-2">
             <Search className="w-4 h-4 text-muted-foreground" />
             <input aria-label="Test a PIN code" value={test} onChange={(e) => setTest(e.target.value)} inputMode="numeric" placeholder="Test a PIN code, e.g. 110045" className="!bg-transparent !border-0 !shadow-none !p-0 text-sm outline-none flex-1 min-w-0" />

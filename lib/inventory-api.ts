@@ -102,6 +102,6 @@ export function askApproval(ref: string, id: string, total: number, by: string) 
 export function requireMaking(req: NextRequest, need: "read" | "record" | "manage") {
   const a = requireInventory(req, need);
   if ("error" in a) return a;
-  if (!featureOn("manufacturing")) return { error: NextResponse.json({ error: "Manufacturing is switched off (Core settings → Features)" }, { status: 404 }) };
+  if (!featureOn("manufacturing")) return { error: NextResponse.json({ error: "Manufacturing is switched off (Inventory settings)" }, { status: 404 }) };
   return a;
 }

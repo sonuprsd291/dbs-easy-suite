@@ -31,7 +31,7 @@ export interface Seller {
   tagline?: string; website?: string; bankBranch?: string; footer?: string; reviewUrl?: string; upiQr?: string;
 }
 
-/** The business details, with a branch's own ones on top (Core settings → Branches → Receipts and invoices). */
+/** The business details, with a branch's own ones on top (CRM settings → Repair Service pack → Branches → Receipts and invoices). */
 export function sellerFor(branchId?: string | null): Seller {
   const base = getSeller();
   const b = branchId ? getBranch(branchId) : null;
