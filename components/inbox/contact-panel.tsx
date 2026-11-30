@@ -90,7 +90,7 @@ export function ContactPanel({ conv, onChanged, onClose }: { conv: ChatConversat
   const label = "text-[11px] uppercase tracking-wide text-muted-foreground mb-1 block";
 
   return (
-    <aside aria-label="Customer details" className="w-full lg:w-80 shrink-0 border-l bg-card flex flex-col min-h-0 h-full fixed inset-y-0 right-0 z-30 max-w-sm shadow-xl lg:static lg:shadow-none lg:max-w-none">
+    <aside aria-label="Customer details" className="w-full xl:w-80 shrink-0 border-l bg-card flex flex-col min-h-0 h-full fixed inset-y-0 right-0 z-30 max-w-sm shadow-xl xl:static xl:shadow-none xl:max-w-none">
       <div className="px-4 py-3 border-b flex items-center gap-2">
         <h2 className="font-semibold text-sm flex-1">Customer details</h2>
         {saved && <span className="text-xs text-green-600 dark:text-green-400">{saved}</span>}

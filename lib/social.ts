@@ -95,6 +95,17 @@ async function pageToken(): Promise<string> {
   return t;
 }
 
+/** The Meta app the token belongs to */
+async function ourAppId(tok: string): Promise<string | null> {
+  try { return (await graph<{ id?: string }>("app", tok)).id ?? null; } catch { return null; }
+}
+/** The fields our app is subscribed to on the Page (null when our app isn't subscribed) */
+async function ourSubscription(pageId: string, tok: string, appId: string): Promise<string[] | null> {
+  const s = await graph<{ data?: { id?: string; subscribed_fields?: string[] }[] }>(`${encodeURIComponent(pageId)}/subscribed_apps`, tok);
+  const mine = s.data?.find((a) => String(a.id) === appId);
+  return mine ? mine.subscribed_fields ?? [] : null;
+}
+
 /** Check the connection, find the linked Instagram account, and subscribe the Page to messages and comments */
 export async function connect(): Promise<{ pageName: string; igUsername: string | null; subscribed: string[]; warning: string | null }> {
   const { pageId } = socialConfig();
@@ -107,11 +118,12 @@ export async function connect(): Promise<{ pageName: string; igUsername: string 
   db.settings.set("social.igUsername", page.instagram_business_account?.username ?? "");
   // Subscribe to as much as the token allows, always keeping what the Page is already subscribed to
   // (e.g. leadgen for Instant Forms): Meta replaces the whole list on each call
-  let current: string[] = [];
-  try {
-    const s = await graph<{ data?: { id?: string; subscribed_fields?: string[] }[] }>(`${encodeURIComponent(pageId)}/subscribed_apps`, tok);
-    current = s.data?.[0]?.subscribed_fields ?? [];
-  } catch { current = ["leadgen"]; /* can't read the list: keep Instant Forms subscribed to be safe */ }
+  // The list holds every app subscribed to the Page (Zapier, other tools…): only ours counts
+  const appId = await ourAppId(tok);
+  let current: string[] = ["leadgen"]; // can't tell which entry is ours: keep Instant Forms subscribed to be safe
+  if (appId) {
+    try { current = (await ourSubscription(pageId, tok, appId)) ?? []; } catch { /* keep the safe default */ }
+  }
   const DM = ["messages", "message_echoes", "messaging_postbacks"];
   const keep = (set: string[]) => [...new Set([...current, ...set])];
   const tries = [keep([...DM, "feed"]), keep(["feed"])];
@@ -126,10 +138,9 @@ export async function connect(): Promise<{ pageName: string; igUsername: string 
   if (!done) throw new GraphError(`Couldn't subscribe the Page to messages or comments (nothing was changed): ${lastErr}. The token needs pages_manage_metadata, plus pages_messaging for DMs.`);
   if (!page.instagram_business_account) warning = [warning, "No Instagram professional account is linked to this Page yet. Link it in Meta Business Suite (Settings → Linked accounts), then Reconnect."].filter(Boolean).join(" ");
   let subscribed: string[] = [];
-  try {
-    const s = await graph<{ data?: { subscribed_fields?: string[] }[] }>(`${encodeURIComponent(pageId)}/subscribed_apps`, tok);
-    subscribed = s.data?.[0]?.subscribed_fields ?? [];
-  } catch { /* not readable with this token */ }
+  if (appId) {
+    try { subscribed = (await ourSubscription(pageId, tok, appId)) ?? []; } catch { /* not readable with this token */ }
+  }
   return { pageName: page.name ?? "", igUsername: page.instagram_business_account?.username ?? null, subscribed, warning };
 }
 
