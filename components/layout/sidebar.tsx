@@ -190,6 +190,13 @@ export function Sidebar() {
     document.addEventListener("keydown", k);
     return () => document.removeEventListener("keydown", k);
   }, [menuOpen]);
+  // Ctrl/⌘+, opens Settings with its search box ready (admins; on the Settings page itself the page handles it)
+  useEffect(() => {
+    if (!isAdmin) return;
+    const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key === "," && !window.location.pathname.startsWith("/settings")) { e.preventDefault(); window.location.assign("/settings#search"); } };
+    document.addEventListener("keydown", k);
+    return () => document.removeEventListener("keydown", k);
+  }, [isAdmin]);
   const notifs = useNotifications();
   const [bellOpen, setBellOpen] = useState(false);
   const [pending, setPending] = useState<string | null>(null);

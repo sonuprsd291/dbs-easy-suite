@@ -112,7 +112,7 @@ export function InvoiceSettings({ part }: { part?: "business" | "numbering" } = 
       </section>
       </>}
 
-      <div className="flex items-center gap-3">
+      <div className="save-bar flex items-center gap-3">
         <button className={btnPrimary} disabled={busy} onClick={save}>{busy && <Loader2 className="w-4 h-4 animate-spin" />} Save</button>
         {msg && <span role={msg.ok ? "status" : "alert"} className={`text-sm ${msg.ok ? "text-green-600" : "text-red-500"}`}>{msg.text}</span>}
       </div>

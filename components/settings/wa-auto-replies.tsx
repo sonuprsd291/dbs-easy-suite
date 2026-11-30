@@ -33,6 +33,12 @@ export function WhatsAppAutoRepliesCard() {
 
   const setRule = (id: string, patch: Partial<KeywordRule>) => setRules((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r)));
 
+  // A main on/off switch saves straight away; the rest of the card waits for Save
+  async function saveNow(patch: Record<string, string>, undo: () => void, okText: string) {
+    setNote(null);
+    const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) }).catch(() => null);
+    if (r?.ok) setNote({ ok: true, text: okText }); else { undo(); setNote({ ok: false, text: "Could not save. Try again." }); }
+  }
   async function save() {
     const bad = rules.find((r) => r.on && (!r.keywords.trim() || !r.reply.trim()));
     if (bad) { setNote({ ok: false, text: "Each keyword reply needs keywords and a reply. Remove or switch off the empty one." }); return; }
@@ -59,8 +65,8 @@ export function WhatsAppAutoRepliesCard() {
 
       {!loaded ? <div className="skeleton h-32 rounded" /> : (<>
         <section className="space-y-2">
-          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" role="switch" className="switch" checked={welcomeOn} onChange={(e) => setWelcomeOn(e.target.checked)} /> Welcome message</label>
-          <p className="text-xs text-muted-foreground -mt-1 pl-6">Sent once, the first time someone ever messages you.</p>
+          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" role="switch" className="switch" checked={welcomeOn} onChange={(e) => { const v = e.target.checked; setWelcomeOn(v); void saveNow({ "wa.welcome.enabled": v ? "1" : "0" }, () => setWelcomeOn(!v), v ? "Welcome message on." : "Welcome message off."); }} /> Welcome message</label>
+          <p className="text-xs text-muted-foreground -mt-1">Sent once, the first time someone ever messages you.</p>
           {welcomeOn && (
             <div className="pl-6 space-y-1">
               <textarea rows={2} maxLength={1000} aria-label="Welcome message" className={field + " w-full resize-y"} value={welcome} onChange={(e) => setWelcome(e.target.value)} />
@@ -101,11 +107,11 @@ export function WhatsAppAutoRepliesCard() {
         </section>
 
         <section>
-          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" role="switch" className="switch" checked={optOut} onChange={(e) => setOptOut(e.target.checked)} /> Handle STOP</label>
-          <p className="text-xs text-muted-foreground pl-6">Anyone who replies STOP is left out of broadcasts and told so; START brings them back. Recommended: it keeps your number in good standing with WhatsApp.</p>
+          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" role="switch" className="switch" checked={optOut} onChange={(e) => { const v = e.target.checked; setOptOut(v); void saveNow({ "wa.optout.enabled": v ? "1" : "0" }, () => setOptOut(!v), v ? "STOP handling on." : "STOP handling off."); }} /> Handle STOP</label>
+          <p className="text-xs text-muted-foreground">Anyone who replies STOP is left out of broadcasts and told so; START brings them back. Recommended: it keeps your number in good standing with WhatsApp.</p>
         </section>
 
-        <div className="flex items-center gap-3">
+        <div className="save-bar flex items-center gap-3">
           <button onClick={save} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 text-white px-3 py-2 text-sm font-medium hover:bg-indigo-700 disabled:opacity-50">{busy && <Loader2 className="w-4 h-4 animate-spin" />} Save auto-replies</button>
           {note && <p role="status" className={`text-sm ${note.ok ? "text-green-700 dark:text-green-400" : "text-red-600"}`}>{note.text}</p>}
         </div>

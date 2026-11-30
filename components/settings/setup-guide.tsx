@@ -224,6 +224,17 @@ export function SetupGuide({ id, defaultOpen = false }: { id: string; defaultOpe
 
 const has = (v: Record<string, string>, ...keys: string[]) => keys.every((k) => !!v[k]);
 
+/** Is each connection set up? Shown as a dot in the settings menu and a pill on its page. Tabs not listed have no status. */
+export function connectionStatus(v: Record<string, string>): Record<string, boolean> {
+  return {
+    notifications: has(v, "smtp.host", "smtp.user", "smtp.pass"),
+    whatsapp: has(v, "wa.phoneNumberId", "wa.accessToken", "wa.appSecret", "wa.verifyToken"),
+    meta: has(v, "meta.pixelId", "meta.accessToken") || (has(v, "meta.appSecret", "meta.leadVerifyToken") && (has(v, "meta.leadsToken") || has(v, "meta.accessToken"))),
+    google: has(v, "google.customerId", "google.refreshToken", "google.clientId", "google.clientSecret"),
+    signin: has(v, "login.googleClientId", "login.googleClientSecret"),
+  };
+}
+
 export function SetupChecklist({ values, onGo }: { values: Record<string, string>; onGo: (tab: string) => void }) {
   const items: { label: string; hint: string; done: boolean; tab: string }[] = [
     { label: "Business name and logo", hint: "Shown on the login page, tab icon and emails", done: has(values, "brand.name"), tab: "general" },

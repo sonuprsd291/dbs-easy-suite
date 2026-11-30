@@ -64,7 +64,7 @@ export function GoalsCard() {
         <span className="text-xs text-muted-foreground block">Decides when a day ends for streaks and when summaries go out.</span>
       </label>
 
-      <div className="flex items-center gap-3">
+      <div className="save-bar flex items-center gap-3">
         <button onClick={save} className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium">Save</button>
         {msg && <span className="text-sm text-green-600 dark:text-green-400">{msg}</span>}
       </div>

@@ -39,9 +39,11 @@ export function WhatsAppFlowCard() {
   const move = (i: number, by: number) => { const s = [...cfg.steps]; const [x] = s.splice(i, 1); s.splice(i + by, 0, x); set({ steps: s }); };
   const saveOpts = [...Object.entries(SAVE_LABELS).map(([value, label]) => ({ value, label })), ...custom.map((f) => ({ value: `custom:${f.key}`, label: `${f.label} (custom)` }))];
 
-  async function save() {
-    if (cfg.steps.some((s) => !s.ask.trim())) { setNote({ ok: false, text: "Every question needs some text." }); return; }
-    if (cfg.steps.some((s) => s.kind === "choice" && s.options.filter(Boolean).length < 2)) { setNote({ ok: false, text: "A pick-from-a-list question needs at least two choices." }); return; }
+  const cur = cfg;
+  async function save(next?: FlowConfig): Promise<boolean> {
+    const cfg = next ?? cur;
+    if (cfg.steps.some((s) => !s.ask.trim())) { setNote({ ok: false, text: "Every question needs some text." }); return false; }
+    if (cfg.steps.some((s) => s.kind === "choice" && s.options.filter(Boolean).length < 2)) { setNote({ ok: false, text: "A pick-from-a-list question needs at least two choices." }); return false; }
     setBusy(true); setNote(null);
     const clean: FlowConfig = { ...cfg, steps: cfg.steps.slice(0, 10).map((s) => ({ ...s, ask: s.ask.trim().slice(0, 600), options: s.kind === "choice" ? s.options.map((o) => o.trim()).filter(Boolean).slice(0, 10) : [] })),
       done: cfg.done.trim().slice(0, 600), doneNoBranch: cfg.doneNoBranch.trim().slice(0, 600), nudge: { ...cfg.nudge, text: cfg.nudge.text.trim().slice(0, 300), after: Math.min(1440, Math.max(5, Number(cfg.nudge.after) || 30)), max: Math.min(5, Math.max(0, Number(cfg.nudge.max) || 0)) } };
@@ -49,6 +51,7 @@ export function WhatsAppFlowCard() {
     setBusy(false);
     if (r?.ok) setCfg(clean);
     setNote(r?.ok ? { ok: true, text: clean.on ? "Saved. New WhatsApp contacts get the questions from now on." : "Saved. The questions are switched off." } : { ok: false, text: "Could not save. Try again." });
+    return !!r?.ok;
   }
 
   return (
@@ -63,7 +66,7 @@ export function WhatsAppFlowCard() {
 
       {!loaded ? <div className="skeleton h-40 rounded" /> : (<>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" role="switch" className="switch" checked={cfg.on} onChange={(e) => set({ on: e.target.checked })} /> Ask these questions</label>
+          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" role="switch" className="switch" checked={cfg.on} onChange={(e) => { const v = e.target.checked; set({ on: v }); void save({ ...cfg, on: v }).then((ok) => { if (!ok) set({ on: !v }); }); }} /> Ask these questions</label>
           <label className="flex items-center gap-2 text-sm">Ask
             <SelectField aria-label="Who gets the questions" className={field} value={cfg.who} onChange={(e) => set({ who: e.target.value as FlowConfig["who"] })}>
               <option value="new">people messaging for the first time</option>
@@ -161,8 +164,8 @@ export function WhatsAppFlowCard() {
           )}
         </section>
 
-        <div className="flex items-center gap-3">
-          <button onClick={save} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground px-3.5 py-2 text-sm font-medium disabled:opacity-60">{busy && <Loader2 className="w-4 h-4 animate-spin" />} Save</button>
+        <div className="save-bar flex items-center gap-3">
+          <button onClick={() => void save()} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground px-3.5 py-2 text-sm font-medium disabled:opacity-60">{busy && <Loader2 className="w-4 h-4 animate-spin" />} Save</button>
           {note && <p role="status" className={`text-sm ${note.ok ? "text-emerald-600" : "text-red-600"}`}>{note.text}</p>}
         </div>
       </>)}

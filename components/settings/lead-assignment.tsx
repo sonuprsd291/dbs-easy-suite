@@ -192,7 +192,7 @@ export function LeadAssignment() {
         </label>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="save-bar flex flex-wrap items-center gap-3">
         <button onClick={save} disabled={saving || (mode === "fixed" && !fixed)} className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium disabled:opacity-60">
           {saving ? "Saving…" : "Save"}
         </button>
