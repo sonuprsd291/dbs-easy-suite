@@ -35,6 +35,7 @@ import { EmailLogCard } from "@/components/settings/email-log";
 import { WhatsAppHistoryCard } from "@/components/settings/wa-history";
 import { AuditCard, BackupCard, DemoCard, ImportExportCard, MetaMappingCard, MetaSyncCard, TemplatesCard } from "@/components/settings/data-tools";
 import { SocialInboxCard } from "./social-card";
+import { WhatsAppConnectCard } from "./meta-connect";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -400,7 +401,7 @@ export function SettingsView({ scope }: { scope: Scope }) {
         {tab === "connections" && <ConnectionsCard need={APP_CONNECTIONS[scope]} />}
         {tab === "automations" && <RulesPage app="core" embedded />}
         {tab === "gst" && <GstLookupCard />}
-        {tab === "whatsapp" && <><WhatsAppProfileCard /><WhatsAppAutoRepliesCard />{features?.waFlow && <WhatsAppFlowCard />}<WhatsAppOfficeHoursCard /><WhatsAppHistoryCard /><WhatsAppTemplatesCard /></>}
+        {tab === "whatsapp" && <><WhatsAppConnectCard /><WhatsAppProfileCard /><WhatsAppAutoRepliesCard />{features?.waFlow && <WhatsAppFlowCard />}<WhatsAppOfficeHoursCard /><WhatsAppHistoryCard /><WhatsAppTemplatesCard /></>}
         {tab === "data" && (<><BackupCard /><ImportExportCard /><TemplatesCard /><DemoCard /><AuditCard /></>)}
         {tab === "notifications" && <EmailLogCard />}
         {tab === "tracking" && (<><WebsiteTracking /><ConversionTools /></>)}

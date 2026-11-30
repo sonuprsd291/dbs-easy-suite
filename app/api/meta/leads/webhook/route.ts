@@ -1,8 +1,8 @@
 import { acceptsIncoming } from "@/lib/licence";
 import { NextRequest } from "next/server";
 import crypto from "crypto";
-import { getLeadAdsConfig, importLeadgen } from "@/lib/meta-leads";
-import { handleSocialWebhook } from "@/lib/social";
+import { getLeadAdsConfig } from "@/lib/meta-leads";
+import { processPagePayload } from "@/lib/meta-page-events";
 
 // GET – Meta's webhook verification handshake
 export async function GET(req: NextRequest) {
@@ -31,18 +31,7 @@ export async function POST(req: NextRequest) {
   let body: { object?: string; entry?: { id?: string; messaging?: unknown[]; changes?: { field?: string; value?: { leadgen_id?: string } & Record<string, unknown> }[] }[] };
   try { body = JSON.parse(raw); } catch { return new Response("Bad request", { status: 400 }); }
 
-  // DMs and comments (Instagram & Facebook inbox); errors are logged, never retried
-  await handleSocialWebhook(body as never).catch((e) => console.warn("[social] webhook", e instanceof Error ? e.message : e));
-
-  let failed = false;
-  for (const entry of body.entry ?? []) {
-    for (const ch of entry.changes ?? []) {
-      const id = ch.field === "leadgen" ? ch.value?.leadgen_id : undefined;
-      if (!id) continue;
-      try { await importLeadgen(String(id)); }
-      catch (e) { failed = true; console.error("[meta leads] import failed:", e instanceof Error ? e.message : e); }
-    }
-  }
+  const failed = !(await processPagePayload(body));
   // A non-200 makes Meta retry later (we de-duplicate by lead id, so retries are safe)
   return new Response(failed ? "Retry" : "OK", { status: failed ? 500 : 200 });
 }
