@@ -182,7 +182,7 @@ export function AppAccess({ apps, picked, roles, onToggle, onRole }: {
         return (
           <div key={a.id} className={`rounded-lg border p-3 flex flex-wrap items-center gap-3 ${on ? "" : "opacity-70"}`}>
             <label className="flex items-center gap-2 text-sm font-medium mr-auto min-w-[160px]">
-              <input type="checkbox" checked={on} onChange={(e) => onToggle(a.module, e.target.checked)} /> {a.name}
+              <input type="checkbox" role="switch" className="switch" checked={on} onChange={(e) => onToggle(a.module, e.target.checked)} /> {a.name}
             </label>
             {def && (
               <div className="flex items-center gap-2">

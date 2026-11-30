@@ -87,7 +87,7 @@ export function AiAssistants() {
       ) : (<>
         {isAdmin && (
           <label className="flex items-start gap-2.5 rounded-lg border px-3 py-2.5 cursor-pointer hover:bg-muted/50">
-            <input type="checkbox" checked={writes} onChange={(e) => void setWorkspaceWrites(e.target.checked)} className="mt-0.5 w-4 h-4 accent-indigo-600" />
+            <input type="checkbox" role="switch" className="switch mt-0.5" checked={writes} onChange={(e) => void setWorkspaceWrites(e.target.checked)} />
             <span className="text-sm"><span className="block font-medium">Allow changes through AI assistants (whole workspace)</span>
               <span className="block text-xs text-muted-foreground">When off, every connection is read-only, whatever each person chose. Admins only.</span></span>
           </label>

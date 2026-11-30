@@ -28,7 +28,7 @@ export function GoalsCard() {
 
   const toggle = (k: string, title: string, hint: string) => (
     <label className="flex items-start gap-3 py-2 cursor-pointer">
-      <input type="checkbox" checked={on(k)} onChange={() => flip(k)} className="mt-1 h-4 w-4" />
+      <input type="checkbox" role="switch" className="switch mt-0.5" checked={on(k)} onChange={() => flip(k)} />
       <span><span className="text-sm font-medium block">{title}</span><span className="text-xs text-muted-foreground">{hint}</span></span>
     </label>
   );

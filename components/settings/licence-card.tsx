@@ -218,7 +218,7 @@ function IssuerCard({ st, reload }: { st: State; reload: () => Promise<void> }) 
         <div className="flex flex-wrap items-end gap-3 text-sm">
           <label className="space-y-1"><span className="font-medium block">Valid until</span>
             <input type="date" className={field + " w-44"} value={expires} disabled={noEnd} onChange={(e) => setExpires(e.target.value)} /></label>
-          <label className="inline-flex items-center gap-2 pb-2"><input type="checkbox" className="accent-indigo-600" checked={noEnd} onChange={(e) => setNoEnd(e.target.checked)} /> No end date</label>
+          <label className="inline-flex items-center gap-2 pb-2"><input type="checkbox" role="switch" className="switch" checked={noEnd} onChange={(e) => setNoEnd(e.target.checked)} /> No end date</label>
           <label className="space-y-1"><span className="font-medium block">Team members <span className="font-normal text-muted-foreground">(blank = no limit)</span></span>
             <input type="number" min={1} className={field + " w-40"} value={users} onChange={(e) => setUsers(e.target.value)} /></label>
         </div>

@@ -400,7 +400,7 @@ function Editor({ draft, stages, team, onClose, onSaved }: { draft: Draft; stage
                   <Dropdown aria-label="How to assign" value={String(a.mode)} onChange={(v) => setAction(i, { mode: v })} options={[{ value: "round_robin", label: "Take turns across the team" }, { value: "user", label: "A specific person" }]} />
                   {a.mode === "user" && <Dropdown aria-label="Assign to" placeholder="Choose a person…" value={String(a.userId ?? "")} onChange={(v) => setAction(i, { userId: v })} options={userOpts} />}
                   {a.mode !== "user" && <p className="text-xs text-muted-foreground">Rotates through all active teammates.</p>}
-                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={a.onlyIfUnassigned !== false} onChange={(e) => setAction(i, { onlyIfUnassigned: e.target.checked })} className="accent-indigo-600" /> Only if the lead has no owner yet</label>
+                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" role="switch" className="switch" checked={a.onlyIfUnassigned !== false} onChange={(e) => setAction(i, { onlyIfUnassigned: e.target.checked })} /> Only if the lead has no owner yet</label>
                 </>)}
                 {a.type === "move_stage" && <Dropdown aria-label="Stage" value={String(a.stageId ?? "")} onChange={(v) => setAction(i, { stageId: v })} options={stageOpts} />}
                 {a.type === "create_task" && (<>

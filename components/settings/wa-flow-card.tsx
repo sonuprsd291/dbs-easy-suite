@@ -63,7 +63,7 @@ export function WhatsAppFlowCard() {
 
       {!loaded ? <div className="skeleton h-40 rounded" /> : (<>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className="accent-indigo-600 w-4 h-4" checked={cfg.on} onChange={(e) => set({ on: e.target.checked })} /> Ask these questions</label>
+          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" role="switch" className="switch" checked={cfg.on} onChange={(e) => set({ on: e.target.checked })} /> Ask these questions</label>
           <label className="flex items-center gap-2 text-sm">Ask
             <SelectField aria-label="Who gets the questions" className={field} value={cfg.who} onChange={(e) => set({ who: e.target.value as FlowConfig["who"] })}>
               <option value="new">people messaging for the first time</option>
@@ -95,8 +95,8 @@ export function WhatsAppFlowCard() {
                     {KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
                   </SelectField>
                 </label>
-                <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-indigo-600" checked={s.optional} onChange={(e) => setStep(s.id, { optional: e.target.checked })} /> They can reply SKIP</label>
-                {s.kind === "pin" && pinAreas && <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-indigo-600" checked={!!s.inArea} onChange={(e) => setStep(s.id, { inArea: e.target.checked })} /> Must be in one of your branches&apos; areas</label>}
+                <label className="flex items-center gap-1.5"><input type="checkbox" role="switch" className="switch" checked={s.optional} onChange={(e) => setStep(s.id, { optional: e.target.checked })} /> They can reply SKIP</label>
+                {s.kind === "pin" && pinAreas && <label className="flex items-center gap-1.5"><input type="checkbox" role="switch" className="switch" checked={!!s.inArea} onChange={(e) => setStep(s.id, { inArea: e.target.checked })} /> Must be in one of your branches&apos; areas</label>}
               </div>
               {s.kind === "choice" && (
                 <div className="pl-7 space-y-1">
@@ -123,11 +123,11 @@ export function WhatsAppFlowCard() {
           </>}
           <textarea rows={2} maxLength={600} aria-label="Last message, no branch" className={field + " w-full resize-y"} value={cfg.doneNoBranch} onChange={(e) => set({ doneNoBranch: e.target.value })} />
           <p className="text-xs text-muted-foreground -mt-1">{pinAreas ? "Otherwise. " : ""}{"{{name}}"} is their first name, {"{{business}}"} your business name.</p>
-          {pinAreas && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-indigo-600 w-4 h-4" checked={cfg.pinFix} onChange={(e) => set({ pinFix: e.target.checked })} /> Afterwards, a message that is just a new PIN code updates the lead and moves it to that branch</label>}
+          {pinAreas && <label className="flex items-center gap-2 text-sm"><input type="checkbox" role="switch" className="switch" checked={cfg.pinFix} onChange={(e) => set({ pinFix: e.target.checked })} /> Afterwards, a message that is just a new PIN code updates the lead and moves it to that branch</label>}
         </section>
 
         <section className="space-y-2">
-          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className="accent-indigo-600 w-4 h-4" checked={cfg.invite.on} onChange={(e) => set({ invite: { ...cfg.invite, on: e.target.checked } })} /> Start the questions for website and Meta form leads too</label>
+          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" role="switch" className="switch" checked={cfg.invite.on} onChange={(e) => set({ invite: { ...cfg.invite, on: e.target.checked } })} /> Start the questions for website and Meta form leads too</label>
           {cfg.invite.on && (
             <div className="pl-6 space-y-3">
               <p className="text-xs text-muted-foreground">These people haven&apos;t messaged you, so WhatsApp needs an approved template first. When they reply, the questions carry on.</p>
@@ -148,7 +148,7 @@ export function WhatsAppFlowCard() {
         </section>
 
         <section className="space-y-2">
-          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className="accent-indigo-600 w-4 h-4" checked={cfg.nudge.on} onChange={(e) => set({ nudge: { ...cfg.nudge, on: e.target.checked } })} /> Nudge people who stop answering</label>
+          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" role="switch" className="switch" checked={cfg.nudge.on} onChange={(e) => set({ nudge: { ...cfg.nudge, on: e.target.checked } })} /> Nudge people who stop answering</label>
           {cfg.nudge.on && (
             <div className="pl-6 space-y-2">
               <div className="flex flex-wrap items-center gap-2 text-sm">After

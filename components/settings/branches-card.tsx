@@ -156,7 +156,7 @@ export function BranchesCard({ part = "core" }: { part?: "core" | "crm" }) {
             </SelectField></label>
           {([["task", "Give the new owner a call task (due in 30 minutes)"], ["email", "Email the branch team (needs email set up)"], ["reassign", "When a lead changes branch, give it to the new branch's team"]] as const).map(([k, label]) => (
             <label key={k} className="flex items-center justify-between gap-3 text-sm"><span>{label}</span>
-              <input type="checkbox" className="w-4 h-4" checked={cfg[k]} onChange={(e) => saveCfg({ [k]: e.target.checked })} /></label>
+              <input type="checkbox" role="switch" className="switch" checked={cfg[k]} onChange={(e) => saveCfg({ [k]: e.target.checked })} /></label>
           ))}
           <p className="text-xs text-muted-foreground">Everyone in the branch also gets an in-app and push notification.</p>
         </div>

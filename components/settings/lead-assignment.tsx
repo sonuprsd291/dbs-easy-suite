@@ -184,7 +184,7 @@ export function LeadAssignment() {
           </div>
         )}
         <label className="flex items-start gap-3 cursor-pointer">
-          <input type="checkbox" checked={creator} onChange={(e) => setCreator(e.target.checked)} className="mt-1 h-4 w-4 accent-indigo-600" />
+          <input type="checkbox" role="switch" className="switch mt-0.5" checked={creator} onChange={(e) => setCreator(e.target.checked)} />
           <span>
             <span className="text-sm font-medium block">Leads added by hand belong to whoever adds them</span>
             <span className="text-xs text-muted-foreground">Turn off to run manual leads through the rules like everything else.</span>

@@ -59,7 +59,7 @@ export function WhatsAppAutoRepliesCard() {
 
       {!loaded ? <div className="skeleton h-32 rounded" /> : (<>
         <section className="space-y-2">
-          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className="accent-indigo-600 w-4 h-4" checked={welcomeOn} onChange={(e) => setWelcomeOn(e.target.checked)} /> Welcome message</label>
+          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" role="switch" className="switch" checked={welcomeOn} onChange={(e) => setWelcomeOn(e.target.checked)} /> Welcome message</label>
           <p className="text-xs text-muted-foreground -mt-1 pl-6">Sent once, the first time someone ever messages you.</p>
           {welcomeOn && (
             <div className="pl-6 space-y-1">
@@ -85,7 +85,7 @@ export function WhatsAppAutoRepliesCard() {
                     <option value="contains">Message contains it</option>
                     <option value="exact">Message is exactly it</option>
                   </SelectField>
-                  <label className="inline-flex items-center gap-1.5 text-xs"><input type="checkbox" className="accent-indigo-600" checked={r.on} onChange={(e) => setRule(r.id, { on: e.target.checked })} /> On</label>
+                  <label className="inline-flex items-center gap-1.5 text-xs"><input type="checkbox" role="switch" className="switch" checked={r.on} onChange={(e) => setRule(r.id, { on: e.target.checked })} /> On</label>
                   <button onClick={() => setRules((rs) => rs.filter((x) => x.id !== r.id))} aria-label="Remove this reply" className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-red-600"><Trash2 className="w-4 h-4" /></button>
                 </div>
                 <textarea rows={2} maxLength={1000} className={field + " w-full resize-y"} placeholder="Reply, e.g. Hi {{name}}, our packages start at ₹4,999. Here's the full list: …" aria-label="Reply" value={r.reply} onChange={(e) => setRule(r.id, { reply: e.target.value })} />
@@ -101,7 +101,7 @@ export function WhatsAppAutoRepliesCard() {
         </section>
 
         <section>
-          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className="accent-indigo-600 w-4 h-4" checked={optOut} onChange={(e) => setOptOut(e.target.checked)} /> Handle STOP</label>
+          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" role="switch" className="switch" checked={optOut} onChange={(e) => setOptOut(e.target.checked)} /> Handle STOP</label>
           <p className="text-xs text-muted-foreground pl-6">Anyone who replies STOP is left out of broadcasts and told so; START brings them back. Recommended: it keeps your number in good standing with WhatsApp.</p>
         </section>
 

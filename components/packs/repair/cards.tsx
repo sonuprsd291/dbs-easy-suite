@@ -156,7 +156,7 @@ export function RepairSettingsCard() {
             <p className="text-xs text-muted-foreground mt-1">One per line. The first is the default.</p></div>
           <div><label htmlFor="r-brands" className={lbl}>Brands</label>
             <textarea id="r-brands" rows={6} value={lines(v.brands)} onChange={(e) => setV({ ...v, brands: e.target.value })} placeholder={"Dell\nHP\nLenovo"} className={`${inp} h-auto py-2`} />
-            <label className="flex items-center gap-2 text-xs mt-1"><input type="checkbox" className="accent-indigo-600" checked={v.brandsOnly} onChange={(e) => setV({ ...v, brandsOnly: e.target.checked })} /> Only these brands (otherwise they&apos;re suggestions)</label></div>
+            <label className="flex items-center gap-2 text-xs mt-1"><input type="checkbox" role="switch" className="switch" checked={v.brandsOnly} onChange={(e) => setV({ ...v, brandsOnly: e.target.checked })} /> Only these brands (otherwise they&apos;re suggestions)</label></div>
         </div>
       </section>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -183,7 +183,7 @@ export function RepairSettingsCard() {
             <span className="text-sm pt-1.5 font-medium">{label}</span>
             <div className="space-y-1.5">
               <WaTemplateSelect label={`${label} template`} name={v.docs[k].template} language={v.docs[k].lang} onChange={(n, l) => setDoc(k, { template: n, lang: l })} />
-              {auto && <label className="flex items-center gap-2 text-xs"><input type="checkbox" className="accent-indigo-600" checked={v.docs[k].auto} onChange={(e) => setDoc(k, { auto: e.target.checked })} /> {auto}</label>}
+              {auto && <label className="flex items-center gap-2 text-xs"><input type="checkbox" role="switch" className="switch" checked={v.docs[k].auto} onChange={(e) => setDoc(k, { auto: e.target.checked })} /> {auto}</label>}
             </div>
           </div>
         ))}
@@ -198,7 +198,7 @@ export function RepairSettingsCard() {
 
       <section className="space-y-3">
         <h3 className="text-sm font-semibold">Delivery</h3>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="w-4 h-4 accent-indigo-600" checked={v.requirePayment} onChange={(e) => setV({ ...v, requirePayment: e.target.checked })} /> A job can&apos;t be marked delivered until it&apos;s paid (a paid invoice, or the payment mode on the job)</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" role="switch" className="switch" checked={v.requirePayment} onChange={(e) => setV({ ...v, requirePayment: e.target.checked })} /> A job can&apos;t be marked delivered until it&apos;s paid (a paid invoice, or the payment mode on the job)</label>
 
       </section>
       <div className="flex items-center gap-3"><button className={btnPrimary} onClick={save} disabled={busy}>{busy && <Loader2 className="w-4 h-4 animate-spin" />} Save</button>{msg && <span className="text-sm text-muted-foreground">{msg}</span>}</div>
@@ -271,7 +271,7 @@ function StatusesSection({ list, stages, set, onPipeline }: { list: StatusDef[];
             <div className="min-w-0 flex items-center gap-2">
               <input aria-label="Status name" value={x.label} maxLength={40} onChange={(e) => upd(i, { label: e.target.value })} className={`${inp} h-8`} />
               <label className="flex items-center gap-1.5 text-xs whitespace-nowrap" title={REQUIRED_STATUSES.includes(x.id) ? "Always on" : undefined}>
-                <input type="checkbox" className="accent-indigo-600" checked={x.on} disabled={REQUIRED_STATUSES.includes(x.id)} onChange={(e) => upd(i, { on: e.target.checked })} /> On</label>
+                <input type="checkbox" role="switch" className="switch" checked={x.on} disabled={REQUIRED_STATUSES.includes(x.id)} onChange={(e) => upd(i, { on: e.target.checked })} /> On</label>
             </div>
             <SelectField aria-label={`Lead stage for ${x.label}`} value={x.stage ?? ""} onChange={(e) => upd(i, { stage: e.target.value || null })} disabled={x.kind === "cancelled"} className={`${inp} h-8 col-span-2 sm:col-span-1`}>
               <option value="">{x.kind === "cancelled" ? "Lead stays" : "Lead: no change"}</option>

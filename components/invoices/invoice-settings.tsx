@@ -57,15 +57,15 @@ export function InvoiceSettings() {
           <L label="PAN"><input className={field} value={s("pan")} onChange={(e) => set("pan", e.target.value.toUpperCase())} maxLength={10} /></L>
           <L label="Phone"><input className={field} value={s("phone")} onChange={(e) => set("phone", e.target.value)} /></L>
           <L label="Email"><input className={field} type="email" value={s("email")} onChange={(e) => set("email", e.target.value)} /></L>
-          <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={f.registered !== false} onChange={(e) => set("registered", e.target.checked)} /> Charge GST (I&apos;m GST registered)</label>
+          <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" role="switch" className="switch" checked={f.registered !== false} onChange={(e) => set("registered", e.target.checked)} /> Charge GST (I&apos;m GST registered)</label>
         </div>
       </section>
 
       <section className="rounded-xl border bg-card p-6 space-y-4">
         <div><h2 className="text-base font-semibold">GST compliance</h2><p className="text-sm text-muted-foreground">Sets which rules every invoice is checked against before it&apos;s issued.</p></div>
-        <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={f.bigTurnover === true} onChange={(e) => set("bigTurnover", e.target.checked)} />
+        <label className="flex items-start gap-2 text-sm"><input type="checkbox" role="switch" className="switch mt-0.5" checked={f.bigTurnover === true} onChange={(e) => set("bigTurnover", e.target.checked)} />
           <span>Turnover was above ₹5 crore in a financial year<span className="block text-xs text-muted-foreground">Then every invoice needs a 6-digit HSN/SAC code. Up to ₹5 crore, B2B invoices need at least 4 digits.</span></span></label>
-        <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={f.einvoice === true} onChange={(e) => set("einvoice", e.target.checked)} />
+        <label className="flex items-start gap-2 text-sm"><input type="checkbox" role="switch" className="switch mt-0.5" checked={f.einvoice === true} onChange={(e) => set("einvoice", e.target.checked)} />
           <span>E-invoicing applies to me<span className="block text-xs text-muted-foreground">Required once turnover has crossed ₹5 crore in any year since 2017-18. B2B invoices then need an IRN and signed QR code from the e-invoice portal before they&apos;re issued.</span></span></label>
       </section>
 

@@ -50,7 +50,7 @@ export function WhatsAppOfficeHoursCard() {
           <h2 className="text-base font-semibold">Out-of-office reply</h2>
           <p className="text-sm text-muted-foreground mt-0.5">When someone messages you outside working hours, they get one automatic WhatsApp reply. Your team still sees the message and can answer later.</p>
         </div>
-        <label className="inline-flex items-center gap-2 text-sm shrink-0"><input type="checkbox" className="accent-indigo-600 w-4 h-4" checked={on} onChange={(e) => setOn(e.target.checked)} /> On</label>
+        <label className="inline-flex items-center gap-2 text-sm shrink-0"><input type="checkbox" role="switch" className="switch" checked={on} onChange={(e) => setOn(e.target.checked)} /> On</label>
       </div>
 
       {!loaded ? <div className="skeleton h-24 rounded" /> : (
@@ -64,7 +64,7 @@ export function WhatsAppOfficeHoursCard() {
               const h = hours[d];
               return (
                 <li key={d} className="flex flex-wrap items-center gap-2 text-sm">
-                  <label className="inline-flex items-center gap-2 w-28"><input type="checkbox" className="accent-indigo-600" checked={!!h} onChange={(e) => setDay(d, e.target.checked ? { open: "10:00", close: "19:00" } : null)} />{NAMES[d]}</label>
+                  <label className="inline-flex items-center gap-2 w-28"><input type="checkbox" role="switch" className="switch" checked={!!h} onChange={(e) => setDay(d, e.target.checked ? { open: "10:00", close: "19:00" } : null)} />{NAMES[d]}</label>
                   {h ? (<>
                     <input type="time" aria-label={`${NAMES[d]} opens`} className={field} value={h.open} onChange={(e) => setDay(d, { ...h, open: e.target.value })} />
                     <span className="text-muted-foreground">to</span>
