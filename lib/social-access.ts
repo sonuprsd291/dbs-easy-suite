@@ -1,5 +1,5 @@
-import { seesAllLeads } from "@/lib/access";
+import { userHasApp } from "@/lib/apps";
 import type { PublicUser } from "@/lib/db";
 
-/** Comments are public and not tied to one owner yet: people who see every lead (admins, managers) handle them */
-export const canSeeAll = (u: PublicUser) => seesAllLeads(u);
+/** Comments and Instagram/Messenger chats are handled by the whole team: everyone with the CRM sees them */
+export const canSeeAll = (u: PublicUser) => userHasApp(u, "crm");

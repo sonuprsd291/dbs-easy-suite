@@ -17,10 +17,12 @@ export type SocialLeadDefaults = { name: string; note: string; source: "instagra
  * Social inbox: turn a chat or a comment into a lead, only when staff decide it is one.
  * Name and note come pre-filled; the caller links the chat/comment to the lead it gets back.
  */
-export function SocialLeadDialog({ defaults, onClose, onDone }: {
+export function SocialLeadDialog({ defaults, link, onClose, onDone }: {
   defaults: SocialLeadDefaults;
+  /** What the new lead is linked to, in the same request (the new owner may be someone else) */
+  link: { conversationId?: string; commentId?: string };
   onClose: () => void;
-  /** The lead to link (new, or an existing one picked from the duplicate warning) */
+  /** created: the new lead, already linked. Otherwise an existing lead picked from the duplicate warning, for the caller to link */
   onDone: (leadId: string, created: boolean) => Promise<void> | void;
 }) {
   const g = useCloseGuard(onClose);
@@ -55,6 +57,7 @@ export function SocialLeadDialog({ defaults, onClose, onDone }: {
         name: f.name.trim(), phone: f.phone.trim() || undefined, email: f.email.trim() || undefined,
         stageId: f.stageId || undefined, assignedTo: f.assignedTo || undefined, note: f.note.trim() || undefined,
         source: defaults.source, utmSource: defaults.source, utmMedium: defaults.medium, utmCampaign: defaults.campaign || undefined, force,
+        linkConversationId: link.conversationId, linkCommentId: link.commentId,
       }),
     }).catch(() => null);
     const d = r ? await r.json().catch(() => ({})) : {};

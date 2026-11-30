@@ -150,7 +150,11 @@ function Thread({ c, replies, onBack, onChanged }: { c: Comment; replies: Commen
           <SocialLeadDialog
             defaults={{ name: who(c), source: c.platform, medium: "comment", note: `Commented: "${(c.text ?? "").slice(0, 300)}"${c.postUrl ? `\nOn: ${c.postUrl}` : ""}` }}
             onClose={() => setLeadForm(false)}
-            onDone={async (leadId, created) => { if (await act("link", { leadId })) { setLeadForm(false); toast(created ? "Lead created" : "Linked to the lead"); } }} />
+            link={{ commentId: c.id }}
+            onDone={async (leadId, created) => {
+              if (created) { setLeadForm(false); toast("Lead created"); await onChanged(); return; }
+              if (await act("link", { leadId })) { setLeadForm(false); toast("Linked to the lead"); }
+            }} />
         )}
         <button onClick={() => act(c.hidden ? "unhide" : "hide")} disabled={!!busy} title={c.hidden ? "Show it on the post again" : "Hide it from everyone except them"}
           className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-medium hover:bg-muted disabled:opacity-50">

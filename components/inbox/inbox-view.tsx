@@ -377,10 +377,12 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
                           note: [conv.handle ? `Instagram: @${conv.handle}` : "", [...conv.messages].reverse().find((m) => m.direction === "inbound" && m.body)?.body?.slice(0, 500) ?? ""].filter(Boolean).join("\n"),
                         }}
                         onClose={() => setLeadFormFor(null)}
+                        link={{ conversationId: conv.id }}
                         onDone={async (leadId, created) => {
+                          if (created) { setLeadFormFor(null); toast("Lead created"); await Promise.all([reload(), fetchConversations()]); return; }
                           const r = await fetch(`/api/whatsapp/conversations/${conv.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ leadId }) }).catch(() => null);
                           if (!r?.ok) { toast("Couldn't link the chat to the lead"); return; }
-                          setLeadFormFor(null); toast(created ? "Lead created" : "Linked to the lead");
+                          setLeadFormFor(null); toast("Linked to the lead");
                           await Promise.all([reload(), fetchConversations()]);
                         }} />
                     )}

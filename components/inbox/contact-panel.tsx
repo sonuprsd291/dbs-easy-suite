@@ -36,6 +36,7 @@ export function ContactPanel({ conv, onChanged, onClose }: { conv: ChatConversat
   const [draft, setDraft] = useState({ name: "", company: "", email: "", value: "" });
   const [create, setCreate] = useState({ name: conv.name ?? "", email: "", company: "" });
   const [leadForm, setLeadForm] = useState(false);
+  const [noAccess, setNoAccess] = useState(false); // linked to a lead this person can't open (someone else's)
   const social = conv.channel === "instagram" || conv.channel === "messenger";
 
   const load = useCallback(async () => {
@@ -46,6 +47,7 @@ export function ContactPanel({ conv, onChanged, onClose }: { conv: ChatConversat
     setStages(s); setKnown(t);
     if (leadId) {
       const r = await fetch(`/api/leads/${leadId}`, { cache: "no-store" }).catch(() => null);
+      setNoAccess(r?.status === 404);
       if (r?.ok) {
         const l: FullLead = await r.json();
         setLead(l);
@@ -122,7 +124,9 @@ export function ContactPanel({ conv, onChanged, onClose }: { conv: ChatConversat
                     defaults={{ name: conv.name ?? (conv.handle ? `@${conv.handle}` : ""), source: conv.channel === "instagram" ? "instagram" : "facebook", medium: "dm",
                       note: [conv.handle ? `Instagram: @${conv.handle}` : "", [...conv.messages].reverse().find((m) => m.direction === "inbound" && m.body)?.body?.slice(0, 500) ?? ""].filter(Boolean).join("\n") }}
                     onClose={() => setLeadForm(false)}
-                    onDone={async (id) => {
+                    link={{ conversationId: conv.id }}
+                    onDone={async (id, created) => {
+                      if (created) { setLeadForm(false); await onChanged(); return; }
                       const r = await fetch(`/api/whatsapp/conversations/${conv.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ leadId: id }) }).catch(() => null);
                       if (!r?.ok) { setError("Couldn't link the chat to the lead"); return; }
                       setLeadForm(false); await onChanged();
@@ -141,6 +145,13 @@ export function ContactPanel({ conv, onChanged, onClose }: { conv: ChatConversat
             </div>
             )}
           </>
+        ) : !lead && noAccess ? (
+          <div className="space-y-1">
+            <p className="text-sm font-medium">{conv.lead?.name ?? conv.name}</p>
+            <p className="text-xs text-muted-foreground">
+              This chat is on {team.find((t) => t.id === conv.lead?.assignedTo)?.name ?? "someone else"}&apos;s lead. You can still reply here; the lead&apos;s details are with its owner.
+            </p>
+          </div>
         ) : !lead ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
         ) : (
