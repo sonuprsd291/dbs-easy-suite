@@ -83,7 +83,7 @@ export function AiAssistants() {
     <AccountCard id="ai" icon={Bot} title="AI assistants" status={{ on: !!on, label: on ? (apps.length + pats.length ? `${apps.length + pats.length} connected` : "Ready") : "Off" }}
       description="Connect Claude or another AI assistant to work here as you: find leads, add notes and tasks, draft quotes. It only sees and changes what you can.">
       {!on ? (
-        <p className="text-sm rounded-lg bg-muted/60 px-3 py-2.5">Switched off for this workspace. An admin can turn on <span className="font-medium">AI assistants (MCP)</span> in Core settings → Workspace.</p>
+        <p className="text-sm rounded-lg bg-muted/60 px-3 py-2.5">Not available for this workspace.</p>
       ) : (<>
         {isAdmin && (
           <label className="flex items-start gap-2.5 rounded-lg border px-3 py-2.5 cursor-pointer hover:bg-muted/50">

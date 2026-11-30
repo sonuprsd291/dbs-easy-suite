@@ -42,7 +42,7 @@ export function ProductionPage() {
   const loadW = () => api<{ orders: WO[] }>("/api/inventory/production").then((r) => setOrders(r.ok ? r.data.orders : []));
   useEffect(() => { void loadB(); void loadW(); }, []);
   const manager = meta?.role === "manager";
-  if (meta && !meta.making) return <Page><p className="text-sm text-muted-foreground">Manufacturing is switched off. An admin can turn it on in Inventory settings.</p></Page>;
+  if (meta && !meta.making) return <Page><p className="text-sm text-muted-foreground">Manufacturing needs DBS Easy Inventory.</p></Page>;
   return (
     <Page wide>
       <PageHead title="Production" sub="What goes into what you make, and work orders to make it">

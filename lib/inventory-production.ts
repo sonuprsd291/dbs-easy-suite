@@ -1,5 +1,5 @@
 /**
- * DBS Easy Inventory: manufacturing (Inventory settings → Manufacturing).
+ * DBS Easy Inventory: manufacturing (part of DBS Easy Inventory).
  * A bill of materials (BOM) says what goes into a finished item; a work order makes some. Finishing (all or part of)
  * a work order takes the components out of stock and puts the finished goods in, at the components' cost plus any
  * extra cost (labour, power) on the BOM. Serial-tracked items can't be in a BOM; batch components go earliest expiry first.

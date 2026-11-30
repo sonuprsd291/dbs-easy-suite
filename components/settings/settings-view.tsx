@@ -27,7 +27,6 @@ import { FieldRules } from "@/components/settings/field-rules";
 import { CustomFieldsManager } from "@/components/settings/custom-fields";
 import { WhatsAppTemplatesCard } from "@/components/settings/wa-templates";
 import { WhatsAppAutoRepliesCard } from "@/components/settings/wa-auto-replies";
-import { FeatureSwitch } from "@/components/settings/features-card";
 import { MobileMenuCard } from "@/components/settings/mobile-menu-card";
 import { WhatsAppFlowCard } from "@/components/settings/wa-flow-card";
 import { WhatsAppProfileCard } from "@/components/settings/wa-profile";
@@ -213,7 +212,7 @@ export function SettingsView({ scope }: { scope: Scope }) {
   // Industry packs add their own section to the settings of the app they plug into
   const packs = usePacks();
   const packItems = packs.filter((p) => p.settings?.scope === scope).map((p) => ({ group: p.settings!, items: p.settings!.items.map((i) => ({ ...i, id: `pack:${i.id}` as TabId })) }));
-  // Each optional feature's switch sits on the tab it belongs to; its other settings show only while it's on
+  // Industry packs and apps that aren't added leave no trace in the settings
   const { features, modules } = usePublicConfig();
   const GROUPS: Group[] = [...S.groups, ...packItems.map(({ group, items }) => ({ id: `pack-${group.group}`, label: group.group, blurb: group.blurb, items: items.map(({ id, label }) => ({ id, label })) }))];
   const TABS = GROUPS.flatMap((g) => g.items);
@@ -340,9 +339,9 @@ export function SettingsView({ scope }: { scope: Scope }) {
       </div>
 
       <div key={tab} className="space-y-8 fade-in-fast">
-        {tab === "assignment" && <><SetupGuide id="assignment" /><LeadAssignment /><FeatureSwitch id="oneOpenLead" /><FeatureSwitch id="multiOwner" />{features?.branches && modules.includes("repair") && <BranchesCard part="crm" />}</>}
+        {tab === "assignment" && <><SetupGuide id="assignment" /><LeadAssignment />{features?.branches && modules.includes("repair") && <BranchesCard part="crm" />}</>}
         {tab === "mobilemenu" && <MobileMenuCard />}
-        {tab === "social" && <><FeatureSwitch id="socialInbox" />{features?.socialInbox && <SocialInboxCard />}</>}
+        {tab === "social" && <SocialInboxCard />}
         {packItems.flatMap((p) => p.items).filter((i) => i.id === tab).map((i) => <i.Component key={i.id} />)}
         {SECTIONS.filter((s) => TAB_OF[s.id] === tab).map((section) => (
           <div key={section.id} className="rounded-xl border bg-card p-6 space-y-5">
@@ -389,15 +388,15 @@ export function SettingsView({ scope }: { scope: Scope }) {
           </div>
         ))}
         {tab === "general" && <SetupChecklist values={values} onGo={(t) => pickTab(t as TabId)} />}
-        {tab === "fields" && <><CustomFieldsManager /><FieldRules /><FeatureSwitch id="activityDetail" /></>}
-        {tab === "account" && <><AccountPane /><FeatureSwitch id="aiAccess" /></>}
+        {tab === "fields" && <><CustomFieldsManager /><FieldRules /></>}
+        {tab === "account" && <AccountPane />}
         {tab === "goals" && <GoalsCard />}
-        {tab === "invoice" && <><InvoiceSettings /><FeatureSwitch id="quickInvoice" /></>}
+        {tab === "invoice" && <InvoiceSettings />}
         {tab === "metaforms" && <><MetaMappingCard /><MetaSyncCard /></>}
         {tab === "connections" && <ConnectionsCard need={APP_CONNECTIONS[scope]} />}
         {tab === "automations" && <RulesPage app="core" embedded />}
         {tab === "gst" && <GstLookupCard />}
-        {tab === "whatsapp" && <><WhatsAppProfileCard /><WhatsAppAutoRepliesCard /><FeatureSwitch id="waFlow" />{features?.waFlow && <WhatsAppFlowCard />}<WhatsAppOfficeHoursCard /><WhatsAppHistoryCard /><WhatsAppTemplatesCard /></>}
+        {tab === "whatsapp" && <><WhatsAppProfileCard /><WhatsAppAutoRepliesCard /><WhatsAppFlowCard /><WhatsAppOfficeHoursCard /><WhatsAppHistoryCard /><WhatsAppTemplatesCard /></>}
         {tab === "data" && (<><BackupCard /><ImportExportCard /><TemplatesCard /><DemoCard /><AuditCard /></>)}
         {tab === "notifications" && <EmailLogCard />}
         {tab === "tracking" && (<><WebsiteTracking /><MarketingHubKey /><ConversionTools /></>)}
