@@ -14,6 +14,9 @@ import { ChatPanel } from "./chat-panel";
 import { ContactPanel } from "./contact-panel";
 import { avatarColor, formatLeft, formatPhone, initial, listTime, replyWindow, type InboxLead } from "./chat-utils";
 import { SelectField } from "@/components/ui/select-field";
+import { usePublicConfig } from "@/components/auth/use-public-config";
+import { CHANNELS, channelOf, type ChannelId } from "./channel-icons";
+import { CommentsView } from "./comments-view";
 
 interface Conversation {
   id: string;
@@ -25,18 +28,26 @@ interface Conversation {
   unread: number;
   status?: "open" | "closed";
   optedOut?: number;
+  channel?: string;
+  handle?: string | null;
   lead: InboxLead | null;
 }
 
 type Filter = "open" | "mine" | "unassigned" | "unread" | "closed";
 
-const displayName = (c: { name: string | null; phone: string; lead?: InboxLead | null }) => c.name ?? c.lead?.name ?? formatPhone(c.phone);
+const displayName = (c: { name: string | null; phone: string; handle?: string | null; channel?: string; lead?: InboxLead | null }) => c.name ?? c.lead?.name ?? (c.handle ? `@${c.handle}` : c.phone ? formatPhone(c.phone) : CHANNELS[channelOf(c)].label);
 
-function Avatar({ seed, label, size = 40 }: { seed: string; label: string; size?: number }) {
+function Avatar({ seed, label, size = 40, channel }: { seed: string; label: string; size?: number; channel?: ChannelId | null }) {
+  const ch = channel && channel !== "whatsapp" ? CHANNELS[channel] : null;
   return (
-    <div className={`rounded-full flex items-center justify-center shrink-0 text-white font-medium ${avatarColor(seed)}`}
+    <div className={`relative rounded-full flex items-center justify-center shrink-0 text-white font-medium ${avatarColor(seed)}`}
       style={{ width: size, height: size, fontSize: size * 0.42 }}>
-      {initial(label)}
+      {initial(label.replace(/^@/, ""))}
+      {ch && (
+        <span title={ch.label} className={`absolute -bottom-0.5 -right-0.5 w-[18px] h-[18px] rounded-full grid place-items-center ring-2 ring-card ${ch.tone}`}>
+          <ch.Icon className="w-2.5 h-2.5" />
+        </span>
+      )}
     </div>
   );
 }
@@ -47,6 +58,18 @@ export function InboxView() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("open");
+  const { features } = usePublicConfig();
+  const socialOn = !!features?.socialInbox;
+  const [chan, setChan] = useState<"all" | ChannelId>("all");
+  const [view, setView] = useState<"chats" | "comments">("chats");
+  const [openComments, setOpenComments] = useState(0);
+  useEffect(() => { if (new URLSearchParams(location.search).get("tab") === "comments") setView("comments"); }, []);
+  useEffect(() => {
+    if (!socialOn) return;
+    const load = () => fetch("/api/social/comments?status=open", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((d) => d && setOpenComments(d.open ?? 0)).catch(() => {});
+    load(); const t = setInterval(() => { if (!document.hidden) load(); }, 30000);
+    return () => clearInterval(t);
+  }, [socialOn, view]);
   const team = useTeam();
   const { user: me, isAdmin } = useCurrentUser();
   const ownerName = (id?: string | null) => (id ? team.find((t) => t.id === id)?.name ?? null : null);
@@ -126,10 +149,10 @@ export function InboxView() {
   const filtered = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
     return conversations.filter((c) =>
-      matches(c, filter) &&
-      (!q || [c.name, c.phone, c.lastMsg, c.lead?.name].some((v) => (v ?? "").toLowerCase().includes(q)))
+      matches(c, filter) && (chan === "all" || channelOf(c) === chan) &&
+      (!q || [c.name, c.phone, c.handle, c.lastMsg, c.lead?.name].some((v) => (v ?? "").toLowerCase().includes(q)))
     );
-  }, [conversations, deferredSearch, filter, matches]);
+  }, [conversations, deferredSearch, filter, matches, chan]);
   const counts = useMemo(() => {
     const n: Record<Filter, number> = { open: 0, mine: 0, unassigned: 0, unread: 0, closed: 0 };
     for (const c of conversations) for (const f of Object.keys(n) as Filter[]) if (matches(c, f)) n[f]++;
@@ -163,6 +186,20 @@ export function InboxView() {
     await fetchConversations();
   }
 
+  const channelsUsed = useMemo(() => new Set(conversations.map((c) => channelOf(c))), [conversations]);
+  const viewTabs = socialOn ? (
+    <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-0.5 text-xs font-medium" role="tablist" aria-label="Inbox view">
+      {([["chats", "Chats"], ["comments", "Comments"]] as const).map(([k, label]) => (
+        <button key={k} role="tab" aria-selected={view === k} onClick={() => { setView(k); setSelectedId(null); try { history.replaceState(null, "", k === "comments" ? "?tab=comments" : location.pathname); } catch {} }}
+          className={`h-7 rounded-md transition-colors ${view === k ? "bg-card shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+          {label}{k === "comments" && openComments > 0 && <span className="ml-1.5 inline-flex min-w-4 h-4 px-1 rounded-full bg-pink-500 text-white text-[10px] items-center justify-center tabular-nums">{openComments}</span>}
+        </button>
+      ))}
+    </div>
+  ) : null;
+
+  if (view === "comments" && socialOn) return (<><Sidebar /><CommentsView tabs={viewTabs} onChanged={(n) => setOpenComments(n)} /></>);
+
   return (
     <>
       <Sidebar />
@@ -171,18 +208,19 @@ export function InboxView() {
       <div className={`${selectedId ? "hidden md:flex" : "flex"} w-full md:w-80 lg:w-96 shrink-0 border-r flex-col h-full bg-card`}>
         <div className="px-4 pt-4 pb-3 space-y-3 border-b">
           <div className="flex items-center gap-2">
-            <h1 className="font-semibold text-lg mr-auto">WhatsApp</h1>
+            <h1 className="font-semibold text-lg mr-auto">{socialOn ? "Inbox" : "WhatsApp"}</h1>
             {(isAdmin || me?.appRoles?.crm === "manager") && (
               <Link href="/crm/broadcasts" className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs font-medium hover:bg-muted">
                 <Megaphone className="w-3.5 h-3.5" /> Broadcasts
               </Link>
             )}
           </div>
+          {viewTabs}
           <div className="relative">
             <Search className="absolute left-3 top-2.5 w-4 h-4 text-muted-foreground pointer-events-none" />
             <input
               className="w-full h-9 pl-9 pr-3 rounded-full bg-muted text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              placeholder="Search name, number or message"
+              placeholder={socialOn ? "Search name, number, @handle or message" : "Search name, number or message"}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -198,6 +236,19 @@ export function InboxView() {
               );
             })}
           </div>
+          {socialOn && channelsUsed.size > 1 && (
+            <div className="flex gap-1.5" role="radiogroup" aria-label="Channel">
+              {(["all", "whatsapp", "instagram", "messenger"] as const).filter((k) => k === "all" || channelsUsed.has(k)).map((k) => {
+                const C = k === "all" ? null : CHANNELS[k];
+                return (
+                  <button key={k} role="radio" aria-checked={chan === k} onClick={() => setChan(k)} title={C?.label ?? "All channels"}
+                    className={`h-7 inline-flex items-center gap-1.5 rounded-lg border px-2 text-xs transition-colors ${chan === k ? "border-foreground/60 bg-muted font-medium" : "text-muted-foreground hover:bg-muted"}`}>
+                    {C ? <><C.Icon className="w-3.5 h-3.5" /><span className="hidden sm:inline">{C.label}</span></> : "All"}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div className="flex-1 overflow-y-auto">
@@ -208,7 +259,7 @@ export function InboxView() {
               <MessageSquare className="w-8 h-8 text-muted-foreground mb-3 opacity-50" />
               <p className="text-sm font-medium">{conversations.length === 0 ? "No conversations yet" : search ? "Nothing matches" : ({ open: "No open chats", mine: "No chats assigned to you", unassigned: "Every chat has an owner", unread: "You're all caught up", closed: "No closed chats" } as const)[filter]}</p>
               <p className="text-xs text-muted-foreground mt-1">
-                {conversations.length === 0 ? "When a customer messages your WhatsApp number, the chat appears here." : search ? "Try a different search or filter." : filter === "closed" ? "Close a chat once it's handled; it reopens when the customer writes again." : ""}
+                {conversations.length === 0 ? (socialOn ? "When a customer messages you on WhatsApp, Instagram or Messenger, the chat appears here." : "When a customer messages your WhatsApp number, the chat appears here.") : search ? "Try a different search or filter." : filter === "closed" ? "Close a chat once it's handled; it reopens when the customer writes again." : ""}
               </p>
             </div>
           ) : (
@@ -219,7 +270,7 @@ export function InboxView() {
                 <div key={conv.id} className="group relative">
                 <button onClick={() => openConversation(conv)}
                   className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors border-b border-border/40 ${active ? "bg-accent" : "hover:bg-muted/60"}`}>
-                  <Avatar seed={conv.waId} label={name} />
+                  <Avatar seed={conv.waId} label={name} channel={channelOf(conv)} />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-baseline justify-between gap-2">
                       <span className={`text-sm truncate ${conv.unread ? "font-semibold" : "font-medium"}`}>{name}</span>
@@ -264,7 +315,7 @@ export function InboxView() {
             <div className="w-20 h-20 rounded-full bg-green-100 dark:bg-green-950 flex items-center justify-center mb-5">
               <MessageSquare className="w-9 h-9 text-green-600 dark:text-green-400" />
             </div>
-            <h2 className="font-semibold text-lg mb-1">Your WhatsApp chats</h2>
+            <h2 className="font-semibold text-lg mb-1">{socialOn ? "Your chats" : "Your WhatsApp chats"}</h2>
             <p className="text-sm text-muted-foreground max-w-xs">Pick a conversation on the left to read it and reply.</p>
           </div>
         ) : (
@@ -282,11 +333,11 @@ export function InboxView() {
                   <button onClick={closeChat} className="md:hidden p-1.5 -ml-1 rounded-full hover:bg-muted" aria-label="Back to chats">
                     <ArrowLeft className="w-5 h-5" />
                   </button>
-                  <Avatar seed={conv.waId} label={displayName(conv)} size={38} />
+                  <Avatar seed={conv.waId} label={displayName(conv)} size={38} channel={channelOf(conv)} />
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold truncate">{displayName(conv)}</p>
                     <p className="text-xs text-muted-foreground truncate">
-                      {formatPhone(conv.phone)}
+                      {channelOf(conv) === "whatsapp" ? formatPhone(conv.phone) : `${conv.handle ? `@${conv.handle} · ` : ""}${CHANNELS[channelOf(conv)].label}`}
                       <span className={win.open ? "text-green-600 dark:text-green-400" : "text-amber-600 dark:text-amber-400"}>
                         {" · "}{win.open ? `Reply window open, ${formatLeft(win.msLeft)}` : "Reply window closed"}
                       </span>
@@ -336,10 +387,10 @@ export function InboxView() {
                       className={`h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-muted ${panelOpen ? "text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950" : "text-muted-foreground hover:text-foreground"}`}>
                       <PanelRight className="w-4 h-4" />
                     </button>
-                    <a href={`tel:+${conv.phone.replace(/\D/g, "")}`} title="Call" aria-label="Call"
+                    {channelOf(conv) === "whatsapp" && <a href={`tel:+${conv.phone.replace(/\D/g, "")}`} title="Call" aria-label="Call"
                       className="h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground">
                       <Phone className="w-4 h-4" />
-                    </a>
+                    </a>}
                   </div>
                 </div>
               );

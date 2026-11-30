@@ -199,7 +199,9 @@ export function Sidebar() {
   useAppGuard(pathname, modules, loaded ? user : null);
   const chatAvailable = appsForUser(modules, user).length > 0;
   const multiApp = appsForUser(modules, user).length > 1;
-  const allItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.feature || !!features?.[n.feature]) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
+  const allItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.feature || !!features?.[n.feature]) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled || (n.href === "/crm/inbox" && !!features?.socialInbox)))
+    // With Instagram & Facebook on, the WhatsApp inbox holds every channel
+    .map((n) => (n.href === "/crm/inbox" && features?.socialInbox ? { ...n, label: "Inbox" } : n));
   const navItems = [...allItems.filter((n) => !SHARED_HREFS.includes(n.href)), ...allItems.filter((n) => n.href === "/team-chat" || n.href === "/contacts").map((n) => ({ ...n, group: "Workspace" }))];
   const settingsItem = allItems.find((n) => n.href === "/settings");
   const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/inventory/plant" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
@@ -418,7 +420,8 @@ function MobileNav({
   const myApps = appsForUser(modules, me);
   const appNav = navFor(app).filter((n) => packRoleOk(n, modules, me as never) && easyOk(n, modules, easy, me as never) && (n.href !== "/apps" || myApps.length > 1) && (n.href !== "/team-chat" || myApps.length > 0) && (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me) && (!n.feature || !!features?.[n.feature]));
   // The bottom bar and More list: the business's own arrangement (Core settings → Mobile menu), or the built-in one
-  const usable = appNav.filter((n) => moduleOn(modules, n.module) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
+  const usable = appNav.filter((n) => moduleOn(modules, n.module) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled || (n.href === "/crm/inbox" && !!features?.socialInbox)))
+    .map((n) => (n.href === "/crm/inbox" && features?.socialInbox ? { ...n, label: "Inbox" } : n));
   const packBar = packMobileBar(modules, app);
   const saved = mobileMenu?.[app] ?? (packBar ? { bar: packBar, more: [], hidden: [] } : undefined);
   const { bar: tabs, more: moreItems } = arrange(usable, saved, mobileMenu?.[app] || !packBar ? (n) => !n.admin && !n.more : () => false);

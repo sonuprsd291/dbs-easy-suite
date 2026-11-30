@@ -69,7 +69,7 @@ export function ContactPanel({ conv, onChanged, onClose }: { conv: ChatConversat
     setBusy(true); setError("");
     const r = await fetch("/api/leads", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: create.name.trim(), company: create.company, email: create.email, phone: conv.phone, source: "whatsapp", force: true }),
+      body: JSON.stringify({ name: create.name.trim(), company: create.company, email: create.email, phone: conv.phone || undefined, source: conv.channel === "instagram" ? "instagram" : conv.channel === "messenger" ? "facebook" : "whatsapp", force: true }),
     }).catch(() => null);
     if (!r || !r.ok) { setBusy(false); setError((await r?.json().catch(() => null))?.error ?? w("Could not create lead")); return; }
     const l = await r.json();
@@ -105,7 +105,7 @@ export function ContactPanel({ conv, onChanged, onClose }: { conv: ChatConversat
           <>
             <div>
               <p className="text-sm font-medium">{conv.name ?? formatPhone(conv.phone)}</p>
-              <p className="text-xs text-muted-foreground">{formatPhone(conv.phone)} · not in your CRM yet</p>
+              <p className="text-xs text-muted-foreground">{conv.phone ? formatPhone(conv.phone) : conv.handle ? `@${conv.handle}` : "No phone number"} · not in your CRM yet</p>
             </div>
             <div className="space-y-3">
               <div><label className={label} htmlFor="cp-name">Name</label><input id="cp-name" className={field} value={create.name} onChange={(e) => setCreate({ ...create, name: e.target.value })} /></div>
@@ -124,7 +124,7 @@ export function ContactPanel({ conv, onChanged, onClose }: { conv: ChatConversat
             <div className="flex items-start gap-2">
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-semibold truncate">{lead.name}</p>
-                <p className="text-xs text-muted-foreground">{formatPhone(lead.phone ?? conv.phone)}</p>
+                <p className="text-xs text-muted-foreground">{lead.phone || conv.phone ? formatPhone(lead.phone ?? conv.phone) : conv.handle ? `@${conv.handle}` : conv.channel === "messenger" ? "Messenger" : conv.channel === "instagram" ? "Instagram" : ""}</p>
               </div>
               <Link href={`/crm/leads/${lead.id}`} className="inline-flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-400 hover:underline shrink-0">
                 Open lead <ExternalLink className="w-3 h-3" />

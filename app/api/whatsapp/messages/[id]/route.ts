@@ -29,6 +29,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const body = await req.json().catch(() => ({}));
   const emoji = typeof body.reaction === "string" ? [...body.reaction].slice(0, 4).join("") : "";
   if (!msg.waMessageId) return NextResponse.json({ error: "This message can't take a reaction" }, { status: 400 });
+  if (conv.channel && conv.channel !== "whatsapp") return NextResponse.json({ error: "Reactions can only be sent on WhatsApp from here" }, { status: 400 });
   const r = await waPost({ to: conv.phone, type: "reaction", reaction: { message_id: msg.waMessageId, emoji } });
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: 502 });
   db.message.setReaction(id, emoji || null);

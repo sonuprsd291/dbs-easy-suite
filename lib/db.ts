@@ -349,7 +349,7 @@ function migrate(d: Database.Database) {
   }
   // WhatsApp team inbox: open/closed chats, opt-outs, who sent each message, reactions, private notes (direction = 'note')
   const convCols = cols("Conversation");
-  for (const [c, t] of [["status", "TEXT NOT NULL DEFAULT 'open'"], ["closedAt", "TEXT"], ["optedOut", "INTEGER NOT NULL DEFAULT 0"]] as const) {
+  for (const [c, t] of [["status", "TEXT NOT NULL DEFAULT 'open'"], ["closedAt", "TEXT"], ["optedOut", "INTEGER NOT NULL DEFAULT 0"], ["channel", "TEXT NOT NULL DEFAULT 'whatsapp'"], ["handle", "TEXT"]] as const) {
     if (!convCols.includes(c)) d.exec(`ALTER TABLE Conversation ADD COLUMN ${c} ${t}`);
   }
   const msgCols2 = cols("Message");
@@ -482,6 +482,10 @@ export interface Conversation {
   closedAt?: string | null;
   /** they replied STOP: broadcasts skip them */
   optedOut?: number;
+  /** whatsapp | instagram | messenger */
+  channel?: string;
+  /** Instagram @username */
+  handle?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1009,7 +1013,7 @@ export const conversation = {
   /** The inbox list: one query, only what the list shows (a short preview and the lead's id/name/owner). */
   listForInbox(): (Conversation & { lead: { id: string; name: string; company: string | null; assignedTo: string | null; branchId: string | null; coOwners: string | null } | null })[] {
     const rows = getDb().prepare(
-      `SELECT c.id, c.waId, c.leadId, c.name, c.phone, substr(c.lastMsg, 1, 160) AS lastMsg, c.lastMsgAt, c.unread, c.status, c.optedOut, c.createdAt, c.updatedAt,
+      `SELECT c.id, c.waId, c.leadId, c.name, c.phone, substr(c.lastMsg, 1, 160) AS lastMsg, c.lastMsgAt, c.unread, c.status, c.optedOut, c.channel, c.handle, c.createdAt, c.updatedAt,
               l.id AS l_id, l.name AS l_name, l.company AS l_company, l.assignedTo AS l_assignedTo, l.branchId AS l_branchId, l.coOwners AS l_coOwners
        FROM Conversation c LEFT JOIN Lead l ON l.id = c.leadId
        ORDER BY c.lastMsgAt DESC, c.createdAt DESC`

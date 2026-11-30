@@ -59,7 +59,7 @@ export type Lead = {
   value: number;
   phone: string;
   email: string;
-  source: "meta" | "google" | "whatsapp" | "form" | "manual";
+  source: "meta" | "google" | "whatsapp" | "form" | "manual" | "instagram" | "facebook";
   stageId: string;
   createdAt: string;
   avatar?: string;

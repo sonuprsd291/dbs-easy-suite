@@ -2,6 +2,7 @@ import { acceptsIncoming } from "@/lib/licence";
 import { NextRequest } from "next/server";
 import crypto from "crypto";
 import { getLeadAdsConfig, importLeadgen } from "@/lib/meta-leads";
+import { handleSocialWebhook } from "@/lib/social";
 
 // GET – Meta's webhook verification handshake
 export async function GET(req: NextRequest) {
@@ -14,7 +15,7 @@ export async function GET(req: NextRequest) {
   return new Response("Forbidden", { status: 403 });
 }
 
-// POST – "leadgen" notifications. Signed by Meta with the app secret.
+// POST – "leadgen" notifications, plus Messenger / Instagram DMs and comments (lib/social.ts). Signed by Meta with the app secret.
 export async function POST(req: NextRequest) {
   if (!acceptsIncoming("crm")) return new Response("Not found", { status: 404 });
   const raw = await req.text();
@@ -27,8 +28,11 @@ export async function POST(req: NextRequest) {
   const expected = Buffer.from("sha256=" + crypto.createHmac("sha256", appSecret).update(raw).digest("hex"));
   if (sig.length !== expected.length || !crypto.timingSafeEqual(sig, expected)) return new Response("Invalid signature", { status: 401 });
 
-  let body: { entry?: { changes?: { field?: string; value?: { leadgen_id?: string } }[] }[] };
+  let body: { object?: string; entry?: { id?: string; messaging?: unknown[]; changes?: { field?: string; value?: { leadgen_id?: string } & Record<string, unknown> }[] }[] };
   try { body = JSON.parse(raw); } catch { return new Response("Bad request", { status: 400 }); }
+
+  // DMs and comments (Instagram & Facebook inbox); errors are logged, never retried
+  await handleSocialWebhook(body as never).catch((e) => console.warn("[social] webhook", e instanceof Error ? e.message : e));
 
   let failed = false;
   for (const entry of body.entry ?? []) {

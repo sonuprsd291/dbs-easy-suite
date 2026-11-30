@@ -8,6 +8,7 @@ import { getWAConfig, META_GRAPH_VERSION } from "@/lib/config";
 import { buildTemplateSend } from "@/lib/wa-templates";
 import { waNumber } from "@/lib/broadcast";
 import { MAX_WA_FILE_BYTES, uploadMedia, waKindForFile, waMediaPath } from "@/lib/whatsapp";
+import { CHANNEL_LABEL, channelOf, sendDm } from "@/lib/social";
 
 const WA_API_URL = `${process.env.META_GRAPH_BASE || "https://graph.facebook.com"}/${META_GRAPH_VERSION}`;
 
@@ -65,6 +66,17 @@ export async function POST(req: NextRequest) {
   }
   const conv = conversationId ? db.conversation.findById(conversationId) : null;
   if (!conv || !conversationId || !canSeeConversation(auth.user, conv)) return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
+
+  // Instagram / Messenger chats: text replies through the Facebook Page
+  const ch = channelOf(conv);
+  if (ch !== "whatsapp") {
+    if (file || template || card || place) return NextResponse.json({ error: `Only text replies can be sent on ${CHANNEL_LABEL[ch]} from here for now` }, { status: 400 });
+    let mid: string | null = null, err: string | null = null;
+    try { mid = (await sendDm(conv, text.trim())).mid; } catch (e) { err = e instanceof Error ? e.message : `Could not reach ${CHANNEL_LABEL[ch]}`; }
+    const m = db.message.create({ conversationId, waMessageId: mid, direction: "outbound", type: "text", body: text.trim(), status: err ? "failed" : "sent", sentBy: auth.user.id });
+    if (!err && conv.leadId) db.lead.markResponded(conv.leadId, auth.user.id);
+    return NextResponse.json({ ...m, error: err }, { status: err ? 502 : 201 });
+  }
 
   const { phoneNumberId, accessToken } = getWAConfig();
   let waMessageId: string | null = null;

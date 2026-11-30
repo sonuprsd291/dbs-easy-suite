@@ -37,7 +37,7 @@ import { SelectField } from "@/components/ui/select-field";
 
 type FullLead = Record<string, unknown> & {
   id: string; name: string; company: string | null; phone: string | null; email: string | null;
-  value: number; source: "meta" | "google" | "whatsapp" | "form" | "manual"; stageId: string; createdAt: string;
+  value: number; source: "meta" | "google" | "whatsapp" | "form" | "manual" | "instagram" | "facebook"; stageId: string; createdAt: string;
   custom?: string | null; notes?: string | null; assignedTo?: string | null; extraPhones?: string | null; extraEmails?: string | null; phoneLabel?: string | null; emailLabel?: string | null;
 };
 type StageRow = { id: string; name: string; color: string; type?: string };

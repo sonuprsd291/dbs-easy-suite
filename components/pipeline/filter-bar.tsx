@@ -23,6 +23,8 @@ const SOURCES = [
   { value: "meta", label: "Meta Ads" },
   { value: "google", label: "Google Ads" },
   { value: "whatsapp", label: "WhatsApp" },
+  { value: "instagram", label: "Instagram" },
+  { value: "facebook", label: "Facebook" },
   { value: "form", label: "Website form" },
   { value: "manual", label: "Manual" },
 ];

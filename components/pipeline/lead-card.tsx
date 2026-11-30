@@ -18,6 +18,8 @@ export const SOURCE_COLORS: Record<Lead["source"], string> = {
   whatsapp: "bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300",
   form: "bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-300",
   manual: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300",
+  instagram: "bg-pink-100 text-pink-700 dark:bg-pink-950 dark:text-pink-300",
+  facebook: "bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300",
 };
 
 export const SOURCE_LABELS: Record<Lead["source"], string> = {
@@ -26,6 +28,8 @@ export const SOURCE_LABELS: Record<Lead["source"], string> = {
   whatsapp: "WhatsApp",
   form: "Form",
   manual: "Manual",
+  instagram: "Instagram",
+  facebook: "Facebook",
 };
 
 export function formatValue(v: number) {

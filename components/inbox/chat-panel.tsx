@@ -28,6 +28,9 @@ export interface ChatConversation {
   lastInboundAt?: string | null;
   status?: "open" | "closed";
   optedOut?: number;
+  /** whatsapp | instagram | messenger */
+  channel?: string;
+  handle?: string | null;
 }
 
 const REACTIONS = ["👍", "❤️", "😂", "😮", "🙏", "🎉"];
@@ -223,6 +226,7 @@ export function ChatPanel({
   }
 
   function pickFiles(list: FileList | File[] | null | undefined) {
+    if (conv && conv.channel && conv.channel !== "whatsapp") { setError("Only text replies can be sent on Instagram and Messenger from here."); return; }
     const arr = Array.from(list ?? []);
     if (!arr.length) return;
     const big = arr.find((f) => f.size > MAX_MB * 1024 * 1024);
@@ -320,6 +324,7 @@ export function ChatPanel({
   }, [conv]);
 
   const win = conv ? replyWindow(conv.messages, conv.lastInboundAt) : null;
+  const social = !!conv?.channel && conv.channel !== "whatsapp";
 
   if (!conv) {
     return <div className="flex-1 flex flex-col min-h-0 bg-[#efeae2] dark:bg-[#0b141a]"><ChatSkeleton /></div>;
@@ -404,7 +409,12 @@ export function ChatPanel({
             </div>
           </div>
         )}
-        {mode === "reply" && win && !win.open ? (
+        {mode === "reply" && win && !win.open && social ? (
+          <div className="flex flex-wrap items-center gap-2.5 text-sm rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 px-4 py-3">
+            <Clock className="w-4 h-4 shrink-0" />
+            <p className="flex-1 min-w-48"><span className="font-medium">The 24-hour reply window is closed.</span> Meta only allows replies within 24 hours of their last message. You can reply when they write again, or leave your team a note.</p>
+          </div>
+        ) : mode === "reply" && win && !win.open ? (
           !tplOpen && (
             <div className="flex flex-wrap items-center gap-2.5 text-sm rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 px-4 py-3">
               <Clock className="w-4 h-4 shrink-0" />
@@ -422,9 +432,9 @@ export function ChatPanel({
             )}
             {mode === "reply" && (
               <div className="mb-1.5 pl-1 flex items-center gap-2 flex-wrap">
-                <button type="button" onClick={() => setTplOpen((o) => !o)} className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-muted">
+                {!social && <button type="button" onClick={() => setTplOpen((o) => !o)} className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-muted">
                   <FileText className="w-3.5 h-3.5" /> Send template
-                </button>
+                </button>}
                 <TemplatePicker channel="whatsapp" lead={{ name: conv?.lead?.name ?? conv?.name ?? "", company: conv?.lead?.company, phone: conv?.phone }}
                   onPick={(t) => { setText(t.body); setTimeout(() => taRef.current?.focus(), 0); }} />
               </div>
@@ -459,7 +469,7 @@ export function ChatPanel({
                   )}
                 </div>
               )}
-              {mode === "reply" && (
+              {mode === "reply" && !social && (
                 <div className="relative shrink-0">
                   <input ref={fileRef} type="file" multiple hidden onChange={(e) => { pickFiles(e.target.files); e.target.value = ""; }} />
                   <button onClick={() => setAttachMenu((o) => !o)} aria-label="Attach" aria-expanded={attachMenu} title="Attach a file or a contact card"
@@ -514,7 +524,7 @@ export function ChatPanel({
                 }}
               />
               )}
-              {mode === "reply" && !text.trim() && !file ? (
+              {mode === "reply" && !social && !text.trim() && !file ? (
                 rec ? (
                   <button onClick={() => stopRecording(false)} aria-label="Stop recording"
                     className="h-10 w-10 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center shrink-0"><Square className="w-4 h-4 fill-current" /></button>
@@ -530,7 +540,7 @@ export function ChatPanel({
               )}
             </div>
             <p className="hidden md:block text-[11px] text-muted-foreground mt-1.5 pl-1">
-              {mode === "note" ? "Enter to save · only your team sees notes" : "Enter to send · / for quick replies · paste or drop files to attach · mic for a voice note"}
+              {mode === "note" ? "Enter to save · only your team sees notes" : social ? "Enter to send · / for quick replies · text only on Instagram and Messenger" : "Enter to send · / for quick replies · paste or drop files to attach · mic for a voice note"}
             </p>
           </>
         )}
