@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff, UserRound } from "lucide-react";
+import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff, UserRound, AtSign } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -32,6 +32,7 @@ const BASE_NAV: NavItem[] = [
   { icon: Kanban, label: "Pipeline", href: "/crm/pipeline", admin: false, module: "crm", app: "crm", group: "Sales" },
   { icon: ListChecks, label: "Tasks", href: "/crm/tasks", admin: false, module: "crm", app: "crm", group: "Sales" },
   { icon: MessageSquare, label: "WhatsApp", href: "/crm/inbox", admin: false, module: "crm", app: "crm", group: "Sales" },
+  { icon: AtSign, label: "Social inbox", href: "/crm/social", admin: false, module: "crm", app: "crm", feature: "socialInbox", group: "Sales" },
   { icon: Megaphone, label: "Broadcasts", href: "/crm/broadcasts", admin: true, more: true, module: "crm", app: "crm", group: "Sales" },
   { icon: MessagesSquare, label: "Team Chat", href: "/team-chat", admin: false, more: true },
   { icon: BookUser, label: "Contacts", href: "/contacts", admin: false, more: true },
@@ -199,9 +200,7 @@ export function Sidebar() {
   useAppGuard(pathname, modules, loaded ? user : null);
   const chatAvailable = appsForUser(modules, user).length > 0;
   const multiApp = appsForUser(modules, user).length > 1;
-  const allItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.feature || !!features?.[n.feature]) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled || (n.href === "/crm/inbox" && !!features?.socialInbox)))
-    // With Instagram & Facebook on, the WhatsApp inbox holds every channel
-    .map((n) => (n.href === "/crm/inbox" && features?.socialInbox ? { ...n, label: "Inbox" } : n));
+  const allItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.feature || !!features?.[n.feature]) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   const navItems = [...allItems.filter((n) => !SHARED_HREFS.includes(n.href)), ...allItems.filter((n) => n.href === "/team-chat" || n.href === "/contacts").map((n) => ({ ...n, group: "Workspace" }))];
   const settingsItem = allItems.find((n) => n.href === "/settings");
   const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/inventory/plant" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
@@ -420,8 +419,7 @@ function MobileNav({
   const myApps = appsForUser(modules, me);
   const appNav = navFor(app).filter((n) => packRoleOk(n, modules, me as never) && easyOk(n, modules, easy, me as never) && (n.href !== "/apps" || myApps.length > 1) && (n.href !== "/team-chat" || myApps.length > 0) && (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me) && (!n.feature || !!features?.[n.feature]));
   // The bottom bar and More list: the business's own arrangement (Core settings → Mobile menu), or the built-in one
-  const usable = appNav.filter((n) => moduleOn(modules, n.module) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled || (n.href === "/crm/inbox" && !!features?.socialInbox)))
-    .map((n) => (n.href === "/crm/inbox" && features?.socialInbox ? { ...n, label: "Inbox" } : n));
+  const usable = appNav.filter((n) => moduleOn(modules, n.module) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   const packBar = packMobileBar(modules, app);
   const saved = mobileMenu?.[app] ?? (packBar ? { bar: packBar, more: [], hidden: [] } : undefined);
   const { bar: tabs, more: moreItems } = arrange(usable, saved, mobileMenu?.[app] || !packBar ? (n) => !n.admin && !n.more : () => false);

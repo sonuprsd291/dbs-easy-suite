@@ -18,7 +18,7 @@ export function SocialInboxCard() {
   const [pageId, setPageId] = useState("");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; warn?: string | null } | null>(null);
   const load = useCallback(async () => {
     const r = await fetch("/api/social/connect", { cache: "no-store" }).catch(() => null);
     if (r?.ok) { const d: Status = await r.json(); setS(d); setPageId((p) => p || d.pageId); }
@@ -30,7 +30,7 @@ export function SocialInboxCard() {
     const r = await fetch("/api/social/connect", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pageId, token }) }).catch(() => null);
     const d = r ? await r.json().catch(() => ({})) : {};
     setBusy(false);
-    if (r?.ok) { setToken(""); setMsg({ ok: true, text: `Connected to ${d.pageName || "your Page"}${d.igUsername ? ` and @${d.igUsername} on Instagram` : ". No Instagram professional account is linked to this Page yet"}.` }); }
+    if (r?.ok) { setToken(""); setMsg({ ok: true, text: `Connected to ${d.pageName || "your Page"}${d.igUsername ? ` and @${d.igUsername} on Instagram` : ""}.`, warn: d.warning }); }
     else setMsg({ ok: false, text: d.error || "Could not connect" });
     void load();
   }
@@ -45,7 +45,7 @@ export function SocialInboxCard() {
           <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-pink-500 via-fuchsia-500 to-indigo-500 text-white grid place-items-center shrink-0"><MessageCircle className="w-4 h-4" /></span>
           <div className="min-w-0">
             <h2 className="text-base font-semibold">Instagram &amp; Facebook inbox</h2>
-            <p className="text-sm text-muted-foreground">Instagram DMs, Messenger chats and comments on your posts arrive in the CRM inbox, next to WhatsApp.</p>
+            <p className="text-sm text-muted-foreground">Instagram DMs, Messenger chats and comments on your posts arrive in the CRM's Social inbox, separate from WhatsApp.</p>
           </div>
         </div>
         {connected && (
@@ -66,6 +66,7 @@ export function SocialInboxCard() {
           </button>
           {msg && <span role="status" className={`text-sm ${msg.ok ? "text-green-600" : "text-red-600"}`}>{msg.text}</span>}
         </div>
+        {msg?.warn && <p role="alert" className="text-sm rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 px-3 py-2.5">{msg.warn}</p>}
       </div>
 
       <div className={card}>

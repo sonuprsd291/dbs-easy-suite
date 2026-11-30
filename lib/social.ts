@@ -96,7 +96,7 @@ async function pageToken(): Promise<string> {
 }
 
 /** Check the connection, find the linked Instagram account, and subscribe the Page to messages and comments */
-export async function connect(): Promise<{ pageName: string; igUsername: string | null; subscribed: string[] }> {
+export async function connect(): Promise<{ pageName: string; igUsername: string | null; subscribed: string[]; warning: string | null }> {
   const { pageId } = socialConfig();
   pageTokenCache = null;
   const tok = await pageToken();
@@ -105,18 +105,25 @@ export async function connect(): Promise<{ pageName: string; igUsername: string 
   db.settings.set("social.pageName", page.name ?? "");
   db.settings.set("social.igId", page.instagram_business_account?.id ?? "");
   db.settings.set("social.igUsername", page.instagram_business_account?.username ?? "");
-  const fields = ["messages", "message_echoes", "messaging_postbacks", "feed", "leadgen"];
-  try { await graph(`${encodeURIComponent(pageId)}/subscribed_apps?subscribed_fields=${fields.join(",")}`, tok, { method: "POST" }); }
-  catch {
-    // Without leadgen permission, subscribe to the rest
-    await graph(`${encodeURIComponent(pageId)}/subscribed_apps?subscribed_fields=${fields.filter((f) => f !== "leadgen").join(",")}`, tok, { method: "POST" });
+  // Subscribe to as much as the token allows: messages need pages_messaging, comments need pages_manage_metadata
+  const DM = ["messages", "message_echoes", "messaging_postbacks"];
+  const tries = [[...DM, "feed", "leadgen"], [...DM, "feed"], ["feed", "leadgen"], ["feed"]];
+  let warning: string | null = null, lastErr = "";
+  let done = false;
+  for (const set of tries) {
+    try { await graph(`${encodeURIComponent(pageId)}/subscribed_apps?subscribed_fields=${set.join(",")}`, tok, { method: "POST" }); done = true;
+      if (!set.includes("messages")) warning = "Connected for comments only. Messenger and Instagram DMs need the pages_messaging permission on your token (and instagram_manage_messages for Instagram). Add them to the token, then Reconnect.";
+      break;
+    } catch (e) { lastErr = e instanceof Error ? e.message : String(e); }
   }
+  if (!done) throw new GraphError(`Couldn't subscribe the Page to messages or comments: ${lastErr}. The token needs pages_manage_metadata, plus pages_messaging for DMs.`);
+  if (!page.instagram_business_account) warning = [warning, "No Instagram professional account is linked to this Page yet. Link it in Meta Business Suite (Settings → Linked accounts), then Reconnect."].filter(Boolean).join(" ");
   let subscribed: string[] = [];
   try {
     const s = await graph<{ data?: { subscribed_fields?: string[] }[] }>(`${encodeURIComponent(pageId)}/subscribed_apps`, tok);
     subscribed = s.data?.[0]?.subscribed_fields ?? [];
   } catch { /* not readable with this token */ }
-  return { pageName: page.name ?? "", igUsername: page.instagram_business_account?.username ?? null, subscribed };
+  return { pageName: page.name ?? "", igUsername: page.instagram_business_account?.username ?? null, subscribed, warning };
 }
 
 // ── Conversations (DMs) ───────────────────────────────────────────────────
@@ -198,7 +205,7 @@ async function onMessage(ch: Exclude<Channel, "whatsapp">, ownIds: string[], e: 
   const r = ensureLead(conv, ch, who.name, who.handle);
   const name = r?.lead.name ?? who.name ?? CHANNEL_LABEL[ch];
   if (r?.created) notify(leadAudience(r.lead), { kind: "lead", title: `New ${CHANNEL_LABEL[ch]} lead`, body: `${name}: ${text}`.slice(0, 140), url: `/crm/leads/${r.lead.id}` });
-  else notify(r ? leadAudience(r.lead) : leadAudience({}), { kind: "message", title: `${name} · ${CHANNEL_LABEL[ch]}`, body: text.slice(0, 140), url: "/crm/inbox", group: `chat:${conv.id}` });
+  else notify(r ? leadAudience(r.lead) : leadAudience({}), { kind: "message", title: `${name} · ${CHANNEL_LABEL[ch]}`, body: text.slice(0, 140), url: "/crm/social", group: `chat:${conv.id}` });
 }
 
 /** Reply in a DM (24 hours after their last message; Meta's rule) */
@@ -256,7 +263,7 @@ async function onComment(platform: Platform, ownIds: string[], v: Record<string,
     text: String(v.message ?? v.text ?? "").slice(0, 4000), direction: mine ? "outbound" : "inbound", sentBy: null,
     createdAt: typeof v.created_time === "number" ? new Date(v.created_time * 1000).toISOString() : new Date().toISOString(),
   });
-  if (id && !mine) notify(leadAudience({}), { kind: "message", title: `New ${platform === "instagram" ? "Instagram" : "Facebook"} comment`, body: `${from.name ?? (from.username ? `@${from.username}` : "Someone")}: ${String(v.message ?? v.text ?? "")}`.slice(0, 140), url: "/crm/inbox?tab=comments", group: "social-comments" });
+  if (id && !mine) notify(leadAudience({}), { kind: "message", title: `New ${platform === "instagram" ? "Instagram" : "Facebook"} comment`, body: `${from.name ?? (from.username ? `@${from.username}` : "Someone")}: ${String(v.message ?? v.text ?? "")}`.slice(0, 140), url: "/crm/social?tab=comments", group: "social-comments" });
 }
 
 export function listComments(f: { status?: "open" | "done" | "all"; platform?: Platform } = {}) {

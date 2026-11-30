@@ -52,14 +52,15 @@ function Avatar({ seed, label, size = 40, channel }: { seed: string; label: stri
   );
 }
 
-export function InboxView() {
+/** kind "whatsapp": WhatsApp chats (+ broadcasts). kind "social": Instagram and Messenger chats, plus comments. */
+export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" }) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [listLoading, setListLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("open");
   const { features } = usePublicConfig();
-  const socialOn = !!features?.socialInbox;
+  const socialOn = kind === "social" && !!features?.socialInbox;
   const [chan, setChan] = useState<"all" | ChannelId>("all");
   const [view, setView] = useState<"chats" | "comments">("chats");
   const [openComments, setOpenComments] = useState(0);
@@ -149,15 +150,16 @@ export function InboxView() {
   const filtered = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
     return conversations.filter((c) =>
+      (kind === "social" ? channelOf(c) !== "whatsapp" : channelOf(c) === "whatsapp") &&
       matches(c, filter) && (chan === "all" || channelOf(c) === chan) &&
       (!q || [c.name, c.phone, c.handle, c.lastMsg, c.lead?.name].some((v) => (v ?? "").toLowerCase().includes(q)))
     );
-  }, [conversations, deferredSearch, filter, matches, chan]);
+  }, [conversations, deferredSearch, filter, matches, chan, kind]);
   const counts = useMemo(() => {
     const n: Record<Filter, number> = { open: 0, mine: 0, unassigned: 0, unread: 0, closed: 0 };
-    for (const c of conversations) for (const f of Object.keys(n) as Filter[]) if (matches(c, f)) n[f]++;
+    for (const c of conversations) { if ((kind === "social") !== (channelOf(c) !== "whatsapp")) continue; for (const f of Object.keys(n) as Filter[]) if (matches(c, f)) n[f]++; }
     return n;
-  }, [conversations, matches]);
+  }, [conversations, matches, kind]);
   const count = (f: Filter) => counts[f];
   // Long inboxes render in pages; scrolling to the end shows more
   const LIST_PAGE = 60;
@@ -186,11 +188,11 @@ export function InboxView() {
     await fetchConversations();
   }
 
-  const channelsUsed = useMemo(() => new Set(conversations.map((c) => channelOf(c))), [conversations]);
+  const channelsUsed = useMemo(() => new Set(conversations.map((c) => channelOf(c)).filter((c) => c !== "whatsapp")), [conversations]);
   const viewTabs = socialOn ? (
     <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-0.5 text-xs font-medium" role="tablist" aria-label="Inbox view">
       {([["chats", "Chats"], ["comments", "Comments"]] as const).map(([k, label]) => (
-        <button key={k} role="tab" aria-selected={view === k} onClick={() => { setView(k); setSelectedId(null); try { history.replaceState(null, "", k === "comments" ? "?tab=comments" : location.pathname); } catch {} }}
+        <button key={k} role="tab" aria-selected={view === k} onClick={() => { setView(k); setSelectedId(null); try { history.replaceState(null, "", k === "comments" ? `${location.pathname}?tab=comments` : location.pathname); } catch {} }}
           className={`h-7 rounded-md transition-colors ${view === k ? "bg-card shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
           {label}{k === "comments" && openComments > 0 && <span className="ml-1.5 inline-flex min-w-4 h-4 px-1 rounded-full bg-pink-500 text-white text-[10px] items-center justify-center tabular-nums">{openComments}</span>}
         </button>
@@ -208,8 +210,8 @@ export function InboxView() {
       <div className={`${selectedId ? "hidden md:flex" : "flex"} w-full md:w-80 lg:w-96 shrink-0 border-r flex-col h-full bg-card`}>
         <div className="px-4 pt-4 pb-3 space-y-3 border-b">
           <div className="flex items-center gap-2">
-            <h1 className="font-semibold text-lg mr-auto">{socialOn ? "Inbox" : "WhatsApp"}</h1>
-            {(isAdmin || me?.appRoles?.crm === "manager") && (
+            <h1 className="font-semibold text-lg mr-auto">{kind === "social" ? "Social inbox" : "WhatsApp"}</h1>
+            {kind === "whatsapp" && (isAdmin || me?.appRoles?.crm === "manager") && (
               <Link href="/crm/broadcasts" className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs font-medium hover:bg-muted">
                 <Megaphone className="w-3.5 h-3.5" /> Broadcasts
               </Link>
@@ -220,7 +222,7 @@ export function InboxView() {
             <Search className="absolute left-3 top-2.5 w-4 h-4 text-muted-foreground pointer-events-none" />
             <input
               className="w-full h-9 pl-9 pr-3 rounded-full bg-muted text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              placeholder={socialOn ? "Search name, number, @handle or message" : "Search name, number or message"}
+              placeholder={kind === "social" ? "Search name, @handle or message" : "Search name, number or message"}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -236,9 +238,9 @@ export function InboxView() {
               );
             })}
           </div>
-          {socialOn && channelsUsed.size > 1 && (
+          {kind === "social" && channelsUsed.size > 1 && (
             <div className="flex gap-1.5" role="radiogroup" aria-label="Channel">
-              {(["all", "whatsapp", "instagram", "messenger"] as const).filter((k) => k === "all" || channelsUsed.has(k)).map((k) => {
+              {(["all", "instagram", "messenger"] as const).filter((k) => k === "all" || channelsUsed.has(k)).map((k) => {
                 const C = k === "all" ? null : CHANNELS[k];
                 return (
                   <button key={k} role="radio" aria-checked={chan === k} onClick={() => setChan(k)} title={C?.label ?? "All channels"}
@@ -259,7 +261,7 @@ export function InboxView() {
               <MessageSquare className="w-8 h-8 text-muted-foreground mb-3 opacity-50" />
               <p className="text-sm font-medium">{conversations.length === 0 ? "No conversations yet" : search ? "Nothing matches" : ({ open: "No open chats", mine: "No chats assigned to you", unassigned: "Every chat has an owner", unread: "You're all caught up", closed: "No closed chats" } as const)[filter]}</p>
               <p className="text-xs text-muted-foreground mt-1">
-                {conversations.length === 0 ? (socialOn ? "When a customer messages you on WhatsApp, Instagram or Messenger, the chat appears here." : "When a customer messages your WhatsApp number, the chat appears here.") : search ? "Try a different search or filter." : filter === "closed" ? "Close a chat once it's handled; it reopens when the customer writes again." : ""}
+                {conversations.length === 0 || (kind === "social" && channelsUsed.size <= 1 && !channelsUsed.has("instagram") && !channelsUsed.has("messenger")) ? (kind === "social" ? "When someone messages you on Instagram or Messenger, the chat appears here." : "When a customer messages your WhatsApp number, the chat appears here.") : search ? "Try a different search or filter." : filter === "closed" ? "Close a chat once it's handled; it reopens when the customer writes again." : ""}
               </p>
             </div>
           ) : (
@@ -315,7 +317,7 @@ export function InboxView() {
             <div className="w-20 h-20 rounded-full bg-green-100 dark:bg-green-950 flex items-center justify-center mb-5">
               <MessageSquare className="w-9 h-9 text-green-600 dark:text-green-400" />
             </div>
-            <h2 className="font-semibold text-lg mb-1">{socialOn ? "Your chats" : "Your WhatsApp chats"}</h2>
+            <h2 className="font-semibold text-lg mb-1">{kind === "social" ? "Your Instagram & Messenger chats" : "Your WhatsApp chats"}</h2>
             <p className="text-sm text-muted-foreground max-w-xs">Pick a conversation on the left to read it and reply.</p>
           </div>
         ) : (

@@ -42,7 +42,7 @@ export function CommentsView({ tabs, onChanged }: { tabs: React.ReactNode; onCha
     <>
       <div className={`${sel ? "hidden md:flex" : "flex"} w-full md:w-80 lg:w-96 shrink-0 border-r flex-col h-full bg-card`}>
         <div className="px-4 pt-4 pb-3 space-y-3 border-b">
-          <h1 className="font-semibold text-lg">Inbox</h1>
+          <h1 className="font-semibold text-lg">Social inbox</h1>
           {tabs}
           <div className="flex items-center gap-1.5">
             {([["open", "To answer"], ["done", "Done"], ["all", "All"]] as const).map(([k, label]) => (
