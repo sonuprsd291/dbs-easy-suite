@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Search } from "lucide-react";
+import { usePhoneAction } from "@/components/mobile/phone-action";
+
+import { Plus, Search } from "lucide-react";
 import { RowsSkeleton } from "@/components/ui/skeletons";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { useShortcutActions } from "@/components/shortcuts/shortcuts";
@@ -15,6 +17,7 @@ const LABELS = ["Customer", "Prospect", "Vendor", "Partner"];
 
 /** Contacts → Companies: every business you deal with */
 export function CompaniesList() {
+  usePhoneAction({ label: "New company", icon: Plus, href: "/contacts/companies/new" });
   const router = useRouter();
   const { user } = useCurrentUser();
   const [rows, setRows] = useState<CompanyRow[] | null>(null);

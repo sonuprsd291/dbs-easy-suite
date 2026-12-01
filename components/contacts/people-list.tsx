@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Phone, Search } from "lucide-react";
+import { usePhoneAction } from "@/components/mobile/phone-action";
+
+import { Phone, Plus, Search } from "lucide-react";
 import { RowsSkeleton } from "@/components/ui/skeletons";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { useShortcutActions } from "@/components/shortcuts/shortcuts";
@@ -12,6 +14,7 @@ import { SelectField } from "@/components/ui/select-field";
 
 /** Contacts → People: everyone you deal with, searchable and filterable by label and owner */
 export function PeopleList() {
+  usePhoneAction({ label: "New person", icon: Plus, href: "/contacts/new" });
   const router = useRouter();
   const { user } = useCurrentUser();
   const [rows, setRows] = useState<PersonRow[] | null>(null);

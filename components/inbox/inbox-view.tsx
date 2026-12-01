@@ -76,6 +76,9 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
   }, [socialOn, view]);
   const team = useTeam();
   const { user: me, isAdmin } = useCurrentUser();
+  // Salespeople start on their own chats; admins and managers see everything open
+  const defaulted = useRef(false);
+  useEffect(() => { if (!me || defaulted.current) return; defaulted.current = true; if (!isAdmin && me.appRoles?.crm !== "manager") setFilter("mine"); }, [me, isAdmin]);
   const ownerName = (id?: string | null) => (id ? team.find((t) => t.id === id)?.name ?? null : null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [leadFormFor, setLeadFormFor] = useState<string | null>(null);

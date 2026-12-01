@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePhoneAction } from "@/components/mobile/phone-action";
+
 import Link from "next/link";
 import { ArrowLeft, CheckCheck, Loader2, Megaphone, Plus, Reply, Send, Square, Users, X, AlertCircle } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
@@ -27,6 +29,7 @@ export function BroadcastsPage() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [err, setErr] = useState("");
   const [creating, setCreating] = useState(false);
+  usePhoneAction({ label: "New broadcast", icon: Plus, onClick: () => setCreating(true) });
   const [open, setOpen] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -48,10 +51,10 @@ export function BroadcastsPage() {
           <header className="flex flex-wrap items-center gap-3">
             <Link href="/crm/inbox" className="p-1.5 -ml-1.5 rounded-lg hover:bg-muted text-muted-foreground" aria-label="Back to WhatsApp"><ArrowLeft className="w-5 h-5" /></Link>
             <div className="mr-auto">
-              <h1 className="text-xl font-semibold">Broadcasts</h1>
+              <h1 className="text-xl font-semibold max-md:font-heading max-md:text-[28px] max-md:font-extrabold max-md:tracking-tight">Broadcasts</h1>
               <p className="text-sm text-muted-foreground">Send an approved WhatsApp template to many leads at once, and see who got it, read it and replied.</p>
             </div>
-            <button onClick={() => setCreating(true)} className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-medium">
+            <button onClick={() => setCreating(true)} className="max-md:hidden inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-medium">
               <Plus className="w-4 h-4" /> New broadcast
             </button>
           </header>
@@ -84,7 +87,7 @@ export function BroadcastsPage() {
                           <p className="text-xs text-muted-foreground tabular-nums">Sending {done} of {b.total}…</p>
                         </div>
                       )}
-                      <dl className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-sm">
+                      <dl className="grid grid-cols-5 gap-1.5 sm:gap-2 text-sm">
                         <Stat label="People" value={b.total} />
                         <Stat label="Delivered" value={r.delivered} of={b.total} />
                         <Stat label="Read" value={r.read} of={b.total} />
@@ -112,9 +115,9 @@ function StatusPill({ status }: { status: Row["status"] }) {
 
 function Stat({ label, value, of, tone }: { label: string; value: number; of?: number; tone?: "green" | "red" }) {
   return (
-    <div className="rounded-lg bg-muted/50 px-3 py-2">
-      <dt className="text-[11px] text-muted-foreground">{label}</dt>
-      <dd className={`font-semibold tabular-nums ${tone === "green" ? "text-green-700 dark:text-green-400" : tone === "red" ? "text-red-600" : ""}`}>
+    <div className="rounded-lg bg-muted/50 px-3 py-2 max-sm:px-1.5 max-sm:text-center min-w-0">
+      <dt className="text-[11px] text-muted-foreground truncate">{label}</dt>
+      <dd className={`font-semibold tabular-nums max-sm:[&>span]:block max-sm:[&>span]:text-[10px] ${tone === "green" ? "text-green-700 dark:text-green-400" : tone === "red" ? "text-red-600" : ""}`}>
         {value.toLocaleString("en-IN")}{of ? <span className="text-xs font-normal text-muted-foreground"> · {pct(value, of)}%</span> : null}
       </dd>
     </div>

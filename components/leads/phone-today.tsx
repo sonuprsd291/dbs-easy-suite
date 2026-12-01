@@ -5,6 +5,9 @@
  * for a reply, then new leads nobody has called. Every row has a one-tap call or tick.
  */
 import { useState } from "react";
+import { usePublicConfig } from "@/components/auth/use-public-config";
+import { moduleOn } from "@/lib/modules";
+import { PhoneWorkshop } from "@/components/packs/repair/cards";
 import Link from "next/link";
 import { Check, ChevronRight, MessageCircle, Phone, UserX } from "lucide-react";
 import { w } from "@/lib/words";
@@ -25,6 +28,14 @@ const tone = (s: string) => TONES[[...s].reduce((t, c) => t + c.charCodeAt(0), 0
 
 export function PhoneToday({ data, greeting, name, dateLabel, isAdmin, onChanged, game }: { data: TodayData | null; greeting: string; name: string; dateLabel: string; isAdmin: boolean; onChanged: () => void; game: React.ReactNode }) {
   const [done, setDone] = useState<Record<string, boolean>>({});
+  const [all, setAll] = useState<Record<string, boolean>>({});
+  const { modules } = usePublicConfig();
+  const repair = moduleOn(modules, "repair");
+  const FOLD = 6;
+  const folded = <X,>(key: string, list: X[]) => (all[key] ? list : list.slice(0, FOLD));
+  const more = (key: string, n: number) => n > FOLD && !all[key] ? (
+    <li><button type="button" onClick={() => setAll((a) => ({ ...a, [key]: true }))} className="w-full py-3 text-[13px] font-semibold text-indigo-600 dark:text-indigo-400">Show all {n}</button></li>
+  ) : null;
   const now = Date.now();
   const items: Item[] = data ? [
     ...data.followUps.map((l): Item => ({ key: `f${l.id}`, kind: "follow", title: `Follow up ${l.name}`, sub: [l.company, l.stage].filter(Boolean).join(" · "), when: l.nextFollowUpAt ? formatDue(l.nextFollowUpAt, { withDate: Date.parse(l.nextFollowUpAt) < now - 864e5 }) : "", late: !!l.nextFollowUpAt && Date.parse(l.nextFollowUpAt) < now, href: `/crm/leads/${l.id}`, phone: l.phone, at: l.nextFollowUpAt ? Date.parse(l.nextFollowUpAt) : now })),
@@ -62,22 +73,33 @@ export function PhoneToday({ data, greeting, name, dateLabel, isAdmin, onChanged
         <h1 className="phone-title">{greeting}{name ? `, ${name}` : ""}</h1>
       </header>
 
-      {/* The day in one glance */}
+      {/* The day in one glance: tap a number to jump to its list */}
       <section className="rounded-3xl bg-[#0b1b3a] p-4 text-white dark:border dark:border-white/10 dark:bg-[#0f2147]">
         <div className="flex items-baseline justify-between text-[13px]"><span className="text-[#b6c3df]">Your day</span><span className="font-semibold text-[#93bbfd]">{data ? (left ? `${left} to do` : "All done") : ""}</span></div>
-        <div className="mt-3 grid grid-cols-3 gap-2">
+        <div className="mt-3 grid grid-cols-4 gap-1.5">
           {[
             { n: late.length, label: "Overdue", href: "#overdue", red: true },
-            { n: today.length, label: "Due today", href: "#today" },
-            { n: (data?.unread.length ?? 0) + (data?.untouched.length ?? 0), label: "Waiting", href: "#waiting" },
+            { n: today.length, label: "Today", href: "#today" },
+            { n: data?.unread.length ?? 0, label: "Chats", href: "#chats" },
+            { n: data?.untouched.length ?? 0, label: "New", href: "#new" },
           ].map((t) => (
-            <a key={t.label} href={t.href} className="m-press rounded-2xl bg-white/[.07] p-3">
-              <span className={`block font-heading text-2xl font-extrabold tabular-nums ${t.red && t.n ? "text-red-300" : ""}`}>{data ? t.n : "–"}</span>
-              <span className="block text-xs text-[#b6c3df]">{t.label}</span>
+            <a key={t.label} href={t.href} className="m-press rounded-2xl bg-white/[.07] px-2 py-2.5 text-center">
+              <span className={`block font-heading text-[22px] font-extrabold tabular-nums ${t.red && t.n ? "text-red-300" : ""}`}>{data ? t.n : "–"}</span>
+              <span className="block truncate text-[11px] text-[#b6c3df]">{t.label}</span>
             </a>
           ))}
         </div>
       </section>
+
+      {repair && <PhoneWorkshop />}
+
+      {isAdmin && data && data.unassigned > 0 && (
+        <Link href="/crm/pipeline" className="m-press phone-card flex items-center gap-3 p-3.5 text-sm">
+          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"><UserX className="w-[18px] h-[18px]" /></span>
+          <span className="flex-1"><span className="block font-semibold">{data.unassigned} {data.unassigned === 1 ? w("lead") : w("leads")} with no owner</span><span className="block text-xs text-muted-foreground">Your team can&apos;t see them until you assign them</span></span>
+          <ChevronRight className="w-4 h-4 text-muted-foreground/60" />
+        </Link>
+      )}
 
       {!data && <div className="space-y-3">{[0, 1, 2].map((i) => <div key={i} className="phone-card h-20 animate-pulse" />)}</div>}
 
@@ -89,35 +111,37 @@ export function PhoneToday({ data, greeting, name, dateLabel, isAdmin, onChanged
         </div>
       )}
 
-      {late.length > 0 && <section id="overdue" className="scroll-mt-4"><h2 className="m-group-label !text-red-600 dark:!text-red-400">Overdue · {late.length}</h2><ul className="phone-card divide-y divide-border/60 overflow-hidden">{late.map(row)}</ul></section>}
-      {today.length > 0 && <section id="today" className="scroll-mt-4"><h2 className="m-group-label">Due today · {today.length}</h2><ul className="phone-card divide-y divide-border/60 overflow-hidden">{today.map(row)}</ul></section>}
+      {late.length > 0 && <section id="overdue" className="scroll-mt-4"><h2 className="m-group-label !text-red-600 dark:!text-red-400">Overdue · {late.length}</h2><ul className="phone-card divide-y divide-border/60 overflow-hidden">{folded("late", late).map(row)}{more("late", late.length)}</ul></section>}
+      {today.length > 0 && <section id="today" className="scroll-mt-4"><h2 className="m-group-label">Due today · {today.length}</h2><ul className="phone-card divide-y divide-border/60 overflow-hidden">{folded("today", today).map(row)}{more("today", today.length)}</ul></section>}
 
       {data && data.unread.length > 0 && (
-        <section id="waiting" className="scroll-mt-4">
+        <section id="chats" className="scroll-mt-4">
           <h2 className="m-group-label">Waiting for your reply · {data.unread.length}</h2>
           <ul className="phone-card divide-y divide-border/60 overflow-hidden">
-            {data.unread.map((c) => (
+            {folded("chats", data.unread).map((c) => (
               <li key={c.id}><Link href="/crm/inbox" className="flex items-center gap-3 px-3.5 py-3">
                 <span className={`relative grid size-10 shrink-0 place-items-center rounded-full text-sm font-bold ${tone(c.name)}`}>{initials(c.name)}<span className="absolute -bottom-0.5 -right-0.5 grid size-4 place-items-center rounded-full bg-green-500 ring-2 ring-card"><MessageCircle className="size-2.5 text-white" /></span></span>
                 <span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-semibold">{c.name}</span><span className="block truncate text-[13px] text-muted-foreground">{c.lastMsg}</span></span>
                 {c.lastMsgAt && <span className="shrink-0 text-xs font-semibold text-green-600 dark:text-green-400">{timeAgo(c.lastMsgAt)}</span>}
               </Link></li>
             ))}
+            {more("chats", data.unread.length)}
           </ul>
         </section>
       )}
 
       {data && data.untouched.length > 0 && (
-        <section id={data.unread.length ? undefined : "waiting"} className="scroll-mt-4">
+        <section id="new" className="scroll-mt-4">
           <h2 className="m-group-label">{w("New leads to call")} · {data.untouched.length}</h2>
           <ul className="phone-card divide-y divide-border/60 overflow-hidden">
-            {data.untouched.map((l) => (
+            {folded("new", data.untouched).map((l) => (
               <li key={l.id} className="flex items-center gap-3 px-3.5 py-3">
                 <span className={`grid size-10 shrink-0 place-items-center rounded-full text-sm font-bold ${tone(l.name)}`}>{initials(l.name)}</span>
                 <Link href={`/crm/leads/${l.id}`} className="min-w-0 flex-1"><span className="block truncate text-[15px] font-semibold">{l.name}</span><span className="block truncate text-[13px] text-muted-foreground">Came in {timeAgo(l.createdAt)}{l.company ? ` · ${l.company}` : ""}</span></Link>
                 {l.phone && <a href={`tel:${l.phone}`} aria-label={`Call ${l.name}`} className="m-press grid size-10 shrink-0 place-items-center rounded-full bg-indigo-600 text-white"><Phone className="w-[18px] h-[18px]" /></a>}
               </li>
             ))}
+            {more("new", data.untouched.length)}
           </ul>
         </section>
       )}
@@ -137,13 +161,6 @@ export function PhoneToday({ data, greeting, name, dateLabel, isAdmin, onChanged
         </section>
       )}
 
-      {isAdmin && data && data.unassigned > 0 && (
-        <Link href="/crm/pipeline" className="phone-card flex items-center gap-3 p-3.5 text-sm">
-          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"><UserX className="w-[18px] h-[18px]" /></span>
-          <span className="flex-1">{data.unassigned} open {data.unassigned === 1 ? w("lead has") : w("leads have")} no owner</span>
-          <ChevronRight className="w-4 h-4 text-muted-foreground/60" />
-        </Link>
-      )}
 
       {game}
     </div>

@@ -677,7 +677,7 @@ function MobileNav({
             <span className={`overflow-hidden whitespace-nowrap transition-[max-width] duration-200 ${fabHidden ? "max-w-0" : "max-w-48"}`}>{phoneAction.label}</span>
           </button>
         )
-      ) : creates.length > 0 && !tech && (inApp || pathname === "/apps") && (onTab || pathname === "/apps" || APPS.some((a) => a.home === pathname)) && (
+      ) : creates.length > 0 && !tech && (inApp || pathname === "/apps") && !pathname.startsWith("/crm/inbox") && !pathname.startsWith("/crm/social") && (onTab || pathname === "/apps" || APPS.some((a) => a.home === pathname)) && (
         <button type="button" onClick={() => toggle("create")} aria-label="Create" aria-expanded={sheet === "create"}
           className={`m-fab fixed right-4 z-[35] grid size-14 place-items-center rounded-2xl bg-indigo-600 text-white shadow-[0_10px_24px_-8px_rgba(37,99,235,.7)] transition-[transform,opacity] duration-200 active:scale-90 ${fabHidden && !sheet ? "translate-y-24 opacity-0 pointer-events-none" : ""}`}>
           <Plus className={`w-6 h-6 transition-transform duration-300 ${sheet === "create" && !closing ? "rotate-45" : ""}`} strokeWidth={2.4} />
