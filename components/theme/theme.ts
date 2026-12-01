@@ -24,6 +24,8 @@ export function applyTheme(pref: ThemePref = getThemePref()) {
   const root = document.documentElement;
   root.classList.toggle("dark", dark);
   root.style.colorScheme = dark ? "dark" : "light";
+  // Phone status and navigation bars follow the app's background
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0a0f1c" : "#f7f8fb");
 }
 
 export function setThemePref(pref: ThemePref) {

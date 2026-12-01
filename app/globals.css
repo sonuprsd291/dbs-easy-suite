@@ -349,9 +349,11 @@ input.uppercase::placeholder, textarea.uppercase::placeholder { text-transform: 
     --mobile-chat-dock: calc(var(--mobile-nav-h) + 3.75rem);
   }
 
+  /* Sheets rise from the very bottom and cover the tab bar, like a native app */
   .mobile-more-sheet {
-    bottom: var(--mobile-nav-h);
-    max-height: calc(100dvh - var(--mobile-nav-h) - env(safe-area-inset-top, 0px) - 0.5rem);
+    bottom: 0;
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 0.75rem);
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
   }
 
   body:has(.mobile-more-open) :is(.team-chat-launcher, .team-chat-window) {
@@ -483,3 +485,13 @@ label:has(> input.switch:first-child) { flex-direction: row-reverse; justify-con
 @keyframes swipe-prev { from { opacity: .4; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
 html[data-swipe=next] .app-shell > main, html[data-swipe=next] .app-shell > .page { animation: swipe-next .26s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
 html[data-swipe=prev] .app-shell > main, html[data-swipe=prev] .app-shell > .page { animation: swipe-prev .26s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+/* Phones: page descriptions under titles are for first-time readers on a computer; the title says enough */
+@media (max-width: 767px) {
+  .app-shell main h1 + p.text-muted-foreground, .app-shell .page h1 + p.text-muted-foreground { display: none; }
+}
+/* Phones: the floating + steps aside while a dialog or form sheet is open */
+body:has([role=dialog]) .m-fab, body:has([aria-modal=true]) .m-fab { display: none; }
+/* …and the bottom bar too for a page's own dialogs, so their Save buttons aren't hidden behind it */
+@media (max-width: 767px) { body:has([role=dialog]:not(.mobile-more-sheet)) .m-bar { display: none; } }
+/* Phones: grid cells may shrink, so long names truncate instead of pushing cards off the screen */
+@media (max-width: 767px) { .app-shell .grid > * { min-width: 0; } }

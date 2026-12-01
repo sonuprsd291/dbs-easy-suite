@@ -327,6 +327,26 @@ export function InvoiceEditor({ id }: { id?: string }) {
           {doc?.convertedFromId && <p className="basis-full text-sm text-muted-foreground">Made from a quote. <Link className="text-indigo-600 hover:underline" href={`/invoicing/invoices/${doc.convertedFromId}`}>Open the quote</Link></p>}
         </header>
 
+        {/* Phones, issued documents: who, how much, and the next step before the printed copy */}
+        {doc && locked && (
+          <section className="md:hidden rounded-3xl bg-[#0b1b3a] p-4 text-white dark:border dark:border-white/10 dark:bg-[#0f2147]">
+            <p className="truncate text-[15px] font-semibold">{doc.customerName}</p>
+            <p className="text-[13px] text-[#b6c3df]">{fmtShortDate(doc.issueDate)}{doc.dueDate && !isQuote ? ` · due ${fmtShortDate(doc.dueDate)}` : ""}</p>
+            <div className="mt-3 flex items-end justify-between gap-3">
+              <div>
+                <p className="text-[13px] text-[#b6c3df]">{doc.status === "paid" ? "Paid in full" : showBalance ? "Balance due" : isQuote ? "Quote total" : "Total"}</p>
+                <p className={`font-heading text-[32px] font-extrabold leading-tight tabular-nums ${doc.displayStatus === "overdue" ? "text-red-300" : doc.status === "paid" ? "text-emerald-300" : ""}`}>{formatINR(showBalance && doc.status !== "paid" ? due : doc.total)}</p>
+              </div>
+              {showBalance && <p className="pb-1 text-right text-xs text-[#b6c3df]">of {formatINR(doc.total)}<br />{formatINR(doc.paid)} received</p>}
+            </div>
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              {!viewer && doc.status !== "cancelled" && <button type="button" onClick={() => void openSend()} className="m-press flex h-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-white/[.08] text-xs font-semibold"><Send className="w-4 h-4" />Send</button>}
+              <a href={`/api/invoices/${doc.id}/pdf`} target="_blank" rel="noreferrer" className="m-press flex h-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-white/[.08] text-xs font-semibold"><Download className="w-4 h-4" />PDF</a>
+              {!viewer && !isQuote && due > 0 && doc.status !== "cancelled" && <button type="button" onClick={() => payRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })} className="m-press flex h-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-white text-[#0b1b3a] text-xs font-bold"><Receipt className="w-4 h-4" />Payment</button>}
+            </div>
+          </section>
+        )}
+
         {!seller?.name && !viewer && (
           <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
             Your business name and GSTIN aren&apos;t set yet, so documents print without them. <Link href="/invoicing/settings" className="font-medium text-indigo-600 hover:underline">Add them in Invoicing settings</Link>.
@@ -600,6 +620,8 @@ const L = ({ label, children, wide, required, hint }: { label: string; children:
   </label>
 );
 const Row = ({ k, v }: { k: string; v: string }) => <div className="flex justify-between text-muted-foreground"><span>{k}</span><span className="tabular-nums text-foreground">{v}</span></div>;
+
+const fmtShortDate = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
 // ── Actions ──────────────────────────────────────────────────────────────────
 
