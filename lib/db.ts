@@ -275,6 +275,8 @@ CREATE INDEX IF NOT EXISTS idx_contact_email ON Contact(emailKey);
 function migrate(d: Database.Database) {
   d.exec(SCHEMA);
   d.exec(CONTACT_SCHEMA);
+  // Instagram / Messenger alerts used to share the WhatsApp badge: they have their own kind now
+  d.prepare("UPDATE Notification SET kind = 'social' WHERE kind = 'message' AND url LIKE '/crm/social%'").run();
   d.prepare("INSERT OR IGNORE INTO Settings (key, value) VALUES ('performance.startedAt', ?)").run(new Date().toISOString());
   if (!(d.prepare("PRAGMA table_info(Contact)").all() as { name: string }[]).some((c) => c.name === "companyId")) d.exec("ALTER TABLE Contact ADD COLUMN companyId TEXT");
   // Billing details, the same set on people and businesses, so either can be invoiced (Invoicing)

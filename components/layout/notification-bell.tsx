@@ -38,7 +38,7 @@ let navigate: ((url: string) => void) | null = null;
 
 /** Which card style a notification gets. */
 const kindOf = (n: Item): NotifyKind =>
-  /won a deal/i.test(n.title) ? "won" : /lead/i.test(n.title) || n.kind === "lead" ? "lead" : n.kind === "message" || /whatsapp|message/i.test(n.title) ? "message" : /task|follow|remind|due/i.test(`${n.kind} ${n.title}`) ? "task" : "info";
+  /won a deal/i.test(n.title) ? "won" : /lead/i.test(n.title) || n.kind === "lead" ? "lead" : n.kind === "message" || n.kind === "social" || /whatsapp|message/i.test(n.title) ? "message" : /task|follow|remind|due/i.test(`${n.kind} ${n.title}`) ? "task" : "info";
 
 const SHOWN_KEY = "notif.shown";
 /** True the first time any tab asks about this notification; false after that (so only one tab pops it up). */
@@ -68,7 +68,7 @@ async function loadNotifications() {
       // Sound for every important alert, even in a background tab (not for "deal won" cheers)
       const loud = mine.filter((n) => !/won a deal/i.test(n.title));
       if (loud.some((n) => /^New (WhatsApp )?lead/i.test(n.title))) playAlert("lead");
-      else if (loud.some((n) => n.kind === "message")) playAlert("message");
+      else if (loud.some((n) => n.kind === "message" || n.kind === "social")) playAlert("message");
       else if (loud.length) playAlert("task");
       if (mine.length && document.visibilityState === "visible") {
         const n = mine[0];
