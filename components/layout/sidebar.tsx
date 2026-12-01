@@ -480,7 +480,8 @@ function MobileNav({
   const chatBadge = notifs.badges["team-chat"] ?? 0;
   const curApp = APPS.find((a) => a.id === app) ?? APPS[0];
   const inApp = APPS.some((a) => a.prefixes.some((p) => pathname === p || pathname.startsWith(p + "/")));
-  const onTab = current >= 0;
+  // Swiping and the floating + only on the bar's own pages, not on a lead, invoice or form inside them
+  const onTab = tabs.some((t) => t.href === pathname);
 
   // Swipe left/right on a page in the bar to go to the next/previous one
   useEffect(() => {
@@ -505,7 +506,8 @@ function MobileNav({
       const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
       if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6 || Date.now() - t0 > 600) return;
       if (document.querySelector("[role=dialog]")) return;
-      const next = tabs[current + (dx < 0 ? 1 : -1)];
+      const here = tabs.findIndex((t) => t.href === window.location.pathname);
+      const next = here < 0 ? undefined : tabs[here + (dx < 0 ? 1 : -1)];
       if (!next) return;
       document.documentElement.dataset.swipe = dx < 0 ? "next" : "prev";
       setTimeout(() => { delete document.documentElement.dataset.swipe; }, 450);

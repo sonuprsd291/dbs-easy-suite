@@ -9,6 +9,7 @@ import { useCurrentUser } from "@/components/auth/use-current-user";
 import { formatINR } from "@/lib/gst";
 import { StatusBadge, fmtDate, api, btnGhost, btnPrimary, field, useInvoiceRole, useConfirm, Toast, type ListItem } from "./shared";
 import { SelectField } from "@/components/ui/select-field";
+import { ChipRow, PhoneSearch } from "@/components/mobile/ui";
 
 type Summary = { outstanding: number; overdue: number; billed: number; collected: number };
 const INVOICE_FILTERS = ["all", "unpaid", "draft", "sent", "partial", "overdue", "paid", "cancelled", "archived"];
@@ -84,7 +85,7 @@ export function InvoicesView() {
         </div>
 
         {sum && type === "invoice" && (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 max-sm:hidden">
             {[["Outstanding", sum.outstanding, ""], ["Overdue", sum.overdue, sum.overdue ? "text-red-500" : ""], ["Billed", sum.billed, ""], ["Collected", sum.collected, "text-green-600"]].map(([l, v, c]) => (
               <div key={l as string} className="rounded-xl border bg-card p-3">
                 <p className="text-xs text-muted-foreground">{l as string}</p>
@@ -94,7 +95,21 @@ export function InvoicesView() {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Phones: invoices or quotes, search, and status chips */}
+        <div className="sm:hidden space-y-3">
+          {role !== "sales" && (
+            <div role="tablist" className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+              {(["invoice", "quote"] as const).map((t) => (
+                <button key={t} role="tab" aria-selected={type === t} onClick={() => { setType(t); setStatus("all"); }}
+                  className={`h-9 rounded-lg text-sm font-semibold ${type === t ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"}`}>{t === "invoice" ? "Invoices" : "Quotes"}</button>
+              ))}
+            </div>
+          )}
+          <PhoneSearch value={q} onChange={setQ} label="Search customer or number" placeholder="Search customer or number" />
+          <ChipRow label="Status" value={status} onChange={setStatus} items={filters.map((f) => ({ id: f, label: LABEL[f] ?? f[0].toUpperCase() + f.slice(1) }))} />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 max-sm:hidden">
           <div role="tablist" className="inline-flex rounded-lg border p-0.5">
             {(role === "sales" ? (["quote"] as const) : (["invoice", "quote"] as const)).map((t) => (
               <button key={t} role="tab" aria-selected={type === t} onClick={() => { setType(t); setStatus("all"); }}
@@ -138,16 +153,19 @@ export function InvoicesView() {
           </div>
         ) : (
           <>
-          <ul className="sm:hidden space-y-2">
+          <ul className="sm:hidden phone-card divide-y divide-border/60 overflow-hidden">
             {rows.map((r) => (
-              <li key={r.id} className="flex items-stretch gap-2">
-                {canChange && <label className="grid place-items-center px-1"><input type="checkbox" className="w-5 h-5" checked={sel.has(r.id)} onChange={() => toggle(r.id)} aria-label={`Select ${r.number}`} /></label>}
-                <Link href={`/invoicing/invoices/${r.id}`} className="block flex-1 min-w-0 rounded-xl border bg-card p-3 active:bg-muted">
-                  <div className="flex items-center gap-2"><span className="font-medium truncate mr-auto">{r.customerName}</span><StatusBadge status={r.displayStatus} /></div>
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground mt-1">
-                    <span className="mr-auto">{r.number} · {fmtDate(r.issueDate)}</span>
-                    <span className="font-medium text-foreground tabular-nums">{r.status === "partial" ? <>{formatINR(r.total - r.paid)} <span className="text-xs font-normal text-muted-foreground">due</span></> : formatINR(r.total)}</span>
-                  </div>
+              <li key={r.id}>
+                <Link href={`/invoicing/invoices/${r.id}`} className="flex items-center gap-3 px-3.5 py-3 active:bg-muted">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-full bg-teal-100 text-sm font-bold text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">{(r.customerName || "?").trim().split(/\s+/).slice(0, 2).map((x) => x[0]?.toUpperCase()).join("")}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[15px] font-semibold">{r.customerName}</span>
+                    <span className="block truncate text-[13px] text-muted-foreground">{r.number} · {fmtDate(r.issueDate)}</span>
+                  </span>
+                  <span className="flex shrink-0 flex-col items-end gap-1">
+                    <span className="text-[15px] font-semibold tabular-nums">{r.status === "partial" ? formatINR(r.total - r.paid) : formatINR(r.total)}</span>
+                    <StatusBadge status={r.displayStatus} />
+                  </span>
                 </Link>
               </li>
             ))}
