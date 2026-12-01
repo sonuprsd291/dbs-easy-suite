@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { upiPayee } from "@/lib/upi";
 import { amountInWords, calcLine, formatINR, stateName } from "@/lib/gst";
 import type { InvoiceFull } from "@/lib/invoice-db";
 import { cleanUnit } from "@/lib/units";
 import type { InvoiceExtras } from "@/lib/packs/hooks";
 
 type Doc = Omit<InvoiceFull, "contactId" | "companyId" | "leadId" | "createdBy"> & Partial<Pick<InvoiceFull, "contactId" | "companyId" | "leadId" | "createdBy">> & { extras?: InvoiceExtras | null };
-export type InvoiceAssets = { logo: string; signature: string };
+export type InvoiceAssets = { logo: string; signature: string; upiQr?: string };
 
 const fmt = (s: string | null | undefined) => (s ? new Date(s + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "");
 const qty = (n: number) => String(Math.round(n * 1000) / 1000);
@@ -58,6 +59,9 @@ export function InvoiceDocument({ doc, assets, upi, ribbon = true, accent = "#25
     r.taxable += t.taxable; r.cgst += t.cgst; r.sgst += t.sgst; r.igst += t.igst; m.set(k, r); return m;
   }, new Map<string, { hsn: string; rate: number; taxable: number; cgst: number; sgst: number; igst: number }>()).values()];
   const upiQr = useQr(!isQuote && due > 0 ? upi : null);
+  // An uploaded QR code (branch, else business) when no payment link could be made from it
+  const qrImage = s.upiQr || assets?.upiQr || "";
+  const payee = s.upi || (upi ? upiPayee(upi) : "");
   const irnQr = useQr(doc.einvoiceQr || null);
   const rib = RIBBON[doc.displayStatus];
   const meta: [string, string][] = [
@@ -214,13 +218,13 @@ export function InvoiceDocument({ doc, assets, upi, ribbon = true, accent = "#25
         {/* Payment, terms, signature */}
         <div className="grid gap-6 sm:grid-cols-[1fr_auto] items-end border-t border-slate-200 pt-5">
           <div className="space-y-4 min-w-0">
-            {!isQuote && (s.accountNo || s.upi || s.upiQr) && doc.status !== "cancelled" && (
+            {!isQuote && (s.accountNo || payee || qrImage) && doc.status !== "cancelled" && (
               <div className="flex gap-4 items-start">
-                {(upiQr || (due > 0 && s.upiQr)) && <img src={upiQr || s.upiQr} alt="UPI QR code to pay" className="w-24 h-24 shrink-0 rounded border border-slate-200 p-1 object-contain" />}
+                {(upiQr || (due > 0 && qrImage)) && <img src={upiQr || qrImage} alt="UPI QR code to pay" className="w-24 h-24 shrink-0 rounded border border-slate-200 p-1 object-contain" />}
                 <div className="min-w-0 space-y-0.5 text-[12.5px]">
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Payment details</p>
                   {s.accountNo && <><p className="text-slate-700">{s.accountName || s.name}</p><p className="text-slate-700">{s.bankName} · A/c {s.accountNo}</p><p className="text-slate-700">IFSC {s.ifsc}</p>{s.bankBranch && <p className="text-slate-700">Branch {s.bankBranch}</p>}</>}
-                  {s.upi && <p className="text-slate-700">UPI {s.upi}{upiQr ? " · scan to pay" : ""}</p>}
+                  {payee ? <p className="text-slate-700">UPI {payee}{upiQr || qrImage ? " · scan to pay" : ""}</p> : qrImage && due > 0 ? <p className="text-slate-700">Scan to pay with any UPI app</p> : null}
                 </div>
               </div>
             )}

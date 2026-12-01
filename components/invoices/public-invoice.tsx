@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { Check, Copy, Download } from "lucide-react";
-import { UPI_APPS, upiAppLink } from "@/lib/upi";
+import { UPI_APPS, upiAppLink, upiPayee } from "@/lib/upi";
 import { formatINR } from "@/lib/gst";
 import { InvoiceDocument, type InvoiceAssets } from "./invoice-document";
 import type { InvoiceFull } from "@/lib/invoice-db";
@@ -37,7 +37,14 @@ export function PublicInvoice({ token }: { token: string }) {
   return (
     <main className="min-h-screen bg-muted/30 p-4 md:p-8">
       <div className="max-w-3xl mx-auto space-y-4">
-        {!isQuote && open && d.upi && <PayBox link={d.upi} upiId={d.seller.upi} due={due} dueDate={d.dueDate} />}
+        {!isQuote && open && d.upi && <PayBox link={d.upi} upiId={d.seller.upi || upiPayee(d.upi)} due={due} dueDate={d.dueDate} />}
+        {/* A QR image the app couldn't read: show it big so it can be scanned */}
+        {!isQuote && open && !d.upi && (d.seller.upiQr || d.assets?.upiQr) && (
+          <section aria-label="Pay this invoice" className="rounded-xl border bg-card p-4 flex flex-wrap items-center gap-4">
+            <img src={d.seller.upiQr || d.assets?.upiQr} alt="UPI QR code to pay" className="w-40 h-40 rounded border bg-white p-1 object-contain" />
+            <p className="text-sm"><span className="text-muted-foreground">Balance due</span> <b className="tabular-nums">{formatINR(due)}</b><br /><span className="text-muted-foreground">Scan with any UPI app and enter the amount.</span></p>
+          </section>
+        )}
         <InvoiceDocument doc={d} assets={d.assets} upi={d.upi} accent={brandColor || undefined} />
         {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
         <div className="flex flex-wrap gap-2 justify-end">

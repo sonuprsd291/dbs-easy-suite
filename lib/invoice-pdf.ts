@@ -11,7 +11,7 @@ import PDFDocument from "pdfkit";
 import QRCode from "qrcode";
 import { amountInWords, calcLine, formatINR, stateName } from "@/lib/gst";
 import { getInvoiceAssets, type InvoiceFull } from "@/lib/invoice-db";
-import { upiLink } from "@/lib/upi";
+import { upiLink, upiPayee } from "@/lib/upi";
 import { cleanUnit } from "@/lib/units";
 import { invoiceExtras } from "@/lib/packs/hooks";
 
@@ -241,8 +241,10 @@ export async function renderInvoicePdf(inv: InvoiceFull, opts: { color?: string 
 
   // ── Payment details and QR (left), signature (right), terms
   const link = isQuote || inv.status === "cancelled" ? null : upiLink(inv);
-  const qr = link ? await QRCode.toBuffer(link, { margin: 0, width: 220 }) : !isQuote && due > 0 && s.upiQr ? dataImage(s.upiQr) : null;
-  const bank = !isQuote && inv.status !== "cancelled" ? [s.accountNo && (s.accountName || s.name), s.accountNo && `${s.bankName} · A/c ${s.accountNo}`, s.ifsc && `IFSC ${s.ifsc}`, s.bankBranch && `Branch ${s.bankBranch}`, s.upi && `UPI ${s.upi}`].filter(Boolean) as string[] : [];
+  const qrImage = s.upiQr || assets.upiQr;
+  const qr = link ? await QRCode.toBuffer(link, { margin: 0, width: 220 }) : !isQuote && due > 0 && qrImage ? dataImage(qrImage) : null;
+  const payee = s.upi || (link ? upiPayee(link) : "");
+  const bank = !isQuote && inv.status !== "cancelled" ? [s.accountNo && (s.accountName || s.name), s.accountNo && `${s.bankName} · A/c ${s.accountNo}`, s.ifsc && `IFSC ${s.ifsc}`, s.bankBranch && `Branch ${s.bankBranch}`, payee && `UPI ${payee}`].filter(Boolean) as string[] : [];
   const termsH = inv.terms ? h(inv.terms, W - 210, 7.5) + 14 : 0;
   const blockH = Math.max(bank.length || qr ? 80 : 0, isQuote ? 0 : 76) + termsH;
   if (y + blockH > BOTTOM) y = newPage();
