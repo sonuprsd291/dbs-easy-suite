@@ -65,6 +65,8 @@ export function balanceSheet(asOf: string) {
     balanced: totalAssets === totalLiabilities + totalEquity };
 }
 
+/** Most lines a ledger lists at once (totals and closing still cover the whole period). */
+export const LEDGER_ROWS = 5000;
 /** Statement of one account: opening balance, each line with a running balance, closing balance. */
 export function ledger(accountId: string, from: string, to: string, party?: string) {
   const a = accounts.get(accountId);
@@ -74,10 +76,12 @@ export function ledger(accountId: string, from: string, to: string, party?: stri
   const pa = party ? [party] : [];
   const open = (g.prepare(`SELECT COALESCE(SUM(l.debit - l.credit),0) b FROM AcLine l JOIN AcJournal j ON j.id = l.journalId WHERE l.accountId = ? AND j.date < ? ${pf}`)
     .get(accountId, from, ...pa) as { b: number }).b;
+  const sums = g.prepare(`SELECT COUNT(*) n, COALESCE(SUM(l.debit),0) d, COALESCE(SUM(l.credit),0) c FROM AcLine l JOIN AcJournal j ON j.id = l.journalId
+    WHERE l.accountId = ? AND j.date >= ? AND j.date <= ? ${pf}`).get(accountId, from, to, ...pa) as { n: number; d: number; c: number };
   const lines = g.prepare(`SELECT l.id, l.debit, l.credit, l.partyName, l.memo, j.id AS journalId, j.date, j.kind, j.number, j.narration, j.refType, j.refId,
       (SELECT GROUP_CONCAT(name, ', ') FROM (SELECT DISTINCT a2.name FROM AcLine l2 JOIN AcAccount a2 ON a2.id = l2.accountId WHERE l2.journalId = j.id AND l2.accountId != l.accountId)) AS against
     FROM AcLine l JOIN AcJournal j ON j.id = l.journalId WHERE l.accountId = ? AND j.date >= ? AND j.date <= ? ${pf}
-    ORDER BY j.date, j.createdAt, l.position`).all(accountId, from, to, ...pa) as {
+    ORDER BY j.date, j.createdAt, l.position LIMIT ${LEDGER_ROWS}`).all(accountId, from, to, ...pa) as {
       id: string; debit: number; credit: number; partyName: string | null; memo: string | null; journalId: string; date: string; kind: string; number: string | null;
       narration: string | null; refType: string | null; refId: string | null; against: string | null;
     }[];
@@ -85,24 +89,27 @@ export function ledger(accountId: string, from: string, to: string, party?: stri
   const rows = lines.map((l) => { run += l.debit - l.credit; return { ...l, balance: run }; });
   const sign = debitNature(a.type) ? 1 : -1;
   return {
-    account: a, from, to, party: party ?? null, opening: open, closing: run, sign,
-    debit: lines.reduce((s, l) => s + l.debit, 0), credit: lines.reduce((s, l) => s + l.credit, 0), rows,
+    account: a, from, to, party: party ?? null, opening: open, closing: open + sums.d - sums.c, sign,
+    debit: sums.d, credit: sums.c, rows, total: sums.n, truncated: sums.n > rows.length,
     parties: (g.prepare("SELECT DISTINCT partyName FROM AcLine WHERE accountId = ? AND partyName IS NOT NULL ORDER BY partyName").all(accountId) as { partyName: string }[]).map((r) => r.partyName),
   };
 }
 
-/** Money in and out of bank and cash accounts, grouped by what it was for. */
+/** Money in and out of bank and cash accounts, grouped by what it was for. Opening balances count in the opening figure. */
 export function cashFlow(from: string, to: string) {
   const list = accounts.list(true);
   const byId = new Map(list.map((a) => [a.id, a]));
   const isCash = (a?: Account) => !!a && (a.sub === "bank" || a.sub === "cash");
   const g = acDb();
-  const js = g.prepare(`SELECT DISTINCT j.id FROM AcJournal j JOIN AcLine l ON l.journalId = j.id WHERE j.date >= ? AND j.date <= ? AND j.kind != 'opening'
-    AND l.accountId IN (${list.filter(isCash).map(() => "?").join(",") || "''"})`).all(from, to, ...list.filter(isCash).map((a) => a.id)) as { id: string }[];
-  const lineQ = g.prepare("SELECT accountId, debit, credit FROM AcLine WHERE journalId = ?");
+  const cashIds = list.filter(isCash).map((a) => a.id);
+  const ph = cashIds.map(() => "?").join(",") || "''";
+  const all = g.prepare(`SELECT l.journalId, l.accountId, l.debit, l.credit FROM AcLine l WHERE l.journalId IN (
+      SELECT DISTINCT j.id FROM AcJournal j JOIN AcLine x ON x.journalId = j.id WHERE j.date >= ? AND j.date <= ? AND j.kind != 'opening' AND x.accountId IN (${ph}))`)
+    .all(from, to, ...cashIds) as { journalId: string; accountId: string; debit: number; credit: number }[];
+  const byJournal = new Map<string, typeof all>();
+  for (const l of all) { const arr = byJournal.get(l.journalId); if (arr) arr.push(l); else byJournal.set(l.journalId, [l]); }
   const buckets = { operating: new Map<string, number>(), investing: new Map<string, number>(), financing: new Map<string, number>() };
-  for (const { id } of js) {
-    const ls = lineQ.all(id) as { accountId: string; debit: number; credit: number }[];
+  for (const ls of byJournal.values()) {
     const cash = ls.filter((l) => isCash(byId.get(l.accountId))).reduce((s, l) => s + l.debit - l.credit, 0);
     if (!cash) continue; // a transfer between own accounts
     const other = ls.filter((l) => !isCash(byId.get(l.accountId))).sort((x, y) => (y.debit + y.credit) - (x.debit + x.credit))[0];
@@ -112,13 +119,19 @@ export function cashFlow(from: string, to: string) {
     buckets[cat].set(label, (buckets[cat].get(label) ?? 0) + cash);
   }
   const toRows = (m: Map<string, number>) => [...m.entries()].map(([label, amount]) => ({ label, amount })).sort((x, y) => Math.abs(y.amount) - Math.abs(x.amount));
-  const cashIds = list.filter(isCash).map((a) => a.id);
-  const balAt = (d: string) => cashIds.reduce((s, id) => s + (g.prepare(`SELECT COALESCE(SUM(l.debit - l.credit),0) b FROM AcLine l JOIN AcJournal j ON j.id = l.journalId WHERE l.accountId = ? AND j.date <= ?`).get(id, d) as { b: number }).b, 0);
-  const dayBefore = new Date(Date.parse(from + "T00:00:00Z") - 864e5).toISOString().slice(0, 10);
   const operating = toRows(buckets.operating), investing = toRows(buckets.investing), financing = toRows(buckets.financing);
   const s = (r: { amount: number }[]) => r.reduce((x, y) => x + y.amount, 0);
-  return { from, to, opening: balAt(dayBefore), closing: balAt(to), operating, investing, financing,
+  const opening = cashBefore(from, ph, cashIds) + openingsIn(from, to, ph, cashIds);
+  return { from, to, opening, closing: opening + s(operating) + s(investing) + s(financing), operating, investing, financing,
     netOperating: s(operating), netInvesting: s(investing), netFinancing: s(financing) };
+}
+/** Bank and cash balance at the start of a day. */
+function cashBefore(day: string, ph: string, ids: string[]) {
+  return (acDb().prepare(`SELECT COALESCE(SUM(l.debit - l.credit),0) b FROM AcLine l JOIN AcJournal j ON j.id = l.journalId WHERE l.accountId IN (${ph}) AND j.date < ?`).get(...ids, day) as { b: number }).b;
+}
+/** Opening balances of bank and cash accounts posted within a period (they are a starting point, not money moving). */
+function openingsIn(from: string, to: string, ph: string, ids: string[]) {
+  return (acDb().prepare(`SELECT COALESCE(SUM(l.debit - l.credit),0) b FROM AcLine l JOIN AcJournal j ON j.id = l.journalId WHERE l.accountId IN (${ph}) AND j.kind = 'opening' AND j.date >= ? AND j.date <= ?`).get(...ids, from, to) as { b: number }).b;
 }
 
 // ── GST ──────────────────────────────────────────────────────────────────────
@@ -183,6 +196,9 @@ export function setOff(owed: Record<Head, number>, credit: Record<Head, number>)
 export function recordGstPayment(month: string, bankAccountId: string, date: string, reference: string | null, userId: string | null): string | null {
   const s = gstSummary(month);
   if (s.recorded) return "This month's GST is already recorded";
+  // Later months already settled what was owed up to them: recording an earlier one now would pay it twice
+  const later = acDb().prepare("SELECT src FROM AcJournal WHERE kind = 'gst' AND src > ? AND src < 'gst;' ORDER BY src LIMIT 1").get(`gst:${month}`) as { src: string } | undefined;
+  if (later) return `GST for ${later.src.slice(4)} is already recorded, and it settled earlier months too. Record months in order.`;
   const lines: LineIn[] = [];
   const out = (h: Head) => accounts.sys(`out_${h}`).id, inp = (h: Head) => accounts.sys(`in_${h}`).id;
   const cleared = { igst: 0, cgst: 0, sgst: 0 } as Record<Head, number>;
@@ -253,21 +269,27 @@ export function dashboard() {
   const months: { month: string; income: number; expense: number; incoming: number; outgoing: number; cash: number }[] = [];
   const cashIds = list.filter((a) => a.sub === "bank" || a.sub === "cash").map((a) => a.id);
   const ph = cashIds.map(() => "?").join(",") || "''";
-  const before = new Date(Date.parse(fyStart + "T00:00:00Z") - 864e5).toISOString().slice(0, 10);
-  const cashAt = (d: string) => (g.prepare(`SELECT COALESCE(SUM(l.debit - l.credit),0) b FROM AcLine l JOIN AcJournal j ON j.id = l.journalId WHERE l.accountId IN (${ph}) AND j.date <= ?`).get(...cashIds, d) as { b: number }).b;
   const flows = g.prepare(`SELECT substr(j.date,1,7) m, j.id, SUM(l.debit - l.credit) net FROM AcLine l JOIN AcJournal j ON j.id = l.journalId
     WHERE l.accountId IN (${ph}) AND j.date >= ? AND j.date <= ? AND j.kind != 'opening' GROUP BY j.id`).all(...cashIds, fyStart, fyEnd) as { m: string; id: string; net: number }[];
-  const opening = cashAt(before);
+  const opening = cashBefore(fyStart, ph, cashIds) + openingsIn(fyStart, today, ph, cashIds);
+  // Income and expense per month in one pass
+  const pm = new Map<string, { income: number; expense: number }>();
+  for (const r of g.prepare(`SELECT substr(j.date,1,7) m, a.type, SUM(l.debit) d, SUM(l.credit) c FROM AcLine l JOIN AcJournal j ON j.id = l.journalId JOIN AcAccount a ON a.id = l.accountId
+    WHERE a.type IN ('income','expense') AND j.date >= ? AND j.date <= ? GROUP BY m, a.type`).all(fyStart, today) as { m: string; type: string; d: number; c: number }[]) {
+    const e = pm.get(r.m) ?? { income: 0, expense: 0 };
+    if (r.type === "income") e.income += r.c - r.d; else e.expense += r.d - r.c;
+    pm.set(r.m, e);
+  }
   let run = opening;
   for (let i = 0; i < 12; i++) {
     const m = new Date(Date.UTC(Number(fyStart.slice(0, 4)), 3 + i, 1));
-    const from = m.toISOString().slice(0, 10), to = new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+    const from = m.toISOString().slice(0, 10);
     const key = from.slice(0, 7);
-    const p = from <= today ? profitAndLoss(from, to) : null;
+    const p = from <= today ? pm.get(key) ?? { income: 0, expense: 0 } : null;
     const fl = flows.filter((f) => f.m === key);
     const incoming = fl.filter((f) => f.net > 0).reduce((s, f) => s + f.net, 0), outgoing = -fl.filter((f) => f.net < 0).reduce((s, f) => s + f.net, 0);
     run += incoming - outgoing;
-    months.push({ month: key, income: p?.totalIncome ?? 0, expense: p?.totalExpenses ?? 0, incoming, outgoing, cash: from <= today ? run : NaN });
+    months.push({ month: key, income: p?.income ?? 0, expense: p?.expense ?? 0, incoming, outgoing, cash: from <= today ? run : NaN });
   }
   const pl = profitAndLoss(fyStart, today);
   const gst = gstSummary(today.slice(0, 7));
@@ -293,8 +315,11 @@ export function partyBalances(kind: "customer" | "vendor", asOf: string) {
 
 /** Bills still owed, bucketed by how late they are. */
 export function payablesAging(asOf: string) {
-  const rows = acDb().prepare(`SELECT id, number, billNo, vendorName, vendorId, date, dueDate, total - paid AS due FROM AcBill WHERE kind = 'bill' AND status IN ('open','partial') AND date <= ? ORDER BY dueDate`).all(asOf) as
-    { id: string; number: string; billNo: string | null; vendorName: string; vendorId: string | null; date: string; dueDate: string | null; due: number }[];
+  // Owed on that date: payments made after it don't count yet
+  const rows = (acDb().prepare(`SELECT b.id, b.number, b.billNo, b.vendorName, b.vendorId, b.date, b.dueDate,
+      b.total - COALESCE((SELECT SUM(p.amount + p.tds) FROM AcBillPayment p WHERE p.billId = b.id AND p.date <= ?), 0) AS due
+    FROM AcBill b WHERE b.kind = 'bill' AND b.status != 'void' AND b.date <= ? ORDER BY b.dueDate`).all(asOf, asOf) as
+    { id: string; number: string; billNo: string | null; vendorName: string; vendorId: string | null; date: string; dueDate: string | null; due: number }[]).filter((r) => r.due > 0);
   const days = (d: string | null) => (d ? Math.floor((Date.parse(asOf) - Date.parse(d)) / 864e5) : 0);
   const out = rows.map((r) => { const late = days(r.dueDate); return { ...r, late, bucket: late <= 0 ? "current" : late <= 30 ? "1-30" : late <= 60 ? "31-60" : "60+" }; });
   const buckets = { current: 0, "1-30": 0, "31-60": 0, "60+": 0 } as Record<string, number>;
@@ -346,7 +371,9 @@ export function customerList() {
 export function receivablesAging(asOf: string) {
   let rows: { id: string; number: string; customerName: string; issueDate: string; dueDate: string | null; due: number }[] = [];
   try {
-    rows = acDb().prepare(`SELECT id, number, customerName, issueDate, dueDate, total - paid AS due FROM Invoice WHERE type = 'invoice' AND status IN ('sent','partial') AND issueDate <= ? ORDER BY dueDate`).all(asOf) as typeof rows;
+    rows = (acDb().prepare(`SELECT i.id, i.number, i.customerName, i.issueDate, i.dueDate,
+        i.total - COALESCE((SELECT SUM(p.amount + p.tds) FROM InvoicePayment p WHERE p.invoiceId = i.id AND p.paidOn <= ?), 0) AS due
+      FROM Invoice i WHERE i.type = 'invoice' AND i.status NOT IN ('draft','cancelled') AND i.issueDate <= ? ORDER BY i.dueDate`).all(asOf, asOf) as typeof rows).filter((r) => r.due > 0);
   } catch { /* Invoicing not used */ }
   const days = (d: string | null) => (d ? Math.floor((Date.parse(asOf) - Date.parse(d)) / 864e5) : 0);
   const out = rows.map((r) => { const late = days(r.dueDate); return { ...r, late, bucket: late <= 0 ? "current" : late <= 15 ? "1-15" : late <= 30 ? "16-30" : late <= 45 ? "31-45" : "45+" }; });

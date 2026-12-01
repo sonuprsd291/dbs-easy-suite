@@ -145,6 +145,11 @@ export function acDb() {
     `);
     ready = true;
     seedAccounts(g);
+    // The books start date is fixed once: the date existing openings were posted on, else this financial year's start
+    if (!settings.get("ac.startDate")) {
+      const first = g.prepare("SELECT MIN(date) d FROM AcJournal WHERE kind = 'opening' AND src >= 'open:' AND src < 'open;'").get() as { d: string | null };
+      settings.set("ac.startDate", first.d || fyRange()[0]);
+    }
   }
   return g;
 }
@@ -296,12 +301,16 @@ export function acSettings() {
   };
 }
 export function saveAcSettings(v: { startDate?: string; lockDate?: string; depositAccountId?: string }): string | null {
-  if (v.startDate !== undefined) { if (!isDate(v.startDate)) return "Books start date must be a date"; settings.set("ac.startDate", v.startDate); repostOpenings(); }
+  if (v.startDate !== undefined && v.startDate !== acSettings().startDate) {
+    if (!isDate(v.startDate)) return "Books start date must be a date";
+    if (accounts.list(true).some((a) => a.openingBalance)) { const l = lockError(acSettings().startDate, v.startDate); if (l) return l; }
+    settings.set("ac.startDate", v.startDate); repostOpenings();
+  }
   if (v.lockDate !== undefined) { if (v.lockDate && !isDate(v.lockDate)) return "Lock date must be a date"; settings.set("ac.lockDate", v.lockDate); }
   if (v.depositAccountId !== undefined) {
     if (v.depositAccountId && !["bank", "cash"].includes(accounts.get(v.depositAccountId)?.sub ?? "")) return "Pick a bank or cash account";
+    // Only payments synced from now on go there: ones already in the books keep their account (and bank matches)
     settings.set("ac.depositAccount", v.depositAccountId);
-    acDb().prepare("DELETE FROM AcSync WHERE ref LIKE 'inv:%'").run(); // payments may move to the new account
   }
   return null;
 }
@@ -426,9 +435,52 @@ function dropJournal(id: string) {
   g.prepare("DELETE FROM AcJournal WHERE id = ?").run(id);
   g.prepare("UPDATE AcBankLine SET status = 'new', journalId = NULL WHERE journalId = ?").run(id);
 }
-/** Rebuild the journal(s) made from one source. */
-export function replaceSrc(src: string, j: JournalIn, lines: LineIn[]) {
-  acDb().transaction(() => { unpostSrc(src); insertJournal(src, j, lines); })();
+/** What a journal says (not who or when it was made): two equal keys mean nothing would change. */
+function journalKey(j: JournalIn, lines: LineIn[]) {
+  const ls = lines.filter((l) => (l.debit ?? 0) || (l.credit ?? 0))
+    .map((l) => [l.accountId, l.debit ?? 0, l.credit ?? 0, l.partyType ?? null, l.partyId ?? null, l.partyName ?? null, l.memo ?? null]);
+  return JSON.stringify([j.date, j.kind, j.number ?? null, j.refType ?? null, j.refId ?? null, j.narration ?? null, ls]);
+}
+function storedKey(j: Journal) {
+  const ls = acDb().prepare("SELECT * FROM AcLine WHERE journalId = ? ORDER BY position").all(j.id) as LineIn[];
+  return journalKey(j, ls);
+}
+type MatchedLine = { id: string; accountId: string; amount: number };
+/** Statement lines matched to a journal stay matched to it while it still moves the same amount on their account. */
+function rematch(journalId: string, lines: MatchedLine[]) {
+  const g = acDb();
+  const net = g.prepare("SELECT COALESCE(SUM(debit - credit),0) n FROM AcLine WHERE journalId = ? AND accountId = ?");
+  for (const m of lines) {
+    const ok = (net.get(journalId, m.accountId) as { n: number }).n === m.amount;
+    g.prepare("UPDATE AcBankLine SET status = ?, journalId = ? WHERE id = ?").run(ok ? "matched" : "new", ok ? journalId : null, m.id);
+  }
+}
+const matchedTo = (journalIds: string[]): MatchedLine[] => journalIds.length
+  ? acDb().prepare(`SELECT id, accountId, amount FROM AcBankLine WHERE journalId IN (${journalIds.map(() => "?").join(",")})`).all(...journalIds) as MatchedLine[]
+  : [];
+/**
+ * Rebuild the journal made from one source. Nothing happens when it would come out the same; statement lines
+ * matched to it stay matched when the bank side is unchanged. With `lock`, entries on or before the lock date
+ * are left alone and false is returned.
+ */
+export function replaceSrc(src: string, j: JournalIn, lines: LineIn[], opt: { lock?: boolean } = {}): boolean {
+  const g = acDb();
+  return g.transaction(() => {
+    const old = g.prepare("SELECT * FROM AcJournal WHERE src = ?").all(src) as Journal[];
+    if (old.length === 1 && storedKey(old[0]) === journalKey(j, lines)) return true;
+    if (opt.lock && lockError(j.date, ...old.map((o) => o.date))) return false;
+    const matched = matchedTo(old.map((o) => o.id));
+    for (const o of old) dropJournal(o.id);
+    rematch(insertJournal(src, j, lines), matched);
+    return true;
+  })();
+}
+/** Remove what a source posted, unless (with `lock`) it is dated on or before the lock date. */
+function unpostSrcOpen(src: string): boolean {
+  const old = acDb().prepare("SELECT date FROM AcJournal WHERE src = ?").all(src) as { date: string }[];
+  if (lockError(...old.map((o) => o.date))) return false;
+  unpostSrc(src);
+  return true;
 }
 
 export const journals = {
@@ -449,6 +501,7 @@ export const journals = {
       g.prepare("UPDATE AcJournal SET date = ?, narration = ?, updatedAt = ? WHERE id = ?").run(j.date, j.narration ?? null, now(), id);
       const ins = g.prepare("INSERT INTO AcLine (id, journalId, accountId, debit, credit, partyType, partyId, partyName, memo, position) VALUES (?,?,?,?,?,?,?,?,?,?)");
       lines.filter((l) => (l.debit ?? 0) || (l.credit ?? 0)).forEach((l, i) => ins.run(createId(), id, l.accountId, l.debit ?? 0, l.credit ?? 0, l.partyType ?? null, l.partyId ?? null, l.partyName ?? null, l.memo ?? null, i));
+      rematch(id, matchedTo([id])); // a statement line no longer covered by the entry goes back to "to match"
     })();
     return journals.get(id);
   },
@@ -565,7 +618,11 @@ export function billTotals(v: Pick<BillInput, "items" | "placeOfSupply" | "vendo
 /** TDS to hold back on a bill: the rate on the amount before GST. */
 export const tdsFor = (b: Pick<Bill, "taxable" | "tdsRate">) => Math.round((b.taxable * (b.tdsRate || 0)) / 100);
 
-export function cleanBill(b: Record<string, unknown>): { error: string } | { v: BillInput } {
+/** What an expense can be paid from: bank, cash or card, an owner (equity) account, or a liability such as staff reimbursements. */
+export const canPayFrom = (a: Pick<Account, "type" | "sub" | "sysKey" | "archived"> | null | undefined) => !!a && !a.archived && a.sysKey !== "opening"
+  && (MONEY_SUBS.includes(a.sub) || a.type === "equity" || (a.type === "liability" && !["payable", "tax"].includes(a.sub)));
+
+export function cleanBill(b: Record<string, unknown>, role: "accountant" | "staff" | "viewer" = "accountant"): { error: string } | { v: BillInput } {
   const kind: BillKind = b.kind === "bill" ? "bill" : "expense";
   const vendorId = opt(b.vendorId, 40);
   const ven = vendorId ? vendors.get(vendorId) : null;
@@ -585,7 +642,8 @@ export function cleanBill(b: Record<string, unknown>): { error: string } | { v: 
     if (!Number.isFinite(amount) || amount <= 0) return { error: "Each line needs an amount" };
     const acc = accounts.get(String(it?.accountId ?? ""));
     if (!acc || acc.archived) return { error: "Choose what each line was for (the expense account)" };
-    if (["receivable", "payable", "bank", "cash"].includes(acc.sub) || acc.type === "income") return { error: `“${acc.name}” can't be used on a bill line` };
+    if (["receivable", "payable", "bank", "cash", "credit_card", "tax"].includes(acc.sub) || acc.type === "income" || acc.type === "equity") return { error: `“${acc.name}” can't be used on a bill line` };
+    if (role === "staff" && acc.type !== "expense") return { error: `Pick an expense account for each line (not “${acc.name}”)` };
     const gstRate = Number(it?.gstRate ?? 0);
     if (!Number.isFinite(gstRate) || gstRate < 0 || gstRate > 28) return { error: "GST must be between 0 and 28%" };
     items.push({ description, accountId: acc.id, amount, gstRate });
@@ -600,7 +658,7 @@ export function cleanBill(b: Record<string, unknown>): { error: string } | { v: 
   const paidFromAccountId = kind === "expense" ? opt(b.paidFromAccountId, 40) : null;
   if (kind === "expense") {
     const pa = paidFromAccountId ? accounts.get(paidFromAccountId) : null;
-    if (!pa || !["bank", "cash"].includes(pa.sub) && !(pa.type === "liability" || pa.type === "equity")) return { error: "Choose what it was paid from (cash, bank, or an owner/card account)" };
+    if (!canPayFrom(pa)) return { error: "Choose what it was paid from (cash, bank, or an owner/card account)" };
   }
   return { v: {
     kind, vendorId: ven?.id ?? null, vendorName: vendorName || "Expense", vendorGstin, billNo: opt(b.billNo, 60), date: b.date as string,
@@ -699,10 +757,17 @@ export const bills = {
       const b = bills.get(id)!;
       billJournal(b);
       if (auto && v.paidFromAccountId) {
-        // The on-the-spot payment of an expense follows its edits
-        for (const p of cur.payments) { unpostSrc(`billpay:${p.id}`); g.prepare("DELETE FROM AcBillPayment WHERE id = ?").run(p.id); }
-        addPaymentRow(b, { date: v.date, accountId: v.paidFromAccountId, amount: b.total - tdsFor(b), tds: tdsFor(b), reference: null });
-      } else refreshBill(id);
+        // The on-the-spot payment of an expense follows its edits (same payment, so a bank match survives unchanged amounts)
+        const p = cur.payments[0], pay = { date: v.date, accountId: v.paidFromAccountId, amount: b.total - tdsFor(b), tds: tdsFor(b), reference: p?.reference ?? null };
+        if (p) {
+          g.prepare("UPDATE AcBillPayment SET date = ?, accountId = ?, amount = ?, tds = ? WHERE id = ?").run(pay.date, pay.accountId, pay.amount, pay.tds, p.id);
+          paymentJournal(b, { ...p, ...pay });
+          refreshBill(id);
+        } else addPaymentRow(b, pay);
+      } else {
+        for (const p of b.payments) paymentJournal(b, p); // a new vendor (or TDS section) follows onto its payments
+        refreshBill(id);
+      }
     })();
     return bills.get(id)!;
   },
@@ -729,13 +794,17 @@ export const bills = {
       g.prepare("DELETE FROM AcBill WHERE id = ?").run(id);
     })();
   },
-  addPayment(id: string, p: { date: string; accountId: string; amount: number; tds: number; reference: string | null }): BillFull | string {
+  addPayment(id: string, p: { date: string; accountId: string; amount: number; tds: number; reference: string | null }): (BillFull & { paymentId: string }) | string {
     const b = bills.get(id);
     if (!b) return "Not found";
     if (b.status === "void") return "This bill is void";
     if (p.amount + p.tds > b.due) return "That's more than what's due on this bill";
-    acDb().transaction(() => addPaymentRow(b, p))();
-    return bills.get(id)!;
+    const paymentId = acDb().transaction(() => addPaymentRow(b, p))();
+    return { ...bills.get(id)!, paymentId };
+  },
+  /** A payment of this bill is matched to a bank statement line (reconciled). */
+  reconciled(id: string): boolean {
+    return !!acDb().prepare(`SELECT 1 FROM AcBillPayment p JOIN AcJournal j ON j.src = 'billpay:' || p.id JOIN AcBankLine b ON b.journalId = j.id WHERE p.billId = ? LIMIT 1`).get(id);
   },
   removePayment(id: string, paymentId: string): BillFull | string {
     const b = bills.get(id);
@@ -744,14 +813,27 @@ export const bills = {
     return bills.get(id)!;
   },
   setAttachments(id: string, list: Bill["attachments"]) { acDb().prepare("UPDATE AcBill SET attachments = ?, updatedAt = ? WHERE id = ?").run(JSON.stringify(list), now(), id); },
+  /** Add a file to the list read fresh in one transaction (parallel uploads don't overwrite each other); false when full. */
+  addAttachment(id: string, f: Bill["attachments"][number], max: number): boolean {
+    return acDb().transaction(() => {
+      const cur = bills.get(id);
+      if (!cur || cur.attachments.length >= max) return false;
+      bills.setAttachments(id, [...cur.attachments, f]);
+      return true;
+    })();
+  },
+  removeAttachment(id: string, fileId: string) {
+    acDb().transaction(() => { const cur = bills.get(id); if (cur) bills.setAttachments(id, cur.attachments.filter((a) => a.id !== fileId)); })();
+  },
 };
 
-function addPaymentRow(b: Bill, p: { date: string; accountId: string; amount: number; tds: number; reference: string | null }) {
+function addPaymentRow(b: Bill, p: { date: string; accountId: string; amount: number; tds: number; reference: string | null }): string {
   const pay: BillPayment = { id: createId(), billId: b.id, date: p.date, accountId: p.accountId, amount: p.amount, tds: p.tds, reference: p.reference, createdAt: now() };
   acDb().prepare("INSERT INTO AcBillPayment (id, billId, date, accountId, amount, tds, reference, createdAt) VALUES (?,?,?,?,?,?,?,?)")
     .run(pay.id, b.id, pay.date, pay.accountId, pay.amount, pay.tds, pay.reference, pay.createdAt);
   paymentJournal(b, pay);
   refreshBill(b.id);
+  return pay.id;
 }
 
 // ── sales from Invoicing ─────────────────────────────────────────────────────
@@ -763,84 +845,97 @@ type InvSync = {
 type PaySync = { id: string; invoiceId: string; amount: number; paidOn: string; method: string | null; reference: string | null; tds: number; accountId: string | null };
 
 let lastStamp = "";
+/** Make the next syncSales run in full (after a write that was rolled back). */
+export const resetSalesSync = () => { lastStamp = ""; };
 /**
  * Copy issued invoices and their payments from Invoicing into the books. Cheap when nothing changed
  * (one signature per invoice), so it runs before every Accounts screen loads and once a minute.
  * The invoice and each payment are separate journals, rebuilt only when they themselves change, so a
- * payment matched to a bank statement line stays matched.
+ * payment matched to a bank statement line stays matched. Entries on or before the lock date are left
+ * as they are; their changes come through once the lock date is moved back.
  */
 export function syncSales(force = false) {
   const g = acDb();
   try { getInvoice("__none__"); } catch { return; } // makes sure Invoicing's tables (and their newer columns) exist
   // Nothing changed in Invoicing since last time (any edit or payment moves updatedAt): skip
   const st = g.prepare("SELECT COUNT(*) n, MAX(updatedAt) u FROM Invoice WHERE type = 'invoice'").get() as { n: number; u: string | null };
-  const stamp = `${st.n}|${st.u}|${acSettings().depositAccountId}`;
+  const stamp = `${st.n}|${st.u}|${acSettings().lockDate}`;
   if (!force && stamp === lastStamp) return;
-  lastStamp = stamp;
   const rows = g.prepare(`SELECT id, number, status, updatedAt, issueDate, customerName, contactId, companyId, taxable, cgst, sgst, igst, total, COALESCE(opening, 0) AS opening FROM Invoice WHERE type = 'invoice'`).all() as InvSync[];
-  const seen = new Map((g.prepare("SELECT ref, sig FROM AcSync WHERE ref LIKE 'inv%'").all() as { ref: string; sig: string }[]).map((r) => [r.ref, r.sig]));
+  // Range instead of LIKE so the primary key / src index is used
+  const seen = new Map((g.prepare("SELECT ref, sig FROM AcSync WHERE ref >= 'inv' AND ref < 'inw'").all() as { ref: string; sig: string }[]).map((r) => [r.ref, r.sig]));
   const deposit = acSettings().depositAccountId || "";
-  const outer = (r: InvSync) => `${r.updatedAt}|${r.status}|${deposit}`;
+  const outer = (r: InvSync) => `${r.updatedAt}|${r.status}`;
   const changed = rows.filter((r) => seen.get(`inv:${r.id}`) !== outer(r));
   const ids = new Set(rows.map((r) => r.id));
   const gone = [...seen.keys()].filter((k) => k.startsWith("inv:") && !ids.has(k.slice(4)));
-  // Entries whose invoice or payment is gone, even if their sync record was cleared (e.g. a settings change)
-  const orphans = (g.prepare(`SELECT DISTINCT src FROM AcJournal WHERE (src LIKE 'inv:%' AND substr(src, 5) NOT IN (SELECT id FROM Invoice))
-    OR (src LIKE 'invpay:%' AND substr(src, 8) NOT IN (SELECT id FROM InvoicePayment))`).all() as { src: string }[]).map((r) => r.src);
-  if (!changed.length && !gone.length && !orphans.length) return;
+  // Entries whose invoice or payment is gone, even if their sync record was cleared
+  const orphans = (g.prepare(`SELECT DISTINCT src FROM AcJournal WHERE (src >= 'inv:' AND src < 'inv;' AND substr(src, 5) NOT IN (SELECT id FROM Invoice))
+    OR (src >= 'invpay:' AND src < 'invpay;' AND substr(src, 8) NOT IN (SELECT id FROM InvoicePayment))`).all() as { src: string }[]).map((r) => r.src);
+  if (!changed.length && !gone.length && !orphans.length) { lastStamp = stamp; return; }
   const pays = g.prepare("SELECT id, invoiceId, amount, paidOn, method, reference, tds, accountId FROM InvoicePayment WHERE invoiceId = ?");
+  // Where a payment already in the books went: it stays there when the default deposit account changes
+  const postedInto = g.prepare("SELECT l.accountId FROM AcLine l JOIN AcJournal j ON j.id = l.journalId WHERE j.src = ? AND l.debit > 0 ORDER BY l.position LIMIT 1");
   const cash = accounts.sys("cash").id, bank = deposit && accounts.get(deposit) ? deposit : accounts.sys("bank").id;
   const setSig = g.prepare("INSERT INTO AcSync (ref, sig) VALUES (?, ?) ON CONFLICT(ref) DO UPDATE SET sig = excluded.sig");
   const dropSig = g.prepare("DELETE FROM AcSync WHERE ref = ?");
+  /** Remove an invoice and its payments from the books; false when some of it is locked. */
   const dropAll = (invId: string) => {
-    unpostSrc(`inv:${invId}`);
-    for (const k of [...seen.keys()].filter((k) => k.startsWith(`invpay:${invId}:`))) { unpostSrc(`invpay:${k.split(":")[2]}`); dropSig.run(k); }
-    dropSig.run(`invj:${invId}`);
+    let ok = unpostSrcOpen(`inv:${invId}`);
+    if (ok) dropSig.run(`invj:${invId}`);
+    for (const k of [...seen.keys()].filter((k) => k.startsWith(`invpay:${invId}:`))) {
+      if (unpostSrcOpen(`invpay:${k.split(":")[2]}`)) dropSig.run(k); else ok = false;
+    }
+    return ok;
   };
   g.transaction(() => {
-    for (const ref of gone) { dropAll(ref.slice(4)); dropSig.run(ref); }
-    for (const src of orphans) { unpostSrc(src); if (src.startsWith("inv:")) dropSig.run(`invj:${src.slice(4)}`); }
+    for (const ref of gone) if (dropAll(ref.slice(4))) dropSig.run(ref);
+    for (const src of orphans) if (unpostSrcOpen(src) && src.startsWith("inv:")) dropSig.run(`invj:${src.slice(4)}`);
     for (const r of changed) {
-      if (r.status === "draft" || r.status === "cancelled" || r.total <= 0) { dropAll(r.id); setSig.run(`inv:${r.id}`, outer(r)); continue; }
+      if (r.status === "draft" || r.status === "cancelled" || r.total <= 0) { if (dropAll(r.id)) setSig.run(`inv:${r.id}`, outer(r)); continue; }
+      let held = false;
       const party = { partyType: "customer" as const, partyId: r.companyId || r.contactId, partyName: r.customerName };
       const jsig = [r.number, r.issueDate, r.customerName, party.partyId, r.taxable, r.cgst, r.sgst, r.igst, r.total, r.opening].join("|");
-      if (seen.get(`invj:${r.id}`) !== jsig && r.opening) {
-        // Carried over unpaid from the old books: what they owe, against opening balances (not this year's sales)
-        replaceSrc(`inv:${r.id}`, { date: r.issueDate, kind: "opening", number: r.number, refType: "invoice", refId: r.id, narration: `Opening balance: ${r.customerName} · ${r.number}` }, [
-          { accountId: accounts.sys("ar").id, debit: r.total, ...party },
-          { accountId: accounts.sys("opening").id, credit: r.total },
-        ]);
-        setSig.run(`invj:${r.id}`, jsig);
-      } else if (seen.get(`invj:${r.id}`) !== jsig) {
+      if (seen.get(`invj:${r.id}`) !== jsig) {
         const tax = r.cgst + r.sgst + r.igst, diff = r.total - r.taxable - tax;
-        replaceSrc(`inv:${r.id}`, { date: r.issueDate, kind: "invoice", number: r.number, refType: "invoice", refId: r.id, narration: `Invoice to ${r.customerName}` }, [
-          { accountId: accounts.sys("ar").id, debit: r.total, ...party },
-          { accountId: accounts.sys("sales").id, credit: r.taxable },
-          { accountId: accounts.sys("out_cgst").id, credit: r.cgst },
-          { accountId: accounts.sys("out_sgst").id, credit: r.sgst },
-          { accountId: accounts.sys("out_igst").id, credit: r.igst },
-          { accountId: accounts.sys("roundoff").id, credit: Math.max(0, diff), debit: Math.max(0, -diff) },
-        ]);
-        setSig.run(`invj:${r.id}`, jsig);
+        const ok = r.opening
+          // Carried over unpaid from the old books: what they owe, against opening balances (not this year's sales)
+          ? replaceSrc(`inv:${r.id}`, { date: r.issueDate, kind: "opening", number: r.number, refType: "invoice", refId: r.id, narration: `Opening balance: ${r.customerName} · ${r.number}` }, [
+            { accountId: accounts.sys("ar").id, debit: r.total, ...party },
+            { accountId: accounts.sys("opening").id, credit: r.total },
+          ], { lock: true })
+          : replaceSrc(`inv:${r.id}`, { date: r.issueDate, kind: "invoice", number: r.number, refType: "invoice", refId: r.id, narration: `Invoice to ${r.customerName}` }, [
+            { accountId: accounts.sys("ar").id, debit: r.total, ...party },
+            { accountId: accounts.sys("sales").id, credit: r.taxable },
+            { accountId: accounts.sys("out_cgst").id, credit: r.cgst },
+            { accountId: accounts.sys("out_sgst").id, credit: r.sgst },
+            { accountId: accounts.sys("out_igst").id, credit: r.igst },
+            { accountId: accounts.sys("roundoff").id, credit: Math.max(0, diff), debit: Math.max(0, -diff) },
+          ], { lock: true });
+        if (ok) setSig.run(`invj:${r.id}`, jsig); else held = true;
       }
       const list = pays.all(r.id) as PaySync[];
       const live = new Set(list.map((p) => `invpay:${r.id}:${p.id}`));
-      for (const k of [...seen.keys()].filter((k) => k.startsWith(`invpay:${r.id}:`) && !live.has(k))) { unpostSrc(`invpay:${k.split(":")[2]}`); dropSig.run(k); }
+      for (const k of [...seen.keys()].filter((k) => k.startsWith(`invpay:${r.id}:`) && !live.has(k))) {
+        if (unpostSrcOpen(`invpay:${k.split(":")[2]}`)) dropSig.run(k); else held = true;
+      }
       for (const p of list) {
-        const into = p.accountId && accounts.get(p.accountId) ? p.accountId : /cash/i.test(p.method ?? "") ? cash : bank;
+        const before = (postedInto.get(`invpay:${p.id}`) as { accountId: string } | undefined)?.accountId;
+        const into = p.accountId && accounts.get(p.accountId) ? p.accountId : before && accounts.get(before) ? before : /cash/i.test(p.method ?? "") ? cash : bank;
         const psig = [into, p.amount, p.tds, p.paidOn, r.customerName, party.partyId].join("|");
         if (seen.get(`invpay:${r.id}:${p.id}`) === psig) continue;
-        replaceSrc(`invpay:${p.id}`, { date: p.paidOn, kind: "receipt", number: r.number, refType: "invoice", refId: r.id,
+        const ok = replaceSrc(`invpay:${p.id}`, { date: p.paidOn, kind: "receipt", number: r.number, refType: "invoice", refId: r.id,
           narration: `Received from ${r.customerName}${p.method ? ` · ${p.method}` : ""}${p.reference ? ` · ${p.reference}` : ""}` }, [
           { accountId: into, debit: p.amount },
           { accountId: accounts.sys("tds_recv").id, debit: p.tds || 0, ...party, memo: p.tds ? "TDS deducted by customer" : null },
           { accountId: accounts.sys("ar").id, credit: p.amount + (p.tds || 0), ...party },
-        ]);
-        setSig.run(`invpay:${r.id}:${p.id}`, psig);
+        ], { lock: true });
+        if (ok) setSig.run(`invpay:${r.id}:${p.id}`, psig); else held = true;
       }
-      setSig.run(`inv:${r.id}`, outer(r));
+      if (!held) setSig.run(`inv:${r.id}`, outer(r));
     }
   })();
+  lastStamp = stamp; // only once the books are written: a failed run is tried again next time
 }
 
 /** Balance of one account (debit minus credit) up to a date. */

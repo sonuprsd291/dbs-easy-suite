@@ -50,9 +50,14 @@ export function parseCsv(text: string): string[][] {
 
 // ── XLSX ─────────────────────────────────────────────────────────────────────
 
+/** Most a workbook may unpack to, and how many parts we read: guards against zip bombs. */
+const UNZIP_TOTAL = 150 * 1024 * 1024, UNZIP_PART = 80 * 1024 * 1024, UNZIP_FILES = 60;
+const BAD_ZIP = "This Excel file looks damaged. Open it in Excel and save it again, or export as CSV.";
+
 /** The files inside a zip (only the ones we ask for). */
 function unzip(buf: Buffer, want: (name: string) => boolean): Map<string, Buffer> {
   const out = new Map<string, Buffer>();
+  let budget = UNZIP_TOTAL;
   // End of central directory
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 70_000); i--) if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
@@ -60,15 +65,22 @@ function unzip(buf: Buffer, want: (name: string) => boolean): Map<string, Buffer
   const n = buf.readUInt16LE(eocd + 10);
   let p = buf.readUInt32LE(eocd + 16);
   for (let k = 0; k < n; k++) {
-    if (buf.readUInt32LE(p) !== 0x02014b50) break;
+    if (p + 46 > buf.length || buf.readUInt32LE(p) !== 0x02014b50) break;
     const method = buf.readUInt16LE(p + 10), csize = buf.readUInt32LE(p + 20);
     const nlen = buf.readUInt16LE(p + 28), elen = buf.readUInt16LE(p + 30), clen = buf.readUInt16LE(p + 32), local = buf.readUInt32LE(p + 42);
     const name = buf.subarray(p + 46, p + 46 + nlen).toString("utf8");
     p += 46 + nlen + elen + clen;
-    if (!want(name)) continue;
+    if (!want(name) || out.has(name)) continue;
+    if (out.size >= UNZIP_FILES) throw new Error("This workbook has too many sheets. Save the sheets you need as a smaller file.");
+    if (local + 30 > buf.length) throw new Error(BAD_ZIP);
     const lnlen = buf.readUInt16LE(local + 26), lelen = buf.readUInt16LE(local + 28);
     const data = buf.subarray(local + 30 + lnlen + lelen, local + 30 + lnlen + lelen + csize);
-    out.set(name, method === 0 ? Buffer.from(data) : zlib.inflateRawSync(data, { maxOutputLength: 200 * 1024 * 1024 }));
+    let part: Buffer;
+    try { part = method === 0 ? Buffer.from(data) : zlib.inflateRawSync(data, { maxOutputLength: Math.min(UNZIP_PART, budget) }); }
+    catch (e) { throw new Error((e as { code?: string }).code === "ERR_BUFFER_TOO_LARGE" ? "This workbook is too large. Split it, or export the sheets you need as CSV." : BAD_ZIP); }
+    budget -= part.length;
+    if (budget <= 0) throw new Error("This workbook is too large. Split it, or export the sheets you need as CSV.");
+    out.set(name, part);
   }
   return out;
 }
@@ -78,6 +90,29 @@ export const unxml = (s: string) => s.replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, e: s
   e[0] === "#" ? String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : ENT[e] ?? m);
 
 const colIndex = (ref: string) => { let n = 0; for (const c of ref.replace(/\d+/g, "")) n = n * 26 + (c.charCodeAt(0) - 64); return n - 1; };
+/** Columns read from a sheet (more than any export needs; stops a crafted cell reference from filling memory). */
+const MAX_COLS = 500;
+
+/**
+ * Each <name …>…</name> in order, found with indexOf: no regex backtracking, so a huge or broken file
+ * (an opening tag that never closes) can't stall the server. Tags are matched in the case given.
+ */
+export function* blocks(text: string, name: string): Generator<{ attrs: string; body: string }> {
+  const open = `<${name}`, close = `</${name}>`;
+  let i = 0;
+  while ((i = text.indexOf(open, i)) >= 0) {
+    const nx = text[i + open.length];
+    if (nx !== ">" && nx !== "/" && nx !== " " && nx !== "\t" && nx !== "\n" && nx !== "\r") { i += open.length; continue; }
+    const gt = text.indexOf(">", i);
+    if (gt < 0) return;
+    if (text[gt - 1] === "/") { yield { attrs: text.slice(i + open.length, gt - 1), body: "" }; i = gt + 1; continue; }
+    const end = text.indexOf(close, gt);
+    if (end < 0) return;
+    yield { attrs: text.slice(i + open.length, gt), body: text.slice(gt + 1, end) };
+    i = end + close.length;
+  }
+}
+const first = (text: string, name: string) => { for (const b of blocks(text, name)) return b; return null; };
 
 /** Excel's day number → yyyy-mm-dd. */
 export const excelDate = (n: number) => new Date(Date.UTC(1899, 11, 30) + Math.round(n) * 864e5).toISOString().slice(0, 10);
@@ -86,7 +121,7 @@ export function readXlsx(buf: Buffer): Sheet[] {
   const files = unzip(buf, (n) => /^xl\/(sharedStrings|workbook|styles)\.xml$|^xl\/worksheets\/sheet\d+\.xml$|^xl\/_rels\/workbook\.xml\.rels$/.test(n));
   const strings: string[] = [];
   const ss = files.get("xl/sharedStrings.xml")?.toString("utf8") ?? "";
-  for (const m of ss.matchAll(/<si>([\s\S]*?)<\/si>/g)) strings.push(unxml([...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((t) => t[1]).join("")));
+  for (const si of blocks(ss, "si")) strings.push(unxml([...blocks(si.body, "t")].map((t) => t.body).join("")));
   // Which number formats are dates
   const styles = files.get("xl/styles.xml")?.toString("utf8") ?? "";
   const custom = new Map([...styles.matchAll(/<numFmt [^>]*numFmtId="(\d+)"[^>]*formatCode="([^"]*)"/g)].map((m) => [Number(m[1]), m[2]]));
@@ -107,22 +142,24 @@ export function readXlsx(buf: Buffer): Sheet[] {
     const xml = files.get(file)?.toString("utf8");
     if (!xml) continue;
     const rows: string[][] = [];
-    for (const r of xml.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)) {
+    for (const r of blocks(xml, "row")) {
       const row: string[] = [];
-      for (const c of r[1].matchAll(/<c ([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      if (r.body.length > 2_000_000) continue; // no real row is this big
+      for (const c of r.body.matchAll(/<c ([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
         const attrs = c[1], body = c[2] ?? "";
-        const ref = /r="([A-Z]+\d+)"/.exec(attrs)?.[1];
+        const ref = /r="([A-Z]{1,3}\d+)"/.exec(attrs)?.[1];
         const t = /t="(\w+)"/.exec(attrs)?.[1];
         const s = Number(/s="(\d+)"/.exec(attrs)?.[1] ?? -1);
         const v = /<v>([\s\S]*?)<\/v>/.exec(body)?.[1];
         let val = "";
         if (t === "s") val = strings[Number(v)] ?? "";
-        else if (t === "inlineStr") val = unxml([...body.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((x) => x[1]).join(""));
+        else if (t === "inlineStr") val = unxml([...blocks(body, "t")].map((x) => x.body).join(""));
         else if (v !== undefined) {
           val = unxml(v);
           if (t !== "str" && t !== "b" && t !== "e" && dateStyle[s] && /^\d+(\.\d+)?$/.test(val) && Number(val) > 59 && Number(val) < 80000) val = excelDate(Number(val));
         }
         const i = ref ? colIndex(ref) : row.length;
+        if (i >= MAX_COLS) continue;
         while (row.length < i) row.push("");
         row[i] = val.trim();
       }
@@ -136,7 +173,7 @@ export function readXlsx(buf: Buffer): Sheet[] {
 
 // ── Tally XML ────────────────────────────────────────────────────────────────
 
-const tag = (xml: string, t: string) => unxml(new RegExp(`<${t}(?: [^>]*)?>([\\s\\S]*?)</${t}>`, "i").exec(xml)?.[1]?.trim() ?? "");
+const tag = (xml: string, t: string) => unxml(first(xml, t)?.body.trim() ?? "");
 const tallyAmt = (s: string) => { const n = Number(s.replace(/[^\d.\-]/g, "")); return s.trim() && Number.isFinite(n) ? Math.round(n * 100) : null; };
 const tallyDate = (s: string) => (/^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : "");
 
@@ -147,37 +184,40 @@ const tallyDate = (s: string) => (/^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slic
  */
 export function readTallyXml(text: string): TallyData {
   const groups: TallyData["groups"] = [];
-  for (const m of text.matchAll(/<GROUP\b([^>]*)>([\s\S]*?)<\/GROUP>/gi)) {
-    const name = unxml(/NAME="([^"]*)"/i.exec(m[1])?.[1] ?? "") || tag(m[2], "NAME");
-    if (name) groups.push({ name, parent: tag(m[2], "PARENT") });
+  for (const m of blocks(text, "GROUP")) {
+    const name = unxml(/NAME="([^"]*)"/i.exec(m.attrs)?.[1] ?? "") || tag(m.body, "NAME");
+    if (name) groups.push({ name, parent: tag(m.body, "PARENT") });
   }
   const ledgers: TallyLedger[] = [];
-  for (const m of text.matchAll(/<LEDGER\b([^>]*)>([\s\S]*?)<\/LEDGER>/gi)) {
-    const body = m[2];
-    const name = unxml(/NAME="([^"]*)"/i.exec(m[1])?.[1] ?? "") || tag(tag(body, "NAME.LIST") || body, "NAME");
+  for (const m of blocks(text, "LEDGER")) {
+    const body = m.body;
+    const name = unxml(/NAME="([^"]*)"/i.exec(m.attrs)?.[1] ?? "") || tag(first(body, "NAME.LIST")?.body || body, "NAME");
     if (!name) continue;
-    const addr = [...(tag(body, "ADDRESS.LIST") || "").matchAll(/<ADDRESS[^>]*>([\s\S]*?)<\/ADDRESS>/gi)].map((a) => unxml(a[1].trim())).filter(Boolean).join(", ");
-    const bills = [...body.matchAll(/<BILLALLOCATIONS\.LIST>([\s\S]*?)<\/BILLALLOCATIONS\.LIST>/gi)].map((b) => {
-      const cp = tag(b[1], "BILLCREDITPERIOD");
-      return { name: tag(b[1], "NAME"), date: tallyDate(tag(b[1], "BILLDATE")), amount: tallyAmt(tag(b[1], "OPENINGBALANCE")) ?? 0, creditDays: /\d+/.test(cp) ? Number(/\d+/.exec(cp)![0]) : null };
+    const addr = [...blocks(first(body, "ADDRESS.LIST")?.body ?? "", "ADDRESS")].map((a) => unxml(a.body.trim())).filter(Boolean).join(", ");
+    const bills = [...blocks(body, "BILLALLOCATIONS.LIST")].map((b) => {
+      const cp = tag(b.body, "BILLCREDITPERIOD");
+      return { name: tag(b.body, "NAME"), date: tallyDate(tag(b.body, "BILLDATE")), amount: tallyAmt(tag(b.body, "OPENINGBALANCE")) ?? 0, creditDays: /\d+/.test(cp) ? Number(/\d+/.exec(cp)![0]) : null };
     }).filter((b) => b.name && b.amount);
-    const gstReg = tag(body, "LEDGSTREGDETAILS.LIST");
+    const gstReg = first(body, "LEDGSTREGDETAILS.LIST")?.body ?? "";
     ledgers.push({
       name, parent: tag(body, "PARENT"), opening: tallyAmt(tag(body, "OPENINGBALANCE")),
       gstin: (tag(body, "PARTYGSTIN") || tag(gstReg, "GSTIN") || tag(body, "GSTIN")).toUpperCase(),
       pan: tag(body, "INCOMETAXNUMBER").toUpperCase(), email: tag(body, "EMAIL"),
       phone: tag(body, "LEDGERMOBILE") || tag(body, "LEDGERPHONE"), address: addr,
-      state: tag(body, "LEDSTATENAME") || tag(body, "STATENAME") || tag(tag(body, "LEDMAILINGDETAILS.LIST"), "STATE"),
-      pincode: tag(body, "PINCODE") || tag(tag(body, "LEDMAILINGDETAILS.LIST"), "PINCODE"), bills,
+      state: tag(body, "LEDSTATENAME") || tag(body, "STATENAME") || tag(first(body, "LEDMAILINGDETAILS.LIST")?.body ?? "", "STATE"),
+      pincode: tag(body, "PINCODE") || tag(first(body, "LEDMAILINGDETAILS.LIST")?.body ?? "", "PINCODE"), bills,
     });
   }
   // Trial Balance as XML: DSPACCNAME/DSPDISPNAME followed by DSPACCINFO with closing Dr/Cr
   const tb: TallyData["tb"] = [];
-  for (const m of text.matchAll(/<DSPACCNAME>([\s\S]*?)<\/DSPACCNAME>\s*<DSPACCINFO>([\s\S]*?)<\/DSPACCINFO>/gi)) {
-    const name = tag(m[1], "DSPDISPNAME");
-    const dr = tallyAmt(tag(m[2], "DSPCLDRAMTA")) ?? 0, cr = tallyAmt(tag(m[2], "DSPCLCRAMTA")) ?? 0;
+  // Each DSPACCNAME is paired with the DSPACCINFO that follows it
+  const names = [...blocks(text, "DSPACCNAME")], infos = [...blocks(text, "DSPACCINFO")];
+  names.forEach((n, k) => {
+    const info = infos[k]?.body ?? "";
+    const name = tag(n.body, "DSPDISPNAME");
+    const dr = tallyAmt(tag(info, "DSPCLDRAMTA")) ?? 0, cr = tallyAmt(tag(info, "DSPCLCRAMTA")) ?? 0;
     if (name) tb.push({ name, debit: Math.abs(dr), credit: Math.abs(cr) });
-  }
+  });
   return { groups, ledgers, tb };
 }
 

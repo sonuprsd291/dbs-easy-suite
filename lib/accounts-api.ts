@@ -32,9 +32,22 @@ export function requireAccounts(req: NextRequest, need: "staff" | "read" | "writ
 
 export const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
+/** A message safe to show: our own validation errors, not database or runtime internals (those are logged). */
+export function safeMessage(e: unknown, fallback = "Couldn't save. Try again."): string {
+  const internal = !(e instanceof Error) || e.name !== "Error" || (e as { code?: string }).code?.startsWith("SQLITE") || /SQLITE|constraint|no such (table|column)/i.test(e.message);
+  if (internal) { console.error("[accounts]", e); return fallback; }
+  return e.message;
+}
+
 /** Turn a thrown posting error (unbalanced, etc.) into a 400. */
 export function tryPost<T>(fn: () => T): T | NextResponse {
-  try { return fn(); } catch (e) { return bad(e instanceof Error ? e.message : "Couldn't save"); }
+  try { return fn(); } catch (e) { return bad(safeMessage(e)); }
+}
+
+/** Refuse an upload by its declared size before reading the body into memory. */
+export function tooBig(req: NextRequest, max: number, msg: string): NextResponse | null {
+  const n = Number(req.headers.get("content-length") ?? 0);
+  return n > max ? bad(msg, 413) : null;
 }
 
 export const dateParam = (v: string | null, fallback: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : fallback);

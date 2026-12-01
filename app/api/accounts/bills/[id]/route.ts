@@ -24,9 +24,13 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const cur = bills.get((await params).id);
   if (!cur || !canSeeBill(auth.role, auth.user.id, cur)) return bad("Not found", 404);
   if (!canEditBill(auth.role, auth.user.id, cur)) return bad("You can't change this", 403);
-  const v = cleanBill({ ...(await req.json().catch(() => ({}))), kind: cur.kind });
+  // Once an accountant has matched it to the bank statement, staff can't change it
+  if (auth.role === "staff" && bills.reconciled(cur.id)) return bad("This expense is already reconciled with the bank. Ask an accountant to change it.", 403);
+  const v = cleanBill({ ...(await req.json().catch(() => ({}))), kind: cur.kind }, auth.role);
   if ("error" in v) return bad(v.error);
-  const l = lockError(cur.date, v.v.date);
+  // A new vendor or TDS section is rewritten onto the payments too
+  const partyChanged = v.v.vendorId !== cur.vendorId || v.v.vendorName !== cur.vendorName || v.v.tdsSection !== cur.tdsSection;
+  const l = lockError(cur.date, v.v.date, ...(partyChanged ? cur.payments.map((p) => p.date) : []));
   if (l) return bad(l);
   const r = tryPost(() => bills.update(cur.id, v.v));
   if (r instanceof NextResponse) return r;
@@ -42,6 +46,7 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
   const cur = bills.get((await params).id);
   if (!cur || !canSeeBill(auth.role, auth.user.id, cur)) return bad("Not found", 404);
   if (!canEditBill(auth.role, auth.user.id, cur)) return bad("You can't change this", 403);
+  if (auth.role === "staff" && bills.reconciled(cur.id)) return bad("This expense is already reconciled with the bank. Ask an accountant to remove it.", 403);
   const l = lockError(cur.date, ...cur.payments.map((p) => p.date));
   if (l) return bad(l);
   if (req.nextUrl.searchParams.get("mode") === "void") {

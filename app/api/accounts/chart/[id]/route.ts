@@ -35,6 +35,7 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
   if (!cur) return bad("Not found", 404);
   if (cur.sysKey) return bad("The books use this account, so it can't be deleted");
   if (accounts.used(cur.id)) return bad("This account has entries. Archive it instead.");
+  if (cur.openingBalance) { const l = lockError(acSettings().startDate); if (l) return bad(l); }
   accounts.remove(cur.id);
   audit(auth.user.id, "accounts.account.delete", cur.name);
   return NextResponse.json({ ok: true });

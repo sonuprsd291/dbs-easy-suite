@@ -202,3 +202,85 @@ test("Marketing Hub key: shown once, stored hashed, replaced by a new one", asyn
   assert.equal(marketingKeyInfo().exists, false);
   assert.equal(marketingKeyMatches(k2), false);
 });
+
+// ── Accounts: statements, imports and the books ───────────────────────────────
+
+test("bank statement: Dr/Cr type column and 1234.00DR suffix", async () => {
+  const { readStatement } = await import("../lib/accounts-bank");
+  const a = readStatement("Date,Narration,Amount,Debit/Credit\n01/04/2026,Rent,5000,DR\n02/04/2026,Acme paid,12000,CR\n") as any;
+  assert.deepEqual(a.rows.map((r: any) => r.amount), [-500000, 1200000]);
+  // A short row (no Dr/Cr cell) falls back to the suffix on the amount instead of failing
+  const s = readStatement("Date,Narration,Amount,Dr/Cr\n20/11/2026,Courier,250.00,DR\n21/11/2026,Aqua refund,99.00CR\n") as any;
+  assert.deepEqual(s.rows.map((r: any) => r.amount), [-25000, 9900]);
+  const b = readStatement("Txn Date,Description,Amount\n01-04-2026,Fee,1234.00DR\n02-04-2026,Refund,10.50 Cr\n") as any;
+  assert.deepEqual(b.rows.map((r: any) => r.amount), [-123400, 1050]);
+  const c = readStatement("Date,Narration,Withdrawal Amt,Deposit Amt\n01/04/26,Card,\"1,000.00\",\n02/04/26,Aqua,,250\n") as any;
+  assert.deepEqual(c.rows.map((r: any) => r.amount), [-100000, 25000]);
+});
+
+test("migration reader: unclosed tags and huge column refs stay fast and bounded", async () => {
+  const { readTallyXml, blocks } = await import("../lib/migrate/read");
+  const t0 = Date.now();
+  const bad = "<ENVELOPE>" + "<LEDGER NAME=\"x\">".repeat(200_000);
+  assert.equal(readTallyXml(bad).ledgers.length, 0);
+  assert.ok(Date.now() - t0 < 2000, "no quadratic scan");
+  const ok = readTallyXml('<ENVELOPE><LEDGER NAME="Acme Traders"><PARENT>Sundry Debtors</PARENT><OPENINGBALANCE>-1500.00</OPENINGBALANCE></LEDGER></ENVELOPE>');
+  assert.equal(ok.ledgers[0].name, "Acme Traders");
+  assert.equal(ok.ledgers[0].opening, -150000);
+  assert.deepEqual([...blocks("<a>1</a><ab>x</ab><a/><a k=\"v\">2</a>", "a")].map((b) => b.body), ["1", "", "2"]);
+});
+
+test("books: multiple banks, matches survive edits, lock date, vendor change, GST order", async () => {
+  const ac = await import("../lib/accounts-db");
+  const bank = await import("../lib/accounts-bank");
+  const rep = await import("../lib/accounts-reports");
+  const mk = (name: string, ob: number) => ac.accounts.create({ code: "", name, type: "asset", sub: "bank", description: null, bankName: "Aqua Bank", accountNo: "000111222" + name.length, ifsc: null, openingBalance: ob });
+  ac.saveAcSettings({ startDate: "2026-04-01" });
+  const A = mk("Acme Current", 1_000_000), B = mk("Acme Savings", 0);
+  // Two banks, a transfer between them
+  bank.transfer(A.id, B.id, 200_000, "2026-04-05", "Move", null);
+  assert.equal(ac.accountBalance(A.id), 800_000);
+  assert.equal(ac.accountBalance(B.id), 200_000);
+  // Expense paid from bank A, matched to its statement line
+  const rent = ac.accounts.list().find((a) => a.name === "Rent Expense")!;
+  const input = (notes: string | null) => ({ kind: "expense" as const, vendorId: null, vendorName: "Aqua Estates", vendorGstin: null, billNo: null, date: "2026-04-10", dueDate: null,
+    placeOfSupply: null, items: [{ description: "April rent", accountId: rent.id, amount: 50_000, gstRate: 0 }], claimItc: false, tdsSection: null, tdsRate: 0, paidFromAccountId: A.id, notes });
+  const exp = ac.bills.create(input(null), null);
+  const imp = bank.importStatement(A.id, "Date,Narration,Amount,Dr/Cr\n10/04/2026,Rent April,500,DR\n") as any;
+  assert.equal(imp.matched, 1);
+  const line = () => (bank.lines(A.id)[0]);
+  assert.equal(line().status, "matched");
+  ac.bills.update(exp.id, input("Paid by NEFT")); // notes only: still matched
+  assert.equal(line().status, "matched");
+  // Ignoring a matched line is refused
+  assert.match(String(await bank.actOnLine(line().id, { action: "ignore" }, null)), /Undo the match/);
+  // A line added from the statement can't be undone once the books are locked
+  bank.importStatement(B.id, "Date,Narration,Amount,Dr/Cr\n12/04/2026,Bank charges,59,DR\n");
+  const fee = bank.lines(B.id).find((l) => l.status === "new")!;
+  const charges = ac.accounts.sys("bank_charges");
+  assert.equal(await bank.actOnLine(fee.id, { action: "create", accountId: charges.id }, null), null);
+  ac.saveAcSettings({ lockDate: "2026-04-30" });
+  assert.match(String(await bank.actOnLine(fee.id, { action: "unmatch" }, null)), /closed/);
+  ac.saveAcSettings({ lockDate: "" });
+  // A bill moved to another vendor takes its payments along
+  const v1 = ac.vendors.create({ name: "Acme Supplies", gstin: null, pan: null, state: null, email: null, phone: null, address: null, tdsSection: null, tdsRate: 0, contactId: null, companyId: null });
+  const v2 = ac.vendors.create({ name: "Aqua Supplies", gstin: null, pan: null, state: null, email: null, phone: null, address: null, tdsSection: null, tdsRate: 0, contactId: null, companyId: null });
+  const billIn = (vid: string, name: string) => ({ ...input(null), kind: "bill" as const, vendorId: vid, vendorName: name, paidFromAccountId: null, dueDate: "2026-05-10" });
+  const bill = ac.bills.create(billIn(v1.id, v1.name), null);
+  const paid = ac.bills.addPayment(bill.id, { date: "2026-04-20", accountId: B.id, amount: 20_000, tds: 0, reference: null });
+  assert.ok(typeof paid !== "string" && paid.paymentId);
+  ac.bills.update(bill.id, billIn(v2.id, v2.name));
+  const ap = rep.partyBalances("vendor", "2026-04-30");
+  assert.equal(ap.find((r) => r.name === "Acme Supplies"), undefined);
+  assert.equal(ap.find((r) => r.name === "Aqua Supplies")?.balance, 30_000);
+  // Aging as of a past date ignores later payments
+  assert.equal(rep.payablesAging("2026-04-15").rows.find((r) => r.id === bill.id)?.due, 50_000);
+  // Cash flow: opening + movements = closing, with opening balances in the opening figure
+  const cf = rep.cashFlow("2026-04-01", "2026-04-30");
+  assert.equal(cf.opening + cf.netOperating + cf.netInvesting + cf.netFinancing, cf.closing);
+  assert.ok(cf.opening >= 1_000_000);
+  // GST months in order: once a later month is recorded, an earlier one can't be paid again
+  (await import("../lib/invoice-db")).getInvoice("__none__"); // Invoicing's tables
+  ac.acDb().prepare("INSERT INTO AcJournal (id, date, kind, src, createdAt, updatedAt) VALUES ('g6', '2026-07-15', 'gst', 'gst:2026-06', '', '')").run();
+  assert.match(String(rep.recordGstPayment("2026-05", A.id, "2026-06-15", null, null)), /2026-06 is already recorded/);
+});

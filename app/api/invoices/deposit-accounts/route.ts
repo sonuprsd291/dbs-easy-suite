@@ -10,5 +10,5 @@ export async function GET(req: NextRequest) {
   if ("error" in auth) return auth.error;
   if (!enabledModules().includes("accounts")) return NextResponse.json({ accounts: [] });
   const list = accounts.list().filter((a) => a.sub === "bank" || a.sub === "cash").map((a) => ({ id: a.id, name: a.name, sub: a.sub }));
-  return NextResponse.json({ accounts: list, defaultId: acSettings().depositAccountId || list.find((a) => a.sub === "bank")?.id || "" });
+  return NextResponse.json({ accounts: list, defaultId: acSettings().depositAccountId || accounts.list().find((a) => a.sysKey === "bank")?.id || list.find((a) => a.sub === "bank")?.id || "" });
 }

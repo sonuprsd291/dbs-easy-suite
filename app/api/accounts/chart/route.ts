@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import { audit } from "@/lib/audit";
 import { bad, dateParam, requireAccounts } from "@/lib/accounts-api";
-import { acToday, accounts } from "@/lib/accounts-db";
+import { acSettings, acToday, accounts, lockError } from "@/lib/accounts-db";
 import { trialBalance } from "@/lib/accounts-reports";
 
 /** The chart with each account's balance (debit minus credit) on ?asOf. */
@@ -20,6 +20,7 @@ export async function POST(req: NextRequest) {
   const v = accounts.clean(await req.json().catch(() => ({})));
   if ("error" in v) return bad(v.error);
   if (accounts.list(true).some((a) => a.code === v.v.code)) return bad(`Code ${v.v.code} is already used`);
+  if (v.v.openingBalance) { const l = lockError(acSettings().startDate); if (l) return bad(l); }
   const a = accounts.create(v.v);
   audit(auth.user.id, "accounts.account.create", a.name);
   return NextResponse.json(a, { status: 201 });

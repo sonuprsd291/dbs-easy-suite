@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse, connection } from "next/server";
-import { bad, requireAccounts } from "@/lib/accounts-api";
+import { bad, requireAccounts, safeMessage } from "@/lib/accounts-api";
 import { acDb, bills } from "@/lib/accounts-db";
 import { actOnLine, candidates, getLine, type LineAction } from "@/lib/accounts-bank";
 
@@ -20,7 +20,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
         ORDER BY ABS((total - paid) - ?) , issueDate DESC LIMIT 30`).all(amt) as typeof invoices;
     } catch { /* Invoicing not used */ }
   }
-  const openBills = l.amount < 0 ? bills.list({ status: "unpaid" }).sort((a, b) => Math.abs(a.due - amt) - Math.abs(b.due - amt)).slice(0, 30)
+  const openBills = l.amount < 0 ? bills.list({ status: "unpaid", limit: 2000 }).sort((a, b) => Math.abs(a.due - amt) - Math.abs(b.due - amt)).slice(0, 30)
     .map((b) => ({ id: b.id, number: b.number, vendorName: b.vendorName, due: b.due, date: b.date, tds: Math.round((b.taxable * b.tdsRate) / 100) })) : [];
   return NextResponse.json({ line: l, candidates: candidates(l.id), invoices, bills: openBills });
 }
@@ -33,6 +33,6 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   try {
     const err = await actOnLine((await params).lineId, body, auth.user.id);
     if (err) return bad(err);
-  } catch (e) { return bad(e instanceof Error ? e.message : "Couldn't do that"); }
+  } catch (e) { return bad(safeMessage(e, "Couldn't do that. Try again.")); }
   return NextResponse.json({ line: getLine((await params).lineId) });
 }

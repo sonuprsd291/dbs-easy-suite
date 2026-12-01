@@ -5,7 +5,7 @@
 import crypto from "crypto";
 import { createId } from "@paralleldrive/cuid2";
 import { parseCsv } from "@/lib/csv";
-import { accounts, acDb, bills, journals, lockError, replaceSrc, syncSales, unpostSrc } from "@/lib/accounts-db";
+import { accounts, acDb, bills, journals, lockError, replaceSrc, resetSalesSync, syncSales, unpostSrc } from "@/lib/accounts-db";
 import { addPayment, getInvoice } from "@/lib/invoice-db";
 
 export type BankLine = {
@@ -47,29 +47,36 @@ export function readStatement(text: string): { rows: { date: string; description
   const hi = all.findIndex((r) => r.some((c) => /date/i.test(c)) && r.some((c) => /(narration|description|particular|details|remark|withdraw|debit|deposit|credit|amount)/i.test(c)));
   if (hi < 0) return { error: "Couldn't find the header row. The file needs a Date column and either Withdrawal/Deposit (Debit/Credit) columns or an Amount column." };
   const h = all[hi].map((c) => c.trim().toLowerCase());
-  const col = (re: RegExp, not?: RegExp) => h.findIndex((c) => re.test(c) && !(not && not.test(c)));
+  const taken = new Set<number>();
+  const col = (re: RegExp, not?: RegExp) => h.findIndex((c, i) => !taken.has(i) && re.test(c) && !(not && not.test(c)));
+  // A Dr/Cr (type) column first, so "Debit/Credit" isn't mistaken for a withdrawal or deposit column
+  const typ = col(/(dr|debit)\s*\/\s*(cr|credit)|(cr|credit)\s*\/\s*(dr|debit)|^type$|^(txn|transaction|tran) type$/);
+  if (typ >= 0) taken.add(typ);
   const date = col(/(txn|tran|transaction|post).*date|^date$/) >= 0 ? col(/(txn|tran|transaction|post).*date|^date$/) : col(/date/, /value/);
   const desc = col(/narration|description|particular|details|remark/);
   const ref = col(/ref|cheque|chq|utr|instrument/, /date/);
   const out = col(/withdraw|debit|paid out|^dr\b|dr amount/, /date|card/);
   const inn = col(/deposit|credit|paid in|^cr\b|cr amount/, /date|card/);
   const amt = col(/^amount|amount \(|transaction amount/);
-  const typ = col(/dr\s*\/\s*cr|cr\s*\/\s*dr|^type$|debit\/credit/);
   if (date < 0 || (out < 0 && inn < 0 && amt < 0)) return { error: "Couldn't find the Date and amount columns in this file." };
+  // One amount column with a Dr/Cr column beats loosely named withdrawal/deposit columns
+  const split = (out >= 0 || inn >= 0) && !(amt >= 0 && typ >= 0);
   const rows: { date: string; description: string; reference: string | null; amount: number }[] = [];
   for (const r of all.slice(hi + 1)) {
     const dt = parseBankDate(r[date] ?? "");
     if (!dt) continue; // totals, footers, blank lines
     let amount = 0;
-    if (out >= 0 || inn >= 0) amount = Math.abs(money(r[inn])) - Math.abs(money(r[out]));
+    if (split) amount = Math.abs(money(r[inn])) - Math.abs(money(r[out]));
     else {
       amount = money(r[amt]);
-      const t = (typ >= 0 ? r[typ] : r[amt] ?? "").toLowerCase();
-      if (/\bdr\b|debit|withdraw/.test(t)) amount = -Math.abs(amount);
-      else if (/\bcr\b|credit|deposit/.test(t)) amount = Math.abs(amount);
+      // "DR", "Debit", "1,234.00 Dr" and "1234.00DR" all mean money out
+      // The Dr/Cr column decides; when it's missing or blank, a suffix on the amount does
+      const side = (v: string | undefined) => { const t = (v ?? "").trim().toLowerCase(); return /(^|[\d\s.])dr\.?$|^d$|debit|withdraw/.test(t) ? -1 : /(^|[\d\s.])cr\.?$|^c$|credit|deposit/.test(t) ? 1 : 0; };
+      const sgn = (typ >= 0 ? side(r[typ]) : 0) || side(r[amt]);
+      if (sgn) amount = sgn * Math.abs(amount);
     }
     if (!amount) continue;
-    rows.push({ date: dt, description: (desc >= 0 ? r[desc] : "").trim().slice(0, 300) || "(no description)", reference: ref >= 0 ? (r[ref] ?? "").trim().slice(0, 80) || null : null, amount });
+    rows.push({ date: dt, description: ((desc >= 0 ? r[desc] : "") ?? "").trim().slice(0, 300) || "(no description)", reference: ref >= 0 ? (r[ref] ?? "").trim().slice(0, 80) || null : null, amount });
   }
   if (!rows.length) return { error: "No transactions found in the file." };
   return { rows };
@@ -127,19 +134,27 @@ export type LineAction =
   | { action: "invoice"; invoiceId: string; tds?: number }
   | { action: "bill"; billId: string; tds?: number };
 
+/** TDS sent with a statement action: whole paise, not negative; null when it isn't a number. */
+const tdsIn = (v: unknown) => { const n = Math.round(Number(v ?? 0)); return Number.isFinite(n) && n >= 0 ? n : null; };
+
 export async function actOnLine(lineId: string, a: LineAction, userId: string | null): Promise<string | null> {
   const g = d();
   const l = getLine(lineId);
   if (!l) return "Statement line not found";
   const lockErr = a.action === "create" || a.action === "invoice" || a.action === "bill" ? lockError(l.date) : null;
   if (lockErr) return lockErr;
+  const made = l.journalId ? g.prepare("SELECT src, date FROM AcJournal WHERE id = ?").get(l.journalId) as { src: string | null; date: string } | undefined : undefined;
+  const madeHere = made?.src === `bank:${l.id}`;
   const set = (status: BankLine["status"], journalId: string | null) => g.prepare("UPDATE AcBankLine SET status = ?, journalId = ? WHERE id = ?").run(status, journalId, lineId);
   if (a.action === "unmatch") {
-    // An entry made from this line goes with it
-    if (l.journalId && (g.prepare("SELECT src FROM AcJournal WHERE id = ?").get(l.journalId) as { src: string | null } | undefined)?.src === `bank:${l.id}`) unpostSrc(`bank:${l.id}`);
+    // An entry made from this line goes with it (not when the books are closed for its date)
+    if (madeHere) { const le = lockError(made.date); if (le) return le; unpostSrc(`bank:${l.id}`); }
     set("new", null); return null;
   }
-  if (a.action === "ignore") { set("ignored", null); return null; }
+  if (a.action === "ignore") {
+    if (l.status === "matched") return "Undo the match first";
+    set("ignored", null); return null;
+  }
   if (a.action === "unignore") { set("new", null); return null; }
   if (l.status === "matched") return "This line is already matched";
   if (a.action === "match") {
@@ -162,22 +177,32 @@ export async function actOnLine(lineId: string, a: LineAction, userId: string | 
     if (l.amount <= 0) return "Only money coming in can pay an invoice";
     const inv = getInvoice(a.invoiceId);
     if (!inv || inv.type !== "invoice" || ["draft", "cancelled", "paid"].includes(inv.status)) return "Pick an unpaid invoice";
-    const tds = Math.max(0, Math.round(a.tds ?? 0));
+    const tds = tdsIn(a.tds);
+    if (tds === null) return "Enter the TDS as an amount";
     if (l.amount + tds > inv.total - inv.paid) return "That's more than what's due on the invoice";
-    const after = addPayment(inv.id, { amount: l.amount, paidOn: l.date, method: "Bank transfer", reference: l.reference || l.description.slice(0, 100), tds, accountId: l.accountId });
-    syncSales(true);
-    const pid = after?.payments.find((p) => !inv.payments.some((q) => q.id === p.id))?.id;
-    const j = pid ? g.prepare("SELECT id FROM AcJournal WHERE src = ?").get(`invpay:${pid}`) as { id: string } | undefined : undefined;
-    set("matched", j?.id ?? null); return null;
+    // Payment, books and match together: a failure leaves nothing half done
+    try {
+      g.transaction(() => {
+        const after = addPayment(inv.id, { amount: l.amount, paidOn: l.date, method: "Bank transfer", reference: l.reference || l.description.slice(0, 100), tds, accountId: l.accountId });
+        syncSales(true);
+        const pid = after?.payments.find((p) => !inv.payments.some((q) => q.id === p.id))?.id;
+        const j = pid ? g.prepare("SELECT id FROM AcJournal WHERE src = ?").get(`invpay:${pid}`) as { id: string } | undefined : undefined;
+        if (!j) throw new Error("Couldn't add the payment to the books");
+        set("matched", j.id);
+      })();
+    } catch (e) { resetSalesSync(); throw e; }
+    return null;
   }
   if (a.action === "bill") {
     if (l.amount >= 0) return "Only money going out can pay a bill";
-    const tds = Math.max(0, Math.round(a.tds ?? 0));
-    const r = bills.addPayment(a.billId, { date: l.date, accountId: l.accountId, amount: -l.amount, tds, reference: l.reference || l.description.slice(0, 100) });
-    if (typeof r === "string") return r;
-    const p = r.payments[r.payments.length - 1];
-    const j = g.prepare("SELECT id FROM AcJournal WHERE src = ?").get(`billpay:${p.id}`) as { id: string } | undefined;
-    set("matched", j?.id ?? null); return null;
+    const tds = tdsIn(a.tds);
+    if (tds === null) return "Enter the TDS as an amount";
+    return g.transaction(() => {
+      const r = bills.addPayment(a.billId, { date: l.date, accountId: l.accountId, amount: -l.amount, tds, reference: l.reference || l.description.slice(0, 100) });
+      if (typeof r === "string") return r;
+      const j = g.prepare("SELECT id FROM AcJournal WHERE src = ?").get(`billpay:${r.paymentId}`) as { id: string } | undefined;
+      set("matched", j?.id ?? null); return null;
+    })();
   }
   return "Unknown action";
 }

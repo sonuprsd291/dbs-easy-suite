@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import { audit } from "@/lib/audit";
-import { bad, requireAccounts } from "@/lib/accounts-api";
+import { bad, requireAccounts, safeMessage, tooBig } from "@/lib/accounts-api";
 import { readFile } from "@/lib/migrate/read";
 import { analyse, type MData } from "@/lib/migrate/normalize";
 import { apply, check, history, plan, type PlanRow } from "@/lib/migrate/apply";
@@ -25,6 +25,8 @@ export async function POST(req: NextRequest) {
   const auth = requireAccounts(req, "write");
   if ("error" in auth) return auth.error;
   if ((req.headers.get("content-type") ?? "").includes("multipart/form-data")) {
+    const tb = tooBig(req, 12 * MAX_FILE, "The upload is too large (25 MB per file)");
+    if (tb) return tb;
     const form = await req.formData().catch(() => null);
     if (!form) return bad("Couldn't read the upload");
     const files = form.getAll("files").filter((f): f is File => typeof f === "object" && "arrayBuffer" in f);
@@ -36,7 +38,7 @@ export async function POST(req: NextRequest) {
     for (const f of files) {
       if (f.size > MAX_FILE) return bad(`${f.name} is larger than 25 MB`);
       try { read.push({ name: f.name, read: readFile(f.name, Buffer.from(await f.arrayBuffer())) }); }
-      catch (e) { return bad(e instanceof Error ? e.message : `Couldn't read ${f.name}`); }
+      catch (e) { return bad(safeMessage(e, `Couldn't read ${f.name}. Check it's the export the steps describe.`)); }
     }
     const a = analyse(read, kinds);
     return NextResponse.json({ ...a, ...plan(a.data) });
