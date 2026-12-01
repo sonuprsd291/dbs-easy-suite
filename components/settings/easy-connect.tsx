@@ -144,7 +144,8 @@ const GOOGLE_LABELS: Record<string, { name: string; what: string }> = {
   conversions: { name: "Google Ads conversions", what: "Sends Qualified and Won leads to Google Ads" },
   ads: { name: "Google Ads", what: "Campaigns, spend and results" },
   analytics: { name: "Google Analytics", what: "Website visits and where they come from" },
-  searchconsole: { name: "Search Console", what: "Google searches, clicks and positions" },
+  searchconsole: { name: "Search Console", what: "Searches, clicks and positions; submit sitemaps" },
+  indexing: { name: "URL indexing", what: "Ask Google to index new pages (job and livestream pages)" },
   merchant: { name: "Merchant Center", what: "Products and shopping feed" },
   business: { name: "Business Profile", what: "Google reviews, profile and posts" },
 };

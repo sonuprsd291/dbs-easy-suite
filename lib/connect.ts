@@ -59,6 +59,7 @@ export const GOOGLE_PRODUCTS = {
   ads: "Google Ads reports",
   analytics: "Google Analytics",
   searchconsole: "Search Console",
+  indexing: "URL indexing",
   merchant: "Merchant Center",
   business: "Business Profile",
 } as const;
