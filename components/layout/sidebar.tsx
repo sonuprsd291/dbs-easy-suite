@@ -278,7 +278,7 @@ export function Sidebar() {
           {navItems.map(({ icon: Icon, label, href }, idx) => {
             const on = activeIdx === idx;
             const h = heading(idx);
-            const unread = href === "/team-chat" ? notifs.badges["team-chat"] ?? 0 : href === "/crm/inbox" ? notifs.badges["message"] ?? 0 : 0;
+            const unread = href === "/team-chat" ? notifs.badges["team-chat"] ?? 0 : href === "/crm/inbox" ? notifs.badges["message"] ?? 0 : href === "/crm/social" ? notifs.badges["social"] ?? 0 : 0;
             return (
               <div key={label}>
               {h && <p className="h-[26px] pt-2 px-3 text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground/70">{h}</p>}
@@ -526,9 +526,9 @@ function MobileNav({
               className={`group flex-1 flex flex-col items-center justify-center gap-0.5 text-[11px] transition-all active:scale-90 ${on ? "text-indigo-600 dark:text-indigo-400 font-medium" : "text-muted-foreground"}`}>
               <span className={`relative px-4 py-1 rounded-full transition-all duration-300 ${on ? "bg-indigo-100 dark:bg-indigo-950 -translate-y-0.5" : "group-active:bg-muted"} ${pending === href ? "animate-pulse" : ""}`}>
                 <Icon className={`w-5 h-5 transition-transform duration-300 ${on ? "scale-110" : ""}`} />
-                {href === "/crm/inbox" && (notifs.badges["message"] ?? 0) > 0 && (
-                  <span aria-label={`${notifs.badges["message"]} chats with new messages`} className="absolute -top-0.5 right-1.5 min-w-4 h-4 px-1 rounded-full bg-green-500 text-white text-[10px] font-semibold flex items-center justify-center ring-2 ring-background">{notifs.badges["message"] > 9 ? "9+" : notifs.badges["message"]}</span>
-                )}
+                {(() => { const k = href === "/crm/inbox" ? "message" : href === "/crm/social" ? "social" : ""; const n = k ? notifs.badges[k] ?? 0 : 0; return n > 0 && (
+                  <span aria-label={`${n} chats with new messages`} className="absolute -top-0.5 right-1.5 min-w-4 h-4 px-1 rounded-full bg-green-500 text-white text-[10px] font-semibold flex items-center justify-center ring-2 ring-background">{n > 9 ? "9+" : n}</span>
+                ); })()}
               </span>
               {label}
             </Link>
