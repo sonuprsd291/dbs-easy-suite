@@ -21,6 +21,7 @@ import { arrange } from "@/lib/mobile-menu";
 import { APPS, appOf, appsForUser, userHasApp, type AppId } from "@/lib/apps";
 import { useRouter } from "next/navigation";
 import { baseInvRole } from "@/lib/inventory-roles";
+import { useCurrentPhoneAction } from "@/components/mobile/phone-action";
 import { PACKS, easyFor, packMobileBar, packRoleHome, useApplyWords } from "@/components/packs/registry";
 
 export type NavItem = { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string; app?: AppId; roles?: string[]; group?: string; packRole?: string; feature?: string };
@@ -415,6 +416,28 @@ const APP_TILE: Record<AppId, { icon: typeof Mail; tone: string }> = {
   inventory: { icon: Boxes, tone: "bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300" },
 };
 
+/** What each page is for, and where it sits in the phone's More sheet, so nothing there needs guessing */
+const MORE_GROUPS = ["Daily work", "Reach customers", "Reports", "Setup"] as const;
+const MORE_INFO: Record<string, { group: (typeof MORE_GROUPS)[number]; desc: string }> = {
+  "/crm/today": { group: "Daily work", desc: "What needs you today" },
+  "/crm/pipeline": { group: "Daily work", desc: "Every customer, stage by stage" },
+  "/crm/repair": { group: "Daily work", desc: "Devices in for repair" },
+  "/crm/inbox": { group: "Daily work", desc: "WhatsApp chats" },
+  "/crm/social": { group: "Daily work", desc: "Instagram and Facebook messages" },
+  "/crm/tasks": { group: "Daily work", desc: "Follow-ups and to-dos" },
+  "/contacts": { group: "Daily work", desc: "People and companies" },
+  "/crm/broadcasts": { group: "Reach customers", desc: "One WhatsApp message to many" },
+  "/crm/automations": { group: "Setup", desc: "Routine work that runs itself" },
+  "/crm/dashboard": { group: "Reports", desc: "Leads, wins and revenue" },
+  "/crm/team-performance": { group: "Reports", desc: "Reply speed and follow-ups by person" },
+};
+const GROUP_TONE: Record<(typeof MORE_GROUPS)[number], string> = {
+  "Daily work": "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300",
+  "Reach customers": "bg-green-100 text-green-700 dark:bg-green-500/15 dark:text-green-300",
+  Reports: "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300",
+  Setup: "bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200",
+};
+
 /**
  * Phone navigation:
  *  - bottom bar: the app's four main pages + More (everything else: create, other pages, switch app, alerts, me)
@@ -467,6 +490,10 @@ function MobileNav({
   const rest = (mobileMenu?.[app] ? arranged.more : usable.filter((n) => !tabHrefs.includes(n.href)).sort((x, y) => Number(!!x.admin) - Number(!!y.admin))).filter((n) => !shared(n.href) && !tabHrefs.includes(n.href));
   const chatItem = usable.find((n) => n.href === "/team-chat");
   const contactsItem = usable.find((n) => n.href === "/contacts");
+  // CRM: Contacts sits with the daily pages; Social inbox is one tap from the Inbox tab's switch, so it isn't listed twice
+  const crmRest = app === "crm" ? [...rest.filter((n) => !(n.href === "/crm/social" && tabHrefs.includes("/crm/inbox"))), ...(contactsItem ? [contactsItem] : [])] : rest;
+  const grouped = app === "crm" ? MORE_GROUPS.map((g) => ({ g, items: crmRest.filter((n) => (MORE_INFO[n.href]?.group ?? "Setup") === g) })).filter((x) => x.items.length) : [];
+  const phoneAction = useCurrentPhoneAction();
   const settingsItem = usable.find((n) => n.href === "/settings");
   const tech = !!packRoleHome(modules, me as never);
   const creates = createActions(modules, me as never, app);
@@ -542,6 +569,18 @@ function MobileNav({
     <Link key={href} href={href} onClick={() => tap()} className="m-row"><Icon className="w-[18px] h-[18px] text-muted-foreground" /><span className="flex-1">{label}</span>{extra}<ChevronRight className="w-4 h-4 text-muted-foreground/60" /></Link>
   );
 
+  const richRow = (n: { href: string; label: string; icon: typeof Mail }, tone: string) => {
+    const b = badgeFor(n.href);
+    return (
+      <Link key={n.href} href={n.href} onClick={() => tap()} className="m-row !min-h-[60px]">
+        <span className={`grid size-9 shrink-0 place-items-center rounded-[11px] ${tone}`}><n.icon className="w-[18px] h-[18px]" /></span>
+        <span className="flex-1 min-w-0"><span className="block truncate font-medium">{n.label === "WhatsApp" ? "Inbox" : n.label}</span>{MORE_INFO[n.href] && <span className="block truncate text-xs text-muted-foreground">{MORE_INFO[n.href].desc}</span>}</span>
+        {b > 0 && <span className="rounded-full bg-green-500 px-1.5 text-xs font-semibold text-white">{b}</span>}
+        <ChevronRight className="w-4 h-4 shrink-0 text-muted-foreground/60" />
+      </Link>
+    );
+  };
+
   return createPortal(
     <div className="md:hidden">
       {bellOpen && <NotificationPanel {...notifs} onClose={() => setBellOpen(false)} />}
@@ -572,7 +611,13 @@ function MobileNav({
               )}
 
               {sheet === "more" && <>
-                {rest.length > 0 && (
+                {grouped.map(({ g, items }) => (
+                  <section key={g}>
+                    <h3 className="m-group-label">{g}</h3>
+                    <div className="m-list">{items.map((n) => richRow(n, GROUP_TONE[g]))}</div>
+                  </section>
+                ))}
+                {app !== "crm" && rest.length > 0 && (
                   <section>
                     <h3 className="m-group-label">More in {curApp.short}</h3>
                     <div className="m-list">{rest.map((n) => row(n.href, n.label, n.icon, badgeFor(n.href) > 0 ? <span className="rounded-full bg-green-500 px-1.5 text-xs font-semibold text-white">{badgeFor(n.href)}</span> : null))}</div>
@@ -601,7 +646,7 @@ function MobileNav({
                       <ChevronRight className="w-4 h-4 text-muted-foreground/60" />
                     </Link>
                     {chatItem && row("/team-chat", "Team Chat", MessagesSquare, chatBadge > 0 ? <span className="rounded-full bg-indigo-600 px-1.5 text-xs font-semibold text-white">{chatBadge}</span> : null)}
-                    {contactsItem && row("/contacts", "Contacts", BookUser)}
+                    {contactsItem && app !== "crm" && row("/contacts", "Contacts", BookUser)}
                     {settingsItem && row("/settings", "Settings", Settings, <span className="text-xs text-muted-foreground">Best on a computer</span>)}
                     {notifState !== "unsupported" && notifState !== "granted" && (
                       <button onClick={enableNotifications} disabled={notifState === "denied"} className="m-row w-full text-left disabled:opacity-50"><Bell className="w-[18px] h-[18px] text-muted-foreground" /><span className="flex-1">{notifState === "denied" ? "Notifications blocked in the browser" : "Turn on notifications"}</span></button>
@@ -617,8 +662,22 @@ function MobileNav({
         </div>
       )}
 
-      {/* Create: floats above the bar on the app's main pages */}
-      {creates.length > 0 && !tech && (inApp || pathname === "/apps") && (onTab || pathname === "/apps" || APPS.some((a) => a.home === pathname)) && (
+      {/* The page's own main action (Book in, New lead…) floats above the bar; on the app's main pages without one, Create */}
+      {phoneAction && !sheet ? (
+        phoneAction.href ? (
+          <Link href={phoneAction.href} onClick={() => tap()} aria-label={phoneAction.label}
+            className={`m-fab fixed right-4 z-[35] flex h-14 items-center gap-2 rounded-2xl bg-indigo-600 pl-4 pr-5 text-[15px] font-semibold text-white shadow-[0_10px_24px_-8px_rgba(37,99,235,.7)] transition-all duration-200 active:scale-95 ${fabHidden ? "!pr-4" : ""}`}>
+            {phoneAction.icon ? <phoneAction.icon className="w-[22px] h-[22px]" strokeWidth={2.2} /> : <Plus className="w-[22px] h-[22px]" strokeWidth={2.4} />}
+            <span className={`overflow-hidden whitespace-nowrap transition-[max-width] duration-200 ${fabHidden ? "max-w-0" : "max-w-48"}`}>{phoneAction.label}</span>
+          </Link>
+        ) : (
+          <button type="button" onClick={() => { tap(); phoneAction.onClick?.(); }} aria-label={phoneAction.label}
+            className={`m-fab fixed right-4 z-[35] flex h-14 items-center gap-2 rounded-2xl bg-indigo-600 pl-4 pr-5 text-[15px] font-semibold text-white shadow-[0_10px_24px_-8px_rgba(37,99,235,.7)] transition-all duration-200 active:scale-95 ${fabHidden ? "!pr-4" : ""}`}>
+            {phoneAction.icon ? <phoneAction.icon className="w-[22px] h-[22px]" strokeWidth={2.2} /> : <Plus className="w-[22px] h-[22px]" strokeWidth={2.4} />}
+            <span className={`overflow-hidden whitespace-nowrap transition-[max-width] duration-200 ${fabHidden ? "max-w-0" : "max-w-48"}`}>{phoneAction.label}</span>
+          </button>
+        )
+      ) : creates.length > 0 && !tech && (inApp || pathname === "/apps") && (onTab || pathname === "/apps" || APPS.some((a) => a.home === pathname)) && (
         <button type="button" onClick={() => toggle("create")} aria-label="Create" aria-expanded={sheet === "create"}
           className={`m-fab fixed right-4 z-[35] grid size-14 place-items-center rounded-2xl bg-indigo-600 text-white shadow-[0_10px_24px_-8px_rgba(37,99,235,.7)] transition-[transform,opacity] duration-200 active:scale-90 ${fabHidden && !sheet ? "translate-y-24 opacity-0 pointer-events-none" : ""}`}>
           <Plus className={`w-6 h-6 transition-transform duration-300 ${sheet === "create" && !closing ? "rotate-45" : ""}`} strokeWidth={2.4} />
