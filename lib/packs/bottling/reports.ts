@@ -108,7 +108,7 @@ export function traceBatch(batchNo: string) {
   const p = products.get(run.productId);
   const moves = listMoves({ refType: "btlrun", refId: run.id, limit: 200 });
   const fgBatchId = moves.find((m) => m.qty > 0)?.batchId;
-  const out = fgBatchId ? (getDb().prepare("SELECT m.date, m.qty, m.note, m.refType, m.refId FROM InvMove m WHERE m.batchId = ? AND m.qty < 0 ORDER BY m.date").all(fgBatchId) as { date: string; qty: number; note: string | null; refType: string | null; refId: string | null }[]) : [];
+  const out = fgBatchId ? (getDb().prepare("SELECT m.date, m.qty, m.note, m.refType, m.refId FROM InvMove m WHERE m.batchId = ? AND m.qty < 0 AND m.kind != 'reversal' AND m.reversedBy IS NULL ORDER BY m.date").all(fgBatchId) as { date: string; qty: number; note: string | null; refType: string | null; refId: string | null }[]) : [];
   return {
     run: { ...run, product: p?.name ?? "" },
     materials: moves.filter((m) => m.qty < 0).map((m) => ({ name: m.itemName, qty: -m.qty, lot: m.batchNo })),

@@ -1,41 +1,13 @@
-/** Private Label Plant pack: plant roles and what each may do. Admins are the Owner. */
+/** Private Label Plant pack: server-side access checks (the roles themselves are in ./roles). */
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import type { PublicUser } from "@/lib/db";
 import { enabledModules } from "@/lib/licence";
 import { userHasApp } from "@/lib/apps";
 import { istToday, plants, plantSettings } from "./db";
+import { CAN, SEES, can, plantRole, type PlantRole } from "./roles";
 
-export type PlantRole = "owner" | "head" | "supervisor" | "qc" | "store" | "dispatch" | "sales" | "procurement" | "accounts" | "auditor";
-
-export function plantRole(u: Pick<PublicUser, "role" | "appRoles">): PlantRole {
-  if (u.role === "admin") return "owner";
-  const r = u.appRoles?.inventory;
-  if (r && ["head", "supervisor", "qc", "store", "dispatch", "sales", "procurement", "accounts", "auditor"].includes(r)) return r as PlantRole;
-  return r === "manager" ? "head" : r === "viewer" ? "auditor" : "store";
-}
-
-const CAN: Record<string, PlantRole[]> = {
-  setup: ["owner", "head"],
-  order: ["owner", "head", "sales"],
-  grn: ["owner", "head", "store"],
-  run: ["owner", "head", "supervisor"],
-  approve: ["owner", "head"],
-  qc: ["owner", "head", "qc"],
-  dispatch: ["owner", "head", "dispatch"],
-  invoice: ["owner", "head", "accounts"],
-  purchase: ["owner", "head", "procurement"],
-};
-export const can = (role: PlantRole, what: keyof typeof CAN) => CAN[what].includes(role);
-/** Floor roles don't see prices, MRP or values */
-export const seesPrices = (role: PlantRole) => !["supervisor", "qc", "store", "dispatch"].includes(role);
-/** Which modules a role sees at all (Store keepers don't open production; supervisors don't open dispatch…) */
-export const SEES: Record<string, PlantRole[]> = {
-  orders: ["owner", "head", "supervisor", "procurement", "sales", "dispatch", "accounts", "auditor"],
-  runs: ["owner", "head", "supervisor", "qc", "sales", "accounts", "auditor"],
-  dispatch: ["owner", "head", "store", "sales", "dispatch", "accounts", "auditor"],
-  grn: ["owner", "head", "store", "procurement", "accounts", "auditor"],
-};
+export { CAN, SEES, can, plantRole, seesPrices, type PlantRole } from "./roles";
 
 /** Plants this person works at ([] = all): Owner, Accounts and Auditor see every plant */
 export function plantsOf(u: PublicUser, role = plantRole(u)): string[] {

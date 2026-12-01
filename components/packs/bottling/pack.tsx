@@ -7,6 +7,10 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { BarChart3, ClipboardList, Factory, Gauge, PackageCheck, Settings2, Truck } from "lucide-react";
 import type { PackClient } from "@/components/packs/registry";
+import { SEES, can, plantRole } from "@/lib/packs/bottling/roles";
+
+type Who = { role: string; appRoles?: Record<string, string | undefined> };
+const sees = (what: keyof typeof SEES) => (u: Who) => SEES[what].includes(plantRole(u));
 
 function PlantHomeCard() {
   const [d, setD] = useState<{ kpi: { filled: number; boxes: number; sleevePct: number; fgBoxes: number; openOrders: number }; pending: number; blocks: Record<string, { badge: string }[]>; terms?: Terms } | null>(null);
@@ -35,12 +39,12 @@ export const bottlingPack: PackClient = {
   paths: ["/inventory/plant"],
   nav: [
     { icon: Gauge, label: "Plant dashboard", href: "/inventory/plant", group: "Plant" },
-    { icon: ClipboardList, label: "Sales orders", href: "/inventory/plant/orders", group: "Plant" },
-    { icon: PackageCheck, label: "Goods inward", href: "/inventory/plant/inward", group: "Plant" },
-    { icon: Factory, label: "Production entry", href: "/inventory/plant/production", group: "Plant" },
-    { icon: Truck, label: "Dispatch", href: "/inventory/plant/dispatch", group: "Plant" },
+    { icon: ClipboardList, label: "Sales orders", href: "/inventory/plant/orders", group: "Plant", visible: sees("orders") },
+    { icon: PackageCheck, label: "Goods inward", href: "/inventory/plant/inward", group: "Plant", visible: sees("grn") },
+    { icon: Factory, label: "Production entry", href: "/inventory/plant/production", group: "Plant", visible: sees("runs") },
+    { icon: Truck, label: "Dispatch", href: "/inventory/plant/dispatch", group: "Plant", visible: sees("dispatch") },
     { icon: BarChart3, label: "Plant reports", href: "/inventory/plant/reports", group: "Plant" },
-    { icon: Settings2, label: "Plant setup", href: "/inventory/plant/setup", group: "Setup" },
+    { icon: Settings2, label: "Plant setup", href: "/inventory/plant/setup", group: "Setup", visible: (u: Who) => can(plantRole(u), "setup") },
   ],
   homeCards: [PlantHomeCard],
   mobileMenu: { inventory: ["/inventory/plant", "/inventory/plant/inward", "/inventory/plant/production", "/inventory/plant/dispatch"] },

@@ -23,7 +23,7 @@ import { useRouter } from "next/navigation";
 import { baseInvRole } from "@/lib/inventory-roles";
 import { PACKS, easyFor, packMobileBar, packRoleHome, useApplyWords } from "@/components/packs/registry";
 
-export type NavItem = { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string; app?: AppId; roles?: string[]; group?: string; packRole?: string; feature?: string };
+export type NavItem = { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string; app?: AppId; roles?: string[]; group?: string; packRole?: string; feature?: string; visible?: (user: { role: string; appRoles?: Record<string, string | undefined> }) => boolean };
 const BASE_NAV: NavItem[] = [
   { icon: House, label: "Home", href: "/apps", admin: false },
   { icon: CalendarCheck, label: "Today", href: "/crm/today", admin: false, module: "crm", app: "crm" },
@@ -79,7 +79,7 @@ const BASE_NAV: NavItem[] = [
 const NAV: NavItem[] = (() => {
   const out = [...BASE_NAV];
   for (const p of PACKS) {
-    const items = (p.nav ?? []).map((n): NavItem => ({ icon: n.icon, label: n.label, href: n.href, admin: !!n.admin, module: p.id, app: p.app, packRole: n.role, group: n.group }));
+    const items = (p.nav ?? []).map((n): NavItem => ({ icon: n.icon, label: n.label, href: n.href, admin: !!n.admin, module: p.id, app: p.app, packRole: n.role, group: n.group, visible: n.visible }));
     const after = out.findIndex((n) => n.href === (p.app === "crm" ? "/crm/tasks" : APPS.find((a) => a.id === p.app)?.home));
     out.splice(after >= 0 ? after + 1 : out.length, 0, ...items);
   }
@@ -91,6 +91,9 @@ function packRoleOk(n: NavItem, modules: string[], user: Parameters<typeof packR
   const r = packRoleHome(modules, user);
   return !r || n.packRole === r.role || n.href === "/team-chat";
 }
+
+/** A pack's item limited to some of its roles (a Store keeper doesn't get Production entry) */
+const packItemOk = (n: NavItem, user: { role: string; appRoles?: Record<string, string | undefined> } | null | undefined) => !n.visible || !user || user.role === "admin" || n.visible(user);
 
 /** Easy mode (an industry pack's simple screens): in that pack's app, only the items it keeps, plus its own pages. */
 function easyOk(n: NavItem, modules: string[], easy: Record<string, string[]> | undefined, user: Parameters<typeof packRoleHome>[1]) {
@@ -207,7 +210,7 @@ export function Sidebar() {
   useAppGuard(pathname, modules, loaded ? user : null);
   const chatAvailable = appsForUser(modules, user).length > 0;
   const multiApp = appsForUser(modules, user).length > 1;
-  const allItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.feature || !!features?.[n.feature]) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
+  const allItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && packItemOk(n, user as never) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.feature || !!features?.[n.feature]) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   const navItems = [...allItems.filter((n) => !SHARED_HREFS.includes(n.href)), ...allItems.filter((n) => n.href === "/team-chat" || n.href === "/contacts").map((n) => ({ ...n, group: "Workspace" }))];
   const settingsItem = allItems.find((n) => n.href === "/settings");
   const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/inventory/plant" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
@@ -424,7 +427,7 @@ function MobileNav({
   const app = useCurrentApp(pathname);
   const { user: me } = useCurrentUser();
   const myApps = appsForUser(modules, me);
-  const appNav = navFor(app).filter((n) => packRoleOk(n, modules, me as never) && easyOk(n, modules, easy, me as never) && (n.href !== "/apps" || myApps.length > 1) && (n.href !== "/team-chat" || myApps.length > 0) && (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me) && (!n.feature || !!features?.[n.feature]));
+  const appNav = navFor(app).filter((n) => packRoleOk(n, modules, me as never) && packItemOk(n, me as never) && easyOk(n, modules, easy, me as never) && (n.href !== "/apps" || myApps.length > 1) && (n.href !== "/team-chat" || myApps.length > 0) && (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me) && (!n.feature || !!features?.[n.feature]));
   // The bottom bar and More list: the business's own arrangement (Settings → Mobile menu), or the built-in one
   const usable = appNav.filter((n) => moduleOn(modules, n.module) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   const packBar = packMobileBar(modules, app);
