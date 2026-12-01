@@ -50,8 +50,14 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   }
   const v = cleanPO(b);
   if ("error" in v) return bad(v.error);
-  const r = purchases.update(id, v.v, v.vendor);
+  const was = purchases.get(id);
+  let r = purchases.update(id, v.v, v.vendor);
   if (typeof r === "string") return bad(r);
   audit(auth.user.id, "inventory.po.update", r.ref);
+  // A non-admin raising an ordered or waiting PO above the limit needs (fresh) approval
+  if (auth.user.role !== "admin" && approvalLimit() > 0 && r.total > approvalLimit() && (r.status === "ordered" || (r.status === "pending" && r.total !== was?.total))) {
+    r = purchases.backToApproval(id);
+    askApproval(r.ref, r.id, r.total, auth.user.name);
+  }
   return NextResponse.json(r);
 }

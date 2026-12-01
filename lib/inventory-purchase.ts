@@ -126,6 +126,11 @@ export const purchases = {
     })();
     return purchases.get(id)!;
   },
+  /** An ordered PO edited above the approval limit goes back to waiting for an admin */
+  backToApproval(id: string) {
+    d().prepare("UPDATE InvPO SET status = 'pending', updatedAt = ? WHERE id = ? AND status = 'ordered'").run(new Date().toISOString(), id);
+    return purchases.get(id)!;
+  },
   setStatus(id: string, to: "ordered" | "cancelled" | "closed" | "draft" | "pending"): POFull | string {
     const cur = purchases.get(id);
     if (!cur) return "Not found";
@@ -140,7 +145,8 @@ export const purchases = {
     return purchases.get(id)!;
   },
   /** Goods arrived: book them into stock at the order's price, and move the PO on. */
-  receive(id: string, r: { date: string; locationId: string; note: string | null; lines: { lineId: string; qty: number; serials?: string[]; batchNo?: string | null; expiry?: string | null }[] }, userId: string | null): { po: POFull; number: number; low: LowHit[] } | { error: string } {
+  /** `upToOrdered`: refuse more than is still expected on each line */
+  receive(id: string, r: { date: string; locationId: string; note: string | null; lines: { lineId: string; qty: number; serials?: string[]; batchNo?: string | null; expiry?: string | null }[] }, userId: string | null, opts: { upToOrdered?: boolean } = {}): { po: POFull; number: number; low: LowHit[] } | { error: string } {
     const g = d();
     const cur = purchases.get(id);
     if (!cur) return { error: "Not found" };
@@ -154,6 +160,17 @@ export const purchases = {
     }
     try {
       return g.transaction(() => {
+        if (opts.upToOrdered) {
+          // Read again inside the transaction, so two saves at once can't both take the same remaining quantity
+          const now = purchases.get(id)!;
+          const asked = new Map<string, number>();
+          for (const x of take) asked.set(x.lineId, (asked.get(x.lineId) ?? 0) + x.qty);
+          for (const [lineId, q] of asked) {
+            const l = now.lines.find((y) => y.id === lineId)!;
+            const left = r3(Math.max(0, l.qty - l.received));
+            if (q > left + 1e-9) throw new Error(left > 0 ? `Only ${left}${l.unit ? " " + l.unit : ""} of ${l.name} is still expected on this order` : `All of ${l.name} has already arrived`);
+          }
+        }
         const mv = recordMove({
           kind: "purchase", date: r.date, locationId: r.locationId, refType: "po", refId: id,
           note: [`${poRef(cur.number)} · ${cur.vendorName}`, r.note].filter(Boolean).join(" · "),

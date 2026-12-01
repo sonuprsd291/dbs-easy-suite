@@ -230,6 +230,9 @@ export type MoveRow = {
   batchId: string | null; batchNo: string | null; expiry: string | null; serials: string[];
 };
 
+/** Largest quantity one line can move: stops typos like 1e308 turning stock into Infinity */
+export const MAX_QTY = 1e9;
+
 export const allowNegative = () => db.settings.get("inventory.allowNegative") === "1";
 
 /** Items that fell to or below their reorder level in this change (were above before) */
@@ -321,6 +324,8 @@ export function recordMove(v: MoveInput, userId: string | null, opts: { force?: 
         if (it.tracking === "serial") {
           if (v.kind !== "adjust" && !serials.length) throw new Error(`Enter the serial numbers for ${it.name}`);
         } else if (!Number.isFinite(ln.qty) || ln.qty < 0 || (v.kind !== "adjust" && ln.qty === 0)) throw new Error(`Enter a quantity for ${it.name}`);
+        if (ln.qty > MAX_QTY || (serials.length > MAX_QTY)) throw new Error(`The quantity for ${it.name} is too large`);
+        if (ln.costRate !== undefined && (!Number.isFinite(ln.costRate) || ln.costRate > 1e12)) throw new Error(`Check the cost for ${it.name}`);
         // Stock in at a new cost: the item's cost becomes the latest purchase cost
         if (into && ln.costRate !== undefined && ln.costRate >= 0 && ln.costRate !== it.costRate) {
           g.prepare("UPDATE InvoiceProduct SET costRate = ?, updatedAt = ? WHERE id = ?").run(Math.round(ln.costRate), now, it.id);
@@ -392,7 +397,7 @@ function newCtx(groupId: string, number: number, date: string, refType: string |
   const ins = g.prepare(`INSERT INTO InvMove (id, groupId, number, date, kind, itemId, locationId, qty, balance, costRate, refType, refId, note, userId, createdAt, batchId, serials) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
   const before = new Map<string, { it: Item; qty: number }>();
   const batchQty = (batchId: string, locId: string) => (g.prepare("SELECT qty FROM InvBatchStock WHERE batchId = ? AND locationId = ?").get(batchId, locId) as { qty: number } | undefined)?.qty ?? 0;
-  const book = (it: Item, locId: string, delta: number, kind: string, x: { batchId?: string; serials?: string[] } = {}, rowNote: string | null = note) => {
+  const book = (it: Item, locId: string, delta: number, kind: string, x: { batchId?: string; serials?: string[]; costRate?: number } = {}, rowNote: string | null = note) => {
     if (!before.has(it.id)) before.set(it.id, { it, qty: items.get(it.id)!.qty });
     const l = locations.get(locId)!;
     const cur = (g.prepare("SELECT qty FROM InvStock WHERE itemId = ? AND locationId = ?").get(it.id, locId) as { qty: number } | undefined)?.qty ?? 0;
@@ -420,7 +425,7 @@ function newCtx(groupId: string, number: number, date: string, refType: string |
       }
     }
     g.prepare("INSERT INTO InvStock (itemId, locationId, qty) VALUES (?,?,?) ON CONFLICT(itemId, locationId) DO UPDATE SET qty = excluded.qty").run(it.id, locId, bal);
-    ins.run(createId(), groupId, number, date, kind, it.id, locId, round(delta), bal, it.costRate, refType, refId, rowNote, userId, now, x.batchId ?? null, x.serials?.length ? JSON.stringify(x.serials) : null);
+    ins.run(createId(), groupId, number, date, kind, it.id, locId, round(delta), bal, x.costRate ?? it.costRate, refType, refId, rowNote, userId, now, x.batchId ?? null, x.serials?.length ? JSON.stringify(x.serials) : null);
   };
   const lowHits = () => {
     const low: LowHit[] = [];
@@ -450,7 +455,7 @@ export function reverseMove(groupId: string, userId: string | null, opts: { allo
       for (const r of [...rows].sort((a, b) => b.qty - a.qty)) {
         const it = items.get(r.itemId);
         if (!it) continue;
-        ctx.book(it, r.locationId, round(-r.qty), "reversal", { batchId: r.batchId ?? undefined, serials: r.serials ? JSON.parse(r.serials) : undefined }, `Undo of #${r.number}`);
+        ctx.book(it, r.locationId, round(-r.qty), "reversal", { batchId: r.batchId ?? undefined, serials: r.serials ? JSON.parse(r.serials) : undefined, costRate: r.costRate }, `Undo of #${r.number}`);
       }
       g.prepare("UPDATE InvMove SET reversedBy = ? WHERE groupId = ?").run(gid, groupId);
       return { groupId: gid, number, low: ctx.lowHits() };

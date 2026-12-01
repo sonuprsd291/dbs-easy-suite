@@ -154,6 +154,8 @@ export const workOrders = {
     if (!Number.isFinite(p.qty) || p.qty <= 0) return { error: "Enter how many were made" };
     const fin = items.get(w.itemId);
     if (!fin) return { error: "The finished item no longer exists" };
+    const left = r3(w.qty - w.produced);
+    if (p.qty > left + 1e-9) return { error: `Only ${left}${fin.unit ? " " + fin.unit : ""} is left to make on this work order` };
     if (fin.tracking === "batch" && !(p.batchNo ?? "").trim()) return { error: "Enter the batch number for what was made" };
     const need = needs(bom, p.qty, w.locationId);
     const g = d();

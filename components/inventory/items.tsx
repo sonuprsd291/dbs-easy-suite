@@ -13,6 +13,8 @@ import {
 import { SelectField } from "@/components/ui/select-field";
 
 type Filter = "all" | "low" | "out";
+/** Rows drawn at a time: thousands of rows at once freeze the page */
+const PAGE = 200;
 
 export function ItemsList() {
   const router = useRouter();
@@ -25,6 +27,10 @@ export function ItemsList() {
   const [cat, setCat] = useState("");
   const [panel, setPanel] = useState<"" | "new" | "import" | "track">(sp.get("new") ? "new" : sp.get("import") ? "import" : sp.get("track") ? "track" : "");
   const [msg, setMsg] = useState<Msg>(null);
+  const [limit, setLimit] = useState(PAGE);
+  const [lastView, setLastView] = useState("");
+  const view = `${q}|${filter}|${loc}|${cat}`;
+  if (view !== lastView) { setLastView(view); setLimit(PAGE); } // a new search or filter starts at the top again
   useEffect(() => { setFilter(sp.get("low") ? "low" : sp.get("out") ? "out" : "all"); if (sp.get("new")) setPanel("new"); }, [sp]);
   const manager = meta?.role === "manager";
   const cost = !!meta?.seesCost;
@@ -94,7 +100,7 @@ export function ItemsList() {
         <>
           <p className="text-sm text-muted-foreground">{shown.length} item{shown.length === 1 ? "" : "s"}{cost && value ? <> · <span className="text-foreground font-medium">{inr(value)}</span> at cost</> : null}</p>
           <ul className={`${card} divide-y`}>
-            {shown.map((i) => {
+            {shown.slice(0, limit).map((i) => {
               const n = qtyOf(i);
               return (
                 <li key={i.id}><Link href={`/inventory/items/${i.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-muted/30">
@@ -108,6 +114,11 @@ export function ItemsList() {
               );
             })}
           </ul>
+          {shown.length > limit && (
+            <button className={`${btnGhost} w-full justify-center`} onClick={() => setLimit(limit + PAGE * 5)}>
+              Show more ({shown.length - limit} not shown)
+            </button>
+          )}
         </>
       )}
       <Toast msg={msg} onClose={() => setMsg(null)} />

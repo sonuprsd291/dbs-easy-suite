@@ -18,7 +18,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     batchNo: typeof l?.batchNo === "string" ? l.batchNo : null, expiry: typeof l?.expiry === "string" && isDate(l.expiry) ? l.expiry : null,
   }));
   if (lines.some((l) => !Number.isFinite(l.qty) || l.qty < 0)) return bad("Quantities must be 0 or more");
-  const r = purchases.receive((await params).id, { date, locationId: String(b.locationId ?? ""), note: typeof b.note === "string" ? b.note.trim().slice(0, 300) || null : null, lines }, auth.user.id);
+  const r = purchases.receive((await params).id, { date, locationId: String(b.locationId ?? ""), note: typeof b.note === "string" ? b.note.trim().slice(0, 300) || null : null, lines }, auth.user.id, { upToOrdered: true });
   if ("error" in r) return bad(r.error);
   audit(auth.user.id, "inventory.po.receive", `${r.po.ref} · #${r.number}`);
   alertLow(r.low);

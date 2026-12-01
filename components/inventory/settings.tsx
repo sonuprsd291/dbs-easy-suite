@@ -46,8 +46,8 @@ export function InventorySettings() {
         </section>
       )}
       <section className={`${card} p-5 space-y-3`}>
-        <div><h2 className="font-semibold">Purchase order approval</h2><p className="text-sm text-muted-foreground">Orders above this total need an admin&apos;s approval before they can go to the supplier. Admins&apos; own orders don&apos;t. 0 = no approval.</p></div>
-        <label className="flex items-center gap-2 text-sm">Above ₹<input type="number" min={0} aria-label="Approval limit in rupees" className="w-32 rounded-lg border bg-background px-2 py-1.5 text-sm text-right" defaultValue={meta.settings.poApproveAbove ? meta.settings.poApproveAbove / 100 : 0}
+        <div><h2 className="font-semibold">Purchase order approval</h2><p className="text-sm text-muted-foreground">Orders above this total need an admin&apos;s approval before they can go to the supplier. Admins&apos; own orders don&apos;t. 0 = no approval.{!meta.admin && " Only an admin can change it."}</p></div>
+        <label className="flex items-center gap-2 text-sm">Above ₹<input type="number" min={0} aria-label="Approval limit in rupees" disabled={!meta.admin} title={meta.admin ? undefined : "Only an admin can change this"} className="w-32 rounded-lg border bg-background px-2 py-1.5 text-sm text-right disabled:opacity-60" defaultValue={meta.settings.poApproveAbove ? meta.settings.poApproveAbove / 100 : 0}
           onBlur={(e) => { const n = Math.max(0, Math.round(Number(e.target.value) * 100)); if (Number.isFinite(n) && n !== meta.settings.poApproveAbove) void api("/api/inventory/settings", { method: "POST", body: JSON.stringify({ poApproveAbove: n }) }).then((r) => say(r.ok ? { ok: true, text: "Saved" } : { ok: false, text: "Couldn't save" })); }} /></label>
       </section>
       <TermsCard initial={meta.settings.poTerms} onMsg={say} />
