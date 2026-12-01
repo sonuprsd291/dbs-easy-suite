@@ -480,7 +480,8 @@ function MobileNav({
   const chatBadge = notifs.badges["team-chat"] ?? 0;
   const curApp = APPS.find((a) => a.id === app) ?? APPS[0];
   const inApp = APPS.some((a) => a.prefixes.some((p) => pathname === p || pathname.startsWith(p + "/")));
-  const onTab = current >= 0;
+  // Swiping and the floating + only on the bar's own pages, not on a lead, invoice or form inside them
+  const onTab = tabs.some((t) => t.href === pathname);
 
   // Swipe left/right on a page in the bar to go to the next/previous one
   useEffect(() => {
@@ -505,7 +506,8 @@ function MobileNav({
       const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
       if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6 || Date.now() - t0 > 600) return;
       if (document.querySelector("[role=dialog]")) return;
-      const next = tabs[current + (dx < 0 ? 1 : -1)];
+      const here = tabs.findIndex((t) => t.href === window.location.pathname);
+      const next = here < 0 ? undefined : tabs[here + (dx < 0 ? 1 : -1)];
       if (!next) return;
       document.documentElement.dataset.swipe = dx < 0 ? "next" : "prev";
       setTimeout(() => { delete document.documentElement.dataset.swipe; }, 450);
@@ -516,6 +518,23 @@ function MobileNav({
     window.addEventListener("touchend", end, { passive: true });
     return () => { window.removeEventListener("touchstart", start); window.removeEventListener("touchend", end); };
   }, [onTab, sheet, current, tabs, router]);
+
+  // The floating + tucks away while you scroll down a list and comes back when you scroll up
+  const [fabHidden, setFabHidden] = useState(false);
+  useEffect(() => {
+    const last = new WeakMap<EventTarget, number>();
+    const onScroll = (e: Event) => {
+      const el = e.target instanceof Element ? e.target : document.scrollingElement;
+      if (!el) return;
+      const y = (el as Element).scrollTop, prev = last.get(el) ?? 0;
+      if (Math.abs(y - prev) < 8) return;
+      setFabHidden(y > prev && y > 60);
+      last.set(el, y);
+    };
+    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => window.removeEventListener("scroll", onScroll, { capture: true });
+  }, []);
+  useEffect(() => { setFabHidden(false); }, [pathname]);
 
   if (!portal) return null;
   const open = !!sheet;
@@ -601,7 +620,7 @@ function MobileNav({
       {/* Create: floats above the bar on the app's main pages */}
       {creates.length > 0 && !tech && (inApp || pathname === "/apps") && (onTab || pathname === "/apps" || APPS.some((a) => a.home === pathname)) && (
         <button type="button" onClick={() => toggle("create")} aria-label="Create" aria-expanded={sheet === "create"}
-          className="m-fab fixed right-4 z-[35] grid size-14 place-items-center rounded-2xl bg-indigo-600 text-white shadow-[0_10px_24px_-8px_rgba(37,99,235,.7)] transition-transform active:scale-90">
+          className={`m-fab fixed right-4 z-[35] grid size-14 place-items-center rounded-2xl bg-indigo-600 text-white shadow-[0_10px_24px_-8px_rgba(37,99,235,.7)] transition-[transform,opacity] duration-200 active:scale-90 ${fabHidden && !sheet ? "translate-y-24 opacity-0 pointer-events-none" : ""}`}>
           <Plus className={`w-6 h-6 transition-transform duration-300 ${sheet === "create" && !closing ? "rotate-45" : ""}`} strokeWidth={2.4} />
         </button>
       )}
