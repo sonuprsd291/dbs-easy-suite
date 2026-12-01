@@ -3,7 +3,7 @@ import path from "path";
 import { autoAssign } from "./assign";
 import { applyFieldRules } from "./field-rules";
 import { isClosed, oneOpenLeadOn, openLeadForPhone } from "./one-open-lead";
-import db, { getDb, UPLOAD_DIR, type Conversation, type FullLead } from "./db";
+import db, { getDb, UPLOAD_DIR, safeFileId, type Conversation, type FullLead } from "./db";
 import { DEFAULT_COUNTRY_CODE, getWAConfig, META_GRAPH_VERSION } from "./config";
 import { buildTemplateSend } from "./wa-templates";
 
@@ -11,7 +11,7 @@ const GRAPH = `${process.env.META_GRAPH_BASE || "https://graph.facebook.com"}/${
 
 /** Where a WhatsApp message's file lives on disk. */
 export function waMediaPath(messageId: string): string {
-  return path.join(UPLOAD_DIR, "wa", messageId);
+  return path.join(UPLOAD_DIR, "wa", safeFileId(messageId));
 }
 
 /** Saves a file Meta is holding for us (its links expire in minutes, so this runs as soon as a message arrives). */

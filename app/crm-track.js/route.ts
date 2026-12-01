@@ -15,6 +15,7 @@
  * 5. window.CRMTrack: get(), submit(fields), eventId() for custom sites and Pixel dedupe.
  */
 import { NextRequest } from "next/server";
+import { publicOrigin } from "@/lib/google-login";
 
 const SCRIPT = String.raw`(function () {
   if (window.CRMTrack) return;
@@ -158,9 +159,9 @@ const SCRIPT = String.raw`(function () {
 })();`;
 
 export async function GET(req: NextRequest) {
-  const proto = req.headers.get("x-forwarded-proto")?.split(",")[0] || req.nextUrl.protocol.replace(":", "");
-  const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || req.nextUrl.host;
-  const body = SCRIPT.replace("__ENDPOINT__", `${proto}://${host}/api/form`);
+  // APP_URL when set: this script is cached and copied onto customer sites, so a forged Host header must not end up in it.
+  // The value is JSON-encoded so it can never break out of the string inside the script.
+  const body = SCRIPT.replace('"__ENDPOINT__"', JSON.stringify(`${publicOrigin(req)}/api/form`));
   return new Response(body, {
     headers: {
       "Content-Type": "application/javascript; charset=utf-8",

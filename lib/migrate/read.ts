@@ -13,6 +13,10 @@ export type TallyData = { groups: { name: string; parent: string }[]; ledgers: T
 export type ReadResult = { kind: "table"; sheets: Sheet[] } | { kind: "tally"; tally: TallyData };
 
 const MAX_ROWS = 50_000;
+const MAX_COLS = 2000;
+const MAX_ENTRY_BYTES = 100 * 1024 * 1024;
+const MAX_TOTAL_BYTES = 300 * 1024 * 1024;
+const MAX_ENTRIES = 200;
 
 /** Bytes → text, honouring UTF-16 (Tally exports XML as UTF-16 by default) and UTF-8 BOMs. */
 export function decodeText(buf: Buffer): string {
@@ -57,8 +61,9 @@ function unzip(buf: Buffer, want: (name: string) => boolean): Map<string, Buffer
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 70_000); i--) if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
   if (eocd < 0) throw new Error("This doesn't look like an Excel (.xlsx) file.");
-  const n = buf.readUInt16LE(eocd + 10);
+  const n = Math.min(buf.readUInt16LE(eocd + 10), MAX_ENTRIES);
   let p = buf.readUInt32LE(eocd + 16);
+  let total = 0;
   for (let k = 0; k < n; k++) {
     if (buf.readUInt32LE(p) !== 0x02014b50) break;
     const method = buf.readUInt16LE(p + 10), csize = buf.readUInt32LE(p + 20);
@@ -68,7 +73,10 @@ function unzip(buf: Buffer, want: (name: string) => boolean): Map<string, Buffer
     if (!want(name)) continue;
     const lnlen = buf.readUInt16LE(local + 26), lelen = buf.readUInt16LE(local + 28);
     const data = buf.subarray(local + 30 + lnlen + lelen, local + 30 + lnlen + lelen + csize);
-    out.set(name, method === 0 ? Buffer.from(data) : zlib.inflateRawSync(data, { maxOutputLength: 200 * 1024 * 1024 }));
+    const content = method === 0 ? Buffer.from(data) : zlib.inflateRawSync(data, { maxOutputLength: MAX_ENTRY_BYTES });
+    total += content.length;
+    if (total > MAX_TOTAL_BYTES) throw new Error("This file is too large to read");
+    out.set(name, content);
   }
   return out;
 }
@@ -123,6 +131,7 @@ export function readXlsx(buf: Buffer): Sheet[] {
           if (t !== "str" && t !== "b" && t !== "e" && dateStyle[s] && /^\d+(\.\d+)?$/.test(val) && Number(val) > 59 && Number(val) < 80000) val = excelDate(Number(val));
         }
         const i = ref ? colIndex(ref) : row.length;
+        if (i < 0 || i >= MAX_COLS) continue;
         while (row.length < i) row.push("");
         row[i] = val.trim();
       }
