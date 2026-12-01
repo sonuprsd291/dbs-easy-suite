@@ -1,5 +1,6 @@
 "use client";
 
+import { PhoneHero } from "@/components/mobile/ui";
 import { StatCard } from "@/components/ui/stat-card";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -40,7 +41,10 @@ export function InvoiceDashboard() {
           {(role === "accountant" || role === "branch") && <Link href="/invoicing/invoices/new?type=invoice" className={btnPrimary}><FilePlus2 className="w-4 h-4" /> New invoice</Link>}
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <PhoneHero label="Money owed to you" value={money(d.outstanding)} note={d.overdueCount ? `${d.overdueCount} overdue` : undefined}
+          bar={[{ label: "Not yet due", value: d.aging.current, color: "#22c55e" }, { label: "1–30 days late", value: d.aging.d1_30, color: "#f59e0b" }, { label: "31–60 days late", value: d.aging.d31_60, color: "#f97316" }, { label: "60+ days late", value: d.aging.d60, color: "#ef4444" }]}
+          tiles={[{ label: "Overdue", value: money(d.overdue), tone: d.overdue ? "red" : undefined, href: "/invoicing/invoices?status=overdue" }, { label: "Billed this month", value: money(d.billedMonth) }, { label: "Collected", value: money(d.collectedMonth), tone: "green" }]} />
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 max-md:hidden">
           <StatCard icon={Wallet} tone="blue" label="Outstanding" value={money(d.outstanding)} href="/invoicing/invoices?status=unpaid" />
           <StatCard icon={AlertTriangle} tone={d.overdue ? "red" : "green"} label="Overdue" value={money(d.overdue)} sub={d.overdueCount ? `${d.overdueCount} invoice${d.overdueCount > 1 ? "s" : ""}` : "None"} valueClass={d.overdue ? "text-red-600 dark:text-red-400" : ""} href="/invoicing/invoices?status=overdue" />
           <StatCard icon={ReceiptText} tone="violet" label="Billed this month" value={money(d.billedMonth)} sub={d.taxMonth ? `GST ${money(d.taxMonth)}` : undefined} />

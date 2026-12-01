@@ -212,7 +212,7 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
       <div className={`${selectedId ? "hidden md:flex" : "flex"} w-full md:w-80 lg:w-96 shrink-0 border-r flex-col h-full bg-card`}>
         <div className="px-4 pt-4 pb-3 space-y-3 border-b">
           <div className="flex items-center gap-2">
-            <h1 className="font-semibold text-lg mr-auto max-md:font-[Plus_Jakarta_Sans] max-md:text-[26px] max-md:font-extrabold max-md:tracking-tight">{kind === "social" ? "Social inbox" : "WhatsApp"}</h1>
+            <h1 className="font-semibold text-lg mr-auto max-md:font-heading max-md:text-[26px] max-md:font-extrabold max-md:tracking-tight">{kind === "social" ? "Social inbox" : "WhatsApp"}</h1>
             {kind === "whatsapp" && (isAdmin || me?.appRoles?.crm === "manager") && (
               <Link href="/crm/broadcasts" className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs font-medium hover:bg-muted">
                 <Megaphone className="w-3.5 h-3.5" /> Broadcasts

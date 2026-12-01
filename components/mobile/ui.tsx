@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import { Search, X } from "lucide-react";
 
 export function PhoneHeader({ title, eyebrow, actions, children }: { title: ReactNode; eyebrow?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
@@ -89,5 +90,36 @@ export function PhoneSheet({ title, onClose, children }: { title: string; onClos
         <div className="min-h-0 overflow-y-auto overscroll-contain px-5">{children}</div>
       </div>
     </div>, document.body,
+  );
+}
+
+/** Phones: the navy summary card at the top of an app's overview (one big number, an optional bar, up to three tiles) */
+export function PhoneHero({ label, value, note, bar, tiles }: {
+  label: string; value: ReactNode; note?: ReactNode;
+  bar?: { value: number; color: string; label: string }[];
+  tiles?: { label: string; value: ReactNode; href?: string; tone?: "red" | "green" | "amber" }[];
+}) {
+  const total = bar?.reduce((t, b) => t + b.value, 0) ?? 0;
+  const tone = (t?: string) => (t === "red" ? "text-red-300" : t === "green" ? "text-emerald-300" : t === "amber" ? "text-amber-300" : "text-white");
+  return (
+    <section aria-label={label} className="md:hidden rounded-3xl bg-[#0b1b3a] p-4 text-white shadow-[0_10px_30px_-12px_rgba(11,27,58,.6)] dark:border dark:border-white/10 dark:bg-[#0f2147]">
+      <div className="flex items-baseline justify-between gap-2 text-[13px]"><span className="text-[#b6c3df]">{label}</span>{note && <span className="font-semibold text-[#93bbfd]">{note}</span>}</div>
+      <div className="mt-1 font-heading text-[34px] font-extrabold leading-tight tracking-tight tabular-nums">{value}</div>
+      {bar && total > 0 && (
+        <div className="mt-3 flex h-2 gap-0.5 overflow-hidden rounded-full" role="img" aria-label={bar.map((b) => `${b.label}`).join(", ")}>
+          {bar.filter((b) => b.value > 0).map((b) => <span key={b.label} style={{ flexGrow: b.value, backgroundColor: b.color }} />)}
+        </div>
+      )}
+      {tiles && tiles.length > 0 && (
+        <div className={`mt-3 grid gap-2 ${tiles.length >= 3 ? "grid-cols-3" : tiles.length === 2 ? "grid-cols-2" : "grid-cols-1"}`}>
+          {tiles.map((t) => {
+            const inner = <><span className={`block text-lg font-bold tabular-nums ${tone(t.tone)}`}>{t.value}</span><span className="block text-[11px] leading-tight text-[#b6c3df]">{t.label}</span></>;
+            return t.href
+              ? <Link key={t.label} href={t.href} className="m-press rounded-2xl bg-white/[.07] p-2.5">{inner}</Link>
+              : <div key={t.label} className="rounded-2xl bg-white/[.07] p-2.5">{inner}</div>;
+          })}
+        </div>
+      )}
+    </section>
   );
 }
