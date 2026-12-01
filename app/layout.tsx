@@ -7,6 +7,7 @@ import { THEME_INIT_SCRIPT } from "@/components/theme/init-script";
 import { KeyboardShortcuts } from "@/components/layout/shortcuts";
 import { ThemeSync } from "@/components/theme/theme-sync";
 import { BrandIcon } from "@/components/theme/brand-icon";
+import { ConnectionBanner } from "@/components/system/connection-banner";
 
 const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || "DBS Easy Business Suite";
 
@@ -51,6 +52,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <ThemeSync />
         <React.Suspense fallback={null}><KeyboardShortcuts /></React.Suspense>
         <BrandIcon />
+        <ConnectionBanner />
       </body>
     </html>
   );
