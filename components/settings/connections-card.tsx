@@ -14,7 +14,7 @@ const INFO: Record<Key, { label: string; why: string; tab: string }> = {
   google: { label: "Google Ads", why: "Tells Google which leads qualified and closed", tab: "google" },
 };
 
-/** What this app needs from Core settings, and whether it's ready. Keys are entered once, in Core. */
+/** What this app needs from Settings, and whether it's ready. Keys are entered once, in Core. */
 export function ConnectionsCard({ need }: { need: Key[] }) {
   const [s, setS] = useState<Record<Key, boolean> | null>(null);
   useEffect(() => { fetch("/api/connections", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then(setS).catch(() => setS(null)); }, []);
@@ -22,7 +22,7 @@ export function ConnectionsCard({ need }: { need: Key[] }) {
     <div className="rounded-xl border bg-card p-6 space-y-4">
       <div>
         <h2 className="text-base font-semibold">Connections this app uses</h2>
-        <p className="text-sm text-muted-foreground mt-0.5">Accounts and keys are set up once in Core settings and shared by every app.</p>
+        <p className="text-sm text-muted-foreground mt-0.5">Accounts and keys are set up once in Settings and shared by every app.</p>
       </div>
       <ul className="divide-y rounded-lg border">
         {need.map((k) => {

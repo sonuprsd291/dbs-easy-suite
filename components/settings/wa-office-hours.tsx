@@ -33,6 +33,12 @@ export function WhatsAppOfficeHoursCard() {
     }).catch(() => setLoaded(true));
   }, []);
 
+  // A main on/off switch saves straight away; the rest of the card waits for Save
+  async function saveNow(patch: Record<string, string>, undo: () => void, okText: string) {
+    setNote(null);
+    const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) }).catch(() => null);
+    if (r?.ok) setNote({ ok: true, text: okText }); else { undo(); setNote({ ok: false, text: "Could not save. Try again." }); }
+  }
   async function save() {
     setBusy(true); setNote(null);
     const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -50,7 +56,7 @@ export function WhatsAppOfficeHoursCard() {
           <h2 className="text-base font-semibold">Out-of-office reply</h2>
           <p className="text-sm text-muted-foreground mt-0.5">When someone messages you outside working hours, they get one automatic WhatsApp reply. Your team still sees the message and can answer later.</p>
         </div>
-        <label className="inline-flex items-center gap-2 text-sm shrink-0"><input type="checkbox" className="accent-indigo-600 w-4 h-4" checked={on} onChange={(e) => setOn(e.target.checked)} /> On</label>
+        <label className="inline-flex items-center gap-2 text-sm shrink-0"><input type="checkbox" role="switch" className="switch" checked={on} onChange={(e) => { const v = e.target.checked; setOn(v); void saveNow({ "ooo.enabled": v ? "1" : "0" }, () => setOn(!v), v ? "Out-of-office reply on." : "Out-of-office reply off."); }} /> On</label>
       </div>
 
       {!loaded ? <div className="skeleton h-24 rounded" /> : (
@@ -64,7 +70,7 @@ export function WhatsAppOfficeHoursCard() {
               const h = hours[d];
               return (
                 <li key={d} className="flex flex-wrap items-center gap-2 text-sm">
-                  <label className="inline-flex items-center gap-2 w-28"><input type="checkbox" className="accent-indigo-600" checked={!!h} onChange={(e) => setDay(d, e.target.checked ? { open: "10:00", close: "19:00" } : null)} />{NAMES[d]}</label>
+                  <label className="inline-flex items-center gap-2 w-28"><input type="checkbox" role="switch" className="switch" checked={!!h} onChange={(e) => setDay(d, e.target.checked ? { open: "10:00", close: "19:00" } : null)} />{NAMES[d]}</label>
                   {h ? (<>
                     <input type="time" aria-label={`${NAMES[d]} opens`} className={field} value={h.open} onChange={(e) => setDay(d, { ...h, open: e.target.value })} />
                     <span className="text-muted-foreground">to</span>
@@ -84,7 +90,7 @@ export function WhatsAppOfficeHoursCard() {
             <input type="number" min={1} max={168} className={field + " w-20"} value={cool} onChange={(e) => setCool(e.target.value)} aria-label="Hours between replies" />
             <span className="text-muted-foreground">hours</span>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="save-bar flex items-center gap-3">
             <button onClick={save} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 text-white px-3 py-2 text-sm font-medium hover:bg-indigo-700 disabled:opacity-50">{busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Save</button>
             {note && <p role={note.ok ? "status" : "alert"} className={`text-sm ${note.ok ? "text-green-600" : "text-red-500"}`}>{note.text}</p>}
           </div>

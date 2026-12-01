@@ -14,7 +14,7 @@ type Place = "bar" | "more" | "hidden";
 type Row = { href: string; label: string; admin: boolean; place: Place };
 
 /**
- * Core settings → Mobile menu: for each app, which pages sit in the phone's bottom bar (and in what order),
+ * Settings → Mobile menu: for each app, which pages sit in the phone's bottom bar (and in what order),
  * which go under More, and which are hidden on phones. The computer's sidebar doesn't change.
  */
 export function MobileMenuCard() {
@@ -89,7 +89,7 @@ export function MobileMenuCard() {
         ))}
       </ul>
       {inBar > MAX_BAR && <p role="alert" className="text-sm text-red-600">The bar fits {MAX_BAR} pages; move {inBar - MAX_BAR} under More.</p>}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="save-bar flex flex-wrap items-center gap-3">
         <button className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 disabled:opacity-60" disabled={busy || inBar > MAX_BAR || inBar === 0} onClick={() => void save()}>{busy && <Loader2 className="w-4 h-4 animate-spin" />} Save</button>
         {cfg.mobileMenu?.[app] && <button className="h-9 px-3 rounded-lg border text-sm font-medium hover:bg-muted" disabled={busy} onClick={() => void save(true)}>Use the standard menu</button>}
         {msg && <span role="status" className="text-sm text-muted-foreground">{msg}</span>}

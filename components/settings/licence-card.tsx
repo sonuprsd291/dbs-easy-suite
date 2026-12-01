@@ -17,7 +17,7 @@ const appName = (id: string) => MODULES.find((m) => m.id === id)?.name.replace(/
 const field = "w-full h-9 rounded-lg border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500";
 const fmt = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
-/** Core settings → Workspace → Licence: the plan this install is on, and (on the issuer's install) issuing licences. */
+/** Settings → Overview → Licence: the plan this install is on, and (on the issuer's install) issuing licences. */
 export function LicenceCard() {
   const [st, setSt] = useState<State | null>(null);
   const load = useCallback(async () => {
@@ -193,7 +193,7 @@ function IssuerCard({ st, reload }: { st: State; reload: () => Promise<void> }) 
         <BadgeCheck className="w-5 h-5 text-indigo-600 mt-0.5 shrink-0" />
         <div>
           <h2 className="text-base font-semibold">Licences</h2>
-          <p className="text-sm text-muted-foreground mt-0.5">This install holds your signing key, so it has every app and can issue licences. A client pastes the key in their Core settings → Workspace → Licence. Apps not in their licence stay locked, and changing the key breaks its signature.</p>
+          <p className="text-sm text-muted-foreground mt-0.5">This install holds your signing key, so it has every app and can issue licences. A client pastes the key in their Settings → Overview → Licence. Apps not in their licence stay locked, and changing the key breaks its signature.</p>
         </div>
       </div>
 
@@ -218,7 +218,7 @@ function IssuerCard({ st, reload }: { st: State; reload: () => Promise<void> }) 
         <div className="flex flex-wrap items-end gap-3 text-sm">
           <label className="space-y-1"><span className="font-medium block">Valid until</span>
             <input type="date" className={field + " w-44"} value={expires} disabled={noEnd} onChange={(e) => setExpires(e.target.value)} /></label>
-          <label className="inline-flex items-center gap-2 pb-2"><input type="checkbox" className="accent-indigo-600" checked={noEnd} onChange={(e) => setNoEnd(e.target.checked)} /> No end date</label>
+          <label className="inline-flex items-center gap-2 pb-2"><input type="checkbox" role="switch" className="switch" checked={noEnd} onChange={(e) => setNoEnd(e.target.checked)} /> No end date</label>
           <label className="space-y-1"><span className="font-medium block">Team members <span className="font-normal text-muted-foreground">(blank = no limit)</span></span>
             <input type="number" min={1} className={field + " w-40"} value={users} onChange={(e) => setUsers(e.target.value)} /></label>
         </div>
@@ -252,7 +252,7 @@ function IssuerCard({ st, reload }: { st: State; reload: () => Promise<void> }) 
             <div className="rounded-lg border border-red-500/40 p-4 space-y-3">
               <h4 className="text-sm font-semibold">Delete licence record for {deleting.client}</h4>
               <p className="text-sm text-muted-foreground">{deleting.apps.map(appName).join(", ")} · {deleting.expires ? fmt(deleting.expires) : "No end date"}{deleting.domain ? ` · ${deleting.domain}` : ""}</p>
-              <p className="text-sm">This revokes the key and removes it from the list. The client’s licensed apps lock on its next successful check. Core settings stay available and app data is kept.</p>
+              <p className="text-sm">This revokes the key and removes it from the list. The client’s licensed apps lock on its next successful check. Settings stay available and app data is kept.</p>
               <label className="block space-y-1 text-sm">
                 <span className="block">Type <strong>DELETE</strong> to confirm.</span>
                 <input value={deleteConfirmation} onChange={(e) => setDeleteConfirmation(e.target.value)} autoComplete="off" spellCheck={false} className={field + " max-w-48"} />

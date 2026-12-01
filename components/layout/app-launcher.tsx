@@ -42,7 +42,7 @@ export function AppLauncher() {
         ) : ready && apps.length === 0 && user?.role !== "admin" && (
           <p className="text-sm text-muted-foreground">Ask your workspace admin to give you access to an app.</p>
         )}
-        {ready && !needsLicence && user?.role === "admin" && APPS.length > apps.length && <p className="text-xs text-muted-foreground">Manage apps in Core settings → Workspace → Products.</p>}
+        {ready && !needsLicence && user?.role === "admin" && APPS.length > apps.length && <p className="text-xs text-muted-foreground">Manage apps in Settings → Overview → Products.</p>}
       </div>
     </div>
   );

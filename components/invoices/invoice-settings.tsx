@@ -15,7 +15,9 @@ const L = ({ label, hint, children, wide }: { label: string; hint?: string; chil
   </label>
 );
 
-export function InvoiceSettings() {
+/** part="business": your details, GST, logo and payment (Settings → Company profile); part="numbering": series and defaults (Settings → Invoice numbering). */
+export function InvoiceSettings({ part }: { part?: "business" | "numbering" } = {}) {
+  const showBiz = part !== "numbering", showNum = part !== "business";
   const [f, setF] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -42,6 +44,7 @@ export function InvoiceSettings() {
 
   return (
     <div className="space-y-6">
+      {showBiz && <>
       <section className="rounded-xl border bg-card p-6 space-y-4">
         <div><h2 className="text-base font-semibold">Business details</h2><p className="text-sm text-muted-foreground">Printed on every quote and invoice. Each document keeps a copy, so changing these later doesn&apos;t alter old ones.</p></div>
         <div className="grid sm:grid-cols-2 gap-3">
@@ -57,15 +60,15 @@ export function InvoiceSettings() {
           <L label="PAN"><input className={field} value={s("pan")} onChange={(e) => set("pan", e.target.value.toUpperCase())} maxLength={10} /></L>
           <L label="Phone"><input className={field} value={s("phone")} onChange={(e) => set("phone", e.target.value)} /></L>
           <L label="Email"><input className={field} type="email" value={s("email")} onChange={(e) => set("email", e.target.value)} /></L>
-          <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={f.registered !== false} onChange={(e) => set("registered", e.target.checked)} /> Charge GST (I&apos;m GST registered)</label>
+          <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" role="switch" className="switch" checked={f.registered !== false} onChange={(e) => set("registered", e.target.checked)} /> Charge GST (I&apos;m GST registered)</label>
         </div>
       </section>
 
       <section className="rounded-xl border bg-card p-6 space-y-4">
         <div><h2 className="text-base font-semibold">GST compliance</h2><p className="text-sm text-muted-foreground">Sets which rules every invoice is checked against before it&apos;s issued.</p></div>
-        <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={f.bigTurnover === true} onChange={(e) => set("bigTurnover", e.target.checked)} />
+        <label className="flex items-start gap-2 text-sm"><input type="checkbox" role="switch" className="switch mt-0.5" checked={f.bigTurnover === true} onChange={(e) => set("bigTurnover", e.target.checked)} />
           <span>Turnover was above ₹5 crore in a financial year<span className="block text-xs text-muted-foreground">Then every invoice needs a 6-digit HSN/SAC code. Up to ₹5 crore, B2B invoices need at least 4 digits.</span></span></label>
-        <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={f.einvoice === true} onChange={(e) => set("einvoice", e.target.checked)} />
+        <label className="flex items-start gap-2 text-sm"><input type="checkbox" role="switch" className="switch mt-0.5" checked={f.einvoice === true} onChange={(e) => set("einvoice", e.target.checked)} />
           <span>E-invoicing applies to me<span className="block text-xs text-muted-foreground">Required once turnover has crossed ₹5 crore in any year since 2017-18. B2B invoices then need an IRN and signed QR code from the e-invoice portal before they&apos;re issued.</span></span></label>
       </section>
 
@@ -90,6 +93,8 @@ export function InvoiceSettings() {
         </div>
       </section>
 
+      </>}
+      {showNum && <>
       <section className="rounded-xl border bg-card p-6 space-y-4">
         <div><h2 className="text-base font-semibold">Numbering &amp; defaults</h2><p className="text-sm text-muted-foreground">Next invoice: <b>{s("nextInvoicePreview")}</b>. Moving from Zoho or another app? Pick the same style and set the next number to carry on your series.</p></div>
         <div className="grid sm:grid-cols-4 gap-3">
@@ -105,8 +110,9 @@ export function InvoiceSettings() {
           <L label="Default customer notes" wide><textarea className={field + " resize-y"} rows={2} value={s("notes")} onChange={(e) => set("notes", e.target.value)} /></L>
         </div>
       </section>
+      </>}
 
-      <div className="flex items-center gap-3">
+      <div className="save-bar flex items-center gap-3">
         <button className={btnPrimary} disabled={busy} onClick={save}>{busy && <Loader2 className="w-4 h-4 animate-spin" />} Save</button>
         {msg && <span role={msg.ok ? "status" : "alert"} className={`text-sm ${msg.ok ? "text-green-600" : "text-red-500"}`}>{msg.text}</span>}
       </div>

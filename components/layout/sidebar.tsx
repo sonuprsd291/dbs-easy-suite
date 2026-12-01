@@ -42,13 +42,13 @@ const BASE_NAV: NavItem[] = [
   { icon: Package, label: "Items", href: "/invoicing/items", admin: false, more: true, module: "invoice", app: "invoice" },
   { icon: BarChart3, label: "GST reports", href: "/invoicing/reports", admin: false, more: true, module: "invoice", app: "invoice" },
   { icon: Zap, label: "Automations", href: "/crm/automations", admin: true, module: "crm", app: "crm", group: "Setup" },
-  { icon: SlidersHorizontal, label: "CRM settings", href: "/crm/settings", admin: true, module: "crm", app: "crm", group: "Setup" },
+  { icon: SlidersHorizontal, label: "CRM settings", href: "/settings#fields", admin: true, module: "crm", app: "crm", group: "Setup" },
   { icon: Zap, label: "Automations", href: "/invoicing/automations", admin: true, module: "invoice", app: "invoice", group: "Setup" },
-  { icon: SlidersHorizontal, label: "Billing settings", href: "/invoicing/settings", admin: true, module: "invoice", app: "invoice", group: "Setup" },
+  { icon: SlidersHorizontal, label: "Billing settings", href: "/settings#invoice", admin: true, module: "invoice", app: "invoice", group: "Setup" },
   { icon: LayoutDashboard, label: "Overview", href: "/projects", admin: false, module: "projects", app: "projects" },
   { icon: FolderKanban, label: "Projects", href: "/projects/all", admin: false, module: "projects", app: "projects" },
   { icon: ListChecks, label: "My tasks", href: "/projects/tasks", admin: false, module: "projects", app: "projects" },
-  { icon: SlidersHorizontal, label: "Project settings", href: "/projects/settings", admin: true, module: "projects", app: "projects", group: "Setup" },
+  { icon: SlidersHorizontal, label: "Project settings", href: "/settings#projects", admin: true, module: "projects", app: "projects", group: "Setup" },
   // Accounts, arranged like Zoho Books: Home, Banking, Sales, Purchases, Accountant, Reports, Taxes
   { icon: LayoutDashboard, label: "Home", href: "/accounts", admin: false, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
   { icon: Landmark, label: "Banking", href: "/accounts/banking", admin: false, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
@@ -72,7 +72,7 @@ const BASE_NAV: NavItem[] = [
   { icon: History, label: "Stock history", href: "/inventory/history", admin: false, more: true, module: "inventory", app: "inventory", group: "Stock" },
   { icon: Truck, label: "Suppliers", href: "/inventory/suppliers", admin: false, more: true, module: "inventory", app: "inventory", group: "Buying" },
   { icon: SlidersHorizontal, label: "Inventory settings", href: "/inventory/settings", admin: false, more: true, module: "inventory", app: "inventory", roles: ["manager"], group: "Setup" },
-  { icon: Settings, label: "Core settings", href: "/settings", admin: true },
+  { icon: Settings, label: "Settings", href: "/settings", admin: true },
 ];
 
 /** Industry packs' menu items go into their app's menu, after that app's main items (CRM: after Tasks). Shown only while the pack is on. */
@@ -190,6 +190,13 @@ export function Sidebar() {
     document.addEventListener("keydown", k);
     return () => document.removeEventListener("keydown", k);
   }, [menuOpen]);
+  // Ctrl/⌘+, opens Settings with its search box ready (admins; on the Settings page itself the page handles it)
+  useEffect(() => {
+    if (!isAdmin) return;
+    const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key === "," && !window.location.pathname.startsWith("/settings")) { e.preventDefault(); window.location.assign("/settings#search"); } };
+    document.addEventListener("keydown", k);
+    return () => document.removeEventListener("keydown", k);
+  }, [isAdmin]);
   const notifs = useNotifications();
   const [bellOpen, setBellOpen] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
@@ -324,7 +331,7 @@ export function Sidebar() {
               <MenuLink href="/account" icon={UserRound} label="My account" onClick={() => setMenuOpen(false)} />
               <MenuLink href="/account#email-alerts" icon={Mail} label="Email alerts" onClick={() => setMenuOpen(false)} />
               <MenuLink href="/account#password" icon={KeyRound} label="Password & sign-in" onClick={() => setMenuOpen(false)} />
-              {isAdmin && <MenuLink href="/settings" icon={Settings} label="Core settings" onClick={() => setMenuOpen(false)} />}
+              {isAdmin && <MenuLink href="/settings" icon={Settings} label="Settings" onClick={() => setMenuOpen(false)} />}
             </div>
             <div className="border-t p-1">
               {notifState !== "unsupported" && (
@@ -371,7 +378,7 @@ export function Sidebar() {
           )}
         </button>
           {settingsItem && (
-            <Link href="/settings" onClick={() => setPending("/settings")} aria-label="Core settings" title="Core settings" aria-current={pathname.startsWith("/settings") ? "page" : undefined}
+            <Link href="/settings" onClick={() => setPending("/settings")} aria-label="Settings" title="Settings" aria-current={pathname.startsWith("/settings") ? "page" : undefined}
               className={`h-9 w-9 shrink-0 inline-flex items-center justify-center rounded-lg transition-colors ${pathname.startsWith("/settings") ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}>
               <Settings className="w-4 h-4" />
             </Link>
@@ -418,7 +425,7 @@ function MobileNav({
   const { user: me } = useCurrentUser();
   const myApps = appsForUser(modules, me);
   const appNav = navFor(app).filter((n) => packRoleOk(n, modules, me as never) && easyOk(n, modules, easy, me as never) && (n.href !== "/apps" || myApps.length > 1) && (n.href !== "/team-chat" || myApps.length > 0) && (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me) && (!n.feature || !!features?.[n.feature]));
-  // The bottom bar and More list: the business's own arrangement (Core settings → Mobile menu), or the built-in one
+  // The bottom bar and More list: the business's own arrangement (Settings → Mobile menu), or the built-in one
   const usable = appNav.filter((n) => moduleOn(modules, n.module) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   const packBar = packMobileBar(modules, app);
   const saved = mobileMenu?.[app] ?? (packBar ? { bar: packBar, more: [], hidden: [] } : undefined);

@@ -68,7 +68,7 @@ export function WaTemplateFields({ value, onChange, field, hint, presetScope }: 
           {cur.footer && <p className="opacity-80">{cur.footer}</p>}
           {cur.buttons.length > 0 && <p className="text-indigo-500">{cur.buttons.map((b) => b.text).join("  ·  ")}</p>}
           {cur.headerFormat !== "NONE" && cur.headerFormat !== "TEXT" && !cur.mediaSaved && (
-            <p className="text-amber-600 font-medium">Sending will fail until an admin uploads the file in Core settings → WhatsApp.</p>
+            <p className="text-amber-600 font-medium">Sending will fail until an admin uploads the file in Settings → WhatsApp.</p>
           )}
         </div>
       )}
@@ -89,7 +89,7 @@ export function WaTemplateFields({ value, onChange, field, hint, presetScope }: 
           <button type="button" disabled={retrying} onClick={() => { setRetrying(true); fetchList(true); }} className="font-medium underline underline-offset-2 disabled:opacity-60">{retrying ? "Trying…" : "Try again"}</button>
         </div>
       )}
-      {list && approved.length === 0 && <p className="text-xs text-muted-foreground">No approved templates yet. Open Core settings → WhatsApp → WhatsApp templates to submit one for review.</p>}
+      {list && approved.length === 0 && <p className="text-xs text-muted-foreground">No approved templates yet. Open Settings → WhatsApp → WhatsApp templates to submit one for review.</p>}
     </div>
   );
 }
@@ -98,9 +98,9 @@ export function WaTemplateFields({ value, onChange, field, hint, presetScope }: 
 function fixFor(err: string): string {
   const e = err.toLowerCase();
   if (e.includes("fetch failed") || e.includes("timeout") || e.includes("reach")) return "The server couldn't reach Meta just now. Try again in a minute.";
-  if (e.includes("business account id")) return "Add the WhatsApp Business Account ID (not the phone number ID) in Core settings → WhatsApp.";
+  if (e.includes("business account id")) return "Add the WhatsApp Business Account ID (not the phone number ID) in Settings → WhatsApp.";
   if (e.includes("permission") || e.includes("(#200)") || e.includes("(#10)")) return "The access token needs the whatsapp_business_management permission, and the system user must be assigned to this WhatsApp account in Meta Business Settings.";
-  if (e.includes("expired") || e.includes("session") || e.includes("oauth") || e.includes("token")) return "The access token is invalid or expired. Paste a permanent system-user token in Core settings → WhatsApp.";
+  if (e.includes("expired") || e.includes("session") || e.includes("oauth") || e.includes("token")) return "The access token is invalid or expired. Paste a permanent system-user token in Settings → WhatsApp.";
   if (e.includes("does not exist") || e.includes("unsupported get") || e.includes("(#100)")) return "The WhatsApp Business Account ID looks wrong. Copy it again from Meta Business Settings → Accounts → WhatsApp accounts.";
-  return "Check the WhatsApp Business Account ID and access token in Core settings → WhatsApp.";
+  return "Check the WhatsApp Business Account ID and access token in Settings → WhatsApp.";
 }

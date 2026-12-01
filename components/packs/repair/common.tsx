@@ -47,7 +47,7 @@ export function useJobs(query: string) {
   return { data, error, reload: load };
 }
 
-/** This business's own item types, brands and what it calls the item (CRM settings → Repair jobs); shared by every screen. */
+/** This business's own item types, brands and what it calls the item (Settings → Repair jobs); shared by every screen. */
 /** "a laptop", "an AC", "an appliance" */
 export const aOr = (word: string) => (/^[aeiou]/i.test(word) || /^[A-Z]{2}/.test(word) && /^[AEFHILMNORSX]/.test(word) ? "an" : "a");
 export type RepairConfig = { deviceTypes: string[]; brands: string[]; brandsOnly: boolean; itemLabel: string; statuses: StatusDef[] };

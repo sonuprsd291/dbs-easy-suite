@@ -3,17 +3,16 @@
  * WhatsApp chats, and comments on your posts land in a Comments list where you can reply publicly,
  * reply privately by DM, hide them, or turn the person into a lead.
  *
- * Uses the Facebook Page connected in Core settings → Instagram & Facebook (and the Instagram professional
+ * Uses the Facebook Page connected in Settings → Instagram & Facebook (and the Instagram professional
  * account linked to that Page). Meta sends events to the same webhook as Instant Forms.
  * Switched on by the "socialInbox" feature.
  */
-import { autoAssign } from "./assign";
 import { getSetting, META_GRAPH_VERSION } from "./config";
 import { createId } from "@paralleldrive/cuid2";
-import db, { getDb, type Conversation } from "./db";
+import db, { getDb, toPublicUser, type Conversation } from "./db";
 import { featureOn } from "./features";
-import { applyFieldRules } from "./field-rules";
 import { leadAudience, notify } from "./notifications";
+import { userHasApp } from "./apps";
 
 const GRAPH = `${process.env.META_GRAPH_BASE || "https://graph.facebook.com"}/${META_GRAPH_VERSION}`;
 
@@ -53,6 +52,9 @@ export type SocialComment = {
   status: "open" | "done"; hidden: number; repliedAt: string | null; repliedBy: string | null; leadId: string | null; sentBy: string | null; createdAt: string;
 };
 
+/** The Social inbox is the whole team's: everyone with the CRM hears about new chats and comments */
+const team = () => db.user.findAll().filter((u) => u.active && userHasApp(toPublicUser(u), "crm")).map((u) => u.id);
+
 // ── Settings and the Graph API ─────────────────────────────────────────────
 
 export const socialOn = () => featureOn("socialInbox");
@@ -86,13 +88,24 @@ async function graph<T>(path: string, token: string, init?: { method?: string; b
 let pageTokenCache: { key: string; token: string; at: number } | null = null;
 async function pageToken(): Promise<string> {
   const { pageId, token } = socialConfig();
-  if (!pageId || !token) throw new GraphError("Connect your Facebook Page first (Core settings → Instagram & Facebook).");
+  if (!pageId || !token) throw new GraphError("Connect your Facebook Page first (Settings → Instagram & Facebook).");
   const key = `${pageId}:${token.slice(-12)}`;
   if (pageTokenCache?.key === key && Date.now() - pageTokenCache.at < 3600_000) return pageTokenCache.token;
   let t = token;
   try { const r = await graph<{ access_token?: string }>(`${encodeURIComponent(pageId)}?fields=access_token`, token); if (r.access_token) t = r.access_token; } catch { /* already a Page token */ }
   pageTokenCache = { key, token: t, at: Date.now() };
   return t;
+}
+
+/** The Meta app the token belongs to */
+async function ourAppId(tok: string): Promise<string | null> {
+  try { return (await graph<{ id?: string }>("app", tok)).id ?? null; } catch { return null; }
+}
+/** The fields our app is subscribed to on the Page (null when our app isn't subscribed) */
+async function ourSubscription(pageId: string, tok: string, appId: string): Promise<string[] | null> {
+  const s = await graph<{ data?: { id?: string; subscribed_fields?: string[] }[] }>(`${encodeURIComponent(pageId)}/subscribed_apps`, tok);
+  const mine = s.data?.find((a) => String(a.id) === appId);
+  return mine ? mine.subscribed_fields ?? [] : null;
 }
 
 /** Check the connection, find the linked Instagram account, and subscribe the Page to messages and comments */
@@ -107,11 +120,12 @@ export async function connect(): Promise<{ pageName: string; igUsername: string 
   db.settings.set("social.igUsername", page.instagram_business_account?.username ?? "");
   // Subscribe to as much as the token allows, always keeping what the Page is already subscribed to
   // (e.g. leadgen for Instant Forms): Meta replaces the whole list on each call
-  let current: string[] = [];
-  try {
-    const s = await graph<{ data?: { id?: string; subscribed_fields?: string[] }[] }>(`${encodeURIComponent(pageId)}/subscribed_apps`, tok);
-    current = s.data?.[0]?.subscribed_fields ?? [];
-  } catch { current = ["leadgen"]; /* can't read the list: keep Instant Forms subscribed to be safe */ }
+  // The list holds every app subscribed to the Page (Zapier, other tools…): only ours counts
+  const appId = await ourAppId(tok);
+  let current: string[] = ["leadgen"]; // can't tell which entry is ours: keep Instant Forms subscribed to be safe
+  if (appId) {
+    try { current = (await ourSubscription(pageId, tok, appId)) ?? []; } catch { /* keep the safe default */ }
+  }
   const DM = ["messages", "message_echoes", "messaging_postbacks"];
   const keep = (set: string[]) => [...new Set([...current, ...set])];
   const tries = [keep([...DM, "feed"]), keep(["feed"])];
@@ -126,10 +140,9 @@ export async function connect(): Promise<{ pageName: string; igUsername: string 
   if (!done) throw new GraphError(`Couldn't subscribe the Page to messages or comments (nothing was changed): ${lastErr}. The token needs pages_manage_metadata, plus pages_messaging for DMs.`);
   if (!page.instagram_business_account) warning = [warning, "No Instagram professional account is linked to this Page yet. Link it in Meta Business Suite (Settings → Linked accounts), then Reconnect."].filter(Boolean).join(" ");
   let subscribed: string[] = [];
-  try {
-    const s = await graph<{ data?: { subscribed_fields?: string[] }[] }>(`${encodeURIComponent(pageId)}/subscribed_apps`, tok);
-    subscribed = s.data?.[0]?.subscribed_fields ?? [];
-  } catch { /* not readable with this token */ }
+  if (appId) {
+    try { subscribed = (await ourSubscription(pageId, tok, appId)) ?? []; } catch { /* not readable with this token */ }
+  }
   return { pageName: page.name ?? "", igUsername: page.instagram_business_account?.username ?? null, subscribed, warning };
 }
 
@@ -162,20 +175,28 @@ async function profile(ch: Exclude<Channel, "whatsapp">, userId: string): Promis
   } catch { return { name: null, handle: null }; }
 }
 
-/** A new person writing becomes a lead (or is matched to the lead already linked to the chat) */
-function ensureLead(conv: Conversation, ch: Exclude<Channel, "whatsapp">, name: string | null, handle: string | null) {
-  if (conv.leadId) { const l = db.lead.findById(conv.leadId); if (l) return { lead: l, created: false }; }
-  const stage = db.stage.first();
-  if (!stage) return null;
-  const lead = autoAssign(applyFieldRules(db.lead.create({
-    name: name || (handle ? `@${handle}` : ch === "instagram" ? "Instagram user" : "Facebook user"),
-    source: ch === "instagram" ? "instagram" : "facebook", stageId: stage.id,
-    utmSource: ch === "instagram" ? "instagram" : "facebook", utmMedium: "dm",
-    ...(handle ? { notes: `Instagram: @${handle}` } : {}),
-  })));
-  db.conversation.linkLead(conv.id, lead.id);
-  db.leadNote.add(lead.id, null, `${CHANNEL_LABEL[ch]} chat started`, "system");
-  return { lead: db.lead.findById(lead.id)!, created: true };
+/**
+ * New chats are not leads until someone on the team creates one (Create lead in the chat).
+ * A chat is linked on its own only when a comment from the same person was already made a lead.
+ */
+function linkKnownLead(conv: Conversation, ch: Exclude<Channel, "whatsapp">, userId: string) {
+  if (conv.leadId) { const l = db.lead.findById(conv.leadId); if (l) return l; }
+  const row = sd().prepare("SELECT leadId FROM SocialComment WHERE fromId = ? AND platform = ? AND leadId IS NOT NULL LIMIT 1")
+    .get(userId, ch === "instagram" ? "instagram" : "facebook") as { leadId: string } | undefined;
+  const lead = row ? db.lead.findById(row.leadId) : null;
+  if (lead) db.conversation.linkLead(conv.id, lead.id);
+  return lead;
+}
+
+/** Link the commenter (all their comments, and their DM chat if there is one) to a lead */
+export function linkCommentLead(c: SocialComment, leadId: string) {
+  const g = sd();
+  if (c.fromId) g.prepare("UPDATE SocialComment SET leadId = ? WHERE fromId = ? AND platform = ?").run(leadId, c.fromId, c.platform);
+  else g.prepare("UPDATE SocialComment SET leadId = ? WHERE id = ?").run(leadId, c.id);
+  if (c.fromId) {
+    const conv = db.conversation.findByWaId(keyFor(c.platform === "instagram" ? "instagram" : "messenger", c.fromId));
+    if (conv && !conv.leadId) db.conversation.linkLead(conv.id, leadId);
+  }
 }
 
 type MsgEvent = {
@@ -209,10 +230,9 @@ async function onMessage(ch: Exclude<Channel, "whatsapp">, ownIds: string[], e: 
     replyToWaId: m.reply_to?.mid ?? null, createdAt: e.timestamp ? new Date(e.timestamp).toISOString() : undefined, quiet: echo,
   });
   if (echo) return;
-  const r = ensureLead(conv, ch, who.name, who.handle);
-  const name = r?.lead.name ?? who.name ?? CHANNEL_LABEL[ch];
-  if (r?.created) notify(leadAudience(r.lead), { kind: "lead", title: `New ${CHANNEL_LABEL[ch]} lead`, body: `${name}: ${text}`.slice(0, 140), url: `/crm/leads/${r.lead.id}` });
-  else notify(r ? leadAudience(r.lead) : leadAudience({}), { kind: "message", title: `${name} · ${CHANNEL_LABEL[ch]}`, body: text.slice(0, 140), url: "/crm/social", group: `chat:${conv.id}` });
+  const lead = linkKnownLead(conv, ch, userId);
+  const name = lead?.name ?? who.name ?? CHANNEL_LABEL[ch];
+  notify(lead ? leadAudience(lead) : team(), { kind: "message", title: `${name} · ${CHANNEL_LABEL[ch]}`, body: text.slice(0, 140), url: "/crm/social", group: `chat:${conv.id}` });
 }
 
 /** Reply in a DM (24 hours after their last message; Meta's rule) */
@@ -270,7 +290,7 @@ async function onComment(platform: Platform, ownIds: string[], v: Record<string,
     text: String(v.message ?? v.text ?? "").slice(0, 4000), direction: mine ? "outbound" : "inbound", sentBy: null,
     createdAt: typeof v.created_time === "number" ? new Date(v.created_time * 1000).toISOString() : new Date().toISOString(),
   });
-  if (id && !mine) notify(leadAudience({}), { kind: "message", title: `New ${platform === "instagram" ? "Instagram" : "Facebook"} comment`, body: `${from.name ?? (from.username ? `@${from.username}` : "Someone")}: ${String(v.message ?? v.text ?? "")}`.slice(0, 140), url: "/crm/social?tab=comments", group: "social-comments" });
+  if (id && !mine) notify(team(), { kind: "message", title: `New ${platform === "instagram" ? "Instagram" : "Facebook"} comment`, body: `${from.name ?? (from.username ? `@${from.username}` : "Someone")}: ${String(v.message ?? v.text ?? "")}`.slice(0, 140), url: "/crm/social?tab=comments", group: "social-comments" });
 }
 
 export function listComments(f: { status?: "open" | "done" | "all"; platform?: Platform } = {}) {
@@ -323,24 +343,6 @@ export async function setHidden(c: SocialComment, hidden: boolean) {
 }
 
 export function setCommentStatus(id: string, status: "open" | "done") { sd().prepare("UPDATE SocialComment SET status = ? WHERE id = ?").run(status, id); }
-
-/** The commenter as a lead (or the lead already made from them) */
-export function leadFromComment(c: SocialComment, userId: string) {
-  if (c.leadId && db.lead.findById(c.leadId)) return db.lead.findById(c.leadId)!;
-  const same = c.fromId ? sd().prepare("SELECT leadId FROM SocialComment WHERE fromId = ? AND leadId IS NOT NULL LIMIT 1").get(c.fromId) as { leadId: string } | undefined : undefined;
-  let lead = same?.leadId ? db.lead.findById(same.leadId) : null;
-  if (!lead) {
-    const stage = db.stage.first();
-    lead = autoAssign(applyFieldRules(db.lead.create({
-      name: c.fromName || (c.fromHandle ? `@${c.fromHandle}` : "Social user"), source: c.platform, stageId: stage?.id,
-      utmSource: c.platform, utmMedium: "comment", notes: `Commented: "${(c.text ?? "").slice(0, 300)}"${c.postUrl ? `\nOn: ${c.postUrl}` : ""}`,
-    })));
-    db.leadNote.add(lead.id, userId, `Lead made from a ${c.platform === "instagram" ? "Instagram" : "Facebook"} comment`, "system");
-  }
-  if (c.fromId) sd().prepare("UPDATE SocialComment SET leadId = ? WHERE fromId = ?").run(lead.id, c.fromId);
-  else sd().prepare("UPDATE SocialComment SET leadId = ? WHERE id = ?").run(lead.id, c.id);
-  return lead;
-}
 
 // ── Webhook ───────────────────────────────────────────────────────────────
 

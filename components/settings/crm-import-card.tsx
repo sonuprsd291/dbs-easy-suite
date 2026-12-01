@@ -7,7 +7,7 @@ import type { ImportResult, Inspection } from "@/lib/crm-import";
 const box = "rounded-xl border bg-card p-4 md:p-5 space-y-3";
 const btn = "inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 text-white px-3 py-2 text-sm font-medium hover:bg-indigo-700 disabled:opacity-50";
 
-/** Core settings → Data → Move from DBS CRM. */
+/** Settings → Data → Move from DBS CRM. */
 export function CrmImportCard() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");

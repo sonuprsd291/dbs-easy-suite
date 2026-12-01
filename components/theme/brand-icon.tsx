@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 
 /**
- * Uses the branding logo (Settings → Branding) as the browser tab icon and home-screen icon.
+ * Uses the branding logo (Settings → Company profile) as the browser tab icon and home-screen icon.
  * Never removes <head> nodes: React/Next own some of them, and deleting those breaks navigation
  * ("Cannot read properties of null (reading 'removeChild')"). We only add our own tags and
  * change the href of the existing apple-touch-icon.

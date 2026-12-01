@@ -201,12 +201,12 @@ function LinkedInCard({ s, reload }: { s: ConnectStatus; reload: () => void }) {
 }
 
 /** The one-click card for a Core settings tab (nothing when the connect service doesn't offer it) */
-export function ConnectCards({ tab }: { tab: string }) {
+export function ConnectCards({ tab, sub = "" }: { tab: string; sub?: string }) {
   const [s, reload] = useConnectStatus();
   if (!s) return null;
-  if (tab === "meta") return <MetaPixelCard s={s} reload={reload} />;
+  if (tab === "meta" && (!sub || sub === "ads")) return <MetaPixelCard s={s} reload={reload} />;
   if (tab === "google") return <GoogleAdsCard s={s} reload={reload} />;
-  if (tab === "notifications") return <EmailSetupCard s={s} reload={reload} />;
+  if (tab === "notifications" && (!sub || sub === "email")) return <EmailSetupCard s={s} reload={reload} />;
   if (tab === "signin") return <GoogleSignInCard s={s} reload={reload} />;
   if (tab === "linkedin") return <LinkedInCard s={s} reload={reload} />;
   return null;

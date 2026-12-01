@@ -1,5 +1,5 @@
 /**
- * Phone menu arrangement (Core settings → Mobile menu), per app: which items sit in the bottom bar and in what order,
+ * Phone menu arrangement (Settings → Mobile menu), per app: which items sit in the bottom bar and in what order,
  * which go under More, and which are hidden on phones. Setting "menu.mobile" = { [app]: MobileMenu }.
  * No arrangement saved for an app = the built-in layout. Admin pages always stay reachable under More.
  */

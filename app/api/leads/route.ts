@@ -1,4 +1,5 @@
 import { manualLead } from "@/lib/manual-lead";
+import { linkSocialSource } from "@/lib/social-link";
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { canSeeLead } from "@/lib/access";
@@ -23,7 +24,7 @@ export async function POST(req: NextRequest) {
   if (typeof body.name !== "string" || !body.name.trim()) {
     return NextResponse.json({ error: "Name is required" }, { status: 400 });
   }
-  // One open lead per phone number (CRM settings → Fields & rules): no second open lead, even when forced
+  // One open lead per phone number (Settings → Pipeline & fields): no second open lead, even when forced
   if (oneOpenLeadOn()) {
     const open = openLeadForPhone(typeof body.phone === "string" ? body.phone : null);
     if (open) {
@@ -79,6 +80,8 @@ export async function POST(req: NextRequest) {
     if (Object.keys(values).length) lead = db.lead.setCustom(lead.id, values) ?? lead;
   }
   lead = autoAssign(applyFieldRules(lead), auth.user.id);
+  // Social inbox → Create lead: link the chat / comment it came from in the same step (the new owner may be someone else)
+  if (typeof body.linkConversationId === "string" || typeof body.linkCommentId === "string") linkSocialSource(auth.user, lead.id, body.linkConversationId, body.linkCommentId);
   fireConversions(lead).catch((e) => console.warn("[conversions]", e));
   notify(leadAudience(lead), { kind: lead.assignedTo ? "assigned" : "lead", title: lead.assignedTo ? "New lead assigned to you" : "New lead", body: `${lead.name}${lead.company ? ` · ${lead.company}` : ""}`, url: `/crm/leads/${lead.id}` }, auth.user.id);
   emailTeam("lead", { subject: `New lead: ${lead.name}`, lines: [`New lead: ${lead.name}`, ...(lead.phone ? [`Phone: ${lead.phone}`] : []), ...(lead.email ? [`Email: ${lead.email}`] : [])], path: `/crm/leads/${lead.id}` });

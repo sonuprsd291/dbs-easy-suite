@@ -1,5 +1,5 @@
 /**
- * "One open lead per phone number" (CRM settings → Fields & rules). When it's on, a new enquiry from a number that
+ * "One open lead per phone number" (Settings → Pipeline & fields). When it's on, a new enquiry from a number that
  * already has an open lead (not in a won or lost stage) goes onto that lead instead of creating a second one.
  */
 import { featureOn } from "@/lib/features";

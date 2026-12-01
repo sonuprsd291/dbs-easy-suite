@@ -184,7 +184,7 @@ export function LeadAssignment() {
           </div>
         )}
         <label className="flex items-start gap-3 cursor-pointer">
-          <input type="checkbox" checked={creator} onChange={(e) => setCreator(e.target.checked)} className="mt-1 h-4 w-4 accent-indigo-600" />
+          <input type="checkbox" role="switch" className="switch mt-0.5" checked={creator} onChange={(e) => setCreator(e.target.checked)} />
           <span>
             <span className="text-sm font-medium block">Leads added by hand belong to whoever adds them</span>
             <span className="text-xs text-muted-foreground">Turn off to run manual leads through the rules like everything else.</span>
@@ -192,7 +192,7 @@ export function LeadAssignment() {
         </label>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="save-bar flex flex-wrap items-center gap-3">
         <button onClick={save} disabled={saving || (mode === "fixed" && !fixed)} className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium disabled:opacity-60">
           {saving ? "Saving…" : "Save"}
         </button>

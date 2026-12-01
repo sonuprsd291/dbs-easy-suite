@@ -1,5 +1,5 @@
 /**
- * Look up a business by GSTIN through a GST API provider (set in Core settings → GST lookup).
+ * Look up a business by GSTIN through a GST API provider (set in Settings → GST lookup).
  * Results are kept for 30 days so the same GSTIN doesn't use up API credits twice.
  *
  * Providers return the GST portal's taxpayer record (lgnm, tradeNam, pradr.addr…) or their own
@@ -83,13 +83,13 @@ export async function lookupGstin(input: string, opts: { fresh?: boolean } = {})
     const hit = g.prepare("SELECT data, fetchedAt FROM GstCache WHERE gstin = ?").get(gstin) as { data: string; fetchedAt: string } | undefined;
     if (hit && Date.now() - Date.parse(hit.fetchedAt) < 30 * 864e5) return { ok: true, data: JSON.parse(hit.data), cached: true };
   }
-  if (!gstConfigured()) return { ok: false, error: "GST lookup isn't set up yet. An admin can add a GST API key in Core settings → GST lookup.", status: 400 };
+  if (!gstConfigured()) return { ok: false, error: "GST lookup isn't set up yet. An admin can add a GST API key in Settings → GST lookup.", status: 400 };
   const { url, headers } = providerUrl(gstin);
   let raw: unknown;
   try {
     const r = await fetch(url, { headers: { Accept: "application/json", ...headers }, signal: AbortSignal.timeout(12_000), cache: "no-store" });
     raw = await r.json().catch(() => null);
-    if (!r.ok && !findRecord(raw)) return { ok: false, error: providerError(raw) || `The GST service answered ${r.status}. Check the API key in Core settings → GST lookup.`, status: 502 };
+    if (!r.ok && !findRecord(raw)) return { ok: false, error: providerError(raw) || `The GST service answered ${r.status}. Check the API key in Settings → GST lookup.`, status: 502 };
   } catch (e) {
     return { ok: false, error: e instanceof Error && e.name === "TimeoutError" ? "The GST service didn't answer in time. Try again." : "Couldn't reach the GST service. Try again.", status: 502 };
   }

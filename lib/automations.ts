@@ -221,7 +221,7 @@ function retryTemplate(log: AutomationLogRow, rule: Automation | null) {
   const label = `${name} (${language})`;
   const missingHeader = ["document", "image", "video"].some((kind) =>
     parts.includes(`WhatsApp failed: This template has a ${kind} header. Upload its file in Settings → WhatsApp templates first.`)
-    || parts.includes(`WhatsApp failed: The ${kind === "document" ? "PDF" : kind} for ${label} is missing or unreadable. Upload it in Core settings → WhatsApp → WhatsApp templates.`)
+    || parts.includes(`WhatsApp failed: The ${kind === "document" ? "PDF" : kind} for ${label} is missing or unreadable. Upload it in Settings → WhatsApp → WhatsApp templates.`)
   );
   if (!missingHeader) return null;
   const params = Array.isArray(action.params) ? action.params.map(String) : [];

@@ -17,7 +17,7 @@ export function ProjectsSettings() {
         <div><h1 className="text-2xl font-bold">Project settings</h1><p className="text-sm text-muted-foreground">Set the board up the way your business works.</p></div>
         <Columns setMsg={setMsg} />
         <Templates setMsg={setMsg} />
-        <p className="text-xs text-muted-foreground">Who can use Projects, and as Manager or Member, is set per person in Core settings → Team.</p>
+        <p className="text-xs text-muted-foreground">Who can use Projects, and as Manager or Member, is set per person in Settings → Team.</p>
       </div>
       <Toast msg={msg} onClose={() => setMsg(null)} />
     </div>

@@ -25,9 +25,9 @@ export async function GET() {
     whatsappEnabled: !!(getWAConfig().phoneNumberId && getWAConfig().accessToken),
     /** Industry packs: roles that get the simple screens */
     easy: easyRoles(),
-    /** Optional features switched on (Core settings → Features) */
+    /** Optional features switched on (always on, except a pack's own ones until that pack is added) */
     features: featureStates(),
-    /** Phone menu arrangement per app (Core settings → Mobile menu) */
+    /** Phone menu arrangement per app (Settings → Mobile menu) */
     mobileMenu: parseMobileMenus(db.settings.get("menu.mobile")),
     /** "Sign in with Google" button on the login page */
     googleLogin: googleLoginOn(),

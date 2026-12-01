@@ -78,7 +78,7 @@ function Switch({ id, label, hint, checked, onChange }: { id: string; label: str
   return (
     <div className="flex items-start gap-3">
       <div className="flex-1"><label htmlFor={id} className="text-sm font-medium cursor-pointer">{label}</label><p className="text-xs text-muted-foreground mt-0.5">{hint}</p></div>
-      <input id={id} type="checkbox" role="switch" className="mt-1 w-5 h-5 accent-indigo-600" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <input id={id} type="checkbox" role="switch" className="switch mt-0.5" checked={checked} onChange={(e) => onChange(e.target.checked)} />
     </div>
   );
 }

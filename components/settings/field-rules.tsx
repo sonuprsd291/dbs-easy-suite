@@ -110,7 +110,7 @@ export function FieldRules() {
         })}
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="save-bar flex flex-wrap items-center gap-3">
         <button onClick={() => setRules((rs) => [...rs, { id: rid(), name: "", conds: [newCond(defs, "formName")], target: custom[0]?.key ?? "", value: "" }])} disabled={custom.length === 0}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm hover:bg-muted disabled:opacity-50">
           <Plus className="w-3.5 h-3.5" /> Add rule

@@ -400,7 +400,7 @@ function Editor({ draft, stages, team, onClose, onSaved }: { draft: Draft; stage
                   <Dropdown aria-label="How to assign" value={String(a.mode)} onChange={(v) => setAction(i, { mode: v })} options={[{ value: "round_robin", label: "Take turns across the team" }, { value: "user", label: "A specific person" }]} />
                   {a.mode === "user" && <Dropdown aria-label="Assign to" placeholder="Choose a person…" value={String(a.userId ?? "")} onChange={(v) => setAction(i, { userId: v })} options={userOpts} />}
                   {a.mode !== "user" && <p className="text-xs text-muted-foreground">Rotates through all active teammates.</p>}
-                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={a.onlyIfUnassigned !== false} onChange={(e) => setAction(i, { onlyIfUnassigned: e.target.checked })} className="accent-indigo-600" /> Only if the lead has no owner yet</label>
+                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" role="switch" className="switch" checked={a.onlyIfUnassigned !== false} onChange={(e) => setAction(i, { onlyIfUnassigned: e.target.checked })} /> Only if the lead has no owner yet</label>
                 </>)}
                 {a.type === "move_stage" && <Dropdown aria-label="Stage" value={String(a.stageId ?? "")} onChange={(v) => setAction(i, { stageId: v })} options={stageOpts} />}
                 {a.type === "create_task" && (<>
@@ -416,7 +416,7 @@ function Editor({ draft, stages, team, onClose, onSaved }: { draft: Draft; stage
                 {a.type === "send_email" && (<>
                   <input value={String(a.subject ?? "")} onChange={(e) => setAction(i, { subject: e.target.value })} placeholder="Subject" aria-label="Email subject" className={field} />
                   <textarea value={String(a.body ?? "")} onChange={(e) => setAction(i, { body: e.target.value })} rows={5} aria-label="Email message" className={field} />
-                  <p className="text-xs text-muted-foreground">Sent from your SMTP account (Core settings → Email & push). Skipped if the lead has no email. {VARS}.</p>
+                  <p className="text-xs text-muted-foreground">Sent from your SMTP account (Settings → Email & push). Skipped if the lead has no email. {VARS}.</p>
                 </>)}
                 {a.type === "send_whatsapp" && (<>
                   <Dropdown aria-label="WhatsApp message type" value={a.templateName !== undefined ? "template" : "text"}
@@ -428,7 +428,7 @@ function Editor({ draft, stages, team, onClose, onSaved }: { draft: Draft; stage
                   </>) : (<>
                     <WaTemplateFields field={field} presetScope="crm" value={{ name: String(a.templateName ?? ""), language: String(a.language ?? "en"), params: Array.isArray(a.params) ? (a.params as string[]) : [] }}
                       onChange={(v) => setAction(i, { templateName: v.name, language: v.language, params: v.params })}
-                      hint={`Create templates in Core settings → WhatsApp. Values can use {{name}}, {{company}}, {{owner}}, {{phone}}, or {{stage}}.`} />
+                      hint={`Create templates in Settings → WhatsApp. Values can use {{name}}, {{company}}, {{owner}}, {{phone}}, or {{stage}}.`} />
                   </>)}
                 </>)}
                 {a.type === "notify" && (<>

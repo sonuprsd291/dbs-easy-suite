@@ -74,7 +74,7 @@ function Materials({ meta, post }: P) {
         {f.kind === "cap" && <L label={T.capType}><SelectField className={field} value={f.capType} onChange={(e) => setF({ ...f, capType: e.target.value })}><option value="">Choose…</option>{meta.settings.capTypes.map((c) => <option key={c}>{c}</option>)}</SelectField></L>}
         {(f.kind === "box" || f.kind === "other") && <L label="Name"><input className={field} value={f.name} placeholder={f.kind === "box" ? `${T.box} – Generic × 24` : "Preform 12 g / Oil (bulk)"} onChange={(e) => setF({ ...f, name: e.target.value })} /></L>}
         {f.kind === "other" && <L label="Counted in"><SelectField className={field} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>{["pcs", "kg", "g", "litre", "ml", "m", "roll", "sheet"].map((u) => <option key={u}>{u}</option>)}</SelectField></L>}
-        <label className="flex items-center gap-1.5 text-sm pb-2"><input type="checkbox" checked={f.clientSupplied} onChange={(e) => setF({ ...f, clientSupplied: e.target.checked })} /> Client supplies it</label>
+        <label className="flex items-center gap-1.5 text-sm pb-2"><input type="checkbox" role="switch" className="switch" checked={f.clientSupplied} onChange={(e) => setF({ ...f, clientSupplied: e.target.checked })} /> Client supplies it</label>
         <button className={btnPrimary} onClick={async () => { if (await post({ action: "material", ...f, unit: f.kind === "other" ? f.unit : null, sizeMl: Number(f.sizeMl) || null }, "Material added")) setF({ ...f, name: "" }); }}>Add</button>
         <button className={btnGhost} onClick={() => post({ action: "generate" }, "Done")}><Sparkles className="w-4 h-4" /> Make all {plural(T.sleeve).toLowerCase()} and {plural(T.cap).toLowerCase()}</button>
       </div>
@@ -186,7 +186,7 @@ function Business({ meta, post }: P) {
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
         {TERM_KEYS.map((k) => <L key={k} label={LABELS[k]}><input className={field} value={t[k]} maxLength={30} onChange={(e) => setT({ ...t, [k]: e.target.value })} /></L>)}
       </div>
-      <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={qc} onChange={(e) => setQc(e.target.checked)} /> <span>Quality check every batch before approval <span className="block text-xs text-muted-foreground">Quality control (a Team role) passes or fails each production entry; only passed batches can be approved into stock.</span></span></label>
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" role="switch" className="switch mt-0.5" checked={qc} onChange={(e) => setQc(e.target.checked)} /> <span>Quality check every batch before approval <span className="block text-xs text-muted-foreground">Quality control (a Team role) passes or fails each production entry; only passed batches can be approved into stock.</span></span></label>
       <button className={btnPrimary} onClick={() => post({ action: "settings", preset, terms: t, qc }, "Saved: screens now use your words")}>Save</button>
     </Sec>
   );
@@ -206,7 +206,7 @@ function Rules({ meta, post }: P) {
         <L label={`Sizes (${s.terms.sizeUnit})`} className="col-span-2"><input className={field} value={f.sizes} onChange={(e) => setF({ ...f, sizes: e.target.value })} /></L>
         <L label={`${s.terms.capType}s`} className="col-span-2 sm:col-span-4"><input className={field} value={f.capTypes} onChange={(e) => setF({ ...f, capTypes: e.target.value })} /></L>
       </div>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.lots} onChange={(e) => setF({ ...f, lots: e.target.checked })} /> Track lot numbers on new materials (for batch traceability from material lots)</label>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" role="switch" className="switch" checked={f.lots} onChange={(e) => setF({ ...f, lots: e.target.checked })} /> Track lot numbers on new materials (for batch traceability from material lots)</label>
       <button className={btnPrimary} onClick={() => post({ action: "settings", ...f, wasteAlertPct: Number(f.wasteAlertPct), wasteAllowPct: Number(f.wasteAllowPct), backdateDays: Number(f.backdateDays), editHours: Number(f.editHours),
         sizes: f.sizes.split(/[,\s]+/).map(Number).filter(Boolean), capTypes: f.capTypes.split(",").map((x) => x.trim()).filter(Boolean) }, "Rules saved")}>Save rules</button>
     </Sec>

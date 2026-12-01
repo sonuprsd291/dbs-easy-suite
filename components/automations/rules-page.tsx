@@ -211,7 +211,7 @@ export function RulesPage({ app, embedded = false }: { app: App; embedded?: bool
                   </div>
                 </div>
                 <div className="flex items-center gap-2 pl-7 sm:pl-0 shrink-0">
-                  <label className="flex items-center gap-2 text-sm mr-auto sm:mr-1"><input type="checkbox" checked={r.enabled} onChange={() => toggle(r)} /> {r.enabled ? "On" : "Off"}</label>
+                  <label className="flex items-center gap-2 text-sm mr-auto sm:mr-1"><input type="checkbox" role="switch" className="switch" checked={r.enabled} onChange={() => toggle(r)} /> {r.enabled ? "On" : "Off"}</label>
                   <button className={btnGhost} onClick={() => setDraft({ id: r.id, name: r.name, trigger: r.trigger, config: r.config, actions: r.actions, enabled: r.enabled })}>Edit</button>
                   <button className="p-2 rounded-lg text-muted-foreground hover:text-red-500 hover:bg-muted" aria-label={`Delete ${r.name}`} onClick={() => remove(r)}><Trash2 className="w-4 h-4" /></button>
                 </div>
@@ -311,7 +311,7 @@ function Recipes({ m, onCustomise, onChanged, toggle }: { m: Meta; onCustomise: 
       </div>
       {(!ch.email || !ch.whatsapp) && (
         <p className="text-xs rounded-lg border border-amber-300/60 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200 px-3 py-2">
-          {!ch.email && "Email isn't connected yet (Core settings → Email & push). "}{!ch.whatsapp && "WhatsApp isn't connected yet (Core settings → WhatsApp). "}Messages on a channel that isn&apos;t connected are skipped.
+          {!ch.email && "Email isn't connected yet (Settings → Email & push). "}{!ch.whatsapp && "WhatsApp isn't connected yet (Settings → WhatsApp). "}Messages on a channel that isn&apos;t connected are skipped.
         </p>
       )}
       {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
@@ -370,7 +370,7 @@ function Recipes({ m, onCustomise, onChanged, toggle }: { m: Meta; onCustomise: 
                     </div>
                     {rule && (
                       <label className="flex items-center gap-1.5 text-xs font-medium shrink-0">
-                        <input type="checkbox" checked={rule.enabled} onChange={() => toggle(rule)} aria-label={`${r.name} on or off`} />
+                        <input type="checkbox" role="switch" className="switch" checked={rule.enabled} onChange={() => toggle(rule)} aria-label={`${r.name} on or off`} />
                         {rule.enabled ? <span className="text-indigo-600 flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" />On</span> : "Off"}
                       </label>
                     )}
@@ -396,7 +396,7 @@ function Recipes({ m, onCustomise, onChanged, toggle }: { m: Meta; onCustomise: 
           </ul>
         </div>
       ))}
-      <p className="text-xs text-muted-foreground">Reminders switched on after a template is approved use it automatically. You can still pick a different template under Edit → WhatsApp, or manage all templates in Core settings → WhatsApp.</p>
+      <p className="text-xs text-muted-foreground">Reminders switched on after a template is approved use it automatically. You can still pick a different template under Edit → WhatsApp, or manage all templates in Settings → WhatsApp.</p>
     </section>
   );
 }
@@ -459,7 +459,7 @@ function Editor({ app, m, draft, setDraft, save, busy, err, cancel }: {
               <>
                 <L label="Subject"><input className={input} value={String(a.subject ?? "")} onChange={(e) => setAction(i, { subject: e.target.value })} /></L>
                 <L label="Message"><textarea className={input + " resize-y"} rows={5} value={String(a.body ?? "")} onChange={(e) => setAction(i, { body: e.target.value })} /></L>
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={a.attachPdf !== false} onChange={(e) => setAction(i, { attachPdf: e.target.checked })} /> Attach the PDF</label>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" role="switch" className="switch" checked={a.attachPdf !== false} onChange={(e) => setAction(i, { attachPdf: e.target.checked })} /> Attach the PDF</label>
               </>
             )}
             {a.type === "notify_team" && (
@@ -511,7 +511,7 @@ function Editor({ app, m, draft, setDraft, save, busy, err, cancel }: {
       {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
       <div className="flex flex-wrap items-center gap-3">
         <button className={btnPrimary} disabled={busy} onClick={save}>{busy ? "Saving…" : "Save automation"}</button>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.enabled} onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })} /> Switched on</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" role="switch" className="switch" checked={draft.enabled} onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })} /> Switched on</label>
         <button className={btnGhost} onClick={cancel}>Cancel</button>
       </div>
     </section>

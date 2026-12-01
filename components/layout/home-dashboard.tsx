@@ -244,7 +244,7 @@ export function HomeDashboard() {
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-indigo-600" />
                   <h2 className="font-semibold mr-auto">Workspace</h2>
-                  <Link href="/settings" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"><Settings className="w-3 h-3" /> Core settings</Link>
+                  <Link href="/settings" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"><Settings className="w-3 h-3" /> Settings</Link>
                 </div>
                 <div className="grid gap-2 grid-cols-2 xl:grid-cols-4 text-sm">
                   <Link href="/settings#licence" className="rounded-lg bg-muted/50 px-3 py-2 hover:bg-muted min-w-0">
@@ -353,7 +353,7 @@ export function HomeDashboard() {
                       <ArrowRight className="w-4 h-4 text-muted-foreground shrink-0" />
                     </Link></li>
                   </ul>
-                  {isAdmin && APPS.length > apps.length && !needsLicence && <p className="px-4 pb-3 text-xs text-muted-foreground">More apps: Core settings → Workspace → Products.</p>}
+                  {isAdmin && APPS.length > apps.length && !needsLicence && <p className="px-4 pb-3 text-xs text-muted-foreground">More apps: Settings → Overview → Products.</p>}
                 </section>
               )}
             </aside>

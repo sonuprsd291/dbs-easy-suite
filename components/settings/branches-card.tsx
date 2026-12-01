@@ -25,8 +25,8 @@ const btnP = "inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-indigo-600
 
 /**
  * Branches are part of Core, so every app can use them.
- * part="core" (Core settings → Branches): the branches, who works there, their support contact and what they print.
- * part="crm" (CRM settings → Lead assignment, with the Repair Service pack): the PIN codes each branch covers and what
+ * part="core" (Settings → Branches): the branches, who works there, their support contact and what they print.
+ * part="crm" (Settings → Lead assignment, with the Repair Service pack): the PIN codes each branch covers and what
  * happens when a branch gets a lead. PIN routing is a lead assignment rule that comes with the pack.
  */
 export function BranchesCard({ part = "core" }: { part?: "core" | "crm" }) {
@@ -80,7 +80,7 @@ export function BranchesCard({ part = "core" }: { part?: "core" | "crm" }) {
       {part === "core" && <div className="rounded-xl border bg-card p-6 space-y-4">
         <div className="flex flex-wrap items-start gap-3">
           <div className="mr-auto"><h2 className="text-base font-semibold">Branches</h2>
-            <p className="text-sm text-muted-foreground mt-0.5">Your outlets and who works there. Every app uses them: a lead can belong to a branch, people with the CRM role <b>Branch manager</b> see all their branch&apos;s leads, and each branch&apos;s details print on its receipts and invoices.{routing && <> Which PIN codes each branch covers is set in <a href="/crm/settings#assignment" className="text-indigo-600 hover:underline">CRM settings → Lead assignment</a>.</>}</p></div>
+            <p className="text-sm text-muted-foreground mt-0.5">Your outlets and who works there. Every app uses them: a lead can belong to a branch, people with the CRM role <b>Branch manager</b> see all their branch&apos;s leads, and each branch&apos;s details print on its receipts and invoices.{routing && <> Which PIN codes each branch covers is set in <a href="/crm/settings#assignment" className="text-indigo-600 hover:underline">Settings → Lead assignment</a>.</>}</p></div>
           <button className={btnP} onClick={() => { setEdit({ name: "", pinsText: "", members: [] }); setErr(""); }}><Plus className="w-4 h-4" /> Add branch</button>
         </div>
 
@@ -115,7 +115,7 @@ export function BranchesCard({ part = "core" }: { part?: "core" | "crm" }) {
       {part === "crm" && (
         <div className="rounded-xl border bg-card p-6 space-y-4">
           <div><h2 className="text-base font-semibold">Branch by PIN code</h2>
-            <p className="text-sm text-muted-foreground mt-0.5">A new lead goes to the branch that covers its PIN code, and that branch&apos;s team takes it. Leads with no PIN, or a PIN no branch covers, follow the rules above. Add branches and their team in <a href="/settings#branches" className="text-indigo-600 hover:underline">Core settings → Branches</a>.</p></div>
+            <p className="text-sm text-muted-foreground mt-0.5">A new lead goes to the branch that covers its PIN code, and that branch&apos;s team takes it. Leads with no PIN, or a PIN no branch covers, follow the rules above. Add branches and their team in <a href="/crm/settings#pack:branches" className="text-indigo-600 hover:underline">Settings → Branches</a>.</p></div>
           <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 px-3 py-2">
             <Search className="w-4 h-4 text-muted-foreground" />
             <input aria-label="Test a PIN code" value={test} onChange={(e) => setTest(e.target.value)} inputMode="numeric" placeholder="Test a PIN code, e.g. 110045" className="!bg-transparent !border-0 !shadow-none !p-0 text-sm outline-none flex-1 min-w-0" />
@@ -156,7 +156,7 @@ export function BranchesCard({ part = "core" }: { part?: "core" | "crm" }) {
             </SelectField></label>
           {([["task", "Give the new owner a call task (due in 30 minutes)"], ["email", "Email the branch team (needs email set up)"], ["reassign", "When a lead changes branch, give it to the new branch's team"]] as const).map(([k, label]) => (
             <label key={k} className="flex items-center justify-between gap-3 text-sm"><span>{label}</span>
-              <input type="checkbox" className="w-4 h-4" checked={cfg[k]} onChange={(e) => saveCfg({ [k]: e.target.checked })} /></label>
+              <input type="checkbox" role="switch" className="switch" checked={cfg[k]} onChange={(e) => saveCfg({ [k]: e.target.checked })} /></label>
           ))}
           <p className="text-xs text-muted-foreground">Everyone in the branch also gets an in-app and push notification.</p>
         </div>

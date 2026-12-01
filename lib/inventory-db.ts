@@ -504,7 +504,7 @@ export function overview() {
   };
 }
 
-/** Something automations can react to (Core settings → Cross-app automations): low, received, wo_done */
+/** Something automations can react to (Settings → Automations): low, received, wo_done */
 export function emitInvEvent(kind: "low" | "received" | "wo_done", refId: string, title: string) {
   try { d().prepare("INSERT INTO InvEvent (id, kind, refId, title, createdAt) VALUES (?,?,?,?,?)").run(createId(), kind, refId, title, new Date().toISOString()); } catch (e) { console.warn("[inventory] event", e); }
 }

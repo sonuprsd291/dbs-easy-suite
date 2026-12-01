@@ -14,7 +14,7 @@ export const roleLabel = (p: Pick<Person, "role" | "owner">) => (p.owner ? "Owne
 export const APP_ROLES: Record<string, { key: keyof AppRoles; options: { value: string; label: string; hint: string; pack?: string; feature?: string }[] }> = {
   crm: { key: "crm", options: [
     { value: "manager", label: "Manager", hint: "Sees every lead, chat and task" },
-    { value: "branch", label: "Branch manager", hint: "Sees every lead in their branches (set in Core settings → Branches), and can be given repair jobs like a technician", feature: "branches" },
+    { value: "branch", label: "Branch manager", hint: "Sees every lead in their branches (set in Settings → Branches), and can be given repair jobs like a technician", feature: "branches" },
     { value: "sales", label: "Sales", hint: "Sees only leads assigned to them" },
     { value: "technician", label: "Technician", hint: "Only the repair jobs given to them", pack: "repair" },
   ] },

@@ -125,7 +125,7 @@ export async function buildTemplateSend(t: { name: string; language: string; par
   } else if (tpl && ["IMAGE", "VIDEO", "DOCUMENT"].includes(tpl.headerFormat)) {
     const saved = getTemplateMedia(t.name, t.language);
     if (!saved) {
-      throw new Error(`The ${tpl.headerFormat === "DOCUMENT" ? "PDF" : tpl.headerFormat.toLowerCase()} for ${t.name} (${t.language}) is missing or unreadable. Upload it in Core settings → WhatsApp → WhatsApp templates.`);
+      throw new Error(`The ${tpl.headerFormat === "DOCUMENT" ? "PDF" : tpl.headerFormat.toLowerCase()} for ${t.name} (${t.language}) is missing or unreadable. Upload it in Settings → WhatsApp → WhatsApp templates.`);
     }
     const kind = tpl.headerFormat.toLowerCase() as "image" | "video" | "document";
     const id = await uploadMedia(saved.buf, saved.mime, saved.name);

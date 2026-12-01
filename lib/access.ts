@@ -13,7 +13,7 @@ export function seesAllLeads(user: { role: string; appRoles?: AppRoles | string 
 
 const crmRole = (user: Who) => (typeof user.appRoles === "object" && user.appRoles ? user.appRoles : parseAppRoles(user.appRoles as string | null | undefined)).crm;
 
-/** Branch managers see every lead in the branches they belong to (CRM settings → Branches). */
+/** Branch managers see every lead in the branches they belong to (Settings → Branches). */
 export const isBranchManager = (user: Who) => user.role !== "admin" && crmRole(user) === "branch" && featureOn("branches");
 
 /** Extra owners of a lead (only while "More than one owner per lead" is on) */
@@ -33,8 +33,9 @@ export function canSeeLead(user: Who, lead: { assignedTo: string | null; branchI
 }
 
 /** Chats: admins see every chat (including ones not linked to a lead yet); members only chats on leads assigned to them. */
-export function canSeeConversation(user: Who, conv: { lead: { assignedTo: string | null; branchId?: string | null; coOwners?: string | null } | null } | null | undefined): boolean {
-  return !!conv && (seesAllLeads(user) || canSeeLead(user, conv.lead));
+export function canSeeConversation(user: Who, conv: { channel?: string | null; lead: { assignedTo: string | null; branchId?: string | null; coOwners?: string | null } | null } | null | undefined): boolean {
+  // Instagram / Messenger chats are handled by the whole team (Social inbox)
+  return !!conv && (conv.channel === "instagram" || conv.channel === "messenger" || seesAllLeads(user) || canSeeLead(user, conv.lead));
 }
 
 /** The lead if this user may see it, otherwise null (callers answer 404 so ids can't be probed). */

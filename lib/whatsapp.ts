@@ -136,7 +136,7 @@ export function waNumber(phone: string): string {
  */
 export async function sendWhatsAppText(phone: string, text: string, template?: { name: string; language: string; params: string[]; document?: { buf: Buffer; name: string } }, leadId?: string, sentBy?: string): Promise<{ ok: true; waMessageId: string | null } | { ok: false; error: string; beforeMessageRequest: boolean }> {
   const { phoneNumberId, accessToken } = getWAConfig();
-  if (!phoneNumberId || !accessToken) return { ok: false, error: "WhatsApp isn't connected yet. An admin can add it in Core settings → WhatsApp.", beforeMessageRequest: true };
+  if (!phoneNumberId || !accessToken) return { ok: false, error: "WhatsApp isn't connected yet. An admin can add it in Settings → WhatsApp.", beforeMessageRequest: true };
   const waId = waNumber(phone);
   if (waId.length < 8) return { ok: false, error: "No valid phone number", beforeMessageRequest: true };
   const conv = db.conversation.upsertByWaId({ waId, phone: waId });
@@ -185,7 +185,7 @@ export async function sendWhatsAppText(phone: string, text: string, template?: {
 /** POST a raw message payload to the Cloud API. Returns the new message id. */
 export async function waPost(payload: Record<string, unknown>): Promise<{ ok: true; id: string | null } | { ok: false; error: string }> {
   const { phoneNumberId, accessToken } = getWAConfig();
-  if (!phoneNumberId || !accessToken) return { ok: false, error: "WhatsApp isn't connected yet. An admin can add it in Core settings → WhatsApp." };
+  if (!phoneNumberId || !accessToken) return { ok: false, error: "WhatsApp isn't connected yet. An admin can add it in Settings → WhatsApp." };
   try {
     const res = await fetch(`${GRAPH}/${phoneNumberId}/messages`, {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },

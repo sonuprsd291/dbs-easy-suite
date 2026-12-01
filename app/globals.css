@@ -381,3 +381,53 @@ input.uppercase::placeholder, textarea.uppercase::placeholder { text-transform: 
 @keyframes sel-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
 @keyframes sel-in-up { from { opacity: 0; transform: translateY(4px) scale(0.98); } }
 @media (prefers-reduced-motion: reduce) { .sel-pop { animation: none; } }
+
+/* On/off toggle: <input type="checkbox" className="switch" />. role="switch" is added for screen readers. */
+input[type="checkbox"].switch {
+  appearance: none;
+  flex-shrink: 0;
+  position: relative;
+  width: 2.25rem;
+  height: 1.25rem;
+    border-radius: 9999px;
+  background: color-mix(in srgb, var(--muted-foreground) 35%, transparent);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+input[type="checkbox"].switch::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  transition: transform 0.15s ease;
+}
+input[type="checkbox"].switch:checked { background: var(--primary); }
+input[type="checkbox"].switch:checked::before { transform: translateX(1rem); }
+input[type="checkbox"].switch:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+input[type="checkbox"].switch:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* A full page (Team, Projects, Inventory settings) shown inside the Settings hub: drop its own scroll area, width and title */
+.settings-embed .page { overflow: visible; flex: none; }
+.settings-embed .page > div { max-width: none; padding: 0; }
+.settings-embed :has(> h1), .settings-embed [data-standalone] { display: none; }
+
+/* Settings rows: the name on the left, its on/off toggle on the right */
+label:has(> input.switch:first-child) { flex-direction: row-reverse; justify-content: space-between; }
+
+/* A card's Save row stays in reach while you scroll through a long form */
+.save-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  margin-inline: -1.25rem;
+  padding: 0.75rem 1.25rem;
+  background: color-mix(in srgb, var(--card) 92%, transparent);
+  backdrop-filter: blur(6px);
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 0.75rem 0.75rem;
+}

@@ -1,32 +1,16 @@
 /**
- * Optional features: extras the base suite has but keeps out of the way until a business switches them on
- * (Core settings → Company → Features). An industry pack can switch some on by default (e.g. the Repair pack
- * turns on Branches); the admin can still turn each one off.
- * Setting keys: features.<id> = "1" | "0". Unset = the pack default, or on when it's already in use.
+ * Extras built into the suite. There are no on/off switches: each is always there, except one that belongs
+ * to a pack or app (Branches → Repair Service pack, Manufacturing → DBS Easy Inventory), which shows only
+ * once that is added.
  */
-import db, { getDb } from "@/lib/db";
 import { enabledModules } from "@/lib/licence";
-import { FEATURES, PACK_FEATURES, type FeatureId } from "@/lib/features-shared";
+import { FEATURES, type FeatureId } from "@/lib/features-shared";
 
 export { FEATURES, type FeatureId } from "@/lib/features-shared";
 
-/** Already in use from before the switch existed: keep it working */
-function inUse(id: FeatureId): boolean {
-  try {
-    if (id === "branches") return !!(getDb().prepare("SELECT 1 FROM Branch LIMIT 1").get());
-    if (id === "waFlow") { const v = JSON.parse(db.settings.get("wa.flow") || "{}"); return !!v?.on; }
-    if (id === "oneOpenLead") return db.settings.get("leads.oneOpen") === "1";
-  } catch { /* table not there yet */ }
-  return false;
-}
-
 export function featureOn(id: FeatureId): boolean {
-  const v = db.settings.get(`features.${id}`);
-  if (v === "1") return true;
-  if (v === "0") return false;
-  const mods = enabledModules();
-  if (Object.entries(PACK_FEATURES).some(([pack, ids]) => (mods as string[]).includes(pack) && ids.includes(id))) return true;
-  return inUse(id);
+  const f = FEATURES.find((x) => x.id === id) as { needs?: string } | undefined;
+  return !f?.needs || (enabledModules() as string[]).includes(f.needs);
 }
 
 export function featureStates(): Record<FeatureId, boolean> {

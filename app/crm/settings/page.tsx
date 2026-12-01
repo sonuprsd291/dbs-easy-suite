@@ -1,5 +1,5 @@
-import { SettingsView } from "@/components/settings/settings-view";
+import { SettingsRedirect } from "@/components/settings/settings-redirect";
 
 export default function CrmSettingsPage() {
-  return <SettingsView scope="crm" />;
+  return <SettingsRedirect to="fields" />;
 }

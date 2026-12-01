@@ -159,7 +159,7 @@ export async function sendMail(opts: MailOptions) {
   }
   const configured = !!(c.host && c.from);
   try {
-    if (!configured) throw new Error("Email isn't set up yet. An admin can add SMTP details in Core settings → Email & push.");
+    if (!configured) throw new Error("Email isn't set up yet. An admin can add SMTP details in Settings → Email & push.");
     const transport = nodemailer.createTransport({
       host: c.host, port: c.port, secure: c.secure,
       ...(c.user ? { auth: { user: c.user, pass: c.pass } } : {}),

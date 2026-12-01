@@ -322,7 +322,7 @@ async function runAction(a: Obj, r: Rule, inv: InvoiceFull | null, leadId: strin
     }
     if (t === "email_customer") {
       if (!inv?.customerEmail) return { ok: "skip", msg: "Email skipped (no customer email)" };
-      if (!isMailConfigured()) return { ok: false, msg: "Email failed (SMTP isn't set up in Core settings)" };
+      if (!isMailConfigured()) return { ok: false, msg: "Email failed (SMTP isn't set up in Settings)" };
       const subject = render(String(a.subject), inv, lead), text = render(String(a.body), inv, lead);
       const attachments = a.attachPdf !== false
         ? [{ filename: `${inv.number.replace(/[^\w.-]+/g, "-")}.pdf`, content: await renderInvoicePdf(inv, { color: getBrand().color }), contentType: "application/pdf" }]

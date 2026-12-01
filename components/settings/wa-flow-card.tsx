@@ -39,9 +39,11 @@ export function WhatsAppFlowCard() {
   const move = (i: number, by: number) => { const s = [...cfg.steps]; const [x] = s.splice(i, 1); s.splice(i + by, 0, x); set({ steps: s }); };
   const saveOpts = [...Object.entries(SAVE_LABELS).map(([value, label]) => ({ value, label })), ...custom.map((f) => ({ value: `custom:${f.key}`, label: `${f.label} (custom)` }))];
 
-  async function save() {
-    if (cfg.steps.some((s) => !s.ask.trim())) { setNote({ ok: false, text: "Every question needs some text." }); return; }
-    if (cfg.steps.some((s) => s.kind === "choice" && s.options.filter(Boolean).length < 2)) { setNote({ ok: false, text: "A pick-from-a-list question needs at least two choices." }); return; }
+  const cur = cfg;
+  async function save(next?: FlowConfig): Promise<boolean> {
+    const cfg = next ?? cur;
+    if (cfg.steps.some((s) => !s.ask.trim())) { setNote({ ok: false, text: "Every question needs some text." }); return false; }
+    if (cfg.steps.some((s) => s.kind === "choice" && s.options.filter(Boolean).length < 2)) { setNote({ ok: false, text: "A pick-from-a-list question needs at least two choices." }); return false; }
     setBusy(true); setNote(null);
     const clean: FlowConfig = { ...cfg, steps: cfg.steps.slice(0, 10).map((s) => ({ ...s, ask: s.ask.trim().slice(0, 600), options: s.kind === "choice" ? s.options.map((o) => o.trim()).filter(Boolean).slice(0, 10) : [] })),
       done: cfg.done.trim().slice(0, 600), doneNoBranch: cfg.doneNoBranch.trim().slice(0, 600), nudge: { ...cfg.nudge, text: cfg.nudge.text.trim().slice(0, 300), after: Math.min(1440, Math.max(5, Number(cfg.nudge.after) || 30)), max: Math.min(5, Math.max(0, Number(cfg.nudge.max) || 0)) } };
@@ -49,6 +51,7 @@ export function WhatsAppFlowCard() {
     setBusy(false);
     if (r?.ok) setCfg(clean);
     setNote(r?.ok ? { ok: true, text: clean.on ? "Saved. New WhatsApp contacts get the questions from now on." : "Saved. The questions are switched off." } : { ok: false, text: "Could not save. Try again." });
+    return !!r?.ok;
   }
 
   return (
@@ -57,13 +60,13 @@ export function WhatsAppFlowCard() {
         <ListChecks className="w-5 h-5 text-emerald-600 mt-0.5 shrink-0" />
         <div>
           <h2 className="text-base font-semibold">Question flow</h2>
-          <p className="text-sm text-muted-foreground mt-0.5">Ask new contacts a few questions, one at a time, and fill in their lead as they answer. The PIN code sends the lead to its branch straight away, and the last message gives them their branch&apos;s contact. When someone on your team replies in the chat, the questions stop.</p>
+          <p className="text-sm text-muted-foreground mt-0.5">Ask new contacts a few questions, one at a time, and fill in their lead as they answer.{pinAreas && <> The PIN code sends the lead to its branch straight away, and the last message gives them their branch&apos;s contact.</>} When someone on your team replies in the chat, the questions stop.</p>
         </div>
       </div>
 
       {!loaded ? <div className="skeleton h-40 rounded" /> : (<>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className="accent-indigo-600 w-4 h-4" checked={cfg.on} onChange={(e) => set({ on: e.target.checked })} /> Ask these questions</label>
+          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" role="switch" className="switch" checked={cfg.on} onChange={(e) => { const v = e.target.checked; set({ on: v }); void save({ ...cfg, on: v }).then((ok) => { if (!ok) set({ on: !v }); }); }} /> Ask these questions</label>
           <label className="flex items-center gap-2 text-sm">Ask
             <SelectField aria-label="Who gets the questions" className={field} value={cfg.who} onChange={(e) => set({ who: e.target.value as FlowConfig["who"] })}>
               <option value="new">people messaging for the first time</option>
@@ -95,8 +98,8 @@ export function WhatsAppFlowCard() {
                     {KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
                   </SelectField>
                 </label>
-                <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-indigo-600" checked={s.optional} onChange={(e) => setStep(s.id, { optional: e.target.checked })} /> They can reply SKIP</label>
-                {s.kind === "pin" && pinAreas && <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-indigo-600" checked={!!s.inArea} onChange={(e) => setStep(s.id, { inArea: e.target.checked })} /> Must be in one of your branches&apos; areas</label>}
+                <label className="flex items-center gap-1.5"><input type="checkbox" role="switch" className="switch" checked={s.optional} onChange={(e) => setStep(s.id, { optional: e.target.checked })} /> They can reply SKIP</label>
+                {s.kind === "pin" && pinAreas && <label className="flex items-center gap-1.5"><input type="checkbox" role="switch" className="switch" checked={!!s.inArea} onChange={(e) => setStep(s.id, { inArea: e.target.checked })} /> Must be in one of your branches&apos; areas</label>}
               </div>
               {s.kind === "choice" && (
                 <div className="pl-7 space-y-1">
@@ -117,15 +120,17 @@ export function WhatsAppFlowCard() {
 
         <section className="space-y-2">
           <h3 className="text-sm font-medium">Last message</h3>
+          {pinAreas && <>
           <textarea rows={2} maxLength={600} aria-label="Last message, branch found" className={field + " w-full resize-y"} value={cfg.done} onChange={(e) => set({ done: e.target.value })} />
-          <p className="text-xs text-muted-foreground -mt-1">When their PIN matches a branch with a support number. {"{{branch}}"}, {"{{support_name}}"} and {"{{support_phone}}"} come from CRM settings → Branches.</p>
+          <p className="text-xs text-muted-foreground -mt-1">When their PIN matches a branch with a support number. {"{{branch}}"}, {"{{support_name}}"} and {"{{support_phone}}"} come from Settings → Branches.</p>
+          </>}
           <textarea rows={2} maxLength={600} aria-label="Last message, no branch" className={field + " w-full resize-y"} value={cfg.doneNoBranch} onChange={(e) => set({ doneNoBranch: e.target.value })} />
-          <p className="text-xs text-muted-foreground -mt-1">Otherwise. {"{{name}}"} is their first name, {"{{business}}"} your business name.</p>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-indigo-600 w-4 h-4" checked={cfg.pinFix} onChange={(e) => set({ pinFix: e.target.checked })} /> Afterwards, a message that is just a new PIN code updates the lead and moves it to that branch</label>
+          <p className="text-xs text-muted-foreground -mt-1">{pinAreas ? "Otherwise. " : ""}{"{{name}}"} is their first name, {"{{business}}"} your business name.</p>
+          {pinAreas && <label className="flex items-center gap-2 text-sm"><input type="checkbox" role="switch" className="switch" checked={cfg.pinFix} onChange={(e) => set({ pinFix: e.target.checked })} /> Afterwards, a message that is just a new PIN code updates the lead and moves it to that branch</label>}
         </section>
 
         <section className="space-y-2">
-          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className="accent-indigo-600 w-4 h-4" checked={cfg.invite.on} onChange={(e) => set({ invite: { ...cfg.invite, on: e.target.checked } })} /> Start the questions for website and Meta form leads too</label>
+          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" role="switch" className="switch" checked={cfg.invite.on} onChange={(e) => set({ invite: { ...cfg.invite, on: e.target.checked } })} /> Start the questions for website and Meta form leads too</label>
           {cfg.invite.on && (
             <div className="pl-6 space-y-3">
               <p className="text-xs text-muted-foreground">These people haven&apos;t messaged you, so WhatsApp needs an approved template first. When they reply, the questions carry on.</p>
@@ -146,7 +151,7 @@ export function WhatsAppFlowCard() {
         </section>
 
         <section className="space-y-2">
-          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className="accent-indigo-600 w-4 h-4" checked={cfg.nudge.on} onChange={(e) => set({ nudge: { ...cfg.nudge, on: e.target.checked } })} /> Nudge people who stop answering</label>
+          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" role="switch" className="switch" checked={cfg.nudge.on} onChange={(e) => set({ nudge: { ...cfg.nudge, on: e.target.checked } })} /> Nudge people who stop answering</label>
           {cfg.nudge.on && (
             <div className="pl-6 space-y-2">
               <div className="flex flex-wrap items-center gap-2 text-sm">After
@@ -159,8 +164,8 @@ export function WhatsAppFlowCard() {
           )}
         </section>
 
-        <div className="flex items-center gap-3">
-          <button onClick={save} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground px-3.5 py-2 text-sm font-medium disabled:opacity-60">{busy && <Loader2 className="w-4 h-4 animate-spin" />} Save</button>
+        <div className="save-bar flex items-center gap-3">
+          <button onClick={() => void save()} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground px-3.5 py-2 text-sm font-medium disabled:opacity-60">{busy && <Loader2 className="w-4 h-4 animate-spin" />} Save</button>
           {note && <p role="status" className={`text-sm ${note.ok ? "text-emerald-600" : "text-red-600"}`}>{note.text}</p>}
         </div>
       </>)}

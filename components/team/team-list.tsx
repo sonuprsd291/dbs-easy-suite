@@ -43,7 +43,7 @@ export function TeamList() {
   return (
     <div className="page flex-1 overflow-y-auto">
       <div className="max-w-5xl mx-auto w-full p-4 md:p-8 space-y-6">
-        <Link href="/settings" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Settings</Link>
+        <Link href="/settings" data-standalone className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Settings</Link>
         <div className="flex flex-wrap items-end gap-3">
           <div className="mr-auto">
             <h1 className="text-2xl font-bold">Team</h1>
@@ -182,7 +182,7 @@ export function AppAccess({ apps, picked, roles, onToggle, onRole }: {
         return (
           <div key={a.id} className={`rounded-lg border p-3 flex flex-wrap items-center gap-3 ${on ? "" : "opacity-70"}`}>
             <label className="flex items-center gap-2 text-sm font-medium mr-auto min-w-[160px]">
-              <input type="checkbox" checked={on} onChange={(e) => onToggle(a.module, e.target.checked)} /> {a.name}
+              <input type="checkbox" role="switch" className="switch" checked={on} onChange={(e) => onToggle(a.module, e.target.checked)} /> {a.name}
             </label>
             {def && (
               <div className="flex items-center gap-2">
