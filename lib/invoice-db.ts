@@ -29,6 +29,8 @@ export interface Seller {
   branch?: string;
   /** From the branch: a line under the name, the website, bank branch, a closing line, the review link and an uploaded UPI QR */
   tagline?: string; website?: string; bankBranch?: string; footer?: string; reviewUrl?: string; upiQr?: string;
+  /** What the business's uploaded UPI QR code says (upi://pay?pa=…): its payee details make the Pay with UPI link */
+  upiQrLink?: string;
 }
 
 /** The business details, with a branch's own ones on top (Settings → Branches → Receipts and invoices). */
@@ -45,6 +47,8 @@ export function sellerFor(branchId?: string | null): Seller {
     // The branch's own account is in the branch's name
     accountName: x.accountNo?.trim() ? pick(x.displayName, base.accountName || base.name) : base.accountName,
     upi: pick(x.upi, base.upi), ...(x.stamp ? { stamp: x.stamp } : {}),
+    // A branch with its own UPI ID or QR is paid there, not through the business QR
+    upiQrLink: x.upi?.trim() || x.upiQr ? undefined : base.upiQrLink,
     tagline: x.tagline?.trim() || undefined, website: x.website?.trim() || undefined, bankBranch: x.bankBranch?.trim() || undefined,
     footer: x.footer?.trim() || undefined, reviewUrl: x.reviewUrl?.trim() || undefined, upiQr: x.upiQr || undefined,
   };
@@ -182,11 +186,11 @@ const SELLER_KEYS = ["name", "address", "gstin", "state", "phone", "email", "pan
 export const INVOICE_SETTING_KEYS = [
   ...SELLER_KEYS.map((k) => `inv.${k}`),
   "inv.prefixInvoice", "inv.prefixQuote", "inv.terms", "inv.notes", "inv.dueDays", "inv.quoteDays", "inv.logo", "inv.signature", "inv.numberStyle",
-  "inv.waTemplate", "inv.waTemplateQuote",
+  "inv.waTemplate", "inv.waTemplateQuote", "inv.upiQr", "inv.upiQrLink",
 ];
 /** Logo and signature images (data URLs), read when a document is shown, not copied into every document. */
-export function getInvoiceAssets(): { logo: string; signature: string } {
-  return { logo: settings.get("inv.logo") ?? "", signature: settings.get("inv.signature") ?? "" };
+export function getInvoiceAssets(): { logo: string; signature: string; upiQr: string } {
+  return { logo: settings.get("inv.logo") ?? "", signature: settings.get("inv.signature") ?? "", upiQr: settings.get("inv.upiQr") ?? "" };
 }
 
 export function getSeller(): Seller {
@@ -197,6 +201,7 @@ export function getSeller(): Seller {
     bankName: g("bankName"), accountName: g("accountName"), accountNo: g("accountNo"), ifsc: g("ifsc"), upi: g("upi"),
     registered: g("registered") !== "0",
     signatory: g("signatory"), designation: g("designation"), bigTurnover: g("bigTurnover") === "1", einvoice: g("einvoice") === "1",
+    ...(g("upiQrLink") ? { upiQrLink: g("upiQrLink") } : {}),
   };
 }
 
