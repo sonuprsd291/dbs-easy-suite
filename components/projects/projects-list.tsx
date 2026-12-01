@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Plus, Search, X } from "lucide-react";
+import { ClipboardList, Plus, Search, X } from "lucide-react";
 import {
   api, BILLING, billingLine, btnGhost, btnPrimary, ClientPicker, field, fmtDate, hours, Initials, Progress, STATUS, StatusPill, useMeta,
   type BillingType, type Meta, type Project, type ProjectStatus, type ProjectSummary,
@@ -38,6 +38,7 @@ export function ProjectsList() {
       <div className="max-w-6xl mx-auto w-full p-4 md:p-8 space-y-5">
         <div className="flex flex-wrap items-end gap-3">
           <div className="mr-auto"><h1 className="text-2xl font-bold">All projects</h1><p className="text-sm text-muted-foreground">Every client job, retainer and internal project.</p></div>
+          <Link href="/projects/reports" className={btnGhost}><ClipboardList className="w-4 h-4" /> Client reports</Link>
           <button className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "New project"}</button>
         </div>
 

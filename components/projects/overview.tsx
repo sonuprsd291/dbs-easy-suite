@@ -3,7 +3,7 @@
 import { EmptyState, StatCard } from "@/components/ui/stat-card";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { AlertTriangle, Bell, CalendarClock, CheckCircle2, Clock, FolderKanban, Plus, Repeat } from "lucide-react";
+import { AlertTriangle, Bell, CalendarClock, CheckCircle2, ClipboardList, Clock, FolderKanban, Plus, Repeat } from "lucide-react";
 import { ActivityList, repeatLabel, repeatPhrase, remindLabel, taskHref, api, btnGhost, billingLine, btnPrimary, type Activity, dueLabel, hours, Initials, PRIORITY, Progress, StatusPill, type ProjectSummary, type Task } from "./shared";
 
 type Overview = {
@@ -31,6 +31,7 @@ export function ProjectsOverview() {
             <p className="text-sm text-muted-foreground">Your clients&apos; work, who&apos;s doing what, and what&apos;s due.</p>
           </div>
           <div className="flex gap-2">
+            <Link href="/projects/reports" className={btnGhost}><ClipboardList className="w-4 h-4" /> Client reports</Link>
             <Link href="/projects/tasks?new=1" className={btnGhost}><Plus className="w-4 h-4" /> New task</Link>
             <Link href="/projects/all?new=1" className={btnPrimary}><Plus className="w-4 h-4" /> New project</Link>
           </div>

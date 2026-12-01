@@ -5,20 +5,21 @@ import { ShareInChat } from "@/components/team-chat/share-in-chat";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
-  ArrowLeft, Bell, CalendarClock, CheckCircle2, CheckSquare, Clock, FileText, History, LayoutGrid, List, MessageSquare, MoreHorizontal, Plus, Repeat, Search, Trash2, X,
+  ArrowLeft, Bell, CalendarClock, CheckCircle2, CheckSquare, ClipboardList, Clock, EyeOff, FileText, History, LayoutGrid, List, MessageSquare, MoreHorizontal, Plus, Repeat, Search, Trash2, X,
 } from "lucide-react";
 import {
   ActivityList, api, billingLine, btnGhost, btnPrimary, dueLabel, field, fmtDate, hours, Initials, isOverdue, Linkify, Portal, PRIORITY, Progress,
   RepeatPicker, remindLabel, StatusPill, Toast, todayISO, useConfirm, useMeta, type Activity, type Meta, type Priority, type Project, type Stage, type Task,
 } from "./shared";
 import { ProjectForm } from "./projects-list";
+import { ReportView } from "./client-report";
 import { SelectField } from "@/components/ui/select-field";
 
 type Client = { id: string; name: string; company: string | null; phone: string | null; email: string | null } | null;
 type TimeLog = { id: string; taskId: string | null; userId: string | null; userName: string | null; taskTitle: string | null; minutes: number; date: string; note: string | null };
 type Data = { project: Project; client: Client; tasks: Task[]; time: TimeLog[]; stages: Stage[]; canManage: boolean; canInvoice: boolean; activity: Activity[] };
 type Msg = { ok: boolean; text: string } | null;
-type Tab = "board" | "list" | "time" | "activity" | "details";
+type Tab = "board" | "list" | "time" | "report" | "activity" | "details";
 type Filter = { q: string; who: string; priority: string; due: string };
 const NO_FILTER: Filter = { q: "", who: "", priority: "", due: "" };
 
@@ -130,7 +131,7 @@ export function ProjectPage({ id }: { id: string }) {
     setMsg(r.ok ? { ok: true, text: `Saved as template “${r.data.name}”. Pick it next time you start a project.` } : { ok: false, text: r.data.error ?? "Couldn't save the template" });
   }
 
-  const TABS: [Tab, string, React.ElementType][] = [["board", "Board", LayoutGrid], ["list", "List", List], ["time", "Time", Clock], ["activity", "Activity", History], ["details", "Details", FileText]];
+  const TABS: [Tab, string, React.ElementType][] = [["board", "Board", LayoutGrid], ["list", "List", List], ["time", "Time", Clock], ["report", "Report", ClipboardList], ["activity", "Activity", History], ["details", "Details", FileText]];
   const sel = "px-2.5 py-1.5 rounded-lg border bg-background text-sm";
   return (
     <div className="page flex-1 overflow-y-auto">
@@ -211,6 +212,7 @@ export function ProjectPage({ id }: { id: string }) {
         {tab === "board" && <Board tasks={shown} stages={stages} onOpen={setOpenTask} onPatch={patchTask} onAdd={addTask} />}
         {tab === "list" && <TaskList tasks={shown} stages={stages} doneIds={doneIds} onOpen={setOpenTask} onPatch={patchTask} onAdd={addTask} />}
         {tab === "time" && <TimeTab data={data} meta={meta} reload={load} setMsg={setMsg} />}
+        {tab === "report" && <ReportView scope={{ project: p.id }} />}
         {tab === "activity" && (
           <section className="rounded-xl border bg-card p-4 md:p-6 max-w-3xl">
             <ActivityList items={data.activity} showTask empty="No changes yet." />
@@ -326,6 +328,7 @@ function TaskCard({ t, done, onOpen }: { t: Task; done: boolean; onOpen: () => v
         {items > 0 && <span className="flex items-center gap-1"><CheckSquare className="w-3.5 h-3.5" />{ticked}/{items}</span>}
         {t.commentCount > 0 && <span className="flex items-center gap-1"><MessageSquare className="w-3.5 h-3.5" />{t.commentCount}</span>}
         {t.minutes > 0 && <span className="flex items-center gap-1"><Clock className="w-3.5 h-3.5" />{hours(t.minutes)}</span>}
+        {t.clientHidden && <span title="Hidden from client report"><EyeOff className="w-3.5 h-3.5" aria-label="Hidden from client report" /></span>}
         <span className="ml-auto"><Initials name={t.assigneeName} size={22} /></span>
       </span>
     </button>
@@ -573,6 +576,12 @@ export function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, on
                 </SelectField>
               </label>
               <Reminder value={t.remindAt} onChange={(v) => set({ remindAt: v })} />
+              {t.projectId && (
+                <label className="col-span-2 flex items-center gap-2 text-sm">
+                  <input type="checkbox" className="w-4 h-4" checked={t.clientHidden} onChange={(e) => set({ clientHidden: e.target.checked })} />
+                  Hide from client report <span className="text-xs text-muted-foreground">(internal work)</span>
+                </label>
+              )}
             </div>
             <p className="text-xs text-muted-foreground -mt-2">
               {t.assigneeId ? `${t.assigneeName ?? "The assignee"} gets` : t.projectId ? "The project lead gets" : "Whoever added it gets"} reminders the day before, on the due date and if it&apos;s overdue.
