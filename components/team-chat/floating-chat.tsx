@@ -80,7 +80,7 @@ function ChatWindow({ selection, open, started, launch, heading, show, minimize,
     <>
       {!isFullPage && !open && !ownComposer && (
         <button ref={launch} type="button" onClick={show} aria-controls={started ? "floating-team-chat" : undefined} aria-expanded={false}
-          className={`team-chat-launcher ${hasActionBar ? "max-lg:hidden " : ""}fixed right-4 bottom-[calc(var(--mobile-chat-dock)+0.75rem)] z-40 inline-flex size-12 items-center justify-center gap-2 rounded-full bg-indigo-600 text-sm md:w-auto md:px-4 font-semibold text-white shadow-lg ring-1 ring-white/10 hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 md:bottom-4 md:right-5`}>
+          className={`team-chat-launcher max-md:hidden ${hasActionBar ? "max-lg:hidden " : ""}fixed right-4 bottom-[calc(var(--mobile-chat-dock)+0.75rem)] z-40 inline-flex size-12 items-center justify-center gap-2 rounded-full bg-indigo-600 text-sm md:w-auto md:px-4 font-semibold text-white shadow-lg ring-1 ring-white/10 hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 md:bottom-4 md:right-5`}>
           <MessagesSquare aria-hidden className="size-5" /><span className="sr-only md:not-sr-only">Team Chat</span>
         </button>
       )}

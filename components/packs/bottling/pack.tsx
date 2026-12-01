@@ -43,5 +43,5 @@ export const bottlingPack: PackClient = {
     { icon: Settings2, label: "Plant setup", href: "/inventory/plant/setup", group: "Setup" },
   ],
   homeCards: [PlantHomeCard],
-  mobileMenu: { inventory: ["/inventory/plant", "/inventory/plant/inward", "/inventory/plant/production", "/inventory/plant/dispatch"] },
+  mobileMenu: { inventory: ["/inventory/plant", "/inventory/plant/production", "/inventory/plant/dispatch", "/inventory/plant/inward"] },
 };

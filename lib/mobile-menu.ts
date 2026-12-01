@@ -5,7 +5,8 @@
  */
 export type MobileMenu = { bar: string[]; more: string[]; hidden: string[] };
 export type MobileMenus = Partial<Record<string, MobileMenu>>;
-export const MAX_BAR = 7;
+/** The phone bar holds three pages, plus the + (create) and Apps buttons */
+export const MAX_BAR = 3;
 
 export function parseMobileMenus(raw: string | null | undefined): MobileMenus {
   try {
