@@ -45,6 +45,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const list = [...new Set(want)].filter((u) => u !== main).slice(0, 10);
     nextCo = list.join() === beforeCo.join() ? undefined : list;
   }
+  if (body.stageId !== undefined && (typeof body.stageId !== "string" || !db.stage.findById(body.stageId))) return NextResponse.json({ error: "That stage doesn't exist" }, { status: 400 });
+  if (body.name !== undefined && typeof body.name !== "string") return NextResponse.json({ error: "Name must be text" }, { status: 400 });
+  if (body.value !== undefined && body.value !== null && typeof body.value !== "number" && typeof body.value !== "string") return NextResponse.json({ error: "Value must be a number" }, { status: 400 });
   const lead = manualLead.update(auth.user.id, id, {
     ...(body.stageId !== undefined && { stageId: body.stageId }),
     ...(body.name !== undefined && { name: body.name }),

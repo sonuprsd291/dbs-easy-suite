@@ -44,13 +44,16 @@ export function parseFlow(raw: string | null | undefined): FlowConfig {
     if (!v || typeof v !== "object") return DEFAULT_FLOW;
     return {
       ...DEFAULT_FLOW, ...v,
-      steps: Array.isArray(v.steps) ? v.steps.filter((s) => s && typeof s.ask === "string").map((s) => ({ ...s, options: Array.isArray(s.options) ? s.options.map(String) : [], optional: !!s.optional, inArea: !!s.inArea })) : DEFAULT_FLOW.steps,
+      // `save` names the lead field the answer goes into: only the known fields or a custom field, never an arbitrary string
+      steps: Array.isArray(v.steps) ? v.steps.filter((s) => s && typeof s.ask === "string" && okSaveTarget(s.save)).map((s) => ({ ...s, options: Array.isArray(s.options) ? s.options.map(String) : [], optional: !!s.optional, inArea: !!s.inArea })) : DEFAULT_FLOW.steps,
       notServed: typeof v.notServed === "string" && v.notServed.trim() ? v.notServed : DEFAULT_FLOW.notServed,
       nudge: { ...DEFAULT_FLOW.nudge, ...(v.nudge ?? {}) },
       invite: { ...DEFAULT_FLOW.invite, ...(v.invite ?? {}) },
     };
   } catch { return DEFAULT_FLOW; }
 }
+
+export const okSaveTarget = (save: unknown): save is string => typeof save === "string" && (Object.prototype.hasOwnProperty.call(SAVE_LABELS, save) || /^custom:[A-Za-z0-9_-]{1,60}$/.test(save));
 
 export const SAVE_LABELS: Record<string, string> = {
   name: "Name", email: "Email", zip: "PIN code", city: "City", address: "Address", company: "Company", note: "Add as a note",

@@ -137,6 +137,8 @@ export function runImport(name: string): ImportResult {
         const stat = { table: t, label: LABEL[t], added: 0, matched: 0, skipped: 0 };
         for (const row of src.prepare(`SELECT * FROM "${t}"`).iterate() as Iterable<Record<string, unknown>>) {
           const id = row.id as string | undefined;
+          // Ids become file names for attachments and media: refuse anything that isn't a plain id
+          if (id !== undefined && !/^[A-Za-z0-9_-]{1,64}$/.test(String(id))) { stat.skipped++; continue; }
           // Already here under another id? Point everything at ours.
           const existing = matchExisting(dst, t, row);
           if (existing) {

@@ -3,6 +3,18 @@ import db from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { requireAdmin } from "@/lib/auth";
 
+// Settings the server will make requests to: public https addresses only, never this machine or its network
+const OUTBOUND_URL_KEYS = new Set(["gst.url", "meta.connectUrl"]);
+function okOutboundUrl(v: string): boolean {
+  try {
+    const u = new URL(v.replace(/\{[a-z]+\}/gi, "x")); // GST providers use {gstin}/{key} placeholders
+    const h = u.hostname.toLowerCase();
+    if (u.protocol !== "https:" || u.username || u.password) return false;
+    if (["localhost", "[::1]"].includes(h) || /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.startsWith("[") || /\.(local|internal|localhost)$/.test(h) || !h.includes(".")) return false;
+    return true;
+  } catch { return false; }
+}
+
 // Only these keys can be written from the UI
 const ALLOWED_PREFIXES = ["brand.", "wa.", "meta.", "google.", "vapid.", "smtp.", "assign.", "fieldrules.", "goals.", "game.", "modules.", "board.", "ooo.", "gst.", "leads.", "features.", "menu.", "login.", "ai."];
 
@@ -54,6 +66,8 @@ export async function POST(req: NextRequest) {
       if (v.trim() === "") {
         // Empty non-secret field = clear it (e.g. remove logo). Secrets left blank are kept.
         if (!SENSITIVE_KEYS.has(k)) toClear.push(k);
+      } else if (OUTBOUND_URL_KEYS.has(k) && !okOutboundUrl(v.trim())) {
+        return NextResponse.json({ error: `${k === "gst.url" ? "The GST provider address" : "The connect service address"} must be a public https:// address` }, { status: 400 });
       } else {
         toSave[k] = v.trim();
       }

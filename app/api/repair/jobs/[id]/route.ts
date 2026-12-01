@@ -4,6 +4,7 @@ import { repairDb } from "@/lib/packs/repair/db";
 import { repairRole, technicians } from "@/lib/packs/repair/access";
 import { afterChange, logJobEdits, cleanJobInput, deliveryBlock, toView, visibleJob } from "@/lib/packs/repair/service";
 import { audit } from "@/lib/audit";
+import { getInvoice } from "@/lib/invoice-db";
 
 type Ctx = { params: Promise<{ id: string }> };
 const notFound = () => NextResponse.json({ error: "Job not found" }, { status: 404 });
@@ -25,7 +26,11 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const input = cleanJobInput(body, auth.user, false);
   if ("error" in input) return NextResponse.json({ error: input.error }, { status: 400 });
-  if (typeof body.invoiceId === "string" && repairRole(auth.user) !== "technician") input.invoiceId = body.invoiceId.slice(0, 40);
+  if (typeof body.invoiceId === "string" && repairRole(auth.user) !== "technician") {
+    const inv = body.invoiceId ? getInvoice(body.invoiceId.slice(0, 40)) : null;
+    if (body.invoiceId && (!inv || (inv.leadId && inv.leadId !== before.leadId))) return NextResponse.json({ error: "That invoice doesn't belong to this job's customer" }, { status: 400 });
+    input.invoiceId = inv ? inv.id : null;
+  }
   if (input.status === "delivered" && before.status !== "delivered") {
     const why = deliveryBlock({ ...before, ...input });
     if (why) return NextResponse.json({ error: why }, { status: 400 });

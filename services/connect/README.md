@@ -43,7 +43,7 @@ Or with Docker (`docker compose up -d` in this folder). Put it behind HTTPS at `
 | Variable | What |
 |---|---|
 | `PUBLIC_URL` | The service's own https address (no trailing slash) |
-| `ALLOWED_INSTALLS` | Optional comma list of install hosts (`crm.client.com,*.example.com`). Empty = any https host |
+| `ALLOWED_INSTALLS` | Comma list of install hosts (`crm.client.com,*.example.com`). Required in production: with it empty nobody can connect unless `ALLOW_ANY_INSTALL=1` (development only, since any https host could then collect a person's tokens) |
 | `DATA_DIR` | Where `routes.json` lives (keep it on a volume) |
 | `META_APP_ID`, `META_APP_SECRET`, `META_VERIFY_TOKEN`, `FB_CONFIG_ID`, `WA_CONFIG_ID`, `GRAPH_VERSION` | Meta app |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth client |

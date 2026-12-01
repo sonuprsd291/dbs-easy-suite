@@ -61,6 +61,9 @@ const ALIASES: Record<LeadField, string[]> = {
   formName: ["form_name", "form", "form_title", "form_id"],
 };
 
+/** Unknown form fields kept on the lead (public forms can send anything, so bound what is stored) */
+const MAX_EXTRA_KEYS = 50;
+
 const KEY_TO_FIELD = new Map<string, LeadField>();
 for (const [field, keys] of Object.entries(ALIASES) as [LeadField, string[]][]) {
   for (const k of keys) KEY_TO_FIELD.set(k, field);
@@ -181,8 +184,8 @@ export function normaliseInbound(
     } else if (matchCustomField(k, customFields)) {
       const key = matchCustomField(k, customFields)!;
       if (!custom[key]) custom[key] = v;
-    } else if (!IGNORE.test(nk) && !/^input_\d+(_\d+)?$/.test(nk)) {
-      extra[k] = v;
+    } else if (!IGNORE.test(nk) && !/^input_\d+(_\d+)?$/.test(nk) && Object.keys(extra).length < MAX_EXTRA_KEYS) {
+      extra[k.slice(0, 100)] = v;
     }
   }
 

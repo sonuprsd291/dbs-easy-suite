@@ -11,6 +11,17 @@ const DB_PATH = process.env.DB_PATH || path.join(process.cwd(), "prisma", "dev.d
 /** Uploaded lead files live beside the database (in Docker: the /data volume). */
 export const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(path.dirname(DB_PATH), "uploads");
 
+/** An upload id that is safe to use as a file name: one path segment, cuid2-style. Anything else maps to a name that can't exist. */
+export function safeFileId(id: string): string {
+  return typeof id === "string" && /^[a-z0-9_-]{8,64}$/i.test(id) ? id : "_invalid_";
+}
+
+/** Lead columns that lead.update may set (the SET clause is built from object keys). */
+const LEAD_UPDATE_COLUMNS = new Set([
+  "name", "company", "value", "phone", "email", "extraPhones", "extraEmails", "phoneLabel", "emailLabel", "stageId", "assignedTo",
+  "nextFollowUpAt", "lostReason", "firstResponseAt", "tags", "branchId", "coOwners", "followUpRemindedAt", "address", "city", "state", "zip",
+]);
+
 let _db: Database.Database | null = null;
 
 const SCHEMA = `
@@ -868,15 +879,13 @@ export const lead = {
   ): FullLead {
     const db = getDb();
     const now = new Date().toISOString();
-    const fields = Object.entries(data)
-      .filter(([, v]) => v !== undefined)
-      .map(([k]) => `${k} = ?`);
+    // Column names come from the caller's object keys: only known columns may be set, whatever the caller passes
+    const entries = Object.entries(data).filter(([k, v]) => v !== undefined && LEAD_UPDATE_COLUMNS.has(k));
+    const fields = entries.map(([k]) => `${k} = ?`);
     if (fields.length === 0) {
       return db.prepare("SELECT * FROM Lead WHERE id = ?").get(id) as FullLead;
     }
-    const values = Object.entries(data)
-      .filter(([, v]) => v !== undefined)
-      .map(([, v]) => v);
+    const values = entries.map(([, v]) => v);
     const stageMoved = data.stageId !== undefined && (db.prepare("SELECT stageId FROM Lead WHERE id = ?").get(id) as { stageId: string } | undefined)?.stageId !== data.stageId;
     db.prepare(
       `UPDATE Lead SET ${fields.join(", ")}${stageMoved ? ", stageChangedAt = ?" : ""}, updatedAt = ? WHERE id = ?`
@@ -987,7 +996,7 @@ export const lead = {
   delete(id: string) {
     const db = getDb();
     const files = db.prepare("SELECT id FROM LeadAttachment WHERE leadId = ?").all(id) as { id: string }[];
-    for (const f of files) { try { fs.rmSync(path.join(UPLOAD_DIR, f.id), { force: true }); } catch {} }
+    for (const f of files) { try { fs.rmSync(path.join(UPLOAD_DIR, safeFileId(f.id)), { force: true }); } catch {} }
     // Unlink WhatsApp conversations first, otherwise the FK blocks the delete
     db.transaction(() => {
       db.prepare("UPDATE Conversation SET leadId = NULL, updatedAt = ? WHERE leadId = ?").run(new Date().toISOString(), id);
@@ -1638,10 +1647,11 @@ export const leadAttachment = {
       .run(id, leadId, userId, filename, mime, data.length, new Date().toISOString());
     return getDb().prepare("SELECT a.*, u.name AS userName FROM LeadAttachment a LEFT JOIN User u ON u.id = a.userId WHERE a.id = ?").get(id) as LeadAttachment;
   },
-  filePath(id: string) { return path.join(UPLOAD_DIR, id); },
+  /** The file on disk. Ids are cuid2 strings; anything else (e.g. "../x" from a crafted import) never maps to a path. */
+  filePath(id: string) { return path.join(UPLOAD_DIR, safeFileId(id)); },
   remove(id: string) {
     getDb().prepare("DELETE FROM LeadAttachment WHERE id = ?").run(id);
-    try { fs.rmSync(path.join(UPLOAD_DIR, id), { force: true }); } catch {}
+    try { fs.rmSync(path.join(UPLOAD_DIR, safeFileId(id)), { force: true }); } catch {}
   },
 };
 

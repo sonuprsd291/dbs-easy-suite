@@ -39,6 +39,10 @@ const DIALOG = env("DIALOG_BASE", "https://www.facebook.com");
 const DATA_DIR = env("DATA_DIR", path.join(__dirname, "data"));
 // Optional: only these install hosts may connect (comma list; "*.example.com" allowed). Empty = any https host.
 const ALLOWED = env("ALLOWED_INSTALLS").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+// Development only: ALLOW_ANY_INSTALL=1 lets any https host (and http://localhost) start a sign-in. In production the
+// installs must be listed, otherwise a link could send a person's Facebook, Google or WhatsApp tokens to a stranger's server.
+const ANY_INSTALL = env("ALLOW_ANY_INSTALL") === "1";
+if (!ALLOWED.length && !ANY_INSTALL) console.warn("[connect] ALLOWED_INSTALLS is empty: no install can connect. List the install hosts, or set ALLOW_ANY_INSTALL=1 for local development only.");
 
 // OAuth providers. Each one is optional: a provider without its client id and secret is reported as off in /health,
 // and installs hide its button. *_AUTH_URL / *_TOKEN_URL / *_API overrides exist only for tests against a stand-in.
@@ -116,17 +120,28 @@ const rand = (n = 24) => crypto.randomBytes(n).toString("base64url");
 const sha = (s) => crypto.createHash("sha256").update(s).digest("base64url");
 const safeEq = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 
+const isIpLiteral = (h) => /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.startsWith("[");
 function okInstall(u) {
   try {
+    if (typeof u !== "string" || u.length > 300) return false;
     const x = new URL(u);
-    const local = ["localhost", "127.0.0.1"].includes(x.hostname);
-    if (x.protocol !== "https:" && !(x.protocol === "http:" && local)) return false;
-    if (x.pathname !== "/" && x.pathname !== "") return false;
-    if (!ALLOWED.length) return true;
     const h = x.hostname.toLowerCase();
-    return ALLOWED.some((p) => (p.startsWith("*.") ? h.endsWith(p.slice(1)) : h === p));
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(h);
+    if (x.pathname !== "/" && x.pathname !== "") return false;
+    if (x.username || x.password || x.search || x.hash) return false;
+    if (ALLOWED.length) {
+      // Listed installs only, exactly as listed (https unless the list names a local dev address)
+      if (x.protocol !== "https:" && !(x.protocol === "http:" && local)) return false;
+      return ALLOWED.some((p) => (p.startsWith("*.") ? h.endsWith(p.slice(1)) : h === p));
+    }
+    if (!ANY_INSTALL) return false;
+    if (x.protocol === "http:") return local;
+    // Any public https host; never loopback or bare IP addresses, so the service can't be pointed at itself or its network
+    return x.protocol === "https:" && !local && !isIpLiteral(h);
   } catch { return false; }
 }
+// Sign-ins in progress are kept in memory: cap them so a flood of /start requests can't exhaust it
+const MAX_PENDING = 5000;
 
 // ── Graph API ─────────────────────────────────────────────────────────────
 async function graph(p, { token, method = "GET", body, query } = {}) {
@@ -173,10 +188,12 @@ function idClaims(idToken) {
   try { return JSON.parse(Buffer.from(String(idToken).split(".")[1], "base64url").toString()); } catch { return null; }
 }
 
-// Light limit for /token: 120 requests a minute per address
+// Per-address limits a minute: /token 120, /start 30. The reverse proxy appends the real address at the END of
+// X-Forwarded-For (earlier entries can be forged by the client), so count from the right.
 const hits = new Map();
 setInterval(() => hits.clear(), 60_000).unref();
-const limited = (req) => { const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim(); const n = (hits.get(ip) || 0) + 1; hits.set(ip, n); return n > 120; };
+const clientIp = (req) => { const chain = String(req.headers["x-forwarded-for"] || "").split(",").map((s) => s.trim()).filter(Boolean); return chain.length ? chain[chain.length - 1] : String(req.socket.remoteAddress || ""); };
+const limited = (req, max = 120, bucket = "") => { if (hits.size > 50_000) hits.clear(); const key = `${bucket}|${clientIp(req)}`; const n = (hits.get(key) || 0) + 1; hits.set(key, n); return n > max; };
 
 function page(title, inner) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
@@ -200,6 +217,7 @@ async function handle(req, res) {
   if (p === "/start" && req.method === "GET") {
     const kind = u.searchParams.get("kind"), install = (u.searchParams.get("install") || "").replace(/\/+$/, ""), nh = u.searchParams.get("nh") || "";
     if (!["facebook", "whatsapp", ...Object.keys(KINDS)].includes(kind) || !okInstall(install) || !/^[A-Za-z0-9_-]{20,100}$/.test(nh)) return send(res, 400, page("Can't connect", `<h1>Can't connect</h1><p>This link isn't valid. Start again from your DBS settings.</p>`));
+    if (limited(req, 30, "start") || pending.size >= MAX_PENDING || handoffs.size >= MAX_PENDING) return send(res, 429, page("Busy", `<h1>Please try again in a minute</h1><p>The connect service is busy right now.</p>`));
     if (KINDS[kind]) {
       if (!kindOn(kind)) return redirect(res, back(install, kind, { error: "This sign-in isn't set up on the connect service yet" }));
       const k = KINDS[kind], o = OAUTH[k.provider];
@@ -346,8 +364,12 @@ async function handle(req, res) {
     if (!h || !safeEq(sha(String(b.nonce || "")), h.nh)) return send(res, 404, { error: "Not found or expired" });
     const ids = (Array.isArray(b.ids) ? b.ids : []).map(String).filter((x) => h.ids.includes(x));
     const cb = String(b.callback || "");
-    if (!ids.length || !cb.startsWith(`${h.install}/`) || !/^[A-Za-z0-9_-]{32,128}$/.test(String(b.secret || ""))) return send(res, 400, { error: "Bad registration" });
-    for (const id of ids) routes[id] = { install: h.install, callback: cb, secret: String(b.secret), at: new Date().toISOString() };
+    if (!ids.length || cb.length > 400 || !cb.startsWith(`${h.install}/`) || !/^[A-Za-z0-9_-]{32,128}$/.test(String(b.secret || ""))) return send(res, 400, { error: "Bad registration" });
+    for (const id of ids) {
+      // An account can only be routed to one install; a change of install is logged so a takeover by a co-admin is visible
+      if (routes[id] && routes[id].install !== h.install) console.warn(`[connect] ${id} moved from ${routes[id].install} to ${h.install}`);
+      routes[id] = { install: h.install, callback: cb, secret: String(b.secret), at: new Date().toISOString() };
+    }
     saveRoutes();
     handoffs.delete(String(b.handoff));
     return send(res, 200, { ok: true, ids });
@@ -379,7 +401,7 @@ async function handle(req, res) {
 
   // Meta webhooks: verification, then events routed to their install
   if (p === "/webhook" && req.method === "GET") {
-    if (u.searchParams.get("hub.mode") === "subscribe" && VERIFY_TOKEN && u.searchParams.get("hub.verify_token") === VERIFY_TOKEN) { res.writeHead(200, { "Content-Type": "text/plain" }); return res.end(u.searchParams.get("hub.challenge") || ""); }
+    if (u.searchParams.get("hub.mode") === "subscribe" && VERIFY_TOKEN && safeEq(u.searchParams.get("hub.verify_token") || "", VERIFY_TOKEN)) { res.writeHead(200, { "Content-Type": "text/plain" }); return res.end(u.searchParams.get("hub.challenge") || ""); }
     return send(res, 403, { error: "Forbidden" });
   }
   if (p === "/webhook" && req.method === "POST") {
