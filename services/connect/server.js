@@ -4,7 +4,7 @@
  *
  *  - facebook:     Facebook Login for Business → Pages (+ linked Instagram), Page tokens, Pixels for the Conversions API
  *  - whatsapp:     WhatsApp Embedded Signup → WhatsApp Business Account, phone number, business token
- *  - google:       Google Ads (conversions, reports), Analytics, Search Console, Merchant Center, Business Profile
+ *  - google:       Google Ads (conversions, reports), Analytics, Search Console, URL indexing, Merchant Center, Business Profile
  *                  → one refresh token and the list of products the person allowed
  *  - google-login: "Sign in with Google" for the install's team → a verified email address
  *  - microsoft:    Outlook / Microsoft 365 email (Mail.Send) → refresh token
@@ -76,7 +76,10 @@ const GOOGLE_SCOPES = {
   conversions: "https://www.googleapis.com/auth/datamanager",
   ads: "https://www.googleapis.com/auth/adwords",
   analytics: "https://www.googleapis.com/auth/analytics.readonly",
-  searchconsole: "https://www.googleapis.com/auth/webmasters.readonly",
+  // Full Search Console: also submit sitemaps and manage sites, not only read
+  searchconsole: "https://www.googleapis.com/auth/webmasters",
+  // Ask Google to (re)index a URL. Google allows the Indexing API for job posting and livestream pages only
+  indexing: "https://www.googleapis.com/auth/indexing",
   merchant: "https://www.googleapis.com/auth/content",
   business: "https://www.googleapis.com/auth/business.manage",
 };

@@ -83,14 +83,21 @@ Until App Review is approved, only people with a role on the app (admins, develo
 
 1. console.cloud.google.com → new project **DBS Connect** → **APIs & Services → Library**, enable:
    **Data Manager API**, **Google Ads API**, **Google Analytics Data API**, **Google Analytics Admin API**,
-   **Google Search Console API**, **Merchant API** (or Content API for Shopping), and the Business Profile APIs
-   (**My Business Account Management**, **My Business Business Information**, **Google My Business**).
+   **Google Search Console API**, **Web Search Indexing API**, **Merchant API**, and the Business Profile APIs
+   (**My Business Account Management**, **My Business Business Information**, **Business Profile Performance**,
+   **My Business Notifications**, **My Business Verifications**, **My Business Place Actions**; **Google My Business**
+   (v4, reviews and posts) can only be enabled after Business Profile API access is approved). In Cloud Shell:
+   `gcloud services enable datamanager.googleapis.com googleads.googleapis.com analyticsdata.googleapis.com
+   analyticsadmin.googleapis.com searchconsole.googleapis.com indexing.googleapis.com merchantapi.googleapis.com
+   mybusinessaccountmanagement.googleapis.com mybusinessbusinessinformation.googleapis.com
+   businessprofileperformance.googleapis.com mybusinessnotifications.googleapis.com mybusinessverifications.googleapis.com
+   mybusinessplaceactions.googleapis.com --project <project-id>`
 2. **Google Auth Platform → Branding**: app name, support email, logo, home page and privacy policy on marketingwithdbs.com;
    authorised domain `marketingwithdbs.com`.
 3. **Audience**: External. **Data access**: add `openid`, `email` and these scopes (all *sensitive*, none *restricted*):
    `.../auth/datamanager` (Ads conversions), `.../auth/adwords` (Ads), `.../auth/analytics.readonly`,
-   `.../auth/webmasters.readonly` (Search Console), `.../auth/content` (Merchant Center), `.../auth/business.manage`
-   (Business Profile).
+   `.../auth/webmasters` (Search Console, incl. sitemaps), `.../auth/indexing` (URL indexing; Google allows it for job
+   posting and livestream pages only), `.../auth/content` (Merchant Center), `.../auth/business.manage` (Business Profile).
 4. **Clients → Create client → Web application**. Authorised redirect URI: `https://connect.marketingwithdbs.com/cb/google`.
    Copy the ID and secret into `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.
 5. **Publish app**, then **verification**: all these scopes are *sensitive* (not restricted), so Google checks the
@@ -102,7 +109,8 @@ Until App Review is approved, only people with a role on the app (admins, develo
    - **Business Profile**: request API access with Google's **Business Profile API access form** (1–3 weeks). Until it
      is approved, set `GOOGLE_PRODUCTS=conversions,ads,analytics,searchconsole,merchant` so the sign-in doesn't ask for it.
 
-`GOOGLE_PRODUCTS` (optional, comma list) limits which products the sign-in asks for. Empty = all six.
+`GOOGLE_PRODUCTS` (optional, comma list of conversions, ads, analytics, searchconsole, indexing, merchant, business)
+limits which products the sign-in asks for. Empty = all seven.
 
 Gmail sending is deliberately not offered: it needs a *restricted* scope and a paid yearly assessment. Gmail users keep
 SMTP with an App Password.
