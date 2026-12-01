@@ -1,0 +1,18 @@
+# DBS connect service (Meta, Google, Microsoft, Zoho, LinkedIn). Put it behind your reverse proxy at https://connect.marketingwithdbs.com
+services:
+  connect:
+    image: node:22-alpine
+    working_dir: /app
+    command: node server.js
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+      PORT: "3300"
+    volumes:
+      - ./server.js:/app/server.js:ro
+      - connect-data:/data
+    ports:
+      - "127.0.0.1:3300:3300"
+volumes:
+  connect-data:

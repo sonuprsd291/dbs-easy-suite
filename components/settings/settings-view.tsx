@@ -37,6 +37,7 @@ import { SocialInboxCard } from "./social-card";
 import { TeamList } from "@/components/team/team-list";
 import { ProjectsSettings } from "@/components/projects/projects-settings";
 import { InventorySettings } from "@/components/inventory/settings";
+import { ConnectCards, WhatsAppConnectCard, linkedInTabOn, useConnectStatus } from "./easy-connect";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -49,7 +50,7 @@ interface FieldDef {
   hint?: string;
 }
 
-type TabId = `pack:${string}` | "overview" | "mobilemenu" | "team" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "automations" | "gst" | "signin" | "social" | "projects" | "inventory";
+type TabId = `pack:${string}` | "overview" | "mobilemenu" | "team" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "automations" | "gst" | "signin" | "social" | "projects" | "inventory" | "linkedin";
 
 type Item = { id: TabId; label: string; keywords?: string; module?: string };
 type Group = { id: string; label: string; blurb: string; module?: string; items: Item[] };
@@ -90,6 +91,7 @@ const HUB: Group[] = [
   { id: "automations", label: "Automations", blurb: "Rules that work across your apps", items: [{ id: "automations", label: "Automations", keywords: "rules triggers workflow" }] },
   { id: "security", label: "Security & integrations", blurb: "Sign-in and outside services", items: [
     { id: "signin", label: "Google sign-in", keywords: "oauth login sso" },
+    { id: "linkedin", label: "LinkedIn", keywords: "linkedin connect company page" },
     { id: "gst", label: "GST lookup", keywords: "gstin api" },
   ] },
   { id: "data", label: "Data", blurb: "Backups, import/export and logs", items: [{ id: "data", label: "Data & logs", keywords: "backup restore import export csv audit log demo templates" }] },
@@ -221,10 +223,12 @@ export function SettingsView() {
   // Industry packs add their own items to the group they belong to
   const packs = usePacks();
   const { features, modules } = usePublicConfig();
+  // LinkedIn shows once the DBS connect service offers it, or while an account is connected
+  const [connect] = useConnectStatus();
   const on = (m?: string) => !m || modules.includes(m);
   const packItems = packs.flatMap((p) => (p.settings?.items ?? []).map((i) => ({ ...i, id: `pack:${i.id}` as TabId, hub: i.hub ?? `pack-${p.id}`, group: p.settings! })));
   const GROUPS: Group[] = [
-    ...HUB.filter((g) => on(g.module)).map((g) => ({ ...g, items: [...g.items.filter((i) => on(i.module)), ...packItems.filter((i) => i.hub === g.id).map(({ id, label }) => ({ id, label }))] })),
+    ...HUB.filter((g) => on(g.module)).map((g) => ({ ...g, items: [...g.items.filter((i) => on(i.module) && (i.id !== "linkedin" || linkedInTabOn(connect))), ...packItems.filter((i) => i.hub === g.id).map(({ id, label }) => ({ id, label }))] })),
     // A pack item that names no group gets its own
     ...packs.filter((p) => packItems.some((i) => i.hub === `pack-${p.id}` && i.group === p.settings)).map((p) => ({ id: `pack-${p.id}`, label: p.settings!.group, blurb: p.settings!.blurb, items: packItems.filter((i) => i.hub === `pack-${p.id}`).map(({ id, label }) => ({ id, label })) })),
   ];
@@ -413,6 +417,7 @@ export function SettingsView() {
         {tab === "inventory" && <div className="settings-embed"><InventorySettings /></div>}
         {tab === "mobilemenu" && <MobileMenuCard />}
         {tab === "social" && <SocialInboxCard />}
+        <ConnectCards tab={tab} sub={sub} />
         {packItems.filter((i) => i.id === tab).map((i) => <i.Component key={i.id} />)}
         {SECTIONS.filter((s) => TAB_OF[s.id] === tab && (!SECTION_SUB[s.id] || SECTION_SUB[s.id] === sub)).map((section) => (
           <div key={section.id} className="rounded-xl border bg-card p-6 space-y-5">
@@ -466,7 +471,7 @@ export function SettingsView() {
         {tab === "meta" && sub === "forms" && <><MetaMappingCard /><MetaSyncCard /></>}
         {tab === "automations" && <RulesPage app="core" embedded />}
         {tab === "gst" && <GstLookupCard />}
-        {tab === "whatsapp" && sub === "connection" && <WhatsAppProfileCard />}
+        {tab === "whatsapp" && sub === "connection" && <><WhatsAppConnectCard /><WhatsAppProfileCard /></>}
         {tab === "whatsapp" && sub === "replies" && <WhatsAppAutoRepliesCard />}
         {tab === "whatsapp" && sub === "flow" && <WhatsAppFlowCard />}
         {tab === "whatsapp" && sub === "hours" && <WhatsAppOfficeHoursCard />}

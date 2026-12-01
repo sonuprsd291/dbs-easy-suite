@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { AtSign, CheckCircle2, Copy, Loader2, MessageCircle, XCircle } from "lucide-react";
 import { FacebookIcon as Facebook, InstagramIcon as Instagram } from "@/components/inbox/channel-icons";
+import { ConnectButton, useConnectStatus } from "./easy-connect";
 
-type Status = { on: boolean; pageId: string; pageName: string; igUsername: string; hasToken: boolean; ownToken: boolean; tokenHint: string; webhook: { url: string; verifyToken: boolean; appSecret: boolean } };
+type Status = { via?: string; on: boolean; pageId: string; pageName: string; igUsername: string; hasToken: boolean; ownToken: boolean; tokenHint: string; webhook: { url: string; verifyToken: boolean; appSecret: boolean } };
 const card = "rounded-xl border bg-card p-5 space-y-4";
 const inp = "w-full rounded-lg border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500";
 
@@ -15,6 +16,8 @@ function Check({ ok, children }: { ok: boolean; children: React.ReactNode }) {
 /** Settings → Instagram & Facebook: connect the Page (and its Instagram account) for DMs and comments */
 export function SocialInboxCard() {
   const [s, setS] = useState<Status | null>(null);
+  const [cs] = useConnectStatus();
+  const easy = !!cs?.kinds.includes("facebook");
   const [pageId, setPageId] = useState("");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
@@ -54,6 +57,13 @@ export function SocialInboxCard() {
             <div className="rounded-lg border px-3 py-2.5 flex items-center gap-2.5"><Instagram className="w-4 h-4 text-pink-600" /><span className="min-w-0"><span className="block text-sm font-medium truncate">{s.igUsername ? `@${s.igUsername}` : "Not linked"}</span><span className="block text-xs text-muted-foreground">{s.igUsername ? "Instagram DMs + comments" : "Link an Instagram professional account to this Page"}</span></span></div>
           </div>
         )}
+        {easy && <>
+          <ConnectButton kind="facebook" label={connected ? "Reconnect with Facebook" : "Continue with Facebook"} />
+          <p className="text-xs text-muted-foreground">Sign in with Facebook and tick your Page and its Instagram account. Everything else is set up for you.</p>
+        </>}
+        <details className="rounded-lg border px-3.5 py-2.5 group" open={!easy || (!!s.ownToken && s.via !== "connect")}>
+          <summary className="text-sm font-medium cursor-pointer select-none">Advanced: use your own Meta app and token</summary>
+          <div className="space-y-4 pt-3">
         <div className="grid sm:grid-cols-2 gap-3">
           <label className="block space-y-1"><span className="text-xs font-medium">Facebook Page ID</span>
             <input className={inp} value={pageId} onChange={(e) => setPageId(e.target.value.replace(/\D/g, ""))} placeholder="e.g. 104523456789012" inputMode="numeric" /></label>
@@ -67,10 +77,12 @@ export function SocialInboxCard() {
           {msg && <span role="status" className={`text-sm ${msg.ok ? "text-green-600" : "text-red-600"}`}>{msg.text}</span>}
         </div>
         {msg?.warn && <p role="alert" className="text-sm rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 px-3 py-2.5">{msg.warn}</p>}
+          </div>
+        </details>
       </div>
 
-      <div className={card}>
-        <h3 className="text-sm font-semibold flex items-center gap-2"><AtSign className="w-4 h-4 text-muted-foreground" /> Set up in Meta (once)</h3>
+      {s.via !== "connect" && <div className={card}>
+        <h3 className="text-sm font-semibold flex items-center gap-2"><AtSign className="w-4 h-4 text-muted-foreground" /> Using your own Meta app: set up once</h3>
         <ul className="text-sm space-y-1.5">
           <Check ok={s.webhook.appSecret}>App Secret saved (Settings → Meta → Instant Forms)</Check>
           <Check ok={s.webhook.verifyToken}>Webhook verify token saved (same place)</Check>
@@ -88,7 +100,7 @@ export function SocialInboxCard() {
           <li>On Instagram, turn on <b>Allow access to messages</b> (Settings → Messages and story replies → Connected tools).</li>
           <li>Meta lets you reply to a DM for 24 hours after their last message, and send one private reply per comment within 7 days.</li>
         </ol>
-      </div>
+      </div>}
     </div>
   );
 }
