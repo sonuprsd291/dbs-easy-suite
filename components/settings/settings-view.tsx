@@ -302,7 +302,7 @@ export function SettingsView() {
   // Search: by name, group or everyday words ("logo", "STOP", "PIN")
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const hit = (g: Group, i: Item) => words.every((w) => `${i.label} ${g.label} ${i.keywords ?? ""}`.toLowerCase().includes(w));
-  const status: Partial<Record<string, boolean>> = loading ? {} : connectionStatus(values);
+  const status: Partial<Record<string, boolean>> = loading ? {} : connectionStatus(values, connect);
   const subs = (SUBTABS[tab] ?? []).filter((x) => !(tab === "general" && x.id === "documents" && !modules.includes("invoice")) && !(tab === "meta" && x.id === "forms" && !modules.includes("crm")));
   const sub = subs.some((x) => x.id === subPick) ? subPick : subs[0]?.id ?? "";
   const NAV = words.length ? GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => hit(g, i)) })).filter((g) => g.items.length) : GROUPS;

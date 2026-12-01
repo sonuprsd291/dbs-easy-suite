@@ -116,7 +116,7 @@ export default function ConnectFinishPage() {
                       <span className="text-sm">Don&apos;t change the Page</span>
                     </label>}
                   </div>
-                  {pick && <label className="flex items-start gap-2 text-sm pt-1"><input type="checkbox" checked={leads} onChange={(e) => setLeads(e.target.checked)} className="mt-0.5 accent-indigo-600" />
+                  {pick && <label className="flex items-start gap-2 text-sm pt-1"><input type="checkbox" role="switch" className="switch mt-0.5" checked={leads} onChange={(e) => setLeads(e.target.checked)} />
                     <span>Also use it for Instant Form leads<span className="block text-xs text-muted-foreground">Leads from your Facebook and Instagram lead ads arrive in the CRM.</span></span></label>}
                 </div>}
                 {pixels.length > 0 && <label className="block space-y-1.5">

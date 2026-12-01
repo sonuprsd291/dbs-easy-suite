@@ -23,19 +23,25 @@ export type ConnectStatus = {
   mail: { via: "microsoft" | "zoho" | "smtp" | null; smtpFrom: string };
 };
 
-// One request per page load, shared by every card
+// One request per page load, shared by every card and the settings page; a reload updates all of them
 let statusPromise: Promise<ConnectStatus | null> | null = null;
+const listeners = new Set<(s: ConnectStatus | null) => void>();
 const fetchStatus = () => fetch("/api/connect", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null) as Promise<ConnectStatus | null>;
+function reloadStatus() {
+  statusPromise = fetchStatus();
+  void statusPromise.then((d) => listeners.forEach((l) => l(d)));
+}
 
 export function useConnectStatus(): [ConnectStatus | null, () => void] {
   const [s, setS] = useState<ConnectStatus | null>(null);
   useEffect(() => {
     let live = true;
-    (statusPromise ??= fetchStatus()).then((d) => { if (live) setS(d); });
-    return () => { live = false; };
+    const on = (d: ConnectStatus | null) => { if (live) setS(d); };
+    listeners.add(on);
+    (statusPromise ??= fetchStatus()).then(on);
+    return () => { live = false; listeners.delete(on); };
   }, []);
-  const reload = () => { statusPromise = fetchStatus(); void statusPromise.then(setS); };
-  return [s, reload];
+  return [s, reloadStatus];
 }
 
 const FbMark = () => (
@@ -197,7 +203,7 @@ function GoogleSignInCard({ s, reload }: { s: ConnectStatus; reload: () => void 
         <p className="text-sm text-muted-foreground">Adds “Continue with Google” to the login page using DBS&apos;s Google app. Only people already in your team can use it: their Google email must match their account.</p>
       </div>
       <label className="flex items-center gap-2.5 text-sm">
-        <input type="checkbox" className="accent-indigo-600 w-4 h-4" checked={on} disabled={busy} onChange={(e) => toggle(e.target.checked)} />
+        <input type="checkbox" role="switch" className="switch" checked={on} disabled={busy} onChange={(e) => toggle(e.target.checked)} />
         Let the team sign in with Google
         {busy && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
       </label>

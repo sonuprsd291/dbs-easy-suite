@@ -225,13 +225,15 @@ export function SetupGuide({ id, defaultOpen = false }: { id: string; defaultOpe
 const has = (v: Record<string, string>, ...keys: string[]) => keys.every((k) => !!v[k]);
 
 /** Is each connection set up? Shown as a dot in the settings menu and a pill on its page. Tabs not listed have no status. */
-export function connectionStatus(v: Record<string, string>): Record<string, boolean> {
+/** What is connected, from the saved settings plus the one-click connections made through DBS Connect (`c`) */
+export function connectionStatus(v: Record<string, string>, c?: { mail?: { via: string | null }; google?: unknown; signIn?: boolean } | null): Record<string, boolean> {
   return {
-    notifications: has(v, "smtp.host", "smtp.user", "smtp.pass"),
-    whatsapp: has(v, "wa.phoneNumberId", "wa.accessToken", "wa.appSecret", "wa.verifyToken"),
+    notifications: has(v, "smtp.host", "smtp.user", "smtp.pass") || !!c?.mail?.via,
+    // Connected with Facebook: the token and number come from DBS Connect, no app secret or verify token of their own
+    whatsapp: has(v, "wa.phoneNumberId", "wa.accessToken", "wa.appSecret", "wa.verifyToken") || (v["wa.via"] === "connect" && has(v, "wa.phoneNumberId", "wa.accessToken")),
     meta: has(v, "meta.pixelId", "meta.accessToken") || (has(v, "meta.appSecret", "meta.leadVerifyToken") && (has(v, "meta.leadsToken") || has(v, "meta.accessToken"))),
-    google: has(v, "google.customerId", "google.refreshToken", "google.clientId", "google.clientSecret"),
-    signin: has(v, "login.googleClientId", "login.googleClientSecret"),
+    google: has(v, "google.customerId", "google.refreshToken", "google.clientId", "google.clientSecret") || !!c?.google,
+    signin: has(v, "login.googleClientId", "login.googleClientSecret") || !!c?.signIn,
   };
 }
 
