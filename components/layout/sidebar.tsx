@@ -517,6 +517,23 @@ function MobileNav({
     return () => { window.removeEventListener("touchstart", start); window.removeEventListener("touchend", end); };
   }, [onTab, sheet, current, tabs, router]);
 
+  // The floating + tucks away while you scroll down a list and comes back when you scroll up
+  const [fabHidden, setFabHidden] = useState(false);
+  useEffect(() => {
+    const last = new WeakMap<EventTarget, number>();
+    const onScroll = (e: Event) => {
+      const el = e.target instanceof Element ? e.target : document.scrollingElement;
+      if (!el) return;
+      const y = (el as Element).scrollTop, prev = last.get(el) ?? 0;
+      if (Math.abs(y - prev) < 8) return;
+      setFabHidden(y > prev && y > 60);
+      last.set(el, y);
+    };
+    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => window.removeEventListener("scroll", onScroll, { capture: true });
+  }, []);
+  useEffect(() => { setFabHidden(false); }, [pathname]);
+
   if (!portal) return null;
   const open = !!sheet;
   const row = (href: string, label: string, Icon: typeof Mail, extra?: React.ReactNode) => (
@@ -601,7 +618,7 @@ function MobileNav({
       {/* Create: floats above the bar on the app's main pages */}
       {creates.length > 0 && !tech && (inApp || pathname === "/apps") && (onTab || pathname === "/apps" || APPS.some((a) => a.home === pathname)) && (
         <button type="button" onClick={() => toggle("create")} aria-label="Create" aria-expanded={sheet === "create"}
-          className="m-fab fixed right-4 z-[35] grid size-14 place-items-center rounded-2xl bg-indigo-600 text-white shadow-[0_10px_24px_-8px_rgba(37,99,235,.7)] transition-transform active:scale-90">
+          className={`m-fab fixed right-4 z-[35] grid size-14 place-items-center rounded-2xl bg-indigo-600 text-white shadow-[0_10px_24px_-8px_rgba(37,99,235,.7)] transition-[transform,opacity] duration-200 active:scale-90 ${fabHidden && !sheet ? "translate-y-24 opacity-0 pointer-events-none" : ""}`}>
           <Plus className={`w-6 h-6 transition-transform duration-300 ${sheet === "create" && !closing ? "rotate-45" : ""}`} strokeWidth={2.4} />
         </button>
       )}

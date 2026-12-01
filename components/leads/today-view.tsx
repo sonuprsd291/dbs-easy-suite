@@ -10,6 +10,8 @@ import { timeAgo } from "./time";
 import { useLiveRefresh } from "@/components/layout/use-live-refresh";
 import { GamePanel } from "@/components/game/game-panel";
 import { formatDue } from "@/components/ui/datetime-field";
+import { usePhone } from "@/components/mobile/use-phone";
+import { PhoneToday } from "./phone-today";
 
 type L = { id: string; name: string; phone: string | null; company: string | null; stage: string; nextFollowUpAt: string | null; createdAt: string };
 type T = { id: string; title: string; dueAt: string | null; leadId: string | null; leadName: string | null };
@@ -43,7 +45,17 @@ export function TodayView() {
   useEffect(() => { load(); }, [load]);
   useLiveRefresh(load);
 
+  const phone = usePhone();
   const overdue = (iso: string | null) => !!iso && Date.parse(iso) < Date.now();
+  if (phone) return (
+    <div className="app-shell bg-background">
+      <Sidebar />
+      <main className="flex-1 min-w-0 overflow-y-auto">
+        {error && <p role="alert" className="px-4 pt-3 text-sm text-red-500">{error}</p>}
+        <PhoneToday data={data} greeting={greeting} name={user?.name.split(" ")[0] ?? ""} dateLabel={dateLabel} isAdmin={isAdmin} onChanged={load} game={<GamePanel isAdmin={isAdmin} />} />
+      </main>
+    </div>
+  );
   const row = "flex items-center gap-3 px-4 py-2.5 hover:bg-muted/50 text-sm min-w-0";
 
   return (

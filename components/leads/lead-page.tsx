@@ -248,7 +248,7 @@ export function LeadPage({ id }: { id: string }) {
   return shell(
     <div className="max-w-6xl mx-auto p-4 md:p-6 space-y-5">
       {askLost && <LostReasonPrompt leadId={id} leadName={lead.name} onDone={() => { setAskLost(false); fetch(`/api/leads/${id}`, { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((l) => l && setLead(l)); setActivityKey((k) => k + 1); }} />}
-      <Link href="/crm/pipeline" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+      <Link href="/crm/pipeline" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground max-md:-ml-1 max-md:h-10 max-md:text-[15px] max-md:font-medium max-md:text-indigo-600">
         <ArrowLeft className="w-4 h-4" /> Pipeline
       </Link>
 
@@ -503,8 +503,8 @@ export function LeadPage({ id }: { id: string }) {
           <LeadTracking card lead={lead} />
         </div>
 
-        {/* Right: work on the lead */}
-        <section className="rounded-2xl border bg-card min-w-0 overflow-hidden">
+        {/* Right: work on the lead (on a phone it comes first: what you do next matters more than the address) */}
+        <section className="rounded-2xl border bg-card min-w-0 overflow-hidden max-lg:order-first">
           <div role="tablist" className="flex overflow-x-auto border-b px-2 [scrollbar-width:none] max-sm:m-2 max-sm:mb-0 max-sm:gap-1 max-sm:rounded-xl max-sm:border-0 max-sm:bg-muted max-sm:p-1">
             {tabs.map((t) => (
               <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}
