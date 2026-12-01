@@ -396,21 +396,29 @@ async function findPixels(token) {
     const ad = await graph("me/adaccounts", { token, query: { fields: "adspixels{id,name}", limit: "100" } });
     for (const a of ad.data || []) for (const x of a.adspixels?.data || []) add(x);
   });
+  // A system-user token's ad accounts are "assigned" to it rather than listed under adaccounts
+  await tryRead("me/assigned_ad_accounts", async () => {
+    const ad = await graph("me/assigned_ad_accounts", { token, query: { fields: "id,adspixels{id,name}", limit: "100" } });
+    for (const a of ad.data || []) for (const x of a.adspixels?.data || []) add(x);
+  });
   const ids = new Set();
   await tryRead("debug_token", async () => {
     const d = await graph("debug_token", { query: { input_token: token, access_token: `${APP_ID}|${APP_SECRET}` } });
-    for (const g of d.data?.granular_scopes || []) for (const t of g.target_ids || []) ids.add(String(t));
+    const scopes = d.data?.granular_scopes || [];
+    console.log(`[connect] pixels: granted ${scopes.map((g) => `${g.scope}(${(g.target_ids || []).length})`).join(", ") || "no granular scopes"}`);
+    for (const g of scopes) for (const t of g.target_ids || []) ids.add(String(t));
   });
   for (const id of [...ids].slice(0, 30)) {
     await tryRead(`asset ${id}`, async () => {
       const m = await graph(id, { token, query: { metadata: "1", fields: "id,name" } });
       const type = m.metadata?.type || "";
-      if (type === "adspixel") add(m);
+      console.log(`[connect] pixels: asset ${id} is ${type || "unknown"}`);
+      if (type === "adspixel" || type === "dataset") add(m);
       else if (type === "adaccount") {
         const px = await graph(`act_${id.replace(/^act_/, "")}/adspixels`, { token, query: { fields: "id,name", limit: "50" } });
         for (const x of px.data || []) add(x);
       } else if (type === "business") {
-        for (const edge of ["owned_pixels", "client_pixels"]) {
+        for (const edge of ["owned_pixels", "client_pixels", "adspixels"]) {
           const px = await graph(`${id}/${edge}`, { token, query: { fields: "id,name", limit: "50" } }).catch(() => ({}));
           for (const x of px.data || []) add(x);
         }
