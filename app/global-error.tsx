@@ -10,8 +10,8 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
     <html lang="en" className="h-full antialiased" suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} /><title>Something went wrong</title></head>
       <body className="min-h-full flex flex-col">
-        <StatusScreen kind="error" title="The app couldn't start" onRetry={() => { reset(); window.location.reload(); }} code={error?.digest}
-          text="Something went wrong while loading. Reload to try again. If it keeps happening, send the reference below to your admin." />
+        <StatusScreen kind="error" title="Well, that didn't work" onRetry={() => { reset(); window.location.reload(); }} code={error?.digest}
+          text="The app tripped while loading. Give it another go." />
       </body>
     </html>
   );

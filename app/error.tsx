@@ -22,13 +22,13 @@ export default function RouteError({ error, reset }: { error: Error & { digest?:
 
   if (!online) {
     return <StatusScreen kind="offline" title="You're offline" onRetry={retry} retrying={retrying}
-      text="Check your Wi-Fi or mobile data. This page will reload by itself as soon as you're back online." />;
+      text="Check your Wi-Fi or mobile data. We'll pick up right where you left off." />;
   }
   if (chunk) {
     // A new version was deployed while this tab was open
     return <StatusScreen kind="error" title="A new version is ready" onRetry={() => window.location.reload()}
-      text="The app was updated while this tab was open. Reload to get the latest version; nothing you saved is lost." />;
+      text="We shipped an update while you were here. Reload to get it; nothing you saved is lost." />;
   }
-  return <StatusScreen kind="error" title="This page didn't load" onRetry={retry} retrying={retrying} code={error?.digest}
-    text="Something went wrong on our side. Try again in a moment. If it keeps happening, send the reference below to your admin." />;
+  return <StatusScreen kind="error" title="Well, that didn't work" onRetry={retry} retrying={retrying} code={error?.digest}
+    text="Something tripped on our side. Give it another go." />;
 }

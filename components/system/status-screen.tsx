@@ -10,8 +10,6 @@ import { ArrowLeft, Copy, Check, Home, Loader2, RotateCw } from "lucide-react";
 
 export type StatusKind = "notfound" | "error" | "offline";
 
-const BRAND = process.env.NEXT_PUBLIC_BRAND_NAME || "DBS Easy Business Suite";
-
 export function StatusScreen({
   kind, title, text, code, onRetry, retrying, children,
 }: {
@@ -33,78 +31,87 @@ export function StatusScreen({
   };
 
   return (
-    <main className="status-screen flex-1 min-h-dvh flex items-center justify-center px-4 py-10 bg-background text-foreground">
-      <div className="w-full max-w-md text-center">
+    <main className="status-screen flex-1 min-h-dvh flex items-center justify-center px-4 py-12 bg-background text-foreground">
+      <div className="w-full max-w-sm text-center">
         <Illustration kind={kind} />
-        <p className="mt-6 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-          {kind === "notfound" ? "Error 404" : kind === "offline" ? "No connection" : "Something broke"}
-        </p>
-        <h1 className="mt-2 text-2xl sm:text-[28px] font-bold tracking-tight text-balance">{title}</h1>
-        <p className="mt-3 text-sm leading-relaxed text-muted-foreground text-balance">{text}</p>
+        <h1 className="mt-8 text-2xl sm:text-[28px] font-bold tracking-tight text-balance">{title}</h1>
+        <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground text-balance">{text}</p>
 
         {children}
 
-        <div className="mt-7 flex flex-wrap items-center justify-center gap-2">
-          {onRetry && (
-            <button type="button" onClick={onRetry} disabled={retrying}
-              className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium shadow-sm disabled:opacity-70 transition-colors">
-              {retrying ? <Loader2 className="w-4 h-4 animate-spin" /> : <RotateCw className="w-4 h-4" />}
-              {retrying ? "Trying again…" : "Try again"}
-            </button>
-          )}
-          {canBack && (
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-2">
+          {canBack && !onRetry && (
             <button type="button" onClick={() => window.history.back()}
-              className="inline-flex items-center gap-2 h-10 px-4 rounded-lg border bg-card hover:bg-muted text-sm font-medium transition-colors">
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-full border bg-card hover:bg-muted text-sm font-medium transition-colors">
               <ArrowLeft className="w-4 h-4" /> Go back
             </button>
           )}
+          {onRetry && (
+            <button type="button" onClick={onRetry} disabled={retrying}
+              className="inline-flex items-center gap-2 h-10 px-5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium shadow-sm disabled:opacity-70 transition-colors">
+              {retrying ? <Loader2 className="w-4 h-4 animate-spin" /> : <RotateCw className="w-4 h-4" />}
+              {retrying ? "Trying…" : "Try again"}
+            </button>
+          )}
           <Link href="/"
-            className={`inline-flex items-center gap-2 h-10 px-4 rounded-lg text-sm font-medium transition-colors ${onRetry ? "hover:bg-muted text-muted-foreground hover:text-foreground" : "bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm"}`}>
+            className={`inline-flex items-center gap-2 h-10 px-5 rounded-full text-sm font-medium transition-colors ${onRetry ? "text-muted-foreground hover:text-foreground hover:bg-muted" : "bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm"}`}>
             <Home className="w-4 h-4" /> Home
           </Link>
         </div>
 
         {code && (
-          <button type="button" onClick={copy} title="Copy reference"
-            className="mt-6 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-muted font-mono">
-            Ref {code} {copied ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+          <button type="button" onClick={copy} title="Copy reference for support"
+            className="mt-8 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] text-muted-foreground/70 hover:text-foreground hover:bg-muted font-mono">
+            ref {code} {copied ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
           </button>
         )}
-        <p className="mt-10 text-xs text-muted-foreground/70">{BRAND}</p>
       </div>
     </main>
   );
 }
 
-/** Small line drawings in the accent colour; no images to load, so they work offline too */
+/** Hand-drawn style line art in the accent colour, gently animated; inline so it works offline too */
 function Illustration({ kind }: { kind: StatusKind }) {
-  return (
-    <div className="relative mx-auto w-28 h-28">
-      <div className="absolute inset-0 rounded-[2rem] bg-indigo-50 dark:bg-indigo-500/10 rotate-6" />
-      <div className="absolute inset-0 rounded-[2rem] border border-indigo-100 dark:border-indigo-400/20 bg-card shadow-sm flex items-center justify-center text-indigo-600 dark:text-indigo-400">
-        <svg viewBox="0 0 64 64" width="56" height="56" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          {kind === "offline" && (<>
-            <path d="M10 26a32 32 0 0 1 44 0" opacity=".35" />
-            <path d="M18 34a20 20 0 0 1 28 0" opacity=".6" />
-            <path d="M26 42a9 9 0 0 1 12 0" />
-            <circle cx="32" cy="50" r="2.5" fill="currentColor" stroke="none" />
-            <path d="M12 12l40 40" className="text-rose-500" stroke="currentColor" />
-          </>)}
-          {kind === "notfound" && (<>
-            <circle cx="28" cy="28" r="15" />
-            <path d="M39 39l13 13" />
-            <path d="M23 24.5a5 5 0 1 1 6.5 4.8c-1 .3-1.5 1.1-1.5 2.1V33" />
-            <circle cx="28" cy="38" r="1.6" fill="currentColor" stroke="none" />
-          </>)}
-          {kind === "error" && (<>
-            <path d="M20 14v10M30 14v10" />
-            <path d="M14 24h22v8a11 11 0 0 1-22 0z" />
-            <path d="M25 43v7" />
-            <path d="M42 30l6-6M46 38h8M42 46l6 6" className="text-amber-500" stroke="currentColor" />
-          </>)}
+  if (kind === "notfound") {
+    // "4 0 4" where the 0 is a magnifying glass, still searching
+    return (
+      <div className="flex items-center justify-center gap-1 select-none text-indigo-600 dark:text-indigo-400" aria-hidden>
+        <span className="font-heading text-[88px] leading-none font-extrabold tracking-tighter">4</span>
+        <svg viewBox="0 0 80 80" width="84" height="84" fill="none" stroke="currentColor" strokeWidth="7" strokeLinecap="round" className="st-search">
+          <circle cx="34" cy="34" r="22" />
+          <path d="M51 51l17 17" />
+          <path d="M24 28a12 12 0 0 1 10-8" strokeWidth="4" opacity=".45" />
         </svg>
+        <span className="font-heading text-[88px] leading-none font-extrabold tracking-tighter">4</span>
       </div>
-    </div>
+    );
+  }
+  // A plug and its socket: apart and reaching for each other when offline, sparking when something broke
+  const off = kind === "offline";
+  return (
+    <svg viewBox="0 0 200 90" width="220" height="99" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"
+      className="mx-auto text-indigo-600 dark:text-indigo-400" aria-hidden>
+      <path d="M4 45h36" opacity=".35" />
+      <g className={off ? "st-plug" : ""}>
+        <path d="M40 30h22a8 8 0 0 1 8 8v14a8 8 0 0 1-8 8H40z" />
+        <path d="M70 38h12M70 52h12" />
+      </g>
+      <g className={off ? "st-socket" : ""}>
+        <path d="M138 30h-22a8 8 0 0 0-8 8v14a8 8 0 0 0 8 8h22z" />
+        <path d="M116 40v0M116 50v0" strokeWidth="5" />
+      </g>
+      <path d="M138 45h58" opacity=".35" />
+      {off ? (
+        <g className="st-gap text-rose-500" stroke="currentColor" strokeWidth="3">
+          <path d="M95 26v8M95 56v8" />
+        </g>
+      ) : (
+        <g className="st-spark text-amber-500" stroke="currentColor" strokeWidth="3">
+          <path d="M96 18l-6 10h9l-6 10" />
+          <path d="M84 70l-6 6M106 70l6 6" />
+        </g>
+      )}
+    </svg>
   );
 }
 

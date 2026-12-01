@@ -7,8 +7,8 @@ export default function NotFound() {
   return (
     <StatusScreen
       kind="notfound"
-      title="We couldn't find that page"
-      text="The link may be old, or the record was moved or deleted. Check the address, or head back to where you were."
+      title="This page wandered off"
+      text="The link may be old, or the record was moved or deleted."
     />
   );
 }

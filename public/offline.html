@@ -13,17 +13,14 @@
   html, body { height: 100%; margin: 0; }
   body { background: var(--bg); color: var(--fg); font: 400 14px/1.5 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
     display: flex; align-items: center; justify-content: center; padding: 40px 16px calc(40px + env(safe-area-inset-bottom, 0px)); }
-  main { width: 100%; max-width: 420px; text-align: center; }
-  .art { position: relative; width: 112px; height: 112px; margin: 0 auto; }
-  .art::before { content: ""; position: absolute; inset: 0; border-radius: 32px; background: var(--tint); transform: rotate(6deg); }
-  .art div { position: absolute; inset: 0; border-radius: 32px; background: var(--card); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; color: var(--accent); box-shadow: 0 1px 2px rgb(0 0 0 / .05); }
-  .eyebrow { margin: 24px 0 0; font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
-  h1 { margin: 8px 0 0; font: 700 26px/1.2 "Plus Jakarta Sans", Inter, ui-sans-serif, system-ui, sans-serif; letter-spacing: -.01em; text-wrap: balance; }
-  p.text { margin: 12px 0 0; color: var(--muted); text-wrap: balance; }
-  ul { margin: 20px auto 0; padding: 14px 16px; list-style: none; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 12px; color: var(--muted); font-size: 13px; }
-  li { display: flex; gap: 10px; padding: 4px 0; }
-  li b { color: var(--fg); font-weight: 600; }
-  button { margin-top: 28px; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: 500 14px Inter, ui-sans-serif, system-ui, sans-serif; cursor: pointer; }
+  main { width: 100%; max-width: 380px; text-align: center; }
+  .art { display: block; margin: 0 auto; color: var(--accent); }
+  .plug { animation: plug 2.4s ease-in-out infinite; } .socket { animation: socket 2.4s ease-in-out infinite; } .gap { animation: blink 2.4s ease-in-out infinite; }
+  @keyframes plug { 50% { transform: translateX(8px); } } @keyframes socket { 50% { transform: translateX(-8px); } } @keyframes blink { 50% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) { .plug, .socket, .gap { animation: none; } }
+  h1 { margin: 32px 0 0; font: 700 26px/1.2 "Plus Jakarta Sans", Inter, ui-sans-serif, system-ui, sans-serif; letter-spacing: -.01em; text-wrap: balance; }
+  p.text { margin: 10px 0 0; color: var(--muted); text-wrap: balance; }
+  button { margin-top: 32px; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 20px; border: 0; border-radius: 999px; background: var(--accent); color: #fff; font: 500 14px Inter, ui-sans-serif, system-ui, sans-serif; cursor: pointer; }
   button:hover { background: var(--accent-h); }
   button:disabled { opacity: .7; cursor: default; }
   .status { margin-top: 14px; font-size: 12px; color: var(--muted); min-height: 18px; display: flex; align-items: center; justify-content: center; gap: 6px; }
@@ -36,20 +33,15 @@
 </head>
 <body>
 <main>
-  <div class="art"><div>
-    <svg viewBox="0 0 64 64" width="56" height="56" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M10 26a32 32 0 0 1 44 0" opacity=".35"/><path d="M18 34a20 20 0 0 1 28 0" opacity=".6"/><path d="M26 42a9 9 0 0 1 12 0"/>
-      <circle cx="32" cy="50" r="2.5" fill="currentColor" stroke="none"/><path d="M12 12l40 40" stroke="#f43f5e"/>
-    </svg>
-  </div></div>
-  <p class="eyebrow">No connection</p>
+  <svg class="art" viewBox="0 0 200 90" width="220" height="99" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M4 45h36" opacity=".35"/>
+    <g class="plug"><path d="M40 30h22a8 8 0 0 1 8 8v14a8 8 0 0 1-8 8H40z"/><path d="M70 38h12M70 52h12"/></g>
+    <g class="socket"><path d="M138 30h-22a8 8 0 0 0-8 8v14a8 8 0 0 0 8 8h22z"/><path d="M116 40v0M116 50v0" stroke-width="5"/></g>
+    <path d="M138 45h58" opacity=".35"/>
+    <path class="gap" d="M95 26v8M95 56v8" stroke="#f43f5e" stroke-width="3"/>
+  </svg>
   <h1>You're offline</h1>
-  <p class="text">We can't reach the server right now. This page reloads by itself the moment you're back online.</p>
-  <ul>
-    <li><span>1.</span><span>Check that <b>Wi-Fi or mobile data</b> is on.</span></li>
-    <li><span>2.</span><span>Turn <b>airplane mode</b> off, or move closer to the router.</span></li>
-    <li><span>3.</span><span>Still stuck? The server may be restarting. Wait a minute and try again.</span></li>
-  </ul>
+  <p class="text">Check your Wi-Fi or mobile data. We'll pick up right where you left off.</p>
   <button id="retry" type="button">
     <svg id="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
     <span id="label">Try again</span>
@@ -66,7 +58,7 @@
       throw new Error("server");
     }).catch(function () {
       btn.disabled = false; label.textContent = "Try again"; ico.classList.remove("spin");
-      msg.textContent = navigator.onLine ? "Your device is online, but the server didn't answer. Retrying shortly…" : "Still offline. Waiting for a connection…";
+      msg.textContent = navigator.onLine ? "Online, but the server isn't answering yet. Retrying…" : "Still offline. Waiting for a connection…";
     });
   }
   btn.addEventListener("click", check);
