@@ -398,11 +398,11 @@ function MenuLink({ href, icon: Icon, label, onClick }: { href: string; icon: ty
 
 /** The pages each app puts in the phone's bar when nobody has arranged it (Settings → Mobile menu) */
 export const PHONE_BAR: Partial<Record<AppId, string[]>> = {
-  crm: ["/crm/today", "/crm/pipeline", "/crm/inbox"],
-  invoice: ["/invoicing", "/invoicing/invoices", "/invoicing/recurring"],
+  crm: ["/crm/today", "/crm/pipeline", "/crm/inbox", "/crm/tasks"],
+  invoice: ["/invoicing", "/invoicing/invoices", "/invoicing/recurring", "/invoicing/items"],
   projects: ["/projects", "/projects/all", "/projects/tasks"],
-  accounts: ["/accounts", "/accounts/expenses", "/accounts/banking"],
-  inventory: ["/inventory", "/inventory/items", "/inventory/stock"],
+  accounts: ["/accounts", "/accounts/expenses", "/accounts/banking", "/accounts/reports"],
+  inventory: ["/inventory", "/inventory/items", "/inventory/stock", "/inventory/purchases"],
 };
 /** Short labels for the phone's bar, where space is tight */
 const PHONE_LABEL: Record<string, string> = { "/crm/inbox": "Inbox", "/crm/repair": "Repairs", "/invoicing": "Overview", "/inventory/stock": "Stock", "/inventory/plant": "Plant", "/inventory/plant/production": "Production", "/inventory/plant/inward": "Inward", "/inventory/plant/dispatch": "Dispatch", "/projects/all": "Projects", "/accounts": "Overview" };
@@ -416,9 +416,10 @@ const APP_TILE: Record<AppId, { icon: typeof Mail; tone: string }> = {
 };
 
 /**
- * Phone navigation, the same in every app:
- *  - top: the app you're in (tap to switch) and all of its pages as a row you swipe across
- *  - bottom: Home, Team Chat, + (create anything), Alerts, Me
+ * Phone navigation:
+ *  - bottom bar: the app's four main pages + More (everything else: create, other pages, switch app, alerts, me)
+ *  - swipe left or right anywhere on a page to go to the next or previous page in the bar
+ *  - a round + floats above the bar to create anything
  * Hidden from md up, where the sidebar takes over.
  */
 function MobileNav({
@@ -428,9 +429,10 @@ function MobileNav({
   brandColor: string; brandName: string; whatsappEnabled: boolean; notifState: NotifState; enableNotifications: () => void;
 }) {
   const { modules, easy, mobileMenu, features } = usePublicConfig();
+  const router = useRouter();
   const [portal, setPortal] = useState<HTMLElement | null>(null);
   useEffect(() => { setPortal(document.body); }, []);
-  const [sheet, setSheet] = useState<"" | "apps" | "create" | "me">("");
+  const [sheet, setSheet] = useState<"" | "more" | "create">("");
   const [closing, setClosing] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
@@ -440,7 +442,7 @@ function MobileNav({
     setClosing(true);
     setTimeout(() => { setSheet(""); setClosing(false); }, 180);
   }
-  function toggle(which: "apps" | "create" | "me") {
+  function toggle(which: "more" | "create") {
     tap();
     if (sheet === which && !closing) closeSheet(); else { setClosing(false); setSheet(which); }
   }
@@ -454,100 +456,88 @@ function MobileNav({
   const myApps = appsForUser(modules, me);
   const appNav = navFor(app).filter((n) => packRoleOk(n, modules, me as never) && easyOk(n, modules, easy, me as never) && (n.href !== "/apps" || myApps.length > 1) && (n.href !== "/team-chat" || myApps.length > 0) && (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me) && (!n.feature || !!features?.[n.feature]));
   const usable = appNav.filter((n) => moduleOn(modules, n.module) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
-  // Page order in the app's strip: the admin's arrangement (Settings → Mobile menu), else a pack's, else the app's built-in favourites first
+  // The app's bar: the admin's arrangement (Settings → Mobile menu), else a pack's, else the built-in four
   const packBar = packMobileBar(modules, app);
   const builtIn = PHONE_BAR[app]?.filter((h) => usable.some((n) => n.href === h));
   const saved = mobileMenu?.[app] ?? (packBar ? { bar: packBar, more: [], hidden: [] } : builtIn?.length ? { bar: builtIn, more: [], hidden: [] } : undefined);
   const arranged = arrange(usable, saved, () => false);
   const shared = (h: string) => SHARED_HREFS.includes(h) || h === "/apps";
-  // Unarranged: favourites first, then the rest in sidebar order, setup pages last
-  const pinned = arranged.bar.map((n) => n.href);
-  const rest = mobileMenu?.[app] ? arranged.more : usable.filter((n) => !pinned.includes(n.href)).sort((x, y) => Number(!!x.admin) - Number(!!y.admin));
-  const pages = [...arranged.bar, ...rest].filter((n) => !shared(n.href));
+  const tabs = arranged.bar.filter((n) => !shared(n.href)).slice(0, 4);
+  const tabHrefs = tabs.map((t) => t.href);
+  const rest = (mobileMenu?.[app] ? arranged.more : usable.filter((n) => !tabHrefs.includes(n.href)).sort((x, y) => Number(!!x.admin) - Number(!!y.admin))).filter((n) => !shared(n.href) && !tabHrefs.includes(n.href));
   const chatItem = usable.find((n) => n.href === "/team-chat");
   const contactsItem = usable.find((n) => n.href === "/contacts");
   const settingsItem = usable.find((n) => n.href === "/settings");
   const tech = !!packRoleHome(modules, me as never);
   const creates = createActions(modules, me as never, app);
 
-  const inApp = APPS.some((a) => a.prefixes.some((p) => pathname === p || pathname.startsWith(p + "/")));
-  const showStrip = inApp && pages.length > 0;
   const isActive = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/inventory/plant" ? pathname === href : pathname === href || pathname.startsWith(href + "/")) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
-  const activeHref = pending ?? pages.find((n) => isActive(n.href))?.href ?? null;
+  const current = tabs.findIndex((t) => isActive(t.href));
+  const pendingIdx = pending ? tabs.findIndex((t) => t.href === pending) : -1;
+  const activeIdx = sheet === "more" && !closing ? -1 : pendingIdx >= 0 ? pendingIdx : current;
+  const moreOn = (sheet === "more" && !closing) || (activeIdx < 0 && !sheet && (rest.some((n) => isActive(n.href)) || pathname.startsWith("/team-chat") || pathname.startsWith("/contacts") || pathname === "/account" || pathname.startsWith("/account/") || pathname.startsWith("/settings")));
   const badgeFor = (href: string) => { const k = href === "/crm/inbox" ? "message" : href === "/crm/social" ? "social" : ""; return k ? notifs.badges[k] ?? 0 : 0; };
   const chatBadge = notifs.badges["team-chat"] ?? 0;
   const curApp = APPS.find((a) => a.id === app) ?? APPS[0];
-  const CurIcon = APP_TILE[curApp.id].icon;
+  const inApp = APPS.some((a) => a.prefixes.some((p) => pathname === p || pathname.startsWith(p + "/")));
+  const onTab = current >= 0;
 
-  // Pages sit below the strip on phones
+  // Swipe left/right on a page in the bar to go to the next/previous one
   useEffect(() => {
-    const r = document.documentElement;
-    r.classList.toggle("has-app-strip", showStrip);
-    return () => r.classList.remove("has-app-strip");
-  }, [showStrip]);
-  const strip = useRef<HTMLElement>(null);
-  // Keep the current page's chip in view (also once the strip first appears)
-  useEffect(() => {
-    const row = strip.current, el = row?.querySelector<HTMLElement>("[aria-current=page]");
-    if (row && el) row.scrollLeft += el.getBoundingClientRect().left - row.getBoundingClientRect().left - (row.clientWidth - el.offsetWidth) / 2;
-  }, [activeHref, showStrip, portal]);
+    if (!onTab || sheet) return;
+    let x0 = 0, y0 = 0, t0 = 0, ok = false;
+    const scrollsSideways = (el: EventTarget | null) => {
+      if (!(el instanceof Element)) return false;
+      for (let e: Element | null = el; e && e !== document.body; e = e.parentElement) {
+        const cs = getComputedStyle(e);
+        if ((cs.overflowX === "auto" || cs.overflowX === "scroll") && e.scrollWidth > e.clientWidth + 2) return true;
+        if (e.matches("input,textarea,select,[contenteditable=true],[role=slider],[data-no-swipe]")) return true;
+      }
+      return false;
+    };
+    const start = (e: TouchEvent) => {
+      const t = e.touches[0];
+      ok = e.touches.length === 1 && t.clientX > 24 && t.clientX < window.innerWidth - 24 && !scrollsSideways(e.target);
+      x0 = t.clientX; y0 = t.clientY; t0 = Date.now();
+    };
+    const end = (e: TouchEvent) => {
+      if (!ok) return;
+      const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
+      if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6 || Date.now() - t0 > 600) return;
+      if (document.querySelector("[role=dialog]")) return;
+      const next = tabs[current + (dx < 0 ? 1 : -1)];
+      if (!next) return;
+      document.documentElement.dataset.swipe = dx < 0 ? "next" : "prev";
+      setTimeout(() => { delete document.documentElement.dataset.swipe; }, 450);
+      tap(next.href);
+      router.push(next.href);
+    };
+    window.addEventListener("touchstart", start, { passive: true });
+    window.addEventListener("touchend", end, { passive: true });
+    return () => { window.removeEventListener("touchstart", start); window.removeEventListener("touchend", end); };
+  }, [onTab, sheet, current, tabs, router]);
 
   if (!portal) return null;
   const open = !!sheet;
-  const bottom = (key: string, label: string, Icon: typeof Mail, opts: { href?: string; onClick?: () => void; on: boolean; badge?: number; dot?: boolean }) => {
-    const inner = <>
-      <span className="relative"><Icon className="w-[22px] h-[22px]" strokeWidth={opts.on ? 2.4 : 1.9} />
-        {!!opts.badge && <span className="m-badge bg-red-500">{opts.badge > 9 ? "9+" : opts.badge}</span>}
-        {opts.dot && <span className="absolute -top-0.5 -right-1 size-2.5 rounded-full bg-amber-500 ring-2 ring-background" />}
-      </span>{label}</>;
-    return opts.href
-      ? <Link key={key} href={opts.href} onClick={() => tap()} aria-current={opts.on ? "page" : undefined} className={`m-tab ${opts.on ? "m-tab-on" : ""}`}>{inner}</Link>
-      : <button key={key} type="button" onClick={opts.onClick} aria-expanded={opts.on} className={`m-tab ${opts.on ? "m-tab-on" : ""}`}>{inner}</button>;
-  };
-  const sheetOpen = (w: string) => sheet === w && !closing;
+  const row = (href: string, label: string, Icon: typeof Mail, extra?: React.ReactNode) => (
+    <Link key={href} href={href} onClick={() => tap()} className="m-row"><Icon className="w-[18px] h-[18px] text-muted-foreground" /><span className="flex-1">{label}</span>{extra}<ChevronRight className="w-4 h-4 text-muted-foreground/60" /></Link>
+  );
 
   return createPortal(
     <div className="md:hidden">
       {bellOpen && <NotificationPanel {...notifs} onClose={() => setBellOpen(false)} />}
 
-      {/* Top: which app, and every page in it */}
-      {showStrip && (
-        <div className="m-strip fixed inset-x-0 top-0 z-[35]">
-          <div className="flex h-[52px] items-center gap-2 pl-3">
-            <button type="button" onClick={() => toggle("apps")} aria-expanded={sheet === "apps"} aria-label={`${curApp.short}. Switch app`}
-              className={`m-press flex h-9 shrink-0 items-center gap-1.5 rounded-full pl-1 pr-2.5 text-sm font-bold ${myApps.length > 1 ? "bg-[#0b1b3a] text-white dark:bg-white dark:text-slate-900" : "bg-muted"}`}>
-              <span className={`grid size-7 place-items-center rounded-full ${APP_TILE[curApp.id].tone}`}><CurIcon className="w-4 h-4" /></span>
-              {curApp.short}
-              {myApps.length > 1 && <ChevronsUpDown className="w-3.5 h-3.5 opacity-70" />}
-            </button>
-            <span aria-hidden className="h-5 w-px shrink-0 bg-border" />
-            {/* Only the pages scroll; the app stays put */}
-            <nav ref={strip} aria-label={`${curApp.short} pages`} className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pr-3 [mask-image:linear-gradient(to_right,transparent,#000_10px,#000_calc(100%-16px),transparent)]">
-              {pages.map((n) => {
-                const on = activeHref === n.href, b = badgeFor(n.href);
-                return (
-                  <Link key={n.href} href={n.href} onClick={() => tap(n.href)} aria-current={on ? "page" : undefined}
-                    className={`m-press flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm whitespace-nowrap transition-colors ${on ? "bg-indigo-600 text-white font-semibold" : "text-muted-foreground font-medium active:bg-muted"} ${pending === n.href ? "animate-pulse" : ""}`}>
-                    <n.icon className="w-4 h-4" />{PHONE_LABEL[n.href] ?? n.label}
-                    {b > 0 && <span className={`min-w-5 rounded-full px-1.5 text-center text-[11px] font-bold ${on ? "bg-white text-indigo-700" : "bg-green-500 text-white"}`}>{b > 9 ? "9+" : b}</span>}
-                  </Link>
-                );
-              })}
-            </nav>
-          </div>
-        </div>
-      )}
-
       {open && (
-        <div className="mobile-more-open fixed inset-0 z-[34]" onClick={closeSheet}>
+        <div className="mobile-more-open fixed inset-0 z-[36]" onClick={closeSheet}>
           <div className={`absolute inset-0 bg-slate-950/45 transition-opacity duration-200 ${closing ? "opacity-0" : "fade-in-fast"}`} />
-          <div role="dialog" aria-label={sheet === "create" ? "Create" : sheet === "apps" ? "Switch app" : "Me"} onClick={(e) => e.stopPropagation()}
+          <div role="dialog" aria-label={sheet === "create" ? "Create" : "More"} onClick={(e) => e.stopPropagation()}
             onKeyDown={(e) => { if (e.key === "Escape") closeSheet(); }}
             className={`${closing ? "translate-y-full" : "sheet-up"} mobile-more-sheet transition-transform duration-200 absolute left-0 right-0 flex flex-col overflow-hidden rounded-t-[28px] bg-background text-foreground shadow-2xl`}>
             <div className="flex justify-center pt-2.5 pb-1"><span className="h-1.5 w-10 rounded-full bg-border" /></div>
             <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5 space-y-5">
-              <div className="flex items-center justify-between pt-1">
-                <h2 className="text-xl font-bold">{sheet === "create" ? "Create" : sheet === "apps" ? "Switch app" : "Me"}</h2>
+              <div className="flex items-center gap-3 pt-1">
+                <h2 className="text-xl font-bold mr-auto">{sheet === "create" ? "Create" : curApp.short}</h2>
+                {sheet === "more" && <BellButton unread={notifs.unread} onClick={() => { closeSheet(); setBellOpen(true); }} className="p-2" />}
                 <button type="button" onClick={closeSheet} className="grid size-9 place-items-center rounded-full bg-muted text-muted-foreground" aria-label="Close"><X className="w-4 h-4" /></button>
               </div>
 
@@ -562,30 +552,43 @@ function MobileNav({
                 </div>
               )}
 
-              {sheet === "apps" && (
-                <div className="grid grid-cols-4 gap-y-4 gap-x-2">
-                  {myApps.map((a) => { const t = APP_TILE[a.id]; return (
-                    <Link key={a.id} href={a.home} onClick={() => tap()} aria-current={a.id === app ? "true" : undefined} className="m-press flex flex-col items-center gap-1.5 text-xs font-medium text-center">
-                      <span className={`grid size-[60px] place-items-center rounded-[20px] ${t.tone} ${a.id === app ? "ring-2 ring-offset-2 ring-offset-background ring-indigo-600" : ""}`}><t.icon className="w-6 h-6" /></span>
-                      {a.short}
+              {sheet === "more" && <>
+                {rest.length > 0 && (
+                  <section>
+                    <h3 className="m-group-label">More in {curApp.short}</h3>
+                    <div className="m-list">{rest.map((n) => row(n.href, n.label, n.icon, badgeFor(n.href) > 0 ? <span className="rounded-full bg-green-500 px-1.5 text-xs font-semibold text-white">{badgeFor(n.href)}</span> : null))}</div>
+                  </section>
+                )}
+                {myApps.length > 1 && (
+                  <section>
+                    <h3 className="m-group-label">Switch app</h3>
+                    <div className="grid grid-cols-4 gap-y-3 gap-x-2">
+                      <Link href="/apps" onClick={() => tap()} className="m-press flex flex-col items-center gap-1.5 text-xs font-medium"><span className={`grid size-14 place-items-center rounded-[18px] bg-[#0b1b3a] text-white ${pathname === "/apps" ? "ring-2 ring-offset-2 ring-offset-background ring-indigo-600" : ""}`}><House className="w-6 h-6" /></span>Home</Link>
+                      {myApps.map((a) => { const t = APP_TILE[a.id]; return (
+                        <Link key={a.id} href={a.home} onClick={() => tap()} aria-current={a.id === app ? "true" : undefined} className="m-press flex flex-col items-center gap-1.5 text-xs font-medium text-center">
+                          <span className={`grid size-14 place-items-center rounded-[18px] ${t.tone} ${a.id === app && inApp ? "ring-2 ring-offset-2 ring-offset-background ring-indigo-600" : ""}`}><t.icon className="w-6 h-6" /></span>
+                          {a.short}
+                        </Link>
+                      ); })}
+                    </div>
+                  </section>
+                )}
+                <section>
+                  <h3 className="m-group-label">You</h3>
+                  <div className="m-list">
+                    <Link href="/account" onClick={() => tap()} className="m-row">
+                      <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#0b1b3a] text-white text-sm font-bold">{(user?.name?.[0] || brandName[0] || "?").toUpperCase()}</span>
+                      <span className="flex-1 min-w-0"><span className="block truncate">{user?.name ?? "…"}</span><span className="block text-xs text-muted-foreground">My account, password, calendar</span></span>
+                      <ChevronRight className="w-4 h-4 text-muted-foreground/60" />
                     </Link>
-                  ); })}
-                </div>
-              )}
-
-              {sheet === "me" && <>
-                <Link href="/account" onClick={() => tap()} className="m-list m-press flex items-center gap-3 p-3">
-                  <span className="grid size-12 shrink-0 place-items-center rounded-full text-white text-lg font-bold" style={{ backgroundColor: "#0b1b3a" }}>{(user?.name?.[0] || brandName[0] || "?").toUpperCase()}</span>
-                  <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{user?.name ?? "…"}</span><span className="block text-xs text-muted-foreground"><span className="capitalize">{user?.role ?? ""}</span> · My account, password, calendar</span></span>
-                  <ChevronRight className="w-4 h-4 text-muted-foreground/60" />
-                </Link>
-                <section className="m-list">
-                  {contactsItem && <Link href="/contacts" onClick={() => tap()} className="m-row"><BookUser className="w-[18px] h-[18px] text-muted-foreground" /><span className="flex-1">Contacts</span><ChevronRight className="w-4 h-4 text-muted-foreground/60" /></Link>}
-                  {settingsItem && <Link href="/settings" onClick={() => tap()} className="m-row"><Settings className="w-[18px] h-[18px] text-muted-foreground" /><span className="flex-1">Settings<span className="block text-xs text-muted-foreground">Most settings are easier on a computer</span></span><ChevronRight className="w-4 h-4 text-muted-foreground/60" /></Link>}
-                  {notifState !== "unsupported" && notifState !== "granted" && (
-                    <button onClick={enableNotifications} disabled={notifState === "denied"} className="m-row w-full text-left disabled:opacity-50"><Bell className="w-[18px] h-[18px] text-muted-foreground" /><span className="flex-1">{notifState === "denied" ? "Notifications blocked in the browser" : "Turn on notifications"}</span></button>
-                  )}
-                  <div className="m-row"><span className="flex-1">Appearance</span><ThemeToggle /></div>
+                    {chatItem && row("/team-chat", "Team Chat", MessagesSquare, chatBadge > 0 ? <span className="rounded-full bg-indigo-600 px-1.5 text-xs font-semibold text-white">{chatBadge}</span> : null)}
+                    {contactsItem && row("/contacts", "Contacts", BookUser)}
+                    {settingsItem && row("/settings", "Settings", Settings, <span className="text-xs text-muted-foreground">Best on a computer</span>)}
+                    {notifState !== "unsupported" && notifState !== "granted" && (
+                      <button onClick={enableNotifications} disabled={notifState === "denied"} className="m-row w-full text-left disabled:opacity-50"><Bell className="w-[18px] h-[18px] text-muted-foreground" /><span className="flex-1">{notifState === "denied" ? "Notifications blocked in the browser" : "Turn on notifications"}</span></button>
+                    )}
+                    <div className="m-row"><span className="flex-1">Appearance</span><ThemeToggle /></div>
+                  </div>
                 </section>
                 <UpdateNotice />
                 <button onClick={logout} className="m-press w-full h-12 rounded-2xl bg-card border border-border/60 text-sm font-semibold text-red-600 dark:text-red-400 flex items-center justify-center gap-2"><LogOut className="w-4 h-4" /> Sign out</button>
@@ -595,18 +598,35 @@ function MobileNav({
         </div>
       )}
 
-      {/* Bottom: the same five everywhere */}
-      <nav aria-label="Main" className="m-bar fixed bottom-0 inset-x-0 z-[35] grid grid-cols-5 items-center"
+      {/* Create: floats above the bar on the app's main pages */}
+      {creates.length > 0 && !tech && (inApp || pathname === "/apps") && (onTab || pathname === "/apps" || APPS.some((a) => a.home === pathname)) && (
+        <button type="button" onClick={() => toggle("create")} aria-label="Create" aria-expanded={sheet === "create"}
+          className="m-fab fixed right-4 z-[35] grid size-14 place-items-center rounded-2xl bg-indigo-600 text-white shadow-[0_10px_24px_-8px_rgba(37,99,235,.7)] transition-transform active:scale-90">
+          <Plus className={`w-6 h-6 transition-transform duration-300 ${sheet === "create" && !closing ? "rotate-45" : ""}`} strokeWidth={2.4} />
+        </button>
+      )}
+
+      <nav aria-label={`${curApp.short} menu`} className="m-bar fixed bottom-0 inset-x-0 z-[35] flex items-stretch"
         style={{ height: "var(--mobile-nav-h)", paddingBottom: "var(--mobile-nav-inset)" }}>
-        {bottom("home", "Home", House, { href: "/apps", on: pathname === "/apps" && !sheet && !bellOpen })}
-        {chatItem ? bottom("chat", "Chat", MessagesSquare, { href: "/team-chat", on: pathname.startsWith("/team-chat") && !sheet && !bellOpen, badge: chatBadge }) : <span />}
-        {creates.length > 0 && !tech ? (
-          <button type="button" onClick={() => toggle("create")} aria-label="Create" aria-expanded={sheet === "create"} className="justify-self-center grid size-[52px] -mt-5 place-items-center rounded-full bg-indigo-600 text-white shadow-[0_8px_20px_-6px_rgba(37,99,235,.55)] ring-4 ring-background transition-transform active:scale-90">
-            <Plus className={`w-6 h-6 transition-transform duration-300 ${sheetOpen("create") ? "rotate-45" : ""}`} strokeWidth={2.4} />
-          </button>
-        ) : <span />}
-        {bottom("alerts", "Alerts", Bell, { onClick: () => { tap(); setSheet(""); setBellOpen((v) => !v); }, on: bellOpen, badge: notifs.unread })}
-        {bottom("me", "Me", UserRound, { onClick: () => toggle("me"), on: sheetOpen("me") || pathname === "/account" || pathname.startsWith("/account/") || pathname.startsWith("/settings") || pathname.startsWith("/contacts"), dot: notifState === "default" })}
+        {/* The highlight slides to the current page as you tap or swipe */}
+        {activeIdx >= 0 && <span aria-hidden className="m-indicator" style={{ width: `${100 / (tabs.length + 1)}%`, transform: `translateX(${activeIdx * 100}%)` }} />}
+        {tabs.map((t, i) => {
+          const on = activeIdx === i, b = badgeFor(t.href);
+          return (
+            <Link key={t.href} href={t.href} onClick={() => tap(t.href)} aria-current={on ? "page" : undefined} className={`m-tab flex-1 ${on ? "m-tab-on" : ""} ${pending === t.href ? "animate-pulse" : ""}`}>
+              <span className="relative"><t.icon className="w-[22px] h-[22px]" strokeWidth={on ? 2.4 : 1.9} />
+                {b > 0 && <span className="m-badge bg-green-500">{b > 9 ? "9+" : b}</span>}
+              </span>
+              <span className="truncate max-w-full px-1">{PHONE_LABEL[t.href] ?? t.label}</span>
+            </Link>
+          );
+        })}
+        <button type="button" onClick={() => toggle("more")} aria-expanded={sheet === "more"} className={`m-tab flex-1 ${moreOn ? "m-tab-on" : ""}`}>
+          <span className="relative"><LayoutGrid className="w-[22px] h-[22px]" strokeWidth={moreOn ? 2.4 : 1.9} />
+            {(notifs.unread > 0 || chatBadge > 0) && <span className="absolute -top-0.5 -right-1 size-2.5 rounded-full bg-red-500 ring-2 ring-background" />}
+          </span>
+          More
+        </button>
       </nav>
     </div>, portal,
   );
