@@ -212,7 +212,7 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
       <div className={`${selectedId ? "hidden md:flex" : "flex"} w-full md:w-80 lg:w-96 shrink-0 border-r flex-col h-full bg-card`}>
         <div className="px-4 pt-4 pb-3 space-y-3 border-b">
           <div className="flex items-center gap-2">
-            <h1 className="font-semibold text-lg mr-auto">{kind === "social" ? "Social inbox" : "WhatsApp"}</h1>
+            <h1 className="font-semibold text-lg mr-auto max-md:font-[Plus_Jakarta_Sans] max-md:text-[26px] max-md:font-extrabold max-md:tracking-tight">{kind === "social" ? "Social inbox" : "WhatsApp"}</h1>
             {kind === "whatsapp" && (isAdmin || me?.appRoles?.crm === "manager") && (
               <Link href="/crm/broadcasts" className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs font-medium hover:bg-muted">
                 <Megaphone className="w-3.5 h-3.5" /> Broadcasts
@@ -221,9 +221,9 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
           </div>
           {viewTabs}
           <div className="relative">
-            <Search className="absolute left-3 top-2.5 w-4 h-4 text-muted-foreground pointer-events-none" />
+            <Search className="absolute left-3 top-2.5 max-md:top-3.5 w-4 h-4 text-muted-foreground pointer-events-none" />
             <input
-              className="w-full h-9 pl-9 pr-3 rounded-full bg-muted text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full h-9 max-md:h-11 max-md:rounded-2xl max-md:text-[15px] pl-9 pr-3 rounded-full bg-muted text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-indigo-500"
               placeholder={kind === "social" ? "Search name, @handle or message" : "Search name, number or message"}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -234,7 +234,7 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
               const n = k === "closed" ? 0 : count(k);
               return (
                 <button key={k} role="tab" aria-selected={filter === k} onClick={() => setFilter(k)}
-                  className={`shrink-0 px-3 py-1 rounded-full text-xs font-medium border transition-colors ${filter === k ? "bg-foreground text-background border-foreground" : "text-muted-foreground hover:bg-muted"}`}>
+                  className={`shrink-0 px-3 py-1 rounded-full text-xs font-medium border transition-colors max-md:h-8 max-md:px-3.5 max-md:text-[13px] max-md:font-semibold ${filter === k ? "bg-foreground text-background border-foreground" : "text-muted-foreground hover:bg-muted"}`}>
                   {label}{n ? <span className="ml-1 opacity-70 tabular-nums">{n}</span> : null}
                 </button>
               );
