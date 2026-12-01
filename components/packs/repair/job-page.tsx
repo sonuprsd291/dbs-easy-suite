@@ -167,7 +167,9 @@ export function RepairJobPage({ id }: { id: string }) {
   const st = statusOf(job.status, statuses);
   const steps = flowFor(job.serviceType, statuses, job.status);
   const idx = steps.indexOf(job.status);
-  const next = idx >= 0 && idx < steps.length - 1 ? statusOf(steps[idx + 1], statuses) : null;
+  const nextAny = idx >= 0 && idx < steps.length - 1 ? statusOf(steps[idx + 1], statuses) : null;
+  // Recording a payment is the front desk's: technicians don't get that step
+  const next = nextAny && !(tech && nextAny.kind === "paid") ? nextAny : null;
   const overdue = job.promisedAt && isOpen(job.status, statuses) && job.status !== "ready" && job.status !== "paid" && Date.parse(job.promisedAt) < Date.now();
   const phoneDigits = (job.customer?.phone ?? "").replace(/\D/g, "");
 
@@ -207,7 +209,7 @@ export function RepairJobPage({ id }: { id: string }) {
           {/* Status: one click forward, or pick any */}
           <div className="flex flex-wrap items-center gap-2">
             <SelectField aria-label="Status" value={job.status} onChange={(e) => changeStatus(e.target.value)} className={`${inp} w-full sm:w-60`} disabled={!!saving}>
-              {statuses.filter((s) => s.on || s.id === job.status).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+              {statuses.filter((s) => s.id === job.status || (s.on && !(tech && (s.kind === "paid" || s.kind === "cancelled")))).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
             </SelectField>
             {next && (
               <button className={btnPrimary + " h-10"} onClick={() => changeStatus(next.id)} disabled={!!saving}>

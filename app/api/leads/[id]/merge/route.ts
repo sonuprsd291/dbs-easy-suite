@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { audit } from "@/lib/audit";
+import { leadsMerged } from "@/lib/packs/hooks";
 
 /** Admin: fold the lead in the URL into another lead ({ intoId }). */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -13,6 +14,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const a = db.lead.findById(id), b = db.lead.findById(String(intoId));
   if (!a || !b) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
   db.lead.merge(b.id, a.id);
+  leadsMerged(a.id, b.id);
   audit(auth.user.id, "lead.merge", `${a.name} → ${b.name}`);
   return NextResponse.json({ ok: true, id: b.id });
 }
