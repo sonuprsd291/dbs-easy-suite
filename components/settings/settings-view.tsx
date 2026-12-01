@@ -367,7 +367,7 @@ export function SettingsView() {
       <nav aria-label="Settings" className={`${mview === "page" ? "hidden md:block" : ""} md:sticky md:top-0 md:self-start mb-5 md:mb-0 md:max-h-[calc(100dvh-4rem)] md:overflow-y-auto md:pb-6`}>
         <label className="relative block mb-3">
           <Search aria-hidden className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-          <input ref={searchRef} type="text" enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search settings" aria-label="Search settings"
+          <input ref={searchRef} type="text" name="settings-search" autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search settings" aria-label="Search settings"
             onKeyDown={(e) => { if (e.key === "Enter" && NAV[0]) pickTab(NAV[0].items[0].id); if (e.key === "Escape") setQ(""); }}
             className="w-full rounded-xl md:rounded-lg border bg-card pl-9 pr-8 py-2.5 md:py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           {!q && <kbd className="hidden md:block absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground border rounded px-1 py-0.5 pointer-events-none" title="Press / to search">/</kbd>}
@@ -565,6 +565,9 @@ function LogoUpload({ url, onChange }: { url: string; onChange: (url: string) =>
 
 // ── Field ─────────────────────────────────────────────────────────────────────
 
+// Secret keys are not login passwords: stop browsers/password managers filling the saved login (and the email into the field before it).
+const noAutofill = { autoComplete: "new-password", "data-1p-ignore": true, "data-lpignore": "true", "data-bwignore": true, "data-form-type": "other" } as const;
+
 function Field({
   def,
   value,
@@ -601,6 +604,7 @@ function Field({
         ) : (
           <input
             type={inputType}
+            {...(def.sensitive ? noAutofill : {})}
             value={isMasked ? "" : value}
             placeholder={isMasked ? "••••••••  (saved)" : def.placeholder}
             onChange={(e) => onChange(e.target.value)}

@@ -49,7 +49,7 @@ export function GstLookupCard() {
         <label className="block space-y-1"><span className="text-xs text-muted-foreground">Provider</span>
           <SelectField className={inp} value={f.provider} onChange={(e) => setF({ ...f, provider: e.target.value as GstProvider })}>{GST_PROVIDERS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</SelectField></label>
         <label className="block space-y-1"><span className="text-xs text-muted-foreground">API key</span>
-          <input className={inp} type="password" autoComplete="off" value={f.apiKey} placeholder={hasKey ? "Saved (type to replace)" : "Paste your key"} onChange={(e) => setF({ ...f, apiKey: e.target.value })} /></label>
+          <input className={inp} type="password" autoComplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore value={f.apiKey} placeholder={hasKey ? "Saved (type to replace)" : "Paste your key"} onChange={(e) => setF({ ...f, apiKey: e.target.value })} /></label>
         {f.provider === "custom" && <>
           <label className="block space-y-1 sm:col-span-2"><span className="text-xs text-muted-foreground">URL</span>
             <input className={inp} value={f.url} placeholder="https://api.example.com/gst/{gstin}?key={key}" onChange={(e) => setF({ ...f, url: e.target.value })} /></label>
