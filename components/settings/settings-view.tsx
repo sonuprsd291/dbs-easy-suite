@@ -251,10 +251,11 @@ export function SettingsView() {
   // Open the tab named in the link (#whatsapp), also when the hash changes on an already-open page.
   // Runs again once the apps and packs are known, so a link to a pack's tab (#pack:branches) lands there.
   const tabKey = TABS.map((t) => t.id).join(",");
+  const [wantSearch, setWantSearch] = useState(false); // opened with Ctrl+, : focus the search box once loaded
   useEffect(() => {
     const fromHash = () => {
       const raw = decodeURIComponent(window.location.hash.slice(1));
-      if (raw === "search") { wantSearch.current = true; searchRef.current?.focus(); return; }
+      if (raw === "search") { setWantSearch(true); searchRef.current?.focus(); return; }
       // Back to /settings with no tab: the list on phones, Overview on desktop
       if (!raw) { setMview("menu"); setTab("overview"); setSub(""); return; }
       const [t, sb = ""] = raw.split("/");
@@ -289,8 +290,7 @@ export function SettingsView() {
   // Ctrl+K is left alone: it belongs to the accounting shortcuts.
   const searchRef = useRef<HTMLInputElement>(null);
   // Opened with Ctrl+, from another page: focus the box once it has rendered
-  const wantSearch = useRef(false);
-  useEffect(() => { if (!loading && wantSearch.current && searchRef.current) { wantSearch.current = false; searchRef.current.focus(); } }, [loading]);
+  useEffect(() => { if (!loading && wantSearch && searchRef.current) { setWantSearch(false); searchRef.current.focus(); } }, [loading, wantSearch]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName));
