@@ -473,3 +473,9 @@ label:has(> input.switch:first-child) { flex-direction: row-reverse; justify-con
 .st-spark { animation: st-spark 1.6s steps(2, jump-none) infinite; }
 @keyframes st-spark { 0%, 100% { opacity: 1; } 50% { opacity: .2; } }
 @media (prefers-reduced-motion: reduce) { .st-search, .st-plug, .st-socket, .st-gap, .st-spark, .conn-banner { animation: none; } }
+/* Phones: the app's page strip at the top */
+.m-strip { background: color-mix(in oklab, var(--background) 92%, transparent); backdrop-filter: saturate(1.6) blur(16px); -webkit-backdrop-filter: saturate(1.6) blur(16px); border-bottom: 1px solid var(--border); padding-top: env(safe-area-inset-top, 0px); }
+@media screen and (max-width: 767px) {
+  html.has-app-strip .app-shell { top: calc(52px + env(safe-area-inset-top, 0px)); }
+  html.has-app-strip .phone-header { padding-top: 0.75rem; }
+}
