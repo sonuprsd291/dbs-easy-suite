@@ -2,9 +2,10 @@ import { NextRequest, NextResponse, connection } from "next/server";
 import db from "@/lib/db";
 import { getInvoiceAssets, sellerFor } from "@/lib/invoice-db";
 import { defaultBranchId } from "@/lib/branches";
-import { seesAllProjects, type Project } from "@/lib/projects-db";
+import { getServices, seesAllProjects, type Project } from "@/lib/projects-db";
 import { bad, canManageProject, notFound, requireProjectsUser, visibleProject } from "@/lib/projects-api";
-import { buildReport, clientProjects, isMonth, lastMonth, reportClients, saveNote, type ReportScope } from "@/lib/projects-report";
+import { buildReport, clientProjects, isMonth, lastMonth, reportClients, saveNote, scopeKey, type ReportScope } from "@/lib/projects-report";
+import { saveResults } from "@/lib/projects-agency";
 import type { PublicUser } from "@/lib/db";
 
 /** The report's scope from ?project= or ?client= (a Contact id), with the projects in it, if this person may see it. */
@@ -44,7 +45,7 @@ export async function GET(req: NextRequest) {
   }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
-/** Save the month's note: { month, note } with ?project= or ?client=. Project lead or a manager. */
+/** Save the month's note and/or one service's results: { month, note?, service?, results?: [{label, value}] } with ?project= or ?client=. Project lead or a manager. */
 export async function PUT(req: NextRequest) {
   const auth = requireProjectsUser(req);
   if ("error" in auth) return auth.error;
@@ -53,7 +54,15 @@ export async function PUT(req: NextRequest) {
   if (!r.canEdit) return bad("Only the project lead or a manager can write the report note", 403);
   const b = await req.json().catch(() => ({}));
   if (!isMonth(b.month)) return bad("Pick a month");
-  if (typeof b.note !== "string") return bad("Note must be text");
-  saveNote(r.scope, b.month, b.note.slice(0, 5000), auth.user.id);
+  if (b.note === undefined && b.results === undefined) return bad("Nothing to save");
+  if (b.note !== undefined) {
+    if (typeof b.note !== "string") return bad("Note must be text");
+    saveNote(r.scope, b.month, b.note.slice(0, 5000), auth.user.id);
+  }
+  if (b.results !== undefined) {
+    if (!getServices().some((s) => s.id === b.service)) return bad("Pick one of your services");
+    if (!Array.isArray(b.results)) return bad("Results must be a list");
+    saveResults(scopeKey(r.scope), b.month, b.service, b.results, auth.user.id);
+  }
   return NextResponse.json({ ok: true });
 }

@@ -3,8 +3,10 @@
 import { EmptyState, StatCard } from "@/components/ui/stat-card";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { AlertTriangle, Bell, CalendarClock, CheckCircle2, ClipboardList, Clock, FolderKanban, Plus, Repeat } from "lucide-react";
-import { ActivityList, repeatLabel, repeatPhrase, remindLabel, taskHref, api, btnGhost, billingLine, btnPrimary, type Activity, dueLabel, hours, Initials, PRIORITY, Progress, StatusPill, type ProjectSummary, type Task } from "./shared";
+import { AlertTriangle, Bell, CalendarClock, CheckCircle2, ClipboardList, Clock, FolderKanban, LayoutGrid, Plus, Repeat, Users } from "lucide-react";
+import { ActivityList, repeatLabel, repeatPhrase, remindLabel, taskHref, api, btnGhost, billingLine, btnPrimary, type Activity, dueLabel, hours, Initials, PRIORITY, Progress, StatusPill, useMeta, type ProjectSummary, type Task } from "./shared";
+
+const chip = "inline-flex items-center gap-1.5 rounded-full border bg-card px-3 py-1.5 text-sm hover:bg-muted";
 
 type Overview = {
   activeProjects: number; retainers: number; activity: Activity[]; myOverdue: Task[]; myToday: Task[]; myUpcoming: Task[];
@@ -12,6 +14,7 @@ type Overview = {
 };
 
 export function ProjectsOverview() {
+  const { meta } = useMeta();
   const [o, setO] = useState<Overview | null>(null);
   const [err, setErr] = useState("");
   const load = () => api<Overview>("/api/projects/overview").then((r) => (r.ok ? setO(r.data) : setErr(r.data.error ?? "Couldn't load")));
@@ -31,11 +34,15 @@ export function ProjectsOverview() {
             <p className="text-sm text-muted-foreground">Your clients&apos; work, who&apos;s doing what, and what&apos;s due.</p>
           </div>
           <div className="flex gap-2">
-            <Link href="/projects/reports" className={btnGhost}><ClipboardList className="w-4 h-4" /> Client reports</Link>
             <Link href="/projects/tasks?new=1" className={btnGhost}><Plus className="w-4 h-4" /> New task</Link>
             <Link href="/projects/all?new=1" className={btnPrimary}><Plus className="w-4 h-4" /> New project</Link>
           </div>
         </div>
+        <nav aria-label="Projects views" className="flex flex-wrap gap-2 -mt-2">
+          <Link href="/projects/reports" className={chip}><ClipboardList className="w-4 h-4" /> Client reports</Link>
+          {(meta?.services.length ?? 0) > 0 && <Link href="/projects/retainers" className={chip}><LayoutGrid className="w-4 h-4" /> Retainers</Link>}
+          <Link href="/projects/team" className={chip}><Users className="w-4 h-4" /> Team workload</Link>
+        </nav>
         {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
         {!o ? <div className="skeleton h-64 rounded-xl" /> : (
           <>

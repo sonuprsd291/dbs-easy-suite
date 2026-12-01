@@ -28,7 +28,7 @@ export type Task = {
   id: string; projectId: string | null; projectName: string | null; title: string; description: string | null; stage: string; priority: Priority;
   assigneeId: string | null; assigneeName: string | null; dueDate: string | null; repeat: Repeat;
   checklist: { text: string; done: boolean }[]; position: number; completedAt: string | null; commentCount: number; minutes: number; createdBy: string | null;
-  createdByName: string | null; createdAt: string; remindAt: string | null; clientHidden: boolean;
+  createdByName: string | null; createdAt: string; remindAt: string | null; clientHidden: boolean; service: string | null;
 };
 export type Activity = { id: string; projectId: string | null; taskId: string | null; userName: string | null; kind: string; text: string; taskTitle: string | null; projectName: string | null; createdAt: string };
 export type { Repeat } from "@/lib/task-repeat";
@@ -59,7 +59,8 @@ export function RepeatPicker({ value, onChange, className, compact }: { value: R
 }
 /** Where a task opens: its project's board, or the Tasks page for a task on its own. */
 export const taskHref = (t: { id: string; projectId: string | null }) => (t.projectId ? `/projects/p/${t.projectId}?task=${t.id}` : `/projects/tasks?task=${t.id}`);
-export type Meta = { stages: Stage[]; team: Member[]; templates: { id: string; name: string; billingType: BillingType; taskCount: number }[]; me: { id: string; manager: boolean; admin: boolean }; invoicing: boolean };
+export type Service = { id: string; name: string };
+export type Meta = { stages: Stage[]; services: Service[]; team: Member[]; templates: { id: string; name: string; billingType: BillingType; taskCount: number }[]; me: { id: string; manager: boolean; admin: boolean }; invoicing: boolean };
 
 export const STATUS: Record<ProjectStatus, { label: string; cls: string }> = {
   planning: { label: "Planning", cls: "bg-sky-500/15 text-sky-700 dark:text-sky-300" },
@@ -116,6 +117,16 @@ export function dueLabel(d: string | null) {
   if (diff === 1) return "Tomorrow";
   if (diff === -1) return "Yesterday";
   return new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
+
+/** The service a task is for, as a small tag (nothing when untagged or the service was removed). */
+const SERVICE_TONES = ["bg-sky-500/15 text-sky-700 dark:text-sky-300", "bg-amber-500/15 text-amber-700 dark:text-amber-300", "bg-violet-500/15 text-violet-700 dark:text-violet-300",
+  "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300", "bg-rose-500/15 text-rose-700 dark:text-rose-300", "bg-teal-500/15 text-teal-700 dark:text-teal-300"];
+export function serviceTone(services: Service[], id: string) { const i = services.findIndex((s) => s.id === id); return SERVICE_TONES[(i < 0 ? 0 : i) % SERVICE_TONES.length]; }
+export function ServiceChip({ id, services }: { id: string | null | undefined; services: Service[] | undefined }) {
+  const s = id ? services?.find((x) => x.id === id) : null;
+  if (!s || !services) return null;
+  return <span className={`inline-flex rounded-full px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap ${serviceTone(services, s.id)}`}>{s.name}</span>;
 }
 
 export function StatusPill({ status }: { status: ProjectStatus }) {

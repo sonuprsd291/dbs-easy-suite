@@ -3,18 +3,22 @@
 /** DBS Easy Projects: month-end client report (on a project's Report tab, and per client under Client reports). */
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, EyeOff, Printer } from "lucide-react";
-import { api, btnGhost, btnPrimary, field, fmtDate, hours, Toast, todayISO } from "./shared";
+import { api, btnGhost, btnPrimary, field, fmtDate, hours, Toast, todayISO, type Service } from "./shared";
 import { SelectField } from "@/components/ui/select-field";
 
-type DoneItem = { title: string; count: number; dates: string[]; checklist: string[] };
-type OpenItem = { title: string; stage: string; dueDate: string | null };
+type DoneItem = { title: string; count: number; dates: string[]; checklist: string[]; service?: string | null };
+type OpenItem = { title: string; stage: string; dueDate: string | null; service?: string | null };
+type ResultRow = { label: string; value: string };
 type ProjectReport = {
   id: string; name: string; color: string; status: string; billingType: string; done: DoneItem[]; doneCount: number;
   inProgress: OpenItem[]; upcoming: OpenItem[]; minutes: number; timeByTask: { title: string; minutes: number }[]; hiddenCount: number;
 };
-type Report = { month: string; nextMonth: string; projects: ProjectReport[]; doneCount: number; minutes: number; hiddenCount: number; note: string };
+type Report = {
+  month: string; nextMonth: string; projects: ProjectReport[]; doneCount: number; minutes: number; hiddenCount: number; note: string;
+  services: Service[]; results: Record<string, ResultRow[]>;
+};
 export type ReportData = {
   scope: { kind: "project" | "client"; id: string }; title: string; client: string | null; canEdit: boolean; report: Report;
   business: { name: string; address: string; phone: string; email: string; logo: string };
@@ -68,6 +72,15 @@ export function ReportView({ scope, initialMonth }: { scope: Scope; initialMonth
               <textarea className={field} rows={3} placeholder="e.g. Leads up 20% after the new landing page. Next month: festive campaign." value={note} onChange={(e) => setNote(e.target.value)} onBlur={saveNote} />
             </label>
           )}
+          {data.canEdit && data.report.services.length > 0 && (
+            <ResultsEditor key={`${key}|${month}`} services={data.report.services} initial={data.report.results}
+              onSave={async (service, rows) => {
+                const r = await api(`/api/projects/report?${key}`, { method: "PUT", body: JSON.stringify({ month, service, results: rows }) });
+                if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Couldn't save the results" }); return; }
+                setData((d) => d && { ...d, report: { ...d.report, results: { ...d.report.results, [service]: rows.filter((x) => x.label.trim() && x.value.trim()) } } });
+                setMsg({ ok: true, text: "Results saved" });
+              }} />
+          )}
           {data.report.hiddenCount > 0 && (
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><EyeOff className="w-3.5 h-3.5" />
               {data.report.hiddenCount} task{data.report.hiddenCount === 1 ? " is" : "s are"} hidden from this report (internal). Untick “Hide from client report” on a task to show it.</p>
@@ -105,15 +118,32 @@ export function ReportDoc({ data, showHours }: { data: ReportData; showHours: bo
         {many && <div><p className={heading}>Projects</p><p className="text-xl font-bold tabular-nums">{r.projects.length}</p></div>}
       </div>
       {r.note && <div className="rounded-lg bg-slate-50 border border-slate-200 p-3"><p className={heading}>Summary</p><p className="whitespace-pre-wrap">{r.note}</p></div>}
+      {(r.services ?? []).some((s) => r.results?.[s.id]?.length) && (
+        <div className="break-inside-avoid-page">
+          <p className={heading}>Results in {monthLabel(r.month)}</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {r.services.filter((s) => r.results[s.id]?.length).map((s) => (
+              <div key={s.id} className="rounded-lg border border-slate-200 p-3">
+                <p className="font-semibold mb-1">{s.name}</p>
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-1">
+                  {r.results[s.id].map((x, i) => <div key={i} className="contents"><dt className="text-slate-500">{x.label}</dt><dd className="text-right font-semibold tabular-nums">{x.value}</dd></div>)}
+                </dl>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {!r.projects.length && <p className="text-slate-500">Nothing was recorded for {monthLabel(r.month)}.</p>}
       {r.projects.map((p) => (
         <section key={p.id} className="space-y-3 break-inside-avoid-page">
           {many && <h2 className="flex items-center gap-2 text-base font-bold border-b border-slate-200 pb-1"><span className="w-2.5 h-2.5 rounded-full" style={{ background: p.color }} />{p.name}</h2>}
           <div>
             <p className={heading}>Completed in {monthLabel(r.month)}</p>
-            {p.done.length ? (
+            {p.done.length ? bySvc(p.done, r.services ?? []).map(([svc, items]) => (
+              <div key={svc?.id ?? "-"} className="mb-2">
+              {svc && <p className="text-sm font-semibold text-slate-700 mt-1">{svc.name} <span className="font-normal text-slate-500">· {items.reduce((n, d) => n + d.count, 0)} done</span></p>}
               <ul className="space-y-1.5">
-                {p.done.map((d) => (
+                {items.map((d) => (
                   <li key={d.title} className="flex gap-2">
                     <span className="text-green-600 font-bold" aria-hidden>✓</span>
                     <div className="min-w-0">
@@ -123,10 +153,11 @@ export function ReportDoc({ data, showHours }: { data: ReportData; showHours: bo
                   </li>
                 ))}
               </ul>
-            ) : <p className="text-slate-500">No tasks completed this month.</p>}
+              </div>
+            )) : <p className="text-slate-500">No tasks completed this month.</p>}
           </div>
-          {p.inProgress.length > 0 && <OpenList title="In progress" items={p.inProgress} heading={heading} />}
-          {p.upcoming.length > 0 && <OpenList title={`Planned for ${monthLabel(r.nextMonth)}`} items={p.upcoming} heading={heading} />}
+          {p.inProgress.length > 0 && <OpenList title="In progress" items={p.inProgress} heading={heading} services={r.services ?? []} />}
+          {p.upcoming.length > 0 && <OpenList title={`Planned for ${monthLabel(r.nextMonth)}`} items={p.upcoming} heading={heading} services={r.services ?? []} />}
           {showHours && p.timeByTask.length > 0 && (
             <div>
               <p className={heading}>Time spent · {hours(p.minutes)}</p>
@@ -142,12 +173,51 @@ export function ReportDoc({ data, showHours }: { data: ReportData; showHours: bo
   );
 }
 
-function OpenList({ title, items, heading }: { title: string; items: OpenItem[]; heading: string }) {
+/** Done work in service order (untagged last); a single untagged group when services aren't used. */
+function bySvc(items: DoneItem[], services: Service[]): [Service | null, DoneItem[]][] {
+  if (!services.length || !items.some((d) => d.service)) return [[null, items]];
+  const out: [Service | null, DoneItem[]][] = services.map((s) => [s, items.filter((d) => d.service === s.id)] as [Service, DoneItem[]]).filter(([, l]) => l.length);
+  const rest = items.filter((d) => !d.service || !services.some((s) => s.id === d.service));
+  if (rest.length) out.push([{ id: "", name: "Other work" }, rest]);
+  return out;
+}
+
+/** Month-end numbers per service, typed in by the team (saved when a field loses focus). */
+function ResultsEditor({ services, initial, onSave }: { services: Service[]; initial: Record<string, ResultRow[]>; onSave: (service: string, rows: ResultRow[]) => void }) {
+  const HINTS: Record<string, string[]> = { "website": ["Visitors", "Enquiries from the website"], "google-ads": ["Spend", "Clicks", "Leads", "Cost per lead"], "meta-ads": ["Spend", "Reach", "Leads", "Cost per lead"], "seo": ["Keywords in top 10", "Organic visitors", "Enquiries from Google"] };
+  const start = (id: string) => (initial[id]?.length ? initial[id] : (HINTS[id] ?? ["", ""]).map((label) => ({ label, value: "" })));
+  const [rows, setRows] = useState<Record<string, ResultRow[]>>(() => Object.fromEntries(services.map((s) => [s.id, start(s.id)])));
+  const [open, setOpen] = useState(services.find((s) => initial[s.id]?.length)?.id ?? services[0]?.id ?? "");
+  const saved = useRef<Record<string, string>>(Object.fromEntries(services.map((s) => [s.id, JSON.stringify(start(s.id))])));
+  const commit = (id: string) => { const v = JSON.stringify(rows[id]); if (v !== saved.current[id]) { saved.current[id] = v; onSave(id, rows[id]); } };
+  const set = (id: string, i: number, p: Partial<ResultRow>) => setRows((m) => ({ ...m, [id]: m[id].map((x, j) => (j === i ? { ...x, ...p } : x)) }));
+  const cur = rows[open] ?? [];
+  return (
+    <section className="max-w-3xl rounded-xl border bg-card p-3 space-y-2">
+      <p className="text-xs text-muted-foreground">Results for the client (optional): the month&apos;s numbers per service. Only lines with a value are shown on the report.</p>
+      <div role="tablist" className="flex flex-wrap gap-1">
+        {services.map((s) => <button key={s.id} role="tab" aria-selected={open === s.id} className={`rounded-full px-3 py-1 text-xs border ${open === s.id ? "bg-indigo-600 border-indigo-600 text-white" : "hover:bg-muted"}`} onClick={() => setOpen(s.id)}>{s.name}{(initial[s.id]?.length ?? 0) > 0 ? " ✓" : ""}</button>)}
+      </div>
+      <ul className="space-y-1.5">
+        {cur.map((x, i) => (
+          <li key={i} className="grid grid-cols-[minmax(0,1fr)_8rem] sm:grid-cols-[minmax(0,1fr)_10rem] gap-2">
+            <input className={field} aria-label="What" placeholder="e.g. Leads" value={x.label} maxLength={60} onChange={(e) => set(open, i, { label: e.target.value })} onBlur={() => commit(open)} />
+            <input className={field} aria-label={`${x.label || "Value"} this month`} placeholder="e.g. 42" value={x.value} maxLength={60} onChange={(e) => set(open, i, { value: e.target.value })} onBlur={() => commit(open)} />
+          </li>
+        ))}
+      </ul>
+      {cur.length < 12 && <button type="button" className="text-xs text-indigo-600 hover:underline" onClick={() => setRows((m) => ({ ...m, [open]: [...(m[open] ?? []), { label: "", value: "" }] }))}>+ Add a line</button>}
+    </section>
+  );
+}
+
+function OpenList({ title, items, heading, services }: { title: string; items: OpenItem[]; heading: string; services: Service[] }) {
+  const svc = (id: string | null | undefined) => (id ? services.find((s) => s.id === id)?.name : undefined);
   return (
     <div>
       <p className={heading}>{title}</p>
       <ul className="space-y-1">
-        {items.map((t, i) => <li key={i} className="flex gap-2"><span className="text-slate-400" aria-hidden>•</span><span>{t.title} <span className="text-xs text-slate-500">({[t.stage, t.dueDate && `due ${dayLabel(t.dueDate)}`].filter(Boolean).join(", ")})</span></span></li>)}
+        {items.map((t, i) => <li key={i} className="flex gap-2"><span className="text-slate-400" aria-hidden>•</span><span>{t.title} <span className="text-xs text-slate-500">({[svc(t.service), t.stage, t.dueDate && `due ${dayLabel(t.dueDate)}`].filter(Boolean).join(", ")})</span></span></li>)}
       </ul>
     </div>
   );

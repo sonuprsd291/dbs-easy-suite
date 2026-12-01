@@ -143,7 +143,7 @@ export function MyTasks() {
 }
 
 function NewTask({ meta, onDone, onCancel, setMsg }: { meta: NonNullable<ReturnType<typeof useMeta>["meta"]>; onDone: (t: Task) => void; onCancel: () => void; setMsg: (m: Msg) => void }) {
-  const [f, setF] = useState({ title: "", projectId: "", assigneeId: meta.me.id, dueDate: "", repeat: "none" as Repeat, priority: "normal" as Priority, description: "", remindAt: null as string | null });
+  const [f, setF] = useState({ title: "", projectId: "", assigneeId: meta.me.id, dueDate: "", repeat: "none" as Repeat, priority: "normal" as Priority, description: "", remindAt: null as string | null, service: "" });
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const [busy, setBusy] = useState(false);
   useEffect(() => { api<{ projects: { id: string; name: string }[] }>("/api/projects?status=open").then((r) => r.ok && setProjects(r.data.projects)); }, []);
@@ -151,7 +151,7 @@ function NewTask({ meta, onDone, onCancel, setMsg }: { meta: NonNullable<ReturnT
     e.preventDefault();
     if (f.repeat !== "none" && !f.dueDate) { setMsg({ ok: false, text: "A repeating task needs a first due date" }); return; }
     setBusy(true);
-    const r = await api<Task>("/api/projects/tasks", { method: "POST", body: JSON.stringify({ ...f, projectId: f.projectId || null, assigneeId: f.assigneeId || null, dueDate: f.dueDate || null, description: f.description || null }) });
+    const r = await api<Task>("/api/projects/tasks", { method: "POST", body: JSON.stringify({ ...f, projectId: f.projectId || null, assigneeId: f.assigneeId || null, dueDate: f.dueDate || null, description: f.description || null, service: f.service || null }) });
     setBusy(false);
     if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Couldn't add the task" }); return; }
     setF((v) => ({ ...v, title: "", description: "", remindAt: null }));
@@ -167,6 +167,7 @@ function NewTask({ meta, onDone, onCancel, setMsg }: { meta: NonNullable<ReturnT
         {L(f.repeat === "none" ? "Due" : "First due", <input className={field} type="date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} />)}
         {L("Assigned to", <SelectField className={field} value={f.assigneeId} onChange={(e) => setF({ ...f, assigneeId: e.target.value })}><option value="">Nobody</option>{meta.team.map((m) => <option key={m.id} value={m.id}>{m.name}{m.id === meta.me.id ? " (me)" : ""}</option>)}</SelectField>)}
         {L("Project (optional)", <SelectField className={field} value={f.projectId} onChange={(e) => setF({ ...f, projectId: e.target.value })}><option value="">No project</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</SelectField>)}
+        {meta.services.length > 0 && L("Service", <SelectField className={field} value={f.service} onChange={(e) => setF({ ...f, service: e.target.value })}><option value="">No service</option>{meta.services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</SelectField>)}
         {L("Priority", <SelectField className={field} value={f.priority} onChange={(e) => setF({ ...f, priority: e.target.value as Priority })}>{Object.entries(PRIORITY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</SelectField>)}
         <div className="sm:col-span-2 grid"><Reminder value={f.remindAt} onChange={(v) => setF({ ...f, remindAt: v })} /></div>
         {L("Notes (optional)", <textarea className={field} rows={2} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />, true)}

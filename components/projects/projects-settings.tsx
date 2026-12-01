@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
 import { api, BILLING, LoadError, btnGhost, btnPrimary, field, PRIORITY, RepeatPicker, Toast, useConfirm, useMeta, type BillingType, type Priority, type Repeat, type Stage } from "./shared";
 import { SelectField } from "@/components/ui/select-field";
 
-type TTask = { title: string; dueInDays: number | null; priority: Priority; repeat: Repeat; checklist: string[] };
+type TTask = { title: string; dueInDays: number | null; priority: Priority; repeat: Repeat; checklist: string[]; service?: string | null };
 type Template = { id: string; name: string; billingType: BillingType; tasks: TTask[] };
 type Msg = { ok: boolean; text: string } | null;
 
@@ -16,6 +16,7 @@ export function ProjectsSettings() {
       <div className="max-w-4xl mx-auto w-full p-4 md:p-8 space-y-6">
         <div><h1 className="text-2xl font-bold">Project settings</h1><p className="text-sm text-muted-foreground">Set the board up the way your business works.</p></div>
         <Columns setMsg={setMsg} />
+        <Services setMsg={setMsg} />
         <Templates setMsg={setMsg} />
         <p className="text-xs text-muted-foreground">Who can use Projects, and as Manager or Member, is set per person in Settings → Team.</p>
       </div>
@@ -73,10 +74,57 @@ function Columns({ setMsg }: { setMsg: (m: Msg) => void }) {
   );
 }
 
+const AGENCY = ["Website", "Google Ads", "Meta Ads", "SEO"];
+
+/** Services: what work is for (tag tasks, group client reports, the Retainers grid). None = all of that stays hidden. */
+function Services({ setMsg }: { setMsg: (m: Msg) => void }) {
+  const { refresh } = useMeta();
+  const [list, setList] = useState<{ id: string; name: string }[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api<{ services: { id: string; name: string }[] }>("/api/projects/settings").then((r) => setList(r.ok ? r.data.services ?? [] : [])); }, []);
+  if (!list) return <div className="skeleton h-24 rounded-xl" />;
+  async function save(next: { id: string; name: string }[], text = "Services saved") {
+    setBusy(true);
+    const r = await api<{ services: { id: string; name: string }[] }>("/api/projects/settings", { method: "PUT", body: JSON.stringify({ services: next.filter((s) => s.name.trim()) }) });
+    setBusy(false);
+    if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Couldn't save" }); return; }
+    setList(r.data.services); refresh(); setMsg({ ok: true, text });
+  }
+  const set = (i: number, name: string) => setList(list.map((s, j) => (j === i ? { ...s, name } : s)));
+  return (
+    <section className="rounded-xl border bg-card p-4 md:p-6 space-y-4">
+      <div><h2 className="font-semibold">Services</h2>
+        <p className="text-sm text-muted-foreground">The services you sell, like Website or SEO. Tag tasks with them to filter the board, group client reports by service with that month&apos;s results, and see every client&apos;s month on the Retainers grid. Leave empty if you don&apos;t need this.</p></div>
+      {list.length === 0 ? (
+        <div className="flex flex-wrap gap-2">
+          <button className={btnPrimary} disabled={busy} onClick={() => save(AGENCY.map((name) => ({ id: "", name })), "Added Website, Google Ads, Meta Ads and SEO")}><Plus className="w-4 h-4" /> Add {AGENCY.join(", ")}</button>
+          <button className={btnGhost} onClick={() => setList([{ id: "", name: "" }])}>Add my own</button>
+        </div>
+      ) : (
+        <>
+          <ul className="space-y-2">
+            {list.map((s, i) => (
+              <li key={i} className="flex items-center gap-2">
+                <input className={field} aria-label={`Service ${i + 1}`} placeholder="e.g. Social media" value={s.name} maxLength={40} onChange={(e) => set(i, e.target.value)} />
+                <button aria-label={`Remove ${s.name || "service"}`} className="p-1.5 rounded hover:bg-muted" onClick={() => setList(list.filter((_, j) => j !== i))}><Trash2 className="w-4 h-4" /></button>
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap gap-2">
+            <button className={btnGhost} disabled={list.length >= 20} onClick={() => setList([...list, { id: "", name: "" }])}><Plus className="w-4 h-4" /> Add service</button>
+            <button className={btnPrimary} disabled={busy} onClick={() => save(list)}>{busy ? "Saving…" : "Save services"}</button>
+          </div>
+          <p className="text-xs text-muted-foreground">Removing a service hides its tag; tasks keep it and it comes back if you add the service again.</p>
+        </>
+      )}
+    </section>
+  );
+}
+
 const blankTask = (): TTask => ({ title: "", dueInDays: null, priority: "normal", repeat: "none", checklist: [] });
 
 function Templates({ setMsg }: { setMsg: (m: Msg) => void }) {
-  const { refresh } = useMeta();
+  const { meta, refresh } = useMeta();
   const [list, setList] = useState<Template[] | null>(null);
   const [edit, setEdit] = useState<Template | null>(null);
   const { confirm, dialog } = useConfirm();
@@ -89,6 +137,12 @@ function Templates({ setMsg }: { setMsg: (m: Msg) => void }) {
     setEdit(null); load(); refresh();
     setMsg({ ok: true, text: `Template “${r.data.name}” saved` });
   }
+  async function starters() {
+    const r = await api<{ added: string[] }>("/api/projects/templates", { method: "POST", body: JSON.stringify({ starter: true }) });
+    if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Couldn't add templates" }); return; }
+    load(); refresh();
+    setMsg({ ok: true, text: r.data.added.length ? `Added: ${r.data.added.join(", ")}` : "You already have the starter templates for your services" });
+  }
   async function del(t: Template) {
     if (!(await confirm({ title: `Delete “${t.name}”?`, body: "Projects already made from it are not changed.", action: "Delete template", danger: true }))) return;
     await api(`/api/projects/templates?id=${t.id}`, { method: "DELETE" });
@@ -99,9 +153,10 @@ function Templates({ setMsg }: { setMsg: (m: Msg) => void }) {
     <section className="rounded-xl border bg-card p-4 md:p-6 space-y-4">
       <div className="flex flex-wrap items-start gap-3">
         <div className="mr-auto"><h2 className="font-semibold">Project templates</h2><p className="text-sm text-muted-foreground">Ready-made task lists for work you do again and again. Pick one when starting a project. You can also save any project as a template from its ⋯ menu.</p></div>
+        {!edit && (meta?.services.length ?? 0) > 0 && <button className={btnGhost} onClick={starters} title="Ready-made recurring task lists for Website, Google Ads, Meta Ads and SEO">Add starter templates</button>}
         {!edit && <button className={btnGhost} onClick={() => setEdit({ id: "", name: "", billingType: "fixed", tasks: [blankTask()] })}><Plus className="w-4 h-4" /> New template</button>}
       </div>
-      {edit ? <TemplateEditor t={edit} onCancel={() => setEdit(null)} onSave={save} /> : list === null ? <div className="skeleton h-20 rounded-lg" /> : list.length === 0 ? (
+      {edit ? <TemplateEditor t={edit} services={meta?.services ?? []} onCancel={() => setEdit(null)} onSave={save} /> : list === null ? <div className="skeleton h-20 rounded-lg" /> : list.length === 0 ? (
         <p className="text-sm text-muted-foreground">No templates yet.</p>
       ) : (
         <ul className="divide-y rounded-lg border">
@@ -119,7 +174,7 @@ function Templates({ setMsg }: { setMsg: (m: Msg) => void }) {
   );
 }
 
-function TemplateEditor({ t, onCancel, onSave }: { t: Template; onCancel: () => void; onSave: (t: Template) => void }) {
+function TemplateEditor({ t, services, onCancel, onSave }: { t: Template; services: { id: string; name: string }[]; onCancel: () => void; onSave: (t: Template) => void }) {
   const [v, setV] = useState<Template>({ ...t, tasks: t.tasks.map((x) => ({ ...blankTask(), ...x, checklist: x.checklist ?? [] })) });
   const setTask = (i: number, p: Partial<TTask>) => setV({ ...v, tasks: v.tasks.map((x, j) => (j === i ? { ...x, ...p } : x)) });
   const small = "rounded-lg border bg-background px-2 py-1.5 text-sm";
@@ -143,6 +198,8 @@ function TemplateEditor({ t, onCancel, onSave }: { t: Template; onCancel: () => 
                 <label className="flex items-center gap-1 text-xs text-muted-foreground">Due after<input className={small + " w-16"} type="number" min="0" value={x.dueInDays ?? ""} onChange={(e) => setTask(i, { dueInDays: e.target.value === "" ? null : Number(e.target.value) })} />days</label>
                 <SelectField aria-label="Priority" className={small} value={x.priority} onChange={(e) => setTask(i, { priority: e.target.value as Priority })}>{Object.entries(PRIORITY).map(([k, p]) => <option key={k} value={k}>{p.label}</option>)}</SelectField>
                 <RepeatPicker compact className={small} value={x.repeat} onChange={(r) => setTask(i, { repeat: r })} />
+                {services.length > 0 && <SelectField aria-label="Service" className={small} value={x.service ?? ""} onChange={(e) => setTask(i, { service: e.target.value || null })}>
+                  <option value="">No service</option>{services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</SelectField>}
               </div>
               <textarea className={field + " text-xs"} rows={Math.max(1, x.checklist.length)} placeholder="Checklist (one item per line, optional)" value={x.checklist.join("\n")} onChange={(e) => setTask(i, { checklist: e.target.value.split("\n") })} />
             </li>

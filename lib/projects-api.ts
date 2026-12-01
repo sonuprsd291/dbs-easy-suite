@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { moduleOn } from "@/lib/modules";
 import { userHasApp } from "@/lib/apps";
 import { validRepeat } from "@/lib/task-repeat";
-import { BILLING_TYPES, PRIORITIES, PROJECT_STATUSES, canSeeProject, canSeeTask, getProject, getTask, isAssignedIn, seesAllProjects, type Project, type ProjectInput, type TaskInput, type TaskRow } from "@/lib/projects-db";
+import { BILLING_TYPES, PRIORITIES, PROJECT_STATUSES, canSeeProject, canSeeTask, getProject, getServices, getTask, isAssignedIn, seesAllProjects, type Project, type ProjectInput, type TaskInput, type TaskRow } from "@/lib/projects-db";
 
 export const projectsOn = () => moduleOn(enabledModules(), "projects");
 
@@ -102,6 +102,10 @@ export function cleanTask(b: Record<string, unknown>, partial = false): { error:
     else { const t = Date.parse(String(b.remindAt)); if (!Number.isFinite(t)) return { error: "Reminder must be a date and time" }; v.remindAt = new Date(t).toISOString(); }
   }
   if (b.clientHidden !== undefined) v.clientHidden = !!b.clientHidden;
+  if (b.service !== undefined) {
+    if (b.service && !getServices().some((s) => s.id === b.service)) return { error: "Pick one of your services (Project settings → Services)" };
+    v.service = b.service ? String(b.service) : null;
+  }
   if (b.position !== undefined) { const p = Number(b.position); if (!Number.isFinite(p)) return { error: "Bad position" }; v.position = p; }
   return { value: v };
 }

@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import {
   ActivityList, api, billingLine, LoadError, btnGhost, btnPrimary, dueLabel, field, fmtDate, hours, Initials, isOverdue, Linkify, Portal, PRIORITY, Progress,
-  RepeatPicker, remindLabel, StatusPill, Toast, todayISO, useConfirm, useMeta, type Activity, type Meta, type Priority, type Project, type Stage, type Task,
+  RepeatPicker, remindLabel, StatusPill, Toast, todayISO, useConfirm, useMeta, type Activity, type Meta, type Priority, type Project, type Service, type Stage, type Task, ServiceChip,
 } from "./shared";
 import { ProjectForm } from "./projects-list";
 import { ReportView } from "./client-report";
@@ -21,8 +21,8 @@ type Data = { project: Project; client: Client; tasks: Task[]; time: TimeLog[]; 
 type Msg = { ok: boolean; text: string } | null;
 type Rights = { edit: boolean; reassign: boolean; manage: boolean };
 type Tab = "board" | "list" | "time" | "report" | "activity" | "details";
-type Filter = { q: string; who: string; priority: string; due: string };
-const NO_FILTER: Filter = { q: "", who: "", priority: "", due: "" };
+type Filter = { q: string; who: string; priority: string; due: string; service: string };
+const NO_FILTER: Filter = { q: "", who: "", priority: "", due: "", service: "" };
 
 /** "1.5", "1:30", "90m", "2h" → minutes */
 export function parseDuration(s: string): number {
@@ -54,7 +54,7 @@ export function ProjectPage({ id }: { id: string }) {
     const r = await api<Data>(`/api/projects/${id}`);
     if (r.ok) setData(r.data); else setMissing(true);
   }, [id]);
-  useEffect(() => { setData(null); setMissing(false); setFilter(NO_FILTER); load(); }, [load]);
+  useEffect(() => { setData(null); setMissing(false); setFilter({ ...NO_FILTER, service: sp.get("service") ?? "" }); load(); }, [load]); // eslint-disable-line react-hooks/exhaustive-deps -- ?service= only when the project opens
 
   const setOpenTask = (taskId: string | null) => router.replace(taskId ? `${pathname}?task=${taskId}` : pathname, { scroll: false });
 
@@ -79,6 +79,8 @@ export function ProjectPage({ id }: { id: string }) {
     return true;
   }, [id]);
 
+  // Quick add while filtered to a service: the new task gets that service
+  const addInView = useCallback((v: Partial<Task>) => addTask(filter.service && filter.service !== "none" ? { ...v, service: filter.service } : v), [addTask, filter.service]);
   const shown = useMemo(() => {
     if (!data || !meta) return [];
     const t0 = todayISO(), week = new Date(Date.now() + 7 * 864e5);
@@ -90,6 +92,7 @@ export function ProjectPage({ id }: { id: string }) {
       if (filter.who === "none" && t.assigneeId) return false;
       if (filter.who && !["me", "none"].includes(filter.who) && t.assigneeId !== filter.who) return false;
       if (filter.priority && t.priority !== filter.priority) return false;
+      if (filter.service && (filter.service === "none" ? !!t.service && meta.services.some((s) => s.id === t.service) : t.service !== filter.service)) return false;
       const open = !doneIds.has(t.stage);
       if (filter.due === "overdue" && !(open && t.dueDate && t.dueDate < t0)) return false;
       if (filter.due === "week" && !(t.dueDate && t.dueDate >= t0 && t.dueDate <= wk)) return false;
@@ -207,12 +210,17 @@ export function ProjectPage({ id }: { id: string }) {
             <SelectField aria-label="Due" className={sel} value={filter.due} onChange={(e) => setFilter({ ...filter, due: e.target.value })}>
               <option value="">Any due date</option><option value="overdue">Overdue</option><option value="week">Due in 7 days</option><option value="none">No due date</option>
             </SelectField>
+            {meta.services.length > 0 && (
+              <SelectField aria-label="Service" className={sel} value={filter.service} onChange={(e) => setFilter({ ...filter, service: e.target.value })}>
+                <option value="">Any service</option>{meta.services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}<option value="none">No service</option>
+              </SelectField>
+            )}
             {filtered && <button className="text-sm text-indigo-600 hover:underline" onClick={() => setFilter(NO_FILTER)}>Clear ({shown.length} of {tasks.length})</button>}
           </div>
         )}
 
-        {tab === "board" && <Board tasks={shown} stages={stages} onOpen={setOpenTask} onPatch={patchTask} onAdd={addTask} />}
-        {tab === "list" && <TaskList tasks={shown} stages={stages} doneIds={doneIds} onOpen={setOpenTask} onPatch={patchTask} onAdd={addTask} />}
+        {tab === "board" && <Board tasks={shown} stages={stages} services={meta.services} onOpen={setOpenTask} onPatch={patchTask} onAdd={addInView} />}
+        {tab === "list" && <TaskList tasks={shown} stages={stages} services={meta.services} doneIds={doneIds} onOpen={setOpenTask} onPatch={patchTask} onAdd={addInView} />}
         {tab === "time" && <TimeTab data={data} meta={meta} reload={load} setMsg={setMsg} />}
         {tab === "report" && <ReportView scope={{ project: p.id }} />}
         {tab === "activity" && (
@@ -269,8 +277,8 @@ export function ProjectPage({ id }: { id: string }) {
 
 // ── Board ────────────────────────────────────────────────────────────────────
 
-function Board({ tasks, stages, onOpen, onPatch, onAdd }: {
-  tasks: Task[]; stages: Stage[]; onOpen: (id: string) => void; onPatch: (id: string, v: Partial<Task>) => void; onAdd: (v: Partial<Task>) => Promise<boolean>;
+function Board({ tasks, stages, services, onOpen, onPatch, onAdd }: {
+  tasks: Task[]; stages: Stage[]; services: Service[]; onOpen: (id: string) => void; onPatch: (id: string, v: Partial<Task>) => void; onAdd: (v: Partial<Task>) => Promise<boolean>;
 }) {
   const [drag, setDrag] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -311,7 +319,7 @@ function Board({ tasks, stages, onOpen, onPatch, onAdd }: {
                   onDragEnd={() => { setDrag(null); setOver(null); }}
                   onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setOver(s.id); }} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); drop(s.id, t.id); }}
                   className={drag === t.id ? "opacity-40" : ""}>
-                  <TaskCard t={t} done={s.done} onOpen={() => onOpen(t.id)} />
+                  <TaskCard t={t} done={s.done} services={services} onOpen={() => onOpen(t.id)} />
                 </li>
               ))}
             </ul>
@@ -329,13 +337,14 @@ function Board({ tasks, stages, onOpen, onPatch, onAdd }: {
   );
 }
 
-function TaskCard({ t, done, onOpen }: { t: Task; done: boolean; onOpen: () => void }) {
+function TaskCard({ t, done, services, onOpen }: { t: Task; done: boolean; services: Service[]; onOpen: () => void }) {
   const items = t.checklist.length, ticked = t.checklist.filter((c) => c.done).length;
   const late = isOverdue(t, done);
   return (
     <button type="button" onClick={onOpen} className="w-full text-left rounded-lg border bg-card p-2.5 space-y-2 shadow-sm hover:border-indigo-400 cursor-grab active:cursor-grabbing">
       <span className={`block text-sm ${done ? "line-through text-muted-foreground" : ""}`}>{t.title}</span>
       <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
+        <ServiceChip id={t.service} services={services} />
         {t.priority !== "normal" && <span className="flex items-center gap-1"><span className={`w-2 h-2 rounded-full ${PRIORITY[t.priority].dot}`} />{PRIORITY[t.priority].label}</span>}
         {t.dueDate && <span className={`flex items-center gap-1 ${late ? "text-red-600 font-medium" : ""}`}><CalendarClock className="w-3.5 h-3.5" />{dueLabel(t.dueDate)}</span>}
         {t.repeat !== "none" && <Repeat className="w-3.5 h-3.5" aria-label={`Repeats ${t.repeat}`} />}
@@ -370,8 +379,8 @@ function QuickAdd({ placeholder, onAdd }: { placeholder: string; onAdd: (title: 
 
 // ── List ─────────────────────────────────────────────────────────────────────
 
-function TaskList({ tasks, stages, doneIds, onOpen, onPatch, onAdd }: {
-  tasks: Task[]; stages: Stage[]; doneIds: Set<string>; onOpen: (id: string) => void; onPatch: (id: string, v: Partial<Task>) => void; onAdd: (v: Partial<Task>) => Promise<boolean>;
+function TaskList({ tasks, stages, services, doneIds, onOpen, onPatch, onAdd }: {
+  tasks: Task[]; stages: Stage[]; services: Service[]; doneIds: Set<string>; onOpen: (id: string) => void; onPatch: (id: string, v: Partial<Task>) => void; onAdd: (v: Partial<Task>) => Promise<boolean>;
 }) {
   const [showDone, setShowDone] = useState(false);
   const firstDone = stages.find((s) => s.done)!.id, first = stages[0].id;
@@ -385,7 +394,7 @@ function TaskList({ tasks, stages, doneIds, onOpen, onPatch, onAdd }: {
       <li className="flex items-center gap-3 px-3 py-2.5 hover:bg-muted/40">
         <input type="checkbox" className="w-4 h-4" checked={done} aria-label={done ? "Mark not done" : "Mark done"} onChange={() => onPatch(t.id, { stage: done ? first : firstDone })} />
         <button type="button" onClick={() => onOpen(t.id)} className="min-w-0 flex-1 text-left">
-          <span className={`block text-sm truncate ${done ? "line-through text-muted-foreground" : ""}`}>{t.title}</span>
+          <span className={`flex items-center gap-1.5 text-sm min-w-0 ${done ? "line-through text-muted-foreground" : ""}`}><span className="truncate">{t.title}</span><ServiceChip id={t.service} services={services} /></span>
           <span className="block text-xs text-muted-foreground sm:hidden">{[stageName(t.stage), t.dueDate && dueLabel(t.dueDate)].filter(Boolean).join(" · ")}</span>
         </button>
         <span className="hidden sm:block text-xs text-muted-foreground w-24 truncate">{stageName(t.stage)}</span>
@@ -586,6 +595,11 @@ export function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, on
                 </SelectField>
               </label>
               <label><span className={label}>Due</span><input className={field} type="date" value={t.dueDate ?? ""} onChange={(e) => set({ dueDate: e.target.value || null })} /></label>
+              {meta.services.length > 0 && <label className="col-span-2"><span className={label}>Service</span>
+                <SelectField className={field} value={t.service && meta.services.some((s) => s.id === t.service) ? t.service : ""} onChange={(e) => set({ service: e.target.value || null })}>
+                  <option value="">No service</option>{meta.services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </SelectField>
+              </label>}
               <label><span className={label}>Priority</span>
                 <SelectField className={field} value={t.priority} onChange={(e) => set({ priority: e.target.value as Priority })}>{Object.entries(PRIORITY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</SelectField>
               </label>
