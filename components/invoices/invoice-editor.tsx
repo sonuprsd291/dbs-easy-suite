@@ -252,7 +252,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
   /** POST/DELETE to a document sub-route; refreshes the page state. Returns the response even when it failed. */
   async function act(path: string, init: RequestInit, okText?: string) {
     setBusy(true); setMsg(null);
-    const r = await api<Doc & { invoice?: Doc; link?: string; waLink?: string; sentRecipients?: string[]; failedRecipients?: string[] }>(`/api/invoices/${id}${path}`, init);
+    const r = await api<Doc & { invoice?: Doc; link?: string; waLink?: string; sentRecipients?: string[]; failedRecipients?: string[]; delivery?: "delivered" | "pending"; viaTemplate?: boolean }>(`/api/invoices/${id}${path}`, init);
     setBusy(false);
     if (!r.ok) { flash({ ok: false, text: r.data.error ?? "Something went wrong", link: r.data.waLink }); return r; }
     const next = (r.data.invoice ?? r.data) as Doc;
@@ -784,7 +784,7 @@ export function CustomerPicker({ kind, onPick }: { kind: "person" | "business"; 
 
 // ── Send dialog ──────────────────────────────────────────────────────────────
 
-type Act = (path: string, init: RequestInit, okText?: string) => Promise<{ ok: boolean; data: Doc & { link?: string; waLink?: string; error?: string; sentRecipients?: string[]; failedRecipients?: string[] } }>;
+type Act = (path: string, init: RequestInit, okText?: string) => Promise<{ ok: boolean; data: Doc & { link?: string; waLink?: string; error?: string; sentRecipients?: string[]; failedRecipients?: string[]; delivery?: "delivered" | "pending"; viaTemplate?: boolean } }>;
 
 function SendDialog({ doc, onClose, act }: { doc: Doc; onClose: () => void; act: Act }) {
   const [email, setEmail] = useState({ to: doc.customerEmail ?? "", cc: "", bcc: "" });
@@ -830,7 +830,10 @@ function SendDialog({ doc, onClose, act }: { doc: Doc; onClose: () => void; act:
       setOut({ ok: failed.length === 0, email: true, text: failed.length ? `${summary} The mail server rejected ${failed.join(", ")}. Only those addresses are left in the fields for retry.` : summary });
       return;
     }
-    let text = channel === "whatsapp" ? `Sent on WhatsApp to ${phone}` : `Link ready${doc.status === "draft" ? "; marked as sent" : ""}`;
+    const how = r.data.viaTemplate ? " using your WhatsApp template (no reply from them in 24 hours)" : "";
+    let text = channel === "whatsapp"
+      ? r.data.delivery === "delivered" ? `Delivered on WhatsApp to ${phone}${how}.` : `Sent to ${phone}${how}. WhatsApp hasn't confirmed delivery yet; you'll get a notification if it isn't delivered.`
+      : `Link ready${doc.status === "draft" ? "; marked as sent" : ""}`;
     if (channel === "link" && r.data.link) {
       try { await navigator.clipboard.writeText(r.data.link); text = `Link copied${doc.status === "draft" ? "; marked as sent" : ""}`; } catch { /* the link is shown to copy by hand */ }
     }
@@ -884,7 +887,7 @@ function SendDialog({ doc, onClose, act }: { doc: Doc; onClose: () => void; act:
             <input className={field} type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91 98765 43210" aria-label="Customer WhatsApp number" />
             <button type="button" className={btnPrimary + " shrink-0"} disabled={!!busy || !phone} onClick={() => send("whatsapp")}>{busy === "whatsapp" ? <Loader2 className="w-4 h-4 animate-spin" /> : null} Send</button>
           </div>
-          <p className="text-xs text-muted-foreground">Sends from your WhatsApp Business number. WhatsApp only delivers a typed message within 24 hours of the customer&apos;s last message; otherwise use “Open in WhatsApp”.</p>
+          <p className="text-xs text-muted-foreground">Sends from your WhatsApp Business number. WhatsApp only delivers a typed message within 24 hours of the customer&apos;s last message; after that it sends your approved template (Billing settings → WhatsApp), or offers “Open in WhatsApp”.</p>
           <MessagePreview title="Preview WhatsApp message" text={preview?.whatsapp.text} link={preview?.link} />
         </section>
 

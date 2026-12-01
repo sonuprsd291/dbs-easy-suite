@@ -2,13 +2,18 @@
  * Sending a quote or invoice to the customer by email (with the PDF) or WhatsApp (with the link).
  * Used by the Send button, recurring invoices and automations, so all three say the same thing.
  */
-import { getBrand } from "@/lib/config";
+import { getBrand, getWAConfig } from "@/lib/config";
+import db, { getDb } from "@/lib/db";
+import { getInvoice, getInvoiceDefaults } from "@/lib/invoice-db";
+import { notify } from "@/lib/notifications";
+import { fitParams, listWaTemplates } from "@/lib/wa-templates";
+import { presetAutomationValues } from "@/lib/wa-template-presets";
 import { parseInvoiceRecipients, type RecipientInput } from "@/lib/invoice-recipients";
 import { formatINR } from "@/lib/gst";
 import type { InvoiceFull } from "@/lib/invoice-db";
 import { renderInvoicePdf } from "@/lib/invoice-pdf";
 import { escapeHtml, isMailConfigured, sendMail } from "@/lib/mailer";
-import { sendWhatsAppText } from "@/lib/whatsapp";
+import { sendWhatsAppText, waNumber } from "@/lib/whatsapp";
 
 export const appBase = () => (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/$/, "");
 export const publicLink = (inv: InvoiceFull, base = appBase()) => `${base}/i/${inv.publicToken}`;
@@ -33,7 +38,7 @@ export function documentMessages(inv: InvoiceFull, base?: string) {
   };
 }
 
-export type SendResult = { ok: true; to: string } | { ok: false; error: string; waLink?: string };
+export type SendResult = { ok: true; to: string; delivery?: "delivered" | "pending"; viaTemplate?: boolean } | { ok: false; error: string; waLink?: string };
 
 type EmailResult = { ok: true; to: string; sentRecipients: string[]; failedRecipients: string[] }
   | { ok: false; error: string; status: 400 | 502 };
@@ -61,13 +66,102 @@ export async function emailDocument(inv: InvoiceFull, to?: string | RecipientInp
   }
 }
 
-export async function whatsappDocument(inv: InvoiceFull, to?: string | null, base?: string): Promise<SendResult> {
+/** The customer messaged this number in the last 24 hours, so WhatsApp delivers a typed message. */
+function replyWindowOpen(waId: string): boolean {
+  const conv = db.conversation.findByWaId(waId);
+  if (!conv) return false;
+  const last = getDb().prepare("SELECT createdAt FROM Message WHERE conversationId = ? AND direction = 'inbound' ORDER BY createdAt DESC LIMIT 1").get(conv.id) as { createdAt: string } | undefined;
+  return !!last && Date.now() - Date.parse(last.createdAt) < 24 * 36e5 - 60_000;
+}
+
+/** Who to tell if WhatsApp later says it couldn't deliver an invoice message. */
+let trackReady = false;
+/** Sends the Send dialog is still waiting on: it reports their failure itself, so no notification too. */
+const waiting = new Set<string>();
+/** WhatsApp's reason for a failure reported while the Send dialog was waiting. */
+const reasons = new Map<string, string>();
+function track() {
+  const g = getDb();
+  if (!trackReady) {
+    g.exec("CREATE TABLE IF NOT EXISTS InvoiceWaSend (waMessageId TEXT PRIMARY KEY, invoiceId TEXT NOT NULL, userId TEXT, phone TEXT, createdAt TEXT NOT NULL)");
+    trackReady = true;
+  }
+  return g;
+}
+
+/** Called for every WhatsApp status update: a failed invoice message notifies whoever sent it. */
+export function invoiceWaStatus(waMessageId: string, status: string, reason?: string) {
+  if (status !== "failed") return;
+  if (waiting.has(waMessageId)) { if (reason) reasons.set(waMessageId, reason); return; }
+  const row = track().prepare("SELECT * FROM InvoiceWaSend WHERE waMessageId = ?").get(waMessageId) as { invoiceId: string; userId: string | null; phone: string | null } | undefined;
+  if (!row) return;
+  track().prepare("DELETE FROM InvoiceWaSend WHERE waMessageId = ?").run(waMessageId);
+  const inv = getInvoice(row.invoiceId);
+  const to = row.userId ?? inv?.createdBy;
+  if (!inv || !to) return;
+  void notify([to], { kind: "task", title: `WhatsApp not delivered: ${inv.number}`, body: `${inv.customerName}${row.phone ? ` (${row.phone})` : ""}${reason ? `: ${reason.replace(/[.\s]*$/, "")}` : ""}. Open the invoice and use Send again or Open in WhatsApp.`, url: `/invoicing/invoices/${inv.id}` });
+}
+
+/**
+ * The approved template for a customer outside the 24-hour window (Billing settings → WhatsApp), with its
+ * variables filled: a ready-made template by its own variables, any other in order customer, number, amount, link, business.
+ */
+async function windowTemplate(inv: InvoiceFull, link: string): Promise<NonNullable<Parameters<typeof sendWhatsAppText>[2]> | { error: string }> {
+  const d = getInvoiceDefaults();
+  const [name, language = "en"] = (inv.type === "quote" ? d.waTemplateQuote : d.waTemplate).split("|");
+  if (!name || name === "-") return { error: NOT_IN_WINDOW };
+  const tpl = (await listWaTemplates().catch(() => [])).find((t) => t.name === name && t.language === language);
+  if (!tpl) return { error: `${NOT_IN_WINDOW_SHORT} The WhatsApp template “${name}” isn't set up yet: use “Set up ready-made templates” in Billing settings → WhatsApp, or “Open in WhatsApp”.` };
+  if (tpl.status !== "APPROVED") return { error: `${NOT_IN_WINDOW_SHORT} The WhatsApp template “${name}” is ${tpl.status.toLowerCase()} at Meta, not approved yet. Use “Open in WhatsApp” for now.` };
+  const { from } = lines(inv);
+  const token: Record<string, string> = { customer: inv.customerName, name: inv.customerName, number: inv.number, total: formatINR(inv.total), balance: formatINR(Math.max(0, inv.total - inv.paid)), link };
+  const preset = presetAutomationValues(tpl, "invoice");
+  const values = preset ? preset.map((v) => token[v.replace(/[{}]/g, "")] ?? "-") : [inv.customerName, inv.number, formatINR(Math.max(0, inv.total - inv.paid)), link, from];
+  const params = await fitParams(name, language, values);
+  const document = tpl.headerFormat === "DOCUMENT" ? { buf: await renderInvoicePdf(inv, { color: getBrand().color }), name: `${inv.number.replace(/[^\w.-]+/g, "-")}.pdf` } : undefined;
+  return { name, language, params, document };
+}
+
+const NOT_IN_WINDOW_SHORT = "This customer hasn't messaged your WhatsApp number in the last 24 hours, so WhatsApp won't deliver a typed message.";
+const NOT_IN_WINDOW = `${NOT_IN_WINDOW_SHORT} Use “Open in WhatsApp”, or pick a template in Billing settings → WhatsApp.`;
+
+/**
+ * WhatsApp the link. Within the customer's 24-hour reply window: a typed message. Outside it: the approved
+ * template from Billing settings (if any), else nothing is sent and the error says why. After sending it waits
+ * a few seconds for WhatsApp's verdict; a failure reported later notifies `userId` (or the invoice's creator).
+ */
+export async function whatsappDocument(inv: InvoiceFull, to?: string | null, base?: string, opts: { userId?: string | null } = {}): Promise<SendResult> {
   const phone = (to ?? "").trim() || inv.customerPhone || "";
   const digits = phone.replace(/\D/g, "");
   if (digits.length < 8) return { ok: false, error: "Enter a phone number with country code" };
-  const text = documentMessages(inv, base).whatsapp.text;
+  const msg = documentMessages(inv, base);
+  const text = msg.whatsapp.text;
   // Click-to-chat link works even when the WhatsApp Business API can't send (outside the 24-hour window)
   const waLink = `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
-  const r = await sendWhatsAppText(phone, text, undefined, inv.leadId ?? undefined);
-  return r.ok ? { ok: true, to: phone } : { ok: false, error: r.error ?? "WhatsApp failed", waLink };
+  let template: Parameters<typeof sendWhatsAppText>[2];
+  if (getWAConfig().phoneNumberId && !replyWindowOpen(waNumber(phone))) {
+    const picked = await windowTemplate(inv, msg.link);
+    if ("error" in picked) return { ok: false, error: picked.error, waLink };
+    template = picked;
+  }
+  const r = await sendWhatsAppText(phone, text, template, inv.leadId ?? undefined, opts.userId ?? undefined);
+  if (!r.ok) return { ok: false, error: r.error ?? "WhatsApp failed", waLink };
+  if (r.waMessageId) {
+    track().prepare("INSERT OR REPLACE INTO InvoiceWaSend (waMessageId, invoiceId, userId, phone, createdAt) VALUES (?,?,?,?,?)").run(r.waMessageId, inv.id, opts.userId ?? null, phone, new Date().toISOString());
+    // WhatsApp answers "accepted" first; delivered / failed arrives a moment later through the webhook
+    waiting.add(r.waMessageId);
+    try { for (let i = 0; i < 8; i++) {
+      await new Promise((res) => setTimeout(res, 1000));
+      const st = db.message.findByWaId(r.waMessageId)?.status;
+      if (st === "failed") {
+        track().prepare("DELETE FROM InvoiceWaSend WHERE waMessageId = ?").run(r.waMessageId);
+        const why = reasons.get(r.waMessageId); reasons.delete(r.waMessageId);
+        return { ok: false, error: `WhatsApp couldn't deliver it${why ? `: ${why.replace(/[.\s]*$/, "")}.` : "."} Use “Open in WhatsApp” instead.`, waLink };
+      }
+      if (st === "delivered" || st === "read") return { ok: true, to: phone, delivery: "delivered", viaTemplate: !!template };
+    } } finally { waiting.delete(r.waMessageId); }
+    // One last look: a failure that landed as we stopped waiting
+    if (db.message.findByWaId(r.waMessageId)?.status === "failed") invoiceWaStatus(r.waMessageId, "failed");
+  }
+  return { ok: true, to: phone, delivery: "pending", viaTemplate: !!template };
 }

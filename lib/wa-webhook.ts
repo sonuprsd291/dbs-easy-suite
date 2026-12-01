@@ -35,7 +35,11 @@ export async function processWhatsAppPayload(body: any): Promise<void> {
 
       // delivered / read / failed updates for messages we sent
       for (const s of statuses) {
-        if (s.id && s.status) { db.message.updateStatusByWaId(s.id, s.status); try { onStatus(s.id, s.status); } catch { /* not a broadcast */ } }
+        if (s.id && s.status) {
+          db.message.updateStatusByWaId(s.id, s.status); try { onStatus(s.id, s.status); } catch { /* not a broadcast */ }
+          // Billing: tell the sender when an invoice message wasn't delivered
+          if (s.status === "failed") { const why = (s as { errors?: { title?: string; message?: string }[] }).errors?.[0]; void import("@/lib/invoice-send").then((m) => m.invoiceWaStatus(s.id, s.status, why?.message || why?.title)).catch(() => {}); }
+        }
       }
     }
   }
