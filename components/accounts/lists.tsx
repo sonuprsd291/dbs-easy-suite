@@ -4,19 +4,22 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Banknote, HandCoins, Plus, Search, Users } from "lucide-react";
 import { EmptyState } from "@/components/ui/stat-card";
-import { CsvButton, Page, PageHead, api, btnPrimary, card, csvMoney, downloadCsv, field, fmtDate, inr, presets } from "./shared";
+import { CsvButton, Loading, Page, PageHead, api, btnPrimary, card, csvMoney, downloadCsv, field, fmtDate, inr, presets } from "./shared";
 import { SelectField } from "@/components/ui/select-field";
 
 /** A Zoho-style list: search, period, table on desktop, cards on phones, CSV. */
 function useList<T>(type: string, period: string) {
   const [rows, setRows] = useState<T[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
   const range = presets().find((p) => p.id === period);
   useEffect(() => {
     const u = new URLSearchParams({ type });
     if (range) { u.set("from", range.from); u.set("to", range.to); }
-    api<{ rows: T[] }>(`/api/accounts/lists?${u}`).then((r) => setRows(r.ok ? r.data.rows : []));
-  }, [type, range?.from, range?.to]); // eslint-disable-line react-hooks/exhaustive-deps
-  return rows;
+    api<{ rows: T[] }>(`/api/accounts/lists?${u}`).then((r) => { if (r.ok) { setRows(r.data.rows); setErr(null); } else setErr(r.data.error ?? "Couldn't load"); });
+  }, [type, range?.from, range?.to, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  // While nothing has loaded, an error shows in place of the list with a retry
+  return [rows, { err, retry: () => { setErr(null); setTick((n) => n + 1); } }] as const;
 }
 const sel = "rounded-lg border bg-background px-2.5 py-2 text-sm";
 const th = "px-3 py-2.5 font-medium";
@@ -36,7 +39,7 @@ type Made = { id: string; date: string; amount: number; tds: number; reference: 
 export function PaymentsMade() {
   const [period, setPeriod] = useState("all");
   const [q, setQ] = useState("");
-  const rows = useList<Made>("payments-made", period);
+  const [rows, load] = useList<Made>("payments-made", period);
   const shown = useMemo(() => (rows ?? []).filter((r) => match(q, r.vendorName, r.number, r.billNo, r.reference)), [rows, q]);
   const csv = () => downloadCsv("payments-made.csv", [["Date", "Reference#", "Vendor Name", "Bill#", "Paid Through", "Amount", "TDS"], ...shown.map((r) => [r.date, r.reference, r.vendorName, r.billNo || r.number, r.paidThrough, csvMoney(r.amount), csvMoney(r.tds)])]);
   return (
@@ -45,7 +48,7 @@ export function PaymentsMade() {
         <Link href="/accounts/bills?status=unpaid" className={btnPrimary}><Plus className="w-4 h-4" /> Pay a bill</Link>
       </PageHead>
       <Filters q={q} setQ={setQ} period={period} setPeriod={setPeriod} placeholder="Search vendor, bill# or reference" onCsv={csv} />
-      {rows === null ? <div className="skeleton h-64 rounded-2xl" /> : !shown.length ? <div className={card}><EmptyState icon={Banknote} title="No payments yet" text="Payments appear here when you pay a bill or save an expense." /></div> : (
+      {rows === null ? <Loading error={load.err} retry={load.retry} /> : !shown.length ? <div className={card}><EmptyState icon={Banknote} title="No payments yet" text="Payments appear here when you pay a bill or save an expense." /></div> : (
         <>
           <p className="text-sm text-muted-foreground">{shown.length} payment{shown.length === 1 ? "" : "s"} · {inr(shown.reduce((s, r) => s + r.amount, 0))} paid{shown.some((r) => r.tds) ? ` · ${inr(shown.reduce((s, r) => s + r.tds, 0))} TDS` : ""}</p>
           <div className={`${card} overflow-x-auto`}>
@@ -72,7 +75,7 @@ type Recv = { id: string; date: string; amount: number; tds: number; method: str
 export function PaymentsReceived() {
   const [period, setPeriod] = useState("all");
   const [q, setQ] = useState("");
-  const rows = useList<Recv>("payments-received", period);
+  const [rows, load] = useList<Recv>("payments-received", period);
   const shown = useMemo(() => (rows ?? []).filter((r) => match(q, r.customerName, r.number, r.reference, r.method)), [rows, q]);
   const csv = () => downloadCsv("payments-received.csv", [["Date", "Reference#", "Customer Name", "Invoice#", "Mode", "Deposit To", "Amount", "TDS"], ...shown.map((r) => [r.date, r.reference, r.customerName, r.number, r.method, r.depositTo, csvMoney(r.amount), csvMoney(r.tds)])]);
   return (
@@ -81,7 +84,7 @@ export function PaymentsReceived() {
         <Link href="/invoicing/invoices?status=unpaid" className={btnPrimary}><Plus className="w-4 h-4" /> Record a payment</Link>
       </PageHead>
       <Filters q={q} setQ={setQ} period={period} setPeriod={setPeriod} placeholder="Search customer, invoice# or reference" onCsv={csv} />
-      {rows === null ? <div className="skeleton h-64 rounded-2xl" /> : !shown.length ? <div className={card}><EmptyState icon={HandCoins} title="No payments yet" text="Record payments on invoices in Invoicing; they show here and in the books." /></div> : (
+      {rows === null ? <Loading error={load.err} retry={load.retry} /> : !shown.length ? <div className={card}><EmptyState icon={HandCoins} title="No payments yet" text="Record payments on invoices in Invoicing; they show here and in the books." /></div> : (
         <>
           <p className="text-sm text-muted-foreground">{shown.length} payment{shown.length === 1 ? "" : "s"} · {inr(shown.reduce((s, r) => s + r.amount, 0))} received</p>
           <div className={`${card} overflow-x-auto`}>
@@ -107,7 +110,7 @@ export function PaymentsReceived() {
 type Cust = { name: string; gstin: string | null; email: string | null; phone: string | null; companyId: string | null; contactId: string | null; invoices: number; billed: number; received: number; receivable: number; overdue: number; lastInvoice: string };
 export function CustomersList() {
   const [q, setQ] = useState("");
-  const rows = useList<Cust>("customers", "all");
+  const [rows, load] = useList<Cust>("customers", "all");
   const shown = useMemo(() => (rows ?? []).filter((r) => match(q, r.name, r.gstin, r.email, r.phone)), [rows, q]);
   const csv = () => downloadCsv("customers.csv", [["Name", "GSTIN", "Email", "Phone", "Invoices", "Billed", "Received", "Receivables", "Overdue"], ...shown.map((r) => [r.name, r.gstin, r.email, r.phone, r.invoices, csvMoney(r.billed), csvMoney(r.received), csvMoney(r.receivable), csvMoney(r.overdue)])]);
   return (
@@ -116,7 +119,7 @@ export function CustomersList() {
         <Link href="/contacts/new" className={btnPrimary}><Plus className="w-4 h-4" /> New customer</Link>
       </PageHead>
       <Filters q={q} setQ={setQ} placeholder="Search name, GSTIN, email or phone" onCsv={csv} />
-      {rows === null ? <div className="skeleton h-64 rounded-2xl" /> : !shown.length ? <div className={card}><EmptyState icon={Users} title="No customers yet" text="Customers appear here once you issue an invoice to them." /></div> : (
+      {rows === null ? <Loading error={load.err} retry={load.retry} /> : !shown.length ? <div className={card}><EmptyState icon={Users} title="No customers yet" text="Customers appear here once you issue an invoice to them." /></div> : (
         <>
           <p className="text-sm text-muted-foreground">{shown.length} customer{shown.length === 1 ? "" : "s"} · <span className="text-foreground font-medium">{inr(shown.reduce((s, r) => s + r.receivable, 0))}</span> receivable</p>
           <div className={`${card} overflow-x-auto`}>

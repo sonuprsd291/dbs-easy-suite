@@ -9,7 +9,7 @@ import { ArrowLeft, Ban, FileText, Paperclip, Plus, Receipt, Trash2, Upload, X }
 import { GST_RATES, GST_STATES, stateFromGstin } from "@/lib/gst";
 import { BillStatus } from "./expenses";
 import {
-  AccountSelect, Page, Toast, api, btnGhost, btnPrimary, card, field, fmtDate, inr, isMoney, rupeesIn, toRupees, today, useAcMeta, useConfirm,
+  AccountSelect, Page, Toast, api, btnGhost, btnPrimary, card, defaultMoneyAccount, field, fmtDate, inr, isMoney, paiseIn, rupeesIn, toRupees, today, useAcMeta, useConfirm,
   type AccLite, type Msg, type VendorLite,
 } from "./shared";
 import { SelectField } from "@/components/ui/select-field";
@@ -27,7 +27,8 @@ type Bill = {
 const blank = (): Line => ({ description: "", accountId: "", amount: "", gstRate: 0 });
 /** Accounts a purchase line can go to: expenses and assets you buy (not money, receivables or payables). */
 const lineAccount = (a: AccLite) => a.type === "expense" || (a.type === "asset" && ["fixed", "current"].includes(a.sub));
-const paidFrom = (a: AccLite) => isMoney(a) || a.sysKey === "reimb" || (a.type === "liability" && a.sub === "current") || a.sysKey === "capital";
+/** Same rule as the server: bank, cash or card, an owner (equity) account, or a liability such as staff reimbursements. */
+const paidFrom = (a: AccLite) => a.sysKey !== "opening" && (isMoney(a) || a.type === "equity" || (a.type === "liability" && !["payable", "tax"].includes(a.sub)));
 
 export function BillEditor({ id }: { id: string | null }) {
   const router = useRouter();
@@ -73,8 +74,8 @@ export function BillEditor({ id }: { id: string | null }) {
   // New entries: sensible defaults once the chart is loaded
   useEffect(() => {
     if (!meta || !isNew) return;
-    const def = role === "staff" ? meta.accounts.find((a) => a.sysKey === "reimb") : meta.accounts.find((a) => a.sysKey === "bank");
-    setPaidFromId((p) => p || def?.id || "");
+    const def = role === "staff" ? meta.accounts.find((a) => a.sysKey === "reimb")?.id : defaultMoneyAccount(meta);
+    setPaidFromId((p) => p || def || "");
     if (kind === "bill") setDueDate((d) => d || new Date(Date.now() + 15 * 864e5).toISOString().slice(0, 10));
     const v = meta.vendors.find((x) => x.id === sp.get("vendor"));
     if (v && !vendorName) pickVendor(v, v.name);
@@ -100,7 +101,9 @@ export function BillEditor({ id }: { id: string | null }) {
   const setLine = (i: number, p: Partial<Line>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...p } : l)));
 
   async function save() {
-    if (!meta) return;
+    if (!meta || busy) return;
+    const badLine = lines.findIndex((l) => paiseIn(l.amount) === null);
+    if (badLine >= 0) { setMsg({ ok: false, text: `Line ${badLine + 1}: enter the amount as a number, e.g. 1500` }); return; }
     setBusy(true); setMsg(null);
     let vid = vendorId;
     // A new vendor name on a bill becomes a vendor (accountants), so their bills and TDS add up
@@ -325,16 +328,23 @@ function Payments({ bill, accounts, canPay, onChange, setMsg, confirm }: {
 }) {
   const tdsLeft = Math.max(0, Math.round((bill.taxable * bill.tdsRate) / 100) - bill.payments.reduce((s, p) => s + p.tds, 0));
   const [date, setDate] = useState(today());
-  const [from, setFrom] = useState(accounts.find((a) => a.sysKey === "bank")?.id ?? "");
+  const { meta } = useAcMeta();
+  const [from, setFrom] = useState(() => defaultMoneyAccount(meta) || accounts.find((a) => a.sysKey === "bank")?.id || "");
   const [amount, setAmount] = useState("");
   const [tds, setTds] = useState(toRupees(Math.min(tdsLeft, bill.due)));
   const [ref, setRef] = useState("");
   const [busy, setBusy] = useState(false);
   async function pay() {
-    const t = rupeesIn(tds || "0"), a = amount.trim() ? rupeesIn(amount) : bill.due - (Number.isFinite(t) ? t : 0);
+    if (busy) return;
+    // A typo must not turn into "pay in full": stop on anything that isn't a plain amount
+    const t = paiseIn(tds), a = amount.trim() ? paiseIn(amount) : t === null ? null : bill.due - t;
+    if (t === null) { setMsg({ ok: false, text: "Enter the TDS as a number, e.g. 1000" }); return; }
+    if (a === null || a < 0) { setMsg({ ok: false, text: "Enter the amount paid as a number, e.g. 25000" }); return; }
+    if (a + t <= 0) { setMsg({ ok: false, text: "Enter the amount paid" }); return; }
     setBusy(true);
-    const r = await api<Bill>(`/api/accounts/bills/${bill.id}/payments`, { method: "POST", body: JSON.stringify({ date, accountId: from, amount: a, tds: t, reference: ref }) });
-    setBusy(false);
+    let r;
+    try { r = await api<Bill>(`/api/accounts/bills/${bill.id}/payments`, { method: "POST", body: JSON.stringify({ date, accountId: from, amount: a, tds: t, reference: ref }) }); }
+    catch { setMsg({ ok: false, text: "Couldn't reach the server" }); return; } finally { setBusy(false); }
     if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Couldn't record it" }); return; }
     onChange({ ...bill, ...r.data }); setAmount(""); setRef(""); setTds("0"); setMsg({ ok: true, text: "Payment recorded" });
   }
@@ -360,7 +370,7 @@ function Payments({ bill, accounts, canPay, onChange, setMsg, confirm }: {
       {canPay && bill.due > 0 && (
         <div className="rounded-xl bg-muted/40 p-3 space-y-2">
           <div className="grid grid-cols-2 gap-2">
-            <label className="space-y-1 col-span-2"><span className="text-xs font-medium text-muted-foreground">Paid from</span><AccountSelect accounts={accounts} value={from} onChange={setFrom} filter={(a) => isMoney(a) || a.sysKey === "reimb" || a.sysKey === "capital"} ariaLabel="Paid from" /></label>
+            <label className="space-y-1 col-span-2"><span className="text-xs font-medium text-muted-foreground">Paid from</span><AccountSelect accounts={accounts} value={from} onChange={setFrom} filter={paidFrom} ariaLabel="Paid from" /></label>
             <label className="space-y-1"><span className="text-xs font-medium text-muted-foreground">Date</span><input type="date" className={field} value={date} onChange={(e) => setDate(e.target.value)} /></label>
             <label className="space-y-1"><span className="text-xs font-medium text-muted-foreground">TDS held (₹)</span><input className={field} inputMode="decimal" value={tds} onChange={(e) => setTds(e.target.value)} /></label>
             <label className="space-y-1"><span className="text-xs font-medium text-muted-foreground">Amount paid (₹)</span><input className={field} inputMode="decimal" value={amount} placeholder={toRupees(bill.due - (rupeesIn(tds || "0") || 0))} onChange={(e) => setAmount(e.target.value)} /></label>

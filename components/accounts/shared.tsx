@@ -1,16 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Download } from "lucide-react";
 import { formatINR } from "@/lib/gst";
-import { api, btnGhost, field } from "@/components/invoices/shared";
+import { api, btnGhost, btnPrimary, field, Toast as BaseToast } from "@/components/invoices/shared";
 import { SelectField } from "@/components/ui/select-field";
 
-export { api, btnGhost, btnPrimary, field, fmtDate, Portal, Shell, Toast, useConfirm } from "@/components/invoices/shared";
+export { api, btnGhost, btnPrimary, field, fmtDate, Portal, Shell, useConfirm } from "@/components/invoices/shared";
+
+/** The shared toast, with a steady close handler so a success message still fades while the page re-renders. */
+export function Toast({ msg, onClose }: { msg: { ok: boolean; text: string } | null; onClose: () => void }) {
+  const ref = useRef(onClose);
+  useEffect(() => { ref.current = onClose; }, [onClose]);
+  const close = useCallback(() => ref.current(), []);
+  return <BaseToast msg={msg} onClose={close} />;
+}
 
 export type AcType = "asset" | "liability" | "equity" | "income" | "expense";
-export type AccLite = { id: string; code: string; name: string; type: AcType; sub: string; sysKey: string | null; archived: boolean };
+export type AccLite = { id: string; code: string; name: string; type: AcType; sub: string; sysKey: string | null; archived: boolean; last4?: string | null };
 export type VendorLite = { id: string; name: string; gstin: string | null; state: string | null; tdsSection: string | null; tdsRate: number };
 export type Meta = {
   role: "accountant" | "staff" | "viewer"; me: { id: string; name: string };
@@ -20,19 +28,43 @@ export type Meta = {
 export type Msg = { ok: boolean; text: string } | null;
 
 let cache: Meta | null = null;
+let failed: string | null = null;
 let inflight: Promise<Meta | null> | null = null;
-const listeners = new Set<(m: Meta | null) => void>();
+const listeners = new Set<() => void>();
 async function loadMeta(force = false): Promise<Meta | null> {
   if (cache && !force) return cache;
-  if (!inflight || force) inflight = api<Meta>("/api/accounts/meta").then((r) => { cache = r.ok ? r.data : null; inflight = null; listeners.forEach((f) => f(cache)); return cache; });
+  if (!inflight || force) inflight = api<Meta>("/api/accounts/meta").then((r) => {
+    cache = r.ok ? r.data : cache; failed = r.ok ? null : r.data?.error ?? "Couldn't load Accounts";
+    inflight = null; listeners.forEach((f) => f()); return cache;
+  }).catch(() => { failed = "Couldn't reach the server"; inflight = null; listeners.forEach((f) => f()); return cache; });
   return inflight;
 }
 /** Chart, vendors, role and settings, shared by every Accounts screen (fetched once, refreshed on demand). */
 export function useAcMeta() {
-  const [m, setM] = useState<Meta | null>(cache);
-  useEffect(() => { listeners.add(setM); loadMeta().then(setM); return () => { listeners.delete(setM); }; }, []);
+  const [, bump] = useState(0);
+  useEffect(() => { const f = () => bump((n) => n + 1); listeners.add(f); loadMeta().then(f); return () => { listeners.delete(f); }; }, []);
   const refresh = useCallback(() => loadMeta(true), []);
-  return { meta: m, refresh };
+  return { meta: cache, error: cache ? null : failed, refresh };
+}
+
+/** Where money goes or comes from unless the user picks: the chosen deposit account, else the main bank, else any bank or cash. */
+export function defaultMoneyAccount(meta: Meta | null): string {
+  if (!meta) return "";
+  const live = meta.accounts.filter((a) => !a.archived && isMoney(a));
+  return live.find((a) => a.id === meta.settings.depositAccountId)?.id ?? live.find((a) => a.sysKey === "bank")?.id ?? live.find((a) => a.sub === "bank")?.id ?? live[0]?.id ?? "";
+}
+/** How an account reads in a list: its name, plus the last digits of the account number when it has one. */
+export const accLabel = (a: Pick<AccLite, "name" | "last4">) => (a.last4 ? `${a.name} ••${a.last4}` : a.name);
+
+/** Loading or error panel for a page whose data hasn't arrived; offers a retry when it failed. */
+export function Loading({ error, retry, h = "h-64" }: { error?: string | null; retry?: () => void; h?: string }) {
+  if (!error) return <div className={`skeleton ${h} rounded-2xl`} />;
+  return (
+    <div role="alert" className={`${card} p-5 flex flex-wrap items-center gap-3`}>
+      <p className="text-sm mr-auto">{error}</p>
+      {retry && <button type="button" className={btnPrimary} onClick={retry}>Try again</button>}
+    </div>
+  );
 }
 
 export const inr = (p: number, decimals = true) => formatINR(p, { decimals });
@@ -42,6 +74,8 @@ export function Amt({ v, dash = true, className = "" }: { v: number; dash?: bool
   return <span className={`tabular-nums ${v < 0 ? "text-red-600 dark:text-red-400" : ""} ${className}`}>{v < 0 ? `(${inr(-v)})` : inr(v)}</span>;
 }
 export const rupeesIn = (v: string) => { const n = Number(String(v).replace(/[₹,\s]/g, "")); return Number.isFinite(n) ? Math.round(n * 100) : NaN; };
+/** A typed amount as paise, or null when it isn't a plain non-negative amount ("1,0o0", "-5"). Blank is 0. */
+export const paiseIn = (v: string): number | null => { if (!String(v).trim()) return 0; const n = rupeesIn(v); return Number.isFinite(n) && n >= 0 ? n : null; };
 export const toRupees = (p: number) => (p ? (p / 100).toString() : "");
 
 export const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -103,7 +137,7 @@ export function AccountSelect({ accounts, value, onChange, filter, placeholder =
       <option value="">{placeholder}</option>
       {groups.map(([t, label]) => {
         const xs = list.filter((a) => a.type === t);
-        return xs.length ? <optgroup key={t} label={label}>{xs.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</optgroup> : null;
+        return xs.length ? <optgroup key={t} label={label}>{xs.map((a) => <option key={a.id} value={a.id}>{accLabel(a)}</option>)}</optgroup> : null;
       })}
     </SelectField>
   );
@@ -157,7 +191,7 @@ export function NoAccess() {
 
 /** Pages for accountants and viewers: staff (who only add their own expenses) see a short note instead. */
 export function ReadGate({ children }: { children: React.ReactNode }) {
-  const { meta } = useAcMeta();
-  if (!meta) return <Page><div className="skeleton h-64 rounded-2xl" /></Page>;
+  const { meta, error, refresh } = useAcMeta();
+  if (!meta) return <Page><Loading error={error} retry={refresh} /></Page>;
   return meta.role === "staff" ? <NoAccess /> : <>{children}</>;
 }

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CreditCard, Landmark, Percent, Plus, Wallet } from "lucide-react";
-import { Amt, Page, PageHead, api, btnGhost, btnPrimary, card, fyLabel, inr, useAcMeta } from "./shared";
+import { Amt, Loading, Page, PageHead, api, btnGhost, btnPrimary, card, fyLabel, inr, useAcMeta } from "./shared";
 
 type Aging = { total: number; buckets: Record<string, number>; count: number };
 type Dash = {
@@ -25,11 +25,12 @@ export function AccountsDashboard() {
   const { meta } = useAcMeta();
   const [d, setD] = useState<Dash | null>(null);
   const [err, setErr] = useState("");
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!meta) return;
     if (meta.role === "staff") { router.replace("/accounts/expenses"); return; }
-    api<Dash>("/api/accounts/dashboard").then((r) => (r.ok ? setD(r.data) : setErr(r.data.error ?? "Couldn't load")));
-  }, [meta, router]);
+    api<Dash>("/api/accounts/dashboard").then((r) => (r.ok ? (setD(r.data), setErr("")) : setErr(r.data.error ?? "Couldn't load")));
+  }, [meta, router, tick]);
   const canWrite = meta?.role === "accountant";
 
   return (
@@ -41,8 +42,7 @@ export function AccountsDashboard() {
           <Link href="/accounts/expenses/new" className={btnPrimary}><Plus className="w-4 h-4" /> Expense</Link>
         </>}
       </PageHead>
-      {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
-      {!d ? <div className="skeleton h-96 rounded-2xl" /> : (
+      {!d ? <Loading error={err || null} retry={() => { setErr(""); setTick((n) => n + 1); }} h="h-96" /> : (
         <>
           <div className="grid lg:grid-cols-2 gap-5">
             <AgingCard title="Total receivables" sub="Unpaid invoices" a={d.receivables} href="/accounts/reports?tab=ar" newHref="/invoicing/invoices/new?type=invoice" newLabel="New invoice" canWrite={canWrite} />

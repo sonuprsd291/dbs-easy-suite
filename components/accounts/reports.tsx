@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
-import { Amt, CsvButton, Page, PageHead, PeriodPicker, api, card, csvMoney, downloadCsv, fmtDate, fyOf, inr, today } from "./shared";
+import { Amt, CsvButton, Loading, Page, PageHead, PeriodPicker, api, card, csvMoney, downloadCsv, fmtDate, fyOf, inr, today } from "./shared";
 
 type Row = { id: string; code: string; name: string; amount: number };
 type PL = { from: string; to: string; sales: Row[]; cogs: Row[]; grossProfit: number; expenses: Row[]; operatingProfit: number; otherIncome: Row[]; otherExpenses: Row[]; netProfit: number; totalIncome: number; totalExpenses: number };
@@ -77,6 +77,7 @@ function Report({ tab }: { tab: Tab }) {
   const [asOf, setAsOf] = useState(today());
   const [got, setGot] = useState<{ key: string; data: unknown } | null>(null);
   const [err, setErr] = useState("");
+  const [tick, setTick] = useState(0);
   const t = TABS.find((x) => x.id === tab)!;
   // Data is kept with the query it answers, so a report never renders another one's figures
   const key = `${tab}|${from}|${to}|${asOf}`;
@@ -84,7 +85,7 @@ function Report({ tab }: { tab: Tab }) {
     api(`/api/accounts/reports?type=${tab}&from=${from}&to=${to}&asOf=${asOf}`).then((r) => {
       if (r.ok) { setGot({ key, data: r.data }); setErr(""); } else setErr((r.data as { error?: string }).error ?? "Couldn't load");
     });
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, tick]); // eslint-disable-line react-hooks/exhaustive-deps
   const data = got?.key === key ? got.data : null;
 
   return (
@@ -92,8 +93,7 @@ function Report({ tab }: { tab: Tab }) {
       <Link href="/accounts/reports" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">← Reports</Link>
       <PageHead title={t.label} sub={t.blurb} />
       {pointInTime(tab) ? <PeriodPicker from={asOf} to={asOf} single onChange={(_, x) => setAsOf(x)} /> : <PeriodPicker from={from} to={to} onChange={(f, x) => { setFrom(f); setTo(x); }} />}
-      {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
-      {!data ? <div className="skeleton h-96 rounded-2xl" /> : (
+      {!data ? <Loading error={err || null} retry={() => { setErr(""); setTick((n) => n + 1); }} h="h-96" /> : (
         tab === "pl" ? <ProfitLoss d={data as PL} /> : tab === "bs" ? <BalanceSheet d={data as BS} /> : tab === "tb" ? <TrialBal d={data as TB} />
           : tab === "cf" ? <CashFlow d={data as CF} /> : tab === "aging" ? <AgingView d={data as Aging} /> : tab === "ar" ? <ARView d={data as AR} />
           : tab === "purchases" ? <PurchasesView d={data as Purch} /> : tab === "gl" ? <GLView d={data as GL} />

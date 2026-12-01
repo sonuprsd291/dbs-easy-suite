@@ -4,7 +4,10 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
-import { AccountSelect, btnGhost, CsvButton, Page, PageHead, Toast, api, btnPrimary, card, csvMoney, downloadCsv, field, fmtDate, fyOf, inr, isMoney, presets, rupeesIn, today, useAcMeta, type Msg } from "./shared";
+import { AccountSelect, btnGhost, CsvButton, Loading, Page, PageHead, Toast, api, btnPrimary, card, csvMoney, defaultMoneyAccount, downloadCsv, field, fmtDate, fyOf, inr, paiseIn, presets, today, useAcMeta, type AccLite, type Msg } from "./shared";
+
+/** Tax is paid from a bank or cash account (not a card). */
+const bankOrCash = (a: AccLite) => a.sub === "bank" || a.sub === "cash";
 import { SelectField } from "@/components/ui/select-field";
 
 type Heads = { igst: number; cgst: number; sgst: number };
@@ -28,10 +31,16 @@ export function TaxPage({ only = "gst" }: { only?: "gst" | "tds" }) {
   const [tab] = useState<"gst" | "tds">(sp.get("tab") === "tds" ? "tds" : only);
   const [month, setMonth] = useState(today().slice(0, 7));
   const [fy, setFy] = useState(() => fyOf(today()));
-  const [d, setD] = useState<{ gst: Gst; tds: Tds } | null>(null);
+  const [d, setD] = useState<{ gst: Gst; tds: Tds; key: string } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<Msg>(null);
-  const load = () => api<{ gst: Gst; tds: Tds }>(`/api/accounts/tax?month=${month}&from=${fy[0]}&to=${fy[1]}`).then((r) => r.ok && setD(r.data));
-  useEffect(() => { load(); }, [month, fy[0]]); // eslint-disable-line react-hooks/exhaustive-deps
+  const key = `${month}|${fy[0]}`;
+  // Figures for another month never show under this one: a response only counts for the month it was asked for
+  const load = () => api<{ gst: Gst; tds: Tds }>(`/api/accounts/tax?month=${month}&from=${fy[0]}&to=${fy[1]}`).then((r) => {
+    if (r.ok) { setD({ ...r.data, key }); setErr(null); } else setErr(r.data.error ?? "Couldn't load");
+  }).catch(() => setErr("Couldn't reach the server"));
+  useEffect(() => { load(); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cur = d?.key === key ? d : null;
   const canWrite = meta?.role === "accountant";
   const months = Array.from({ length: 18 }, (_, i) => { const t = new Date(); const x = new Date(t.getFullYear(), t.getMonth() - i, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`; });
 
@@ -43,13 +52,13 @@ export function TaxPage({ only = "gst" }: { only?: "gst" | "tds" }) {
       {tab === "gst" ? (
         <>
           <SelectField aria-label="Month" className="rounded-lg border bg-background px-2.5 py-2 text-sm" value={month} onChange={(e) => setMonth(e.target.value)}>{months.map((m) => <option key={m} value={m}>{monthName(m)}</option>)}</SelectField>
-          {!d ? <div className="skeleton h-96 rounded-2xl" /> : <GstView g={d.gst} canWrite={!!canWrite} onPaid={() => { load(); setMsg({ ok: true, text: "GST payment recorded" }); }} setMsg={setMsg} />}
+          {!cur ? <Loading error={err} retry={load} h="h-96" /> : <GstView key={cur.gst.month} g={cur.gst} canWrite={!!canWrite} onPaid={() => { load(); setMsg({ ok: true, text: "GST payment recorded" }); }} setMsg={setMsg} />}
         </>
       ) : (
         <>
           <SelectField aria-label="Financial year" className="rounded-lg border bg-background px-2.5 py-2 text-sm" value={fy[0]} onChange={(e) => setFy(fyOf(e.target.value))}>
             {presets().filter((p) => p.id === "fy" || p.id === "lastfy").map((p) => <option key={p.id} value={p.from}>{p.label}</option>)}</SelectField>
-          {!d ? <div className="skeleton h-96 rounded-2xl" /> : <TdsView t={d.tds} canWrite={!!canWrite} onPaid={() => { load(); setMsg({ ok: true, text: "TDS deposit recorded" }); }} setMsg={setMsg} />}
+          {!cur ? <Loading error={err} retry={load} h="h-96" /> : <TdsView t={cur.tds} canWrite={!!canWrite} onPaid={() => { load(); setMsg({ ok: true, text: "TDS deposit recorded" }); }} setMsg={setMsg} />}
         </>
       )}
       <Toast msg={msg} onClose={() => setMsg(null)} />
@@ -59,14 +68,19 @@ export function TaxPage({ only = "gst" }: { only?: "gst" | "tds" }) {
 
 function GstView({ g, canWrite, onPaid, setMsg }: { g: Gst; canWrite: boolean; onPaid: () => void; setMsg: (m: Msg) => void }) {
   const { meta } = useAcMeta();
-  const [acc, setAcc] = useState(meta?.accounts.find((a) => a.sysKey === "bank")?.id ?? "");
+  const [acc, setAcc] = useState(() => { const id = defaultMoneyAccount(meta); return meta?.accounts.find((a) => a.id === id && bankOrCash(a)) ? id : meta?.accounts.find((a) => a.sysKey === "bank")?.id ?? ""; });
   const [date, setDate] = useState(today());
   const [ref, setRef] = useState("");
+  const [busy, setBusy] = useState(false);
   const tot = (h: Heads) => h.igst + h.cgst + h.sgst;
   async function pay(e: React.FormEvent) {
     e.preventDefault();
-    const r = await api("/api/accounts/tax", { method: "POST", body: JSON.stringify({ kind: "gst", month: g.month, accountId: acc, date, reference: ref }) });
-    if (r.ok) onPaid(); else setMsg({ ok: false, text: r.data.error ?? "Couldn't record it" });
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await api("/api/accounts/tax", { method: "POST", body: JSON.stringify({ kind: "gst", month: g.month, accountId: acc, date, reference: ref }) });
+      if (r.ok) onPaid(); else setMsg({ ok: false, text: r.data.error ?? "Couldn't record it" });
+    } catch { setMsg({ ok: false, text: "Couldn't reach the server" }); } finally { setBusy(false); }
   }
   const csv = () => downloadCsv(`gstr3b-${g.month}.csv`, [["GSTR-3B summary", g.month], [], ["", "Taxable value", "IGST", "CGST", "SGST"],
     ["3.1(a) Outward taxable supplies", csvMoney(g.taxableOut), csvMoney(g.output.igst), csvMoney(g.output.cgst), csvMoney(g.output.sgst)],
@@ -103,11 +117,11 @@ function GstView({ g, canWrite, onPaid, setMsg }: { g: Gst; canWrite: boolean; o
             <h2 className="font-semibold">Record the GST payment</h2>
             <p className="text-sm text-muted-foreground">After you file GSTR-3B and pay, record it here: the credit is set off against the tax and {inr(g.setoff.cashTotal)} comes out of the bank.</p>
             <div className="grid sm:grid-cols-3 gap-3">
-              <label className="space-y-1"><span className="text-xs font-medium text-muted-foreground">Paid from</span><AccountSelect accounts={meta?.accounts ?? []} value={acc} onChange={setAcc} filter={isMoney} ariaLabel="Paid from" /></label>
+              <label className="space-y-1"><span className="text-xs font-medium text-muted-foreground">Paid from</span><AccountSelect accounts={meta?.accounts ?? []} value={acc} onChange={setAcc} filter={bankOrCash} ariaLabel="Paid from" /></label>
               <label className="space-y-1"><span className="text-xs font-medium text-muted-foreground">Date</span><input type="date" className={field} value={date} onChange={(e) => setDate(e.target.value)} /></label>
               <label className="space-y-1"><span className="text-xs font-medium text-muted-foreground">Challan / CPIN</span><input className={field} value={ref} maxLength={100} onChange={(e) => setRef(e.target.value)} /></label>
             </div>
-            <button className={btnPrimary}>Record payment of {inr(g.setoff.cashTotal)}</button>
+            <button className={btnPrimary} disabled={busy}>{busy ? "Saving…" : `Record payment of ${inr(g.setoff.cashTotal)}`}</button>
           </form>
         )}
       <p className="text-xs text-muted-foreground">A working summary from your books to prepare GSTR-3B. Check it against GSTR-1 and GSTR-2B on the GST portal before filing.</p>
@@ -117,15 +131,22 @@ function GstView({ g, canWrite, onPaid, setMsg }: { g: Gst; canWrite: boolean; o
 
 function TdsView({ t, canWrite, onPaid, setMsg }: { t: Tds; canWrite: boolean; onPaid: () => void; setMsg: (m: Msg) => void }) {
   const { meta } = useAcMeta();
-  const [acc, setAcc] = useState(meta?.accounts.find((a) => a.sysKey === "bank")?.id ?? "");
+  const [acc, setAcc] = useState(() => { const id = defaultMoneyAccount(meta); return meta?.accounts.find((a) => a.id === id && bankOrCash(a)) ? id : meta?.accounts.find((a) => a.sysKey === "bank")?.id ?? ""; });
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(today());
   const [ref, setRef] = useState("");
   const [section, setSection] = useState("");
+  const [busy, setBusy] = useState(false);
   async function pay(e: React.FormEvent) {
     e.preventDefault();
-    const r = await api("/api/accounts/tax", { method: "POST", body: JSON.stringify({ kind: "tds", accountId: acc, amount: amount.trim() ? rupeesIn(amount) : t.payable, date, reference: ref, section }) });
-    if (r.ok) { setAmount(""); setRef(""); onPaid(); } else setMsg({ ok: false, text: r.data.error ?? "Couldn't record it" });
+    if (busy) return;
+    const amt = amount.trim() ? paiseIn(amount) : t.payable;
+    if (!amt) { setMsg({ ok: false, text: "Enter the amount as a number, e.g. 12500" }); return; }
+    setBusy(true);
+    try {
+      const r = await api("/api/accounts/tax", { method: "POST", body: JSON.stringify({ kind: "tds", accountId: acc, amount: amt, date, reference: ref, section }) });
+      if (r.ok) { setAmount(""); setRef(""); onPaid(); } else setMsg({ ok: false, text: r.data.error ?? "Couldn't record it" });
+    } catch { setMsg({ ok: false, text: "Couldn't reach the server" }); } finally { setBusy(false); }
   }
   const csv = () => downloadCsv(`tds-deducted-${t.from}.csv`, [["Date", "Quarter", "Vendor", "PAN", "Section", "Bill", "Paid to vendor", "TDS"], ...t.deducted.map((x) => [x.date, x.quarter, x.vendorName, x.pan, x.tdsSection, x.number, csvMoney(x.amount), csvMoney(x.tds)])]);
   const csv2 = () => downloadCsv(`tds-by-customers-${t.from}.csv`, [["Date", "Quarter", "Customer", "Invoice", "Received", "TDS"], ...t.byCustomer.map((x) => [x.date, x.quarter, x.customerName, x.number, csvMoney(x.amount), csvMoney(x.tds)])]);
@@ -150,13 +171,13 @@ function TdsView({ t, canWrite, onPaid, setMsg }: { t: Tds; canWrite: boolean; o
         <form onSubmit={pay} className={`${card} p-4 md:p-5 space-y-3`}>
           <h2 className="font-semibold">Record a TDS deposit</h2>
           <div className="grid sm:grid-cols-5 gap-3">
-            <label className="space-y-1 sm:col-span-2"><span className="text-xs font-medium text-muted-foreground">Paid from</span><AccountSelect accounts={meta?.accounts ?? []} value={acc} onChange={setAcc} filter={isMoney} ariaLabel="Paid from" /></label>
+            <label className="space-y-1 sm:col-span-2"><span className="text-xs font-medium text-muted-foreground">Paid from</span><AccountSelect accounts={meta?.accounts ?? []} value={acc} onChange={setAcc} filter={bankOrCash} ariaLabel="Paid from" /></label>
             <label className="space-y-1"><span className="text-xs font-medium text-muted-foreground">Amount (₹)</span><input className={field} inputMode="decimal" value={amount} placeholder={String(t.payable / 100)} onChange={(e) => setAmount(e.target.value)} /></label>
             <label className="space-y-1"><span className="text-xs font-medium text-muted-foreground">Date</span><input type="date" className={field} value={date} onChange={(e) => setDate(e.target.value)} /></label>
             <label className="space-y-1"><span className="text-xs font-medium text-muted-foreground">Section</span><SelectField className={field} value={section} onChange={(e) => setSection(e.target.value)}><option value="">Any</option>{[...new Set(meta?.tdsSections.map((s) => s.id.replace(/-.*/, "")))].map((s) => <option key={s}>{s}</option>)}</SelectField></label>
             <label className="space-y-1 sm:col-span-2"><span className="text-xs font-medium text-muted-foreground">Challan no. (CIN)</span><input className={field} value={ref} maxLength={100} onChange={(e) => setRef(e.target.value)} /></label>
           </div>
-          <button className={btnPrimary}>Record deposit</button>
+          <button className={btnPrimary} disabled={busy}>{busy ? "Saving…" : "Record deposit"}</button>
         </form>
       )}
       {t.deposits.length > 0 && <section className={`${card} p-4 space-y-2`}><h2 className="font-semibold">Deposits</h2>

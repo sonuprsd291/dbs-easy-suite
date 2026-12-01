@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, BookOpen, Plus, Search, Trash2, X } from "lucide-react";
 import { EmptyState } from "@/components/ui/stat-card";
-import {
+import { Loading,
   AccountSelect, KIND_LABEL, Page, PageHead, PeriodPicker, Toast, api, btnGhost, btnPrimary, card, field, fmtDate, fyOf, inr, rupeesIn, sourceHref, toRupees, today,
   useAcMeta, useConfirm, type Msg,
 } from "./shared";
@@ -25,14 +25,19 @@ export function JournalsList() {
   const [q, setQ] = useState("");
   const [qq, setQq] = useState("");
   const [d, setD] = useState<{ rows: Row[]; count: number } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
   const [offset, setOffset] = useState(0);
   useEffect(() => { const t = setTimeout(() => setQq(q), 300); return () => clearTimeout(t); }, [q]);
   useEffect(() => {
     const u = new URLSearchParams({ from, to, offset: String(offset) });
     if (kind) u.set("kind", kind);
     if (qq.trim()) u.set("q", qq.trim());
-    api<{ rows: Row[]; count: number }>(`/api/accounts/journals?${u}`).then((r) => { const v = r.ok ? r.data : { rows: [], count: 0 }; setD(v); rememberRecordOrder("/accounts/journals", v.rows.map((x) => x.id)); });
-  }, [from, to, kind, qq, offset]);
+    api<{ rows: Row[]; count: number }>(`/api/accounts/journals?${u}`).then((r) => {
+      if (!r.ok) { setErr(r.data.error ?? "Couldn't load"); return; }
+      setErr(null); setD(r.data); rememberRecordOrder("/accounts/journals", r.data.rows.map((x) => x.id));
+    });
+  }, [from, to, kind, qq, offset, tick]);
   const sel = "rounded-lg border bg-background px-2.5 py-2 text-sm";
   useShortcutActions({ new: () => router.push("/accounts/journals/new") });
   return (
@@ -46,7 +51,7 @@ export function JournalsList() {
         <label className="relative flex-1 min-w-[180px]"><span className="sr-only">Search</span><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
           <input aria-label="Search narration, number, party" className={field + " !py-2 pl-9"} placeholder="Search narration, number, party" value={q} onChange={(e) => { setQ(e.target.value); setOffset(0); }} /></label>
       </div>
-      {!d ? <div className="skeleton h-64 rounded-2xl" /> : !d.rows.length ? <div className={card}><EmptyState icon={BookOpen} title="No entries" text="Nothing in this period." /></div> : (
+      {!d ? <Loading error={err} retry={() => setTick((n) => n + 1)} /> : !d.rows.length ? <div className={card}><EmptyState icon={BookOpen} title="No entries" text="Nothing in this period." /></div> : (
         <>
           <div className={`${card} overflow-x-auto`}>
             <table className="w-full text-sm min-w-[640px]">

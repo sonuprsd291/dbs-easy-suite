@@ -2,11 +2,11 @@
 
 import { useShortcutActions } from "@/components/shortcuts/shortcuts";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ArrowLeft, Lock, Plus, X } from "lucide-react";
 import {
-  Amt, CsvButton, KIND_LABEL, Page, PageHead, PeriodPicker, Toast, api, btnGhost, btnPrimary, card, csvMoney, downloadCsv, field, fmtDate, fyOf, inr, rupeesIn, sourceHref,
+  Amt, CsvButton, KIND_LABEL, Loading, Page, PageHead, PeriodPicker, Toast, api, btnGhost, btnPrimary, card, csvMoney, downloadCsv, field, fmtDate, fyOf, inr, paiseIn, sourceHref,
   toRupees, today, useAcMeta, useConfirm, type AcType, type Msg,
 } from "./shared";
 import { SelectField } from "@/components/ui/select-field";
@@ -19,17 +19,22 @@ const debitNature = (t: AcType) => t === "asset" || t === "expense";
 
 export function ChartPage() {
   const sp = useSearchParams();
+  const router = useRouter();
   const { meta, refresh } = useAcMeta();
   const { confirm, dialog } = useConfirm();
   const [rows, setRows] = useState<Acc[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
   const [edit, setEdit] = useState<Partial<Acc> | null>(sp.get("new") === "bank" ? { type: "asset", sub: "bank" } : sp.get("new") === "account" ? { type: "expense", sub: "expense" } : null);
   useEffect(() => { const n = sp.get("new"); if (n === "bank") setEdit({ type: "asset", sub: "bank" }); else if (n === "account") setEdit({ type: "expense", sub: "expense" }); }, [sp]);
-  useShortcutActions({ new: () => setEdit({ type: "expense", sub: "expense" }) });
+  const canWrite = meta?.role === "accountant";
+  useShortcutActions({ new: () => { if (canWrite) setEdit({ type: "expense", sub: "expense" }); } });
   const [archived, setArchived] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
-  const load = () => api<{ accounts: Acc[] }>("/api/accounts/chart").then((r) => setRows(r.ok ? r.data.accounts : []));
+  const load = () => api<{ accounts: Acc[] }>("/api/accounts/chart").then((r) => { if (r.ok) { setRows(r.data.accounts); setErr(null); } else setErr(r.data.error ?? "Couldn't load the chart"); })
+    .catch(() => setErr("Couldn't reach the server"));
   useEffect(() => { load(); }, []);
-  const canWrite = meta?.role === "accountant";
+  /** Close the form; a ?new= link is cleared so a reload doesn't open it again. */
+  const close = () => { setEdit(null); if (sp.get("new")) router.replace("/accounts/chart"); };
 
   async function toggleArchive(a: Acc) {
     const r = await api(`/api/accounts/chart/${a.id}`, { method: "PATCH", body: JSON.stringify({ archived: !a.archived }) });
@@ -38,7 +43,7 @@ export function ChartPage() {
   async function remove(a: Acc) {
     if (!(await confirm({ title: `Delete “${a.name}”?`, action: "Delete", danger: true }))) return;
     const r = await api(`/api/accounts/chart/${a.id}`, { method: "DELETE" });
-    if (r.ok) { setEdit(null); load(); refresh(); } else setMsg({ ok: false, text: r.data.error ?? "Couldn't delete" });
+    if (r.ok) { close(); load(); refresh(); } else setMsg({ ok: false, text: r.data.error ?? "Couldn't delete" });
   }
   function csv() {
     downloadCsv("chart-of-accounts.csv", [["Code", "Account", "Type", "Group", "Balance"], ...(rows ?? []).map((a) => [a.code, a.name, a.type, meta?.types.find((t) => t.id === a.type)?.subs.find((s) => s.id === a.sub)?.label, csvMoney(debitNature(a.type) ? a.balance : -a.balance)])]);
@@ -48,11 +53,12 @@ export function ChartPage() {
     <Page>
       <PageHead title="Chart of accounts" sub="Every account in the books with today's balance. Click one for its ledger.">
         <CsvButton onClick={csv} />
-        {canWrite && <button className={btnPrimary} onClick={() => setEdit(edit ? null : { type: "expense", sub: "expense" })}>{edit ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {edit ? "Close" : "New account"}</button>}
+        {canWrite && <button className={btnPrimary} onClick={() => (edit ? close() : setEdit({ type: "expense", sub: "expense" }))}>{edit ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {edit ? "Close" : "New account"}</button>}
       </PageHead>
-      {edit && meta && <AccountForm initial={edit} onDone={(t) => { setEdit(null); load(); refresh(); setMsg({ ok: true, text: t }); }} onCancel={() => setEdit(null)} onDelete={edit.id ? () => remove(edit as Acc) : undefined} setMsg={setMsg} />}
+      {/* Keyed by account: switching from one account's form to another's starts fresh */}
+      {edit && meta && canWrite && <AccountForm key={edit.id ?? `new-${edit.sub}`} initial={edit} onDone={(t) => { close(); load(); refresh(); setMsg({ ok: true, text: t }); }} onCancel={close} onDelete={edit.id ? () => remove(edit as Acc) : undefined} setMsg={setMsg} />}
       <label className="flex items-center gap-2 text-sm text-muted-foreground"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} /> Show archived</label>
-      {!rows || !meta ? <div className="skeleton h-96 rounded-2xl" /> : meta.types.map((t) => {
+      {!rows || !meta ? <Loading error={err} retry={load} h="h-96" /> : meta.types.map((t) => {
         const list = rows.filter((a) => a.type === t.id && (archived || !a.archived));
         if (!list.length) return null;
         const total = list.reduce((s, a) => s + (debitNature(a.type) ? a.balance : -a.balance), 0);
@@ -73,7 +79,7 @@ export function ChartPage() {
                         {a.sysKey && <Lock className="w-3.5 h-3.5 text-muted-foreground shrink-0" aria-label="Used by the books" />}
                         <Amt v={debitNature(a.type) ? a.balance : -a.balance} className="w-24 sm:w-28 shrink-0 text-right" />
                         {canWrite && <button className="shrink-0 -my-1.5 -mx-1 px-2 py-2 rounded-md text-xs text-muted-foreground hover:text-foreground hover:bg-muted" onClick={() => setEdit(a)} aria-label={`Edit ${a.name}`}>Edit</button>}
-                        {canWrite && !a.sysKey && <button className="text-xs text-muted-foreground hover:text-foreground hidden sm:inline" onClick={() => toggleArchive(a)}>{a.archived ? "Restore" : "Archive"}</button>}
+                        {canWrite && !a.sysKey && <button className="shrink-0 text-xs text-muted-foreground hover:text-foreground px-1 py-2" onClick={() => toggleArchive(a)}>{a.archived ? "Restore" : "Archive"}</button>}
                       </li>
                     ))}
                   </ul>
@@ -100,23 +106,29 @@ function AccountForm({ initial, onDone, onCancel, onDelete, setMsg }: { initial:
   });
   const sys = !!initial.sysKey;
   const t = meta?.types.find((x) => x.id === f.type);
-  const isBank = f.sub === "bank";
+  const isBank = f.sub === "bank", isCard = f.sub === "credit_card";
   const normalDebit = debitNature(f.type);
+  const [busy, setBusy] = useState(false);
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    const amt = rupeesIn(f.opening || "0") || 0;
+    if (busy) return;
+    const amt = paiseIn(f.opening);
+    if (amt === null) { setMsg({ ok: false, text: "Enter the opening balance as a number without a minus sign, and pick the side below" }); return; }
     // Stored as debit-positive; "normal" means the usual side for this kind of account
     const debitSide = f.openingSide === "normal" ? normalDebit : f.openingSide === "dr";
     const body = { name: f.name, code: f.code || undefined, type: f.type, sub: f.sub, description: f.description || null, bankName: f.bankName || null, accountNo: f.accountNo || null, ifsc: f.ifsc || null, openingBalance: debitSide ? amt : -amt };
-    const r = await api(initial.id ? `/api/accounts/chart/${initial.id}` : "/api/accounts/chart", { method: initial.id ? "PATCH" : "POST", body: JSON.stringify(body) });
-    if (r.ok) onDone(initial.id ? "Saved" : "Account added"); else setMsg({ ok: false, text: r.data.error ?? "Couldn't save" });
+    setBusy(true);
+    try {
+      const r = await api(initial.id ? `/api/accounts/chart/${initial.id}` : "/api/accounts/chart", { method: initial.id ? "PATCH" : "POST", body: JSON.stringify(body) });
+      if (r.ok) onDone(initial.id ? "Saved" : "Account added"); else setMsg({ ok: false, text: r.data.error ?? "Couldn't save" });
+    } catch { setMsg({ ok: false, text: "Couldn't reach the server" }); } finally { setBusy(false); }
   }
   const L = (l: string, el: React.ReactNode, cls = "") => <label className={`block space-y-1 ${cls}`}><span className="text-xs font-medium text-muted-foreground">{l}</span>{el}</label>;
   return (
     <form onSubmit={save} className={`${card} p-4 md:p-5 space-y-3`}>
       <h2 className="font-semibold">{initial.id ? `Edit ${initial.name}` : "New account"}</h2>
       <div className="grid sm:grid-cols-[1fr_100px] gap-3">
-        {L("Name", <input className={field} required maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder={isBank ? "e.g. HDFC current account" : "e.g. Courier charges"} />)}
+        {L("Name", <input className={field} required maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder={isBank ? "e.g. Aqua Bank current account" : isCard ? "e.g. Company credit card" : "e.g. Courier charges"} />)}
         {L("Code", <input className={field} maxLength={12} value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} placeholder="Auto" />)}
       </div>
       <div className="grid sm:grid-cols-2 gap-3">
@@ -126,8 +138,12 @@ function AccountForm({ initial, onDone, onCancel, onDelete, setMsg }: { initial:
       </div>
       {isBank && <div className="grid sm:grid-cols-3 gap-3">
         {L("Bank", <input className={field} maxLength={80} value={f.bankName} onChange={(e) => setF({ ...f, bankName: e.target.value })} />)}
-        {L("Account number", <input className={field} maxLength={40} value={f.accountNo} onChange={(e) => setF({ ...f, accountNo: e.target.value })} />)}
+        {L("Account number", <input className={field} maxLength={40} inputMode="numeric" value={f.accountNo} onChange={(e) => setF({ ...f, accountNo: e.target.value })} />)}
         {L("IFSC", <input className={field + " uppercase"} maxLength={20} value={f.ifsc} onChange={(e) => setF({ ...f, ifsc: e.target.value.toUpperCase() })} />)}
+      </div>}
+      {isCard && <div className="grid sm:grid-cols-2 gap-3">
+        {L("Card issuer", <input className={field} maxLength={80} value={f.bankName} onChange={(e) => setF({ ...f, bankName: e.target.value })} />)}
+        {L("Last 4 digits", <input className={field} maxLength={4} inputMode="numeric" value={f.accountNo} onChange={(e) => setF({ ...f, accountNo: e.target.value.replace(/\D/g, "") })} />)}
       </div>}
       {(f.type === "asset" || f.type === "liability" || f.type === "equity") && (
         <div className="grid sm:grid-cols-[1fr_1fr] gap-3">
@@ -137,14 +153,14 @@ function AccountForm({ initial, onDone, onCancel, onDelete, setMsg }: { initial:
         </div>
       )}
       {L("Description", <input className={field} maxLength={300} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="Optional" />)}
-      <div className="flex flex-wrap gap-2"><button className={btnPrimary}>{initial.id ? "Save" : "Add account"}</button><button type="button" className={btnGhost} onClick={onCancel}>Cancel</button>
+      <div className="flex flex-wrap gap-2"><button className={btnPrimary} disabled={busy}>{busy ? "Saving…" : initial.id ? "Save" : "Add account"}</button><button type="button" className={btnGhost} onClick={onCancel}>Cancel</button>
         {onDelete && !sys && <button type="button" className={btnGhost + " text-red-600 ml-auto"} onClick={onDelete}>Delete</button>}</div>
     </form>
   );
 }
 
 type LedgerData = {
-  account: Acc; from: string; to: string; party: string | null; opening: number; closing: number; sign: number; debit: number; credit: number; parties: string[];
+  account: Acc; from: string; to: string; party: string | null; opening: number; closing: number; sign: number; debit: number; credit: number; parties: string[]; total?: number; truncated?: boolean;
   rows: { id: string; journalId: string; date: string; kind: string; number: string | null; narration: string | null; refType: string | null; refId: string | null; debit: number; credit: number; balance: number; partyName: string | null; memo: string | null; against: string | null }[];
 };
 
@@ -155,11 +171,15 @@ export function LedgerPage({ id }: { id: string }) {
   const [party, setParty] = useState("");
   const [d, setD] = useState<LedgerData | null>(null);
   const [err, setErr] = useState("");
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     const u = new URLSearchParams({ accountId: id, from, to });
     if (party) u.set("party", party);
-    api<LedgerData>(`/api/accounts/ledger?${u}`).then((r) => (r.ok ? setD(r.data) : setErr(r.data.error ?? "Couldn't load")));
-  }, [id, from, to, party]);
+    let live = true; // a newer period replaces an older request still on its way
+    api<LedgerData>(`/api/accounts/ledger?${u}`).then((r) => { if (!live) return; if (r.ok) { setD(r.data); setErr(""); } else setErr(r.data.error ?? "Couldn't load"); })
+      .catch(() => live && setErr("Couldn't reach the server"));
+    return () => { live = false; };
+  }, [id, from, to, party, tick]);
   const show = (v: number) => (d ? v * d.sign : v);
   function csv() {
     if (!d) return;
@@ -177,8 +197,8 @@ export function LedgerPage({ id }: { id: string }) {
         {d && d.parties.length > 0 && <SelectField aria-label="Party" className="rounded-lg border bg-background px-2.5 py-2 text-sm" value={party} onChange={(e) => setParty(e.target.value)}>
           <option value="">Everyone</option>{d.parties.map((p) => <option key={p} value={p}>{p}</option>)}</SelectField>}
       </div>
-      {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
-      {!d ? <div className="skeleton h-64 rounded-2xl" /> : (
+      {d?.truncated && <p className="text-sm text-amber-700 dark:text-amber-400">Showing the first {d.rows.length.toLocaleString("en-IN")} of {d.total?.toLocaleString("en-IN")} entries. Totals and the closing balance cover them all; pick a shorter period to see the rest.</p>}
+      {!d ? <Loading error={err || null} retry={() => setTick((n) => n + 1)} /> : (
         <div className={`${card} overflow-x-auto`}>
           <table className="w-full text-sm min-w-[720px]">
             <thead className="bg-muted/40 text-xs text-muted-foreground"><tr className="text-left">

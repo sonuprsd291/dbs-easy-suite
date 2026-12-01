@@ -34,6 +34,7 @@ export function ExpensesList({ kind }: { kind: "expense" | "bill" }) {
   const [period, setPeriod] = useState(sp.get("period") ?? "all");
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<BillRow[] | null>(null);
+  const [more, setMore] = useState(false);
   const [err, setErr] = useState("");
   const range = presets().find((p) => p.id === period);
 
@@ -41,7 +42,7 @@ export function ExpensesList({ kind }: { kind: "expense" | "bill" }) {
     const u = new URLSearchParams({ kind });
     if (status) u.set("status", status);
     if (range) { u.set("from", range.from); u.set("to", range.to); }
-    api<{ bills: BillRow[] }>(`/api/accounts/bills?${u}`).then((r) => { if (r.ok) { setRows(r.data.bills); rememberRecordOrder("/accounts/expenses", r.data.bills.map((b) => b.id)); } else { setErr(r.data.error ?? "Couldn't load"); setRows([]); } });
+    api<{ bills: BillRow[]; more?: boolean }>(`/api/accounts/bills?${u}`).then((r) => { if (r.ok) { setRows(r.data.bills); setMore(!!r.data.more); rememberRecordOrder("/accounts/expenses", r.data.bills.map((b) => b.id)); } else { setErr(r.data.error ?? "Couldn't load"); setRows([]); } });
   }, [kind, status, range?.from, range?.to]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const acc = useMemo(() => new Map((meta?.accounts ?? []).map((a) => [a.id, a.name])), [meta]);
@@ -87,6 +88,7 @@ export function ExpensesList({ kind }: { kind: "expense" | "bill" }) {
         </SelectField>
       </div>
       {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
+      {more && <p className="text-sm text-amber-700 dark:text-amber-400">Showing the latest 500. Pick a period or search to find older ones.</p>}
 
       {rows === null ? <div className="skeleton h-64 rounded-2xl" /> : shown.length === 0 ? (
         <div className={card}>

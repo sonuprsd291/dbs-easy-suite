@@ -9,7 +9,7 @@ import { ArrowLeft, Plus, Search, Truck, X } from "lucide-react";
 import { GST_STATES, stateFromGstin } from "@/lib/gst";
 import { EmptyState } from "@/components/ui/stat-card";
 import { BillStatus, type BillRow } from "./expenses";
-import { Page, PageHead, Toast, api, btnGhost, btnPrimary, card, field, fmtDate, inr, useAcMeta, useConfirm, type Msg } from "./shared";
+import { Loading, Page, PageHead, Toast, api, btnGhost, btnPrimary, card, field, fmtDate, inr, useAcMeta, useConfirm, type Msg } from "./shared";
 import { SelectField } from "@/components/ui/select-field";
 
 type Vendor = {
@@ -27,7 +27,8 @@ export function VendorsList() {
   useEffect(() => { if (sp.get("new") === "1") setAdding(true); }, [sp]);
   useShortcutActions({ new: () => setAdding(true) });
   const [showArchived, setShowArchived] = useState(false);
-  const load = () => api<{ vendors: Vendor[] }>("/api/accounts/vendors").then((r) => setRows(r.ok ? r.data.vendors : []));
+  const [err, setErr] = useState<string | null>(null);
+  const load = () => api<{ vendors: Vendor[] }>("/api/accounts/vendors").then((r) => { if (r.ok) { setRows(r.data.vendors); setErr(null); } else setErr(r.data.error ?? "Couldn't load vendors"); });
   useEffect(() => { load(); }, []);
   const shown = useMemo(() => (rows ?? []).filter((v) => (showArchived || !v.archived) && (!q.trim() || [v.name, v.gstin, v.pan, v.phone].some((x) => (x ?? "").toLowerCase().includes(q.trim().toLowerCase())))), [rows, q, showArchived]);
   const owed = shown.reduce((s, v) => s + (v.payable ?? 0), 0);
@@ -43,7 +44,7 @@ export function VendorsList() {
           <input aria-label="Search name, GSTIN, PAN or phone" className={field + " !py-2 pl-9"} placeholder="Search name, GSTIN, PAN or phone" value={q} onChange={(e) => setQ(e.target.value)} /></label>
         <label className="flex items-center gap-2 text-sm text-muted-foreground"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Show archived</label>
       </div>
-      {rows === null ? <div className="skeleton h-48 rounded-2xl" /> : shown.length === 0 ? (
+      {rows === null ? <Loading error={err} retry={load} h="h-48" /> : shown.length === 0 ? (
         <div className={card}><EmptyState icon={Truck} title={rows.length ? "No match" : "No vendors yet"} text={rows.length ? "Try another search." : "Vendors are added when you save a bill, or add one here with their GSTIN, PAN and TDS section."} /></div>
       ) : (
         <>
@@ -106,10 +107,11 @@ export function VendorPage({ id }: { id: string }) {
   const router = useRouter();
   const { meta, refresh } = useAcMeta();
   const { confirm, dialog } = useConfirm();
-  const [d, setD] = useState<{ vendor: Vendor; bills: BillRow[]; payable: number; spent: number } | null>(null);
+  const [d, setD] = useState<{ vendor: Vendor; bills: BillRow[]; payable: number; spent: number; more?: boolean } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
-  const load = () => api<{ vendor: Vendor; bills: BillRow[]; payable: number; spent: number }>(`/api/accounts/vendors/${id}`).then((r) => (r.ok ? setD(r.data) : setMsg({ ok: false, text: r.data.error ?? "Not found" })));
+  const load = () => api<{ vendor: Vendor; bills: BillRow[]; payable: number; spent: number; more?: boolean }>(`/api/accounts/vendors/${id}`).then((r) => { if (r.ok) { setD(r.data); setErr(null); } else setErr(r.data.error ?? "Not found"); });
   useEffect(() => { load(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   const canWrite = meta?.role === "accountant";
   async function archive() {
@@ -122,7 +124,7 @@ export function VendorPage({ id }: { id: string }) {
     const r = await api(`/api/accounts/vendors/${id}`, { method: "DELETE" });
     if (r.ok) { refresh(); router.push("/accounts/vendors"); } else setMsg({ ok: false, text: r.data.error ?? "Couldn't delete" });
   }
-  if (!d) return <Page><div className="skeleton h-64 rounded-2xl" /><Toast msg={msg} onClose={() => setMsg(null)} /></Page>;
+  if (!d) return <Page><Loading error={err} retry={load} /><Toast msg={msg} onClose={() => setMsg(null)} /></Page>;
   const v = d.vendor;
   return (
     <Page>
@@ -142,6 +144,7 @@ export function VendorPage({ id }: { id: string }) {
         </div>}
       <section className={`${card} overflow-hidden`}>
         <h2 className="font-semibold px-4 pt-4 pb-2">Bills and expenses</h2>
+        {d.more && <p className="px-4 pb-2 text-xs text-muted-foreground">Showing the latest 500 bills. The totals above include all of them.</p>}
         {!d.bills.length ? <p className="px-4 pb-4 text-sm text-muted-foreground">None yet.</p> : (
           <ul className="divide-y">{d.bills.map((b) => (
             <li key={b.id}><Link href={`/accounts/expenses/${b.id}`} className="flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-muted/30">
