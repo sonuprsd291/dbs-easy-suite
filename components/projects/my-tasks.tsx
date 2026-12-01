@@ -3,7 +3,7 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Plus, X } from "lucide-react";
-import { api, btnGhost, btnPrimary, field, fmtDate, PRIORITY, RepeatPicker, repeatLabel, repeatPhrase, Toast, todayISO, useConfirm, useMeta, type Priority, type Repeat, type Stage, type Task } from "./shared";
+import { api, btnGhost, LoadError, btnPrimary, field, fmtDate, PRIORITY, RepeatPicker, repeatLabel, repeatPhrase, Toast, todayISO, useConfirm, useMeta, type Priority, type Repeat, type Stage, type Task } from "./shared";
 import { TaskGroup } from "./overview";
 import { Reminder, TaskDrawer } from "./project-page";
 import { SelectField } from "@/components/ui/select-field";
@@ -21,6 +21,7 @@ export function MyTasks() {
   const [proj, setProj] = useState("");
   const [q, setQ] = useState("");
   const [data, setData] = useState<{ tasks: Task[]; stages: Stage[] } | null>(null);
+  const [loadErr, setLoadErr] = useState("");
   const [today, setToday] = useState("");
   const [adding, setAdding] = useState(sp.get("new") === "1");
   const [msg, setMsg] = useState<Msg>(null);
@@ -31,7 +32,10 @@ export function MyTasks() {
   useEffect(() => { setToday(todayISO()); }, []);
   useEffect(() => { setScope(sp.get("scope") === "all" ? "all" : "mine"); if (sp.get("new") === "1") setAdding(true); }, [sp]);
   const load = useCallback(() => {
-    api<{ tasks: Task[]; stages: Stage[] }>(`/api/projects/tasks${scope === "mine" ? "?mine=1" : ""}`).then((r) => setData(r.ok ? r.data : { tasks: [], stages: [] }));
+    api<{ tasks: Task[]; stages: Stage[] }>(`/api/projects/tasks${scope === "mine" ? "?mine=1" : ""}`).then((r) => {
+      setData(r.ok ? r.data : { tasks: [], stages: [] });
+      setLoadErr(r.ok ? "" : r.data.error ?? "Couldn't load tasks");
+    });
   }, [scope]);
   useEffect(() => { setData(null); load(); }, [load]);
 
@@ -48,7 +52,13 @@ export function MyTasks() {
     setOpen((t) => (t && t.id === id ? { ...t, ...v } : t));
     setData((d) => d && { ...d, tasks: d.tasks.map((t) => (t.id === id ? { ...t, ...v } : t)) });
     const r = await api<{ task: Task; next: Task | null }>(`/api/projects/tasks/${id}`, { method: "PATCH", body: JSON.stringify(v) });
-    if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Couldn't save the task" }); load(); return; }
+    if (!r.ok) {
+      setMsg({ ok: false, text: r.data.error ?? "Couldn't save the task" }); load();
+      // Put the open task back as it is on the server
+      const back = await api<{ task: Task }>(`/api/projects/tasks/${id}`);
+      if (back.ok) setOpen((t) => (t && t.id === id ? back.data.task : t));
+      return;
+    }
     setOpen((t) => (t && t.id === id ? r.data.task : t));
     if (r.data.next) setMsg({ ok: true, text: `Repeats: next one added for ${fmtDate(r.data.next.dueDate)}` });
     load();
@@ -107,7 +117,7 @@ export function MyTasks() {
             </SelectField>
           )}
         </div>
-        {!data || !today ? <div className="skeleton h-48 rounded-xl" /> : g.count === 0 ? (
+        {loadErr ? <LoadError text={loadErr} onRetry={load} /> : !data || !today ? <div className="skeleton h-48 rounded-xl" /> : g.count === 0 ? (
           <div className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">No open tasks {scope === "mine" ? "assigned to you" : "here"}.</div>
         ) : (
           <div className="rounded-xl border bg-card p-4 md:p-5 space-y-5">
