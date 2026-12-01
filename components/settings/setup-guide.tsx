@@ -242,7 +242,7 @@ export function SetupChecklist({ values, onGo }: { values: Record<string, string
     { label: "WhatsApp", hint: "Send and receive messages", done: has(values, "wa.phoneNumberId", "wa.accessToken", "wa.appSecret", "wa.verifyToken"), tab: "whatsapp" },
     { label: "Meta Instant Forms", hint: "Facebook / Instagram lead forms → pipeline", done: has(values, "meta.appSecret", "meta.leadVerifyToken") && (has(values, "meta.leadsToken") || has(values, "meta.accessToken")), tab: "meta" },
     { label: "Meta Conversions API", hint: "Send Qualified and Won back to Meta", done: has(values, "meta.pixelId", "meta.accessToken"), tab: "meta" },
-    { label: "Google Ads conversions", hint: "Send Qualified and Won to Google", done: has(values, "google.customerId", "google.refreshToken", "google.clientId", "google.clientSecret"), tab: "google" },
+    { label: "Google Ads conversions", hint: "Send Qualified and Won to Google", done: has(values, "google.customerId", "google.refreshToken") && (values["google.via"] === "connect" || has(values, "google.clientId", "google.clientSecret")), tab: "google" },
     { label: "Push notifications", hint: "Created automatically; each person enables it on their device", done: has(values, "vapid.publicKey"), tab: "notifications" },
   ];
   const done = items.filter((i) => i.done).length;

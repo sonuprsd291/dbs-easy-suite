@@ -18,8 +18,9 @@ import db, { type ConversionEventName, type ConversionStatus, type FullLead } fr
 type Lead = FullLead;
 import {
   DEFAULT_COUNTRY_CODE, GOOGLE_ADS_API_VERSION, META_GRAPH_VERSION,
-  getBrand, getGoogleConfig, getMetaConfig,
+  getBrand, getGoogleConfig, getMetaConfig, getSetting,
 } from "./config";
+import { accessToken as connectAccessToken } from "./connect";
 
 type Result = { status: ConversionStatus; detail: string };
 
@@ -169,6 +170,11 @@ async function getGoogleAccessToken(): Promise<string | null> {
   lastGoogleTokenError = "";
   if (process.env.GOOGLE_ADS_ACCESS_TOKEN) return process.env.GOOGLE_ADS_ACCESS_TOKEN;
   const { clientId, clientSecret, refreshToken } = getGoogleConfig();
+  // Connected with "Continue with Google": the DBS connect service refreshes the token
+  if (getSetting("google.via", "GOOGLE_ADS_VIA") === "connect" && refreshToken) {
+    try { return await connectAccessToken("google", refreshToken.trim()); }
+    catch (err) { lastGoogleTokenError = `${err instanceof Error ? err.message : String(err)} (Core settings → Google Ads → Continue with Google)`; return null; }
+  }
   const missing = [!clientId && "Client ID", !clientSecret && "Client Secret", !refreshToken && "Refresh Token"].filter(Boolean);
   if (missing.length) { lastGoogleTokenError = `missing ${missing.join(", ")}`; return null; }
   try {

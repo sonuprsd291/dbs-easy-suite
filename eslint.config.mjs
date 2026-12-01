@@ -14,7 +14,7 @@ const eslintConfig = defineConfig([
       "react-hooks/refs": "warn",
     },
   },
-  { ignores: ["tests/**", "scripts/**", "prisma/**", "public/**"] },
+  { ignores: ["tests/**", "scripts/**", "prisma/**", "public/**", "services/**"] },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

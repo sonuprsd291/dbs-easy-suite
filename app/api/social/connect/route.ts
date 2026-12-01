@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
   if ("error" in auth) return auth.error;
   const c = socialConfig(), m = getLeadAdsConfig();
   return NextResponse.json({
-    on: socialOn(), pageId: c.pageId, pageName: c.pageName, igUsername: c.igUsername, hasToken: !!c.token,
+    on: socialOn(), via: db.settings.get("social.via") || "manual", pageId: c.pageId, pageName: c.pageName, igUsername: c.igUsername, hasToken: !!c.token,
     ownToken: !!db.settings.get("social.pageToken"), tokenHint: mask(db.settings.get("social.pageToken") || ""),
     webhook: { url: `${process.env.APP_URL?.replace(/\/+$/, "") || req.nextUrl.origin}/api/meta/leads/webhook`, verifyToken: !!m.verifyToken, appSecret: !!m.appSecret },
   });
