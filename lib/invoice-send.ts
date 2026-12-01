@@ -22,6 +22,17 @@ function lines(inv: InvoiceFull) {
   return { label, from, amountLine };
 }
 
+/** The exact email and WhatsApp text a customer gets, for the Send dialog's preview. */
+export function documentMessages(inv: InvoiceFull, base?: string) {
+  const { label, from, amountLine } = lines(inv);
+  const link = publicLink(inv, base);
+  return {
+    link,
+    email: { subject: `${label} ${inv.number} from ${from}`, text: `Hello ${inv.customerName},\n\nPlease find ${label.toLowerCase()} ${inv.number} from ${from} attached.\n${amountLine}\n\nView online: ${link}\n\nThank you,\n${from}` },
+    whatsapp: { text: `Hello ${inv.customerName}, here is your ${label.toLowerCase()} ${inv.number} from ${from.replace(/\.$/, "")}.\n${amountLine}\n${link}` },
+  };
+}
+
 export type SendResult = { ok: true; to: string } | { ok: false; error: string; waLink?: string };
 
 type EmailResult = { ok: true; to: string; sentRecipients: string[]; failedRecipients: string[] }
@@ -33,12 +44,12 @@ export async function emailDocument(inv: InvoiceFull, to?: string | RecipientInp
   if (!parsed.recipients) return { ok: false, error: parsed.error, status: 400 };
   if (!isMailConfigured()) return { ok: false, status: 400, error: "Email isn't connected yet. An admin can add it in Settings → Email & push." };
   const { label, from, amountLine } = lines(inv);
-  const link = publicLink(inv, base);
-  const text = `Hello ${inv.customerName},\n\nPlease find ${label.toLowerCase()} ${inv.number} from ${from} attached.\n${amountLine}\n\nView online: ${link}\n\nThank you,\n${from}`;
+  const msg = documentMessages(inv, base);
+  const { link } = msg, text = msg.email.text;
   const html = `<p>Hello ${escapeHtml(inv.customerName)},</p><p>Please find ${label.toLowerCase()} <b>${escapeHtml(inv.number)}</b> from ${escapeHtml(from)} attached.<br>${escapeHtml(amountLine)}</p><p><a href="${escapeHtml(link)}">View online</a></p><p>Thank you,<br>${escapeHtml(from)}</p>`;
   try {
     const pdf = await renderInvoicePdf(inv, { color: getBrand().color });
-    const delivery = await sendMail({ to: parsed.recipients.to, cc: parsed.recipients.cc, bcc: parsed.recipients.bcc, subject: `${label} ${inv.number} from ${from}`, text, html, replyTo: inv.seller.email || undefined, attachments: [{ filename: `${inv.number.replace(/[^\w.-]+/g, "-")}.pdf`, content: pdf, contentType: "application/pdf" }] });
+    const delivery = await sendMail({ to: parsed.recipients.to, cc: parsed.recipients.cc, bcc: parsed.recipients.bcc, subject: msg.email.subject, text, html, replyTo: inv.seller.email || undefined, attachments: [{ filename: `${inv.number.replace(/[^\w.-]+/g, "-")}.pdf`, content: pdf, contentType: "application/pdf" }] });
     const accepted = new Set(delivery.accepted.map((address: string) => address.toLowerCase()));
     const recipients = [...parsed.recipients.to, ...parsed.recipients.cc, ...parsed.recipients.bcc];
     const sentRecipients = recipients.filter(address => accepted.has(address.toLowerCase()));
@@ -54,8 +65,7 @@ export async function whatsappDocument(inv: InvoiceFull, to?: string | null, bas
   const phone = (to ?? "").trim() || inv.customerPhone || "";
   const digits = phone.replace(/\D/g, "");
   if (digits.length < 8) return { ok: false, error: "Enter a phone number with country code" };
-  const { label, from, amountLine } = lines(inv);
-  const text = `Hello ${inv.customerName}, here is your ${label.toLowerCase()} ${inv.number} from ${from}.\n${amountLine}\n${publicLink(inv, base)}`;
+  const text = documentMessages(inv, base).whatsapp.text;
   // Click-to-chat link works even when the WhatsApp Business API can't send (outside the 24-hour window)
   const waLink = `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
   const r = await sendWhatsAppText(phone, text, undefined, inv.leadId ?? undefined);
