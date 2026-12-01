@@ -95,7 +95,13 @@ export function taskDeleted(actor: PublicUser, t: TaskRow) {
 function mentioned(body: string): string[] {
   const text = body.toLowerCase();
   return db.user.findAll().filter((u) => u.active).map(toPublicUser).filter((u) => userHasApp(u, "projects"))
-    .filter((u) => { const full = u.name.toLowerCase(), first = full.split(/\s+/)[0]; return text.includes("@" + full.replace(/\s+/g, "")) || text.includes("@" + full) || new RegExp(`@${first.replace(/[^a-z0-9]/g, "")}\\b`).test(text); })
+    .filter((u) => {
+      const full = u.name.toLowerCase().trim(), first = full.split(/\s+/)[0].replace(/[^\p{L}\p{N}]/gu, "");
+      if (!full) return false;
+      if (text.includes("@" + full.replace(/\s+/g, "")) || text.includes("@" + full)) return true;
+      // @First, as a whole word in any script (not a prefix of a longer name)
+      return !!first && new RegExp(`@${first}(?![\\p{L}\\p{N}])`, "u").test(text);
+    })
     .map((u) => u.id);
 }
 
@@ -109,7 +115,11 @@ export function commentAdded(actor: PublicUser, t: TaskRow, body: string) {
     return !!u && canSeeTask(toPublicUser(u), t);
   });
   if (ment.length) void notify(ment, { kind: "task", title: `${actor.name} mentioned you`, body: `${t.title}: ${snippet}`, url: taskUrl(t) }, actor.id);
-  const others = uniq([t.assigneeId, t.createdBy, p?.ownerId, ...commenters(t.id)], actor.id).filter((id) => !ment.includes(id));
+  // Only people who can still open the task (someone taken off the project stops hearing about it)
+  const others = uniq([t.assigneeId, t.createdBy, p?.ownerId, ...commenters(t.id)], actor.id).filter((id) => !ment.includes(id)).filter((id) => {
+    const u = db.user.findById(id);
+    return !!u?.active && canSeeTask(toPublicUser(u), t);
+  });
   if (others.length) void notify(others, { kind: "task", title: `${actor.name} commented`, body: `${t.title}: ${snippet}`, url: taskUrl(t) }, actor.id);
 }
 

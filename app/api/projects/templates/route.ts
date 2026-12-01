@@ -28,6 +28,7 @@ export async function POST(req: NextRequest) {
     checklist: Array.isArray(t?.checklist) ? (t.checklist as unknown[]).map((c) => String(c).trim().slice(0, 300)).filter(Boolean).slice(0, 50) : [],
   })).filter((t: TemplateTask) => t.title);
   const saved = saveTemplate({ id: typeof b.id === "string" ? b.id : undefined, name, billingType, tasks });
+  if (!saved) return NextResponse.json({ error: "That template no longer exists" }, { status: 404 });
   audit(auth.user.id, "projects.template.save", name);
   return NextResponse.json(saved, { status: b.id ? 200 : 201 });
 }

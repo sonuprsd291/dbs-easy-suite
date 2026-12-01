@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
-import { api, BILLING, btnGhost, btnPrimary, field, PRIORITY, RepeatPicker, Toast, useConfirm, useMeta, type BillingType, type Priority, type Repeat, type Stage } from "./shared";
+import { api, BILLING, LoadError, btnGhost, btnPrimary, field, PRIORITY, RepeatPicker, Toast, useConfirm, useMeta, type BillingType, type Priority, type Repeat, type Stage } from "./shared";
 import { SelectField } from "@/components/ui/select-field";
 
 type TTask = { title: string; dueInDays: number | null; priority: Priority; repeat: Repeat; checklist: string[] };
@@ -29,7 +29,10 @@ function Columns({ setMsg }: { setMsg: (m: Msg) => void }) {
   const [cols, setCols] = useState<Stage[] | null>(null);
   const [busy, setBusy] = useState(false);
   const { confirm, dialog } = useConfirm();
-  useEffect(() => { api<{ stages: Stage[] }>("/api/projects/settings").then((r) => r.ok && setCols(r.data.stages)); }, []);
+  const [loadErr, setLoadErr] = useState("");
+  const loadCols = useCallback(() => { api<{ stages: Stage[] }>("/api/projects/settings").then((r) => (r.ok ? setCols(r.data.stages) : setLoadErr(r.data.error ?? "Couldn't load the columns"))); }, []);
+  useEffect(() => { loadCols(); }, [loadCols]);
+  if (loadErr) return <LoadError text={loadErr} onRetry={() => { setLoadErr(""); loadCols(); }} />;
   if (!cols) return <div className="skeleton h-40 rounded-xl" />;
 
   const move = (i: number, d: number) => { const c = [...cols]; [c[i], c[i + d]] = [c[i + d], c[i]]; setCols(c); };

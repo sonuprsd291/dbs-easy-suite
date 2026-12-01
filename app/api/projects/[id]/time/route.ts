@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timeLogged } from "@/lib/projects-events";
-import { addTime, deleteTime, getTask, getTime } from "@/lib/projects-db";
-import { bad, canManageProject, notFound, requireProjectsUser, visibleProject } from "@/lib/projects-api";
+import { addTime, dayKey, deleteTime, getTask, getTime } from "@/lib/projects-db";
+import { bad, canManageProject, isRealDate, notFound, requireProjectsUser, visibleProject } from "@/lib/projects-api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -14,7 +14,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const b = await req.json().catch(() => ({}));
   const minutes = Math.round(Number(b.minutes));
   if (!Number.isFinite(minutes) || minutes < 1 || minutes > 24 * 60) return bad("Enter between 1 minute and 24 hours");
-  const date = typeof b.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.date) ? b.date : new Date().toISOString().slice(0, 10);
+  if (b.date && !isRealDate(b.date)) return bad("Pick a valid date");
+  const date = b.date ? (b.date as string) : dayKey(); // today in team time, not UTC
   if (b.taskId) { const t = getTask(String(b.taskId)); if (!t || t.projectId !== p.id) return bad("That task isn't in this project"); }
   const log = addTime({ projectId: p.id, taskId: b.taskId ? String(b.taskId) : null, userId: auth.user.id, minutes, date,
     note: typeof b.note === "string" ? b.note.trim().slice(0, 300) || null : null });

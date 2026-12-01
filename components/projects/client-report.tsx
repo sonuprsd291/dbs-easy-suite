@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, EyeOff, Printer } from "lucide-react";
-import { api, btnGhost, btnPrimary, field, fmtDate, hours, Toast } from "./shared";
+import { api, btnGhost, btnPrimary, field, fmtDate, hours, Toast, todayISO } from "./shared";
 import { SelectField } from "@/components/ui/select-field";
 
 type DoneItem = { title: string; count: number; dates: string[]; checklist: string[] };
@@ -137,7 +137,7 @@ export function ReportDoc({ data, showHours }: { data: ReportData; showHours: bo
           )}
         </section>
       ))}
-      <p className="pt-4 text-xs text-slate-400">Prepared{b.name ? ` by ${b.name}` : ""} on {fmtDate(new Date().toISOString().slice(0, 10))}</p>
+      <p className="pt-4 text-xs text-slate-400">Prepared{b.name ? ` by ${b.name}` : ""} on {fmtDate(todayISO())}</p>
     </div>
   );
 }

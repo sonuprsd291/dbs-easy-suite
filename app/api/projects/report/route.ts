@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import db from "@/lib/db";
-import { canSeeContact } from "@/lib/access";
 import { getInvoiceAssets, sellerFor } from "@/lib/invoice-db";
 import { defaultBranchId } from "@/lib/branches";
 import { seesAllProjects, type Project } from "@/lib/projects-db";
@@ -18,10 +17,10 @@ function resolve(user: PublicUser, q: URLSearchParams): { scope: ReportScope; pr
     return { scope: { kind: "project", id: p.id }, projects: [p], title: p.name, client: c ? c.company || c.name : p.clientName, canEdit: canManageProject(user, p) };
   }
   if (cid) {
+    // Allowed when this person can see at least one of the client's projects (as the client picker lists them)
     const c = db.contact.findById(cid);
-    if (!c || !canSeeContact(user, c)) return null;
-    const projects = clientProjects(user, cid);
-    if (!projects.length) return null;
+    const projects = c ? clientProjects(user, cid) : [];
+    if (!c || !projects.length) return null;
     return { scope: { kind: "client", id: cid }, projects, title: c.company || c.name, client: c.company || c.name, canEdit: seesAllProjects(user) || projects.some((p) => canManageProject(user, p)) };
   }
   return null;

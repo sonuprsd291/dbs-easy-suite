@@ -16,8 +16,13 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   const p = visibleProject(auth.user, (await params).id);
   if (!p) return notFound();
   const client = p.contactId ? db.contact.findById(p.contactId) : null;
+  // Contact details only for people who can open that contact; others just see the client's name
+  const full = !!client && canSeeContact(auth.user, client);
   return NextResponse.json({
-    project: p, client: client ? { id: client.id, name: client.name, company: client.company, phone: client.phone, email: client.email, ...Object.fromEntries(BILLING_KEYS.map((k) => [k, client[k] ?? null])) } : null,
+    project: p,
+    client: !client ? null : full
+      ? { id: client.id, name: client.name, company: client.company, phone: client.phone, email: client.email, ...Object.fromEntries(BILLING_KEYS.map((k) => [k, client[k] ?? null])) }
+      : { id: null, name: client.name, company: client.company, phone: null, email: null },
     canInvoice: canInvoice(auth.user), activity: listActivity({ projectId: p.id, limit: 100 }),
     tasks: listTasks({ projectId: p.id }), time: listTime(p.id), stages: getStages(), canManage: canManageProject(auth.user, p),
   }, { headers: { "Cache-Control": "private, no-store" } });

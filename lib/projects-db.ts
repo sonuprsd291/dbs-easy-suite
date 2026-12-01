@@ -102,6 +102,10 @@ function d() {
     if (!pc.includes("invoiceId")) g.exec("ALTER TABLE Project ADD COLUMN invoiceId TEXT");
     if (!pc.includes("completedAt")) g.exec("ALTER TABLE Project ADD COLUMN completedAt TEXT");
     for (const c of ["remindAt", "remindBy", "remindedAt", "dueNotice"]) if (!tc.includes(c)) g.exec(`ALTER TABLE ProjectTask ADD COLUMN ${c} TEXT`);
+    // Speed: time per task (every task list sums it), due dates (reminders, overdue counts)
+    g.exec(`CREATE INDEX IF NOT EXISTS idx_ptime_task ON ProjectTime(taskId);
+      CREATE INDEX IF NOT EXISTS idx_ptask_due ON ProjectTask(dueDate);
+      CREATE INDEX IF NOT EXISTS idx_project_status ON Project(status);`);
     // v4: month-end client reports (a task can be kept off them; a note per project or client per month)
     if (!tc.includes("clientHidden")) g.exec("ALTER TABLE ProjectTask ADD COLUMN clientHidden INTEGER NOT NULL DEFAULT 0");
     g.exec(`CREATE TABLE IF NOT EXISTS ProjectReportNote (
@@ -141,13 +145,17 @@ const today = () => dayKey();
 
 // ── Stages (the business's own task columns) ────────────────────────────────
 
+let stagesCache: { raw: string | null; stages: Stage[] } | null = null;
 export function getStages(): Stage[] {
+  const raw = db.settings.get("projects.stages");
+  if (stagesCache && stagesCache.raw === raw) return stagesCache.stages; // parsed once per change, not on every call
+  let stages = DEFAULT_STAGES;
   try {
-    const raw = db.settings.get("projects.stages");
     const v = raw ? JSON.parse(raw) : null;
-    if (Array.isArray(v) && v.length >= 2) return v.filter((s) => s && typeof s.id === "string" && typeof s.name === "string").map((s) => ({ id: s.id, name: s.name, done: !!s.done }));
+    if (Array.isArray(v) && v.length >= 2) stages = v.filter((s) => s && typeof s.id === "string" && typeof s.name === "string").map((s) => ({ id: s.id, name: s.name, done: !!s.done }));
   } catch { /* fall back */ }
-  return DEFAULT_STAGES;
+  stagesCache = { raw, stages };
+  return stages;
 }
 export function setStages(stages: Stage[]) {
   db.settings.setMany({ "projects.stages": JSON.stringify(stages) });
@@ -161,7 +169,8 @@ const doneIds = () => getStages().filter((s) => s.done).map((s) => s.id);
 function syncCompleted() {
   const done = doneIds();
   const ph = done.map(() => "?").join(",") || "''";
-  d().prepare(`UPDATE ProjectTask SET completedAt = COALESCE(completedAt, ?) WHERE stage IN (${ph})`).run(now(), ...done);
+  // A column that now counts as done: its tasks finished when they were last changed, not today (keeps client reports right)
+  d().prepare(`UPDATE ProjectTask SET completedAt = COALESCE(completedAt, updatedAt) WHERE stage IN (${ph})`).run(...done);
   d().prepare(`UPDATE ProjectTask SET completedAt = NULL WHERE stage NOT IN (${ph})`).run(...done);
 }
 
@@ -179,8 +188,10 @@ export type Viewer = { id: string; role: string; appRoles?: { projects?: string 
 export const seesAllProjects = (u: Viewer) => u.role === "admin" || u.appRoles?.projects === "manager";
 export function canSeeProject(u: Viewer, p: Project): boolean {
   if (seesAllProjects(u) || p.ownerId === u.id || p.createdBy === u.id || p.members.includes(u.id)) return true;
-  return !!d().prepare("SELECT 1 FROM ProjectTask WHERE projectId = ? AND assigneeId = ?").get(p.id, u.id);
+  return isAssignedIn(p.id, u.id);
 }
+/** Has this person been given a task in the project? */
+export const isAssignedIn = (projectId: string, userId: string) => !!d().prepare("SELECT 1 FROM ProjectTask WHERE projectId = ? AND assigneeId = ?").get(projectId, userId);
 
 /** Ids of every project this person may see, in one query (null = all of them). Use for lists instead of canSeeProject per row. */
 export function visibleProjectIds(u: Viewer): Set<string> | null {
@@ -204,9 +215,22 @@ export function getProject(id: string): Project | null {
   return r ? parseProject(r) : null;
 }
 
+/** SQL that limits Project p to what this person may see (empty for admins / Project managers). */
+function visibleSql(u: Viewer, alias = "p"): { sql: string; args: unknown[] } {
+  if (seesAllProjects(u)) return { sql: "", args: [] };
+  return { sql: `(${alias}.ownerId = ? OR ${alias}.createdBy = ? OR instr(${alias}.members, ?) > 0 OR ${alias}.id IN (SELECT projectId FROM ProjectTask WHERE assigneeId = ? AND projectId IS NOT NULL))`,
+    args: [u.id, u.id, `"${u.id}"`, u.id] };
+}
+
 export function listProjects(u: Viewer, f: { status?: string; contactId?: string; q?: string } = {}): ProjectSummary[] {
   const done = doneIds(), ph = done.map(() => "?").join(",") || "''", t = today();
-  const vis = visibleProjectIds(u);
+  // Visibility, status and client are filtered in SQL, so the per-project counts only run for rows that are shown
+  const where: string[] = [], args: unknown[] = [];
+  const vis = visibleSql(u);
+  if (vis.sql) { where.push(vis.sql); args.push(...vis.args); }
+  if (f.status === "open") where.push("p.status NOT IN ('completed','cancelled')");
+  else if (f.status && f.status !== "all") { where.push("p.status = ?"); args.push(f.status); }
+  if (f.contactId) { where.push("p.contactId = ?"); args.push(f.contactId); }
   const rows = d().prepare(`
     SELECT p.*, u.name AS ownerName,
       (SELECT COUNT(*) FROM ProjectTask k WHERE k.projectId = p.id) AS taskCount,
@@ -214,13 +238,11 @@ export function listProjects(u: Viewer, f: { status?: string; contactId?: string
       (SELECT COUNT(*) FROM ProjectTask k WHERE k.projectId = p.id AND k.stage NOT IN (${ph}) AND k.dueDate IS NOT NULL AND k.dueDate < ?) AS overdueCount,
       (SELECT COALESCE(SUM(minutes),0) FROM ProjectTime m WHERE m.projectId = p.id) AS minutes
     FROM Project p LEFT JOIN User u ON u.id = p.ownerId
+    ${where.length ? "WHERE " + where.join(" AND ") : ""}
     ORDER BY CASE p.status WHEN 'active' THEN 0 WHEN 'planning' THEN 1 WHEN 'on_hold' THEN 2 ELSE 3 END, COALESCE(p.dueDate, '9999') , p.createdAt DESC`)
-    .all(...done, ...done, t) as (ProjectRaw & Omit<ProjectSummary, keyof Project>)[];
+    .all(...done, ...done, t, ...args) as (ProjectRaw & Omit<ProjectSummary, keyof Project>)[];
   const q = (f.q ?? "").trim().toLowerCase();
   return rows.map((r) => ({ ...parseProject(r), taskCount: r.taskCount, doneCount: r.doneCount, overdueCount: r.overdueCount, minutes: r.minutes, ownerName: r.ownerName }) as ProjectSummary)
-    .filter((p) => !vis || vis.has(p.id))
-    .filter((p) => !f.status || f.status === "all" || (f.status === "open" ? !["completed", "cancelled"].includes(p.status) : p.status === f.status))
-    .filter((p) => !f.contactId || p.contactId === f.contactId)
     .filter((p) => !q || [p.name, p.clientName].some((v) => (v ?? "").toLowerCase().includes(q)));
 }
 
@@ -284,8 +306,13 @@ export function getTask(id: string): TaskRow | null {
   const r = d().prepare(`${TASK_SELECT} WHERE k.id = ?`).get(id) as (TaskRaw & TaskRow) | undefined;
   return r ? (parseTask(r) as TaskRow) : null;
 }
-export function listTasks(f: { projectId?: string; assigneeId?: string; open?: boolean; standalone?: boolean } = {}): TaskRow[] {
+export function listTasks(f: { projectId?: string; assigneeId?: string; open?: boolean; standalone?: boolean; viewer?: Viewer } = {}): TaskRow[] {
   const where: string[] = [], args: unknown[] = [];
+  // Only tasks this person may see: theirs, ones they made, and those in projects they can open
+  if (f.viewer && !seesAllProjects(f.viewer)) {
+    const vis = visibleSql(f.viewer, "p");
+    where.push(`(k.createdBy = ? OR k.assigneeId = ? OR (p.id IS NOT NULL AND ${vis.sql}))`); args.push(f.viewer.id, f.viewer.id, ...vis.args);
+  }
   if (f.projectId) { where.push("k.projectId = ?"); args.push(f.projectId); }
   if (f.standalone) where.push("k.projectId IS NULL");
   if (f.assigneeId) { where.push("k.assigneeId = ?"); args.push(f.assigneeId); }
@@ -323,10 +350,16 @@ export function updateTask(id: string, v: Partial<TaskInput>, userId: string | n
   const remindedAt = remindChanged ? null : cur.remindedAt;
   d().prepare(`UPDATE ProjectTask SET projectId=?, title=?, description=?, stage=?, priority=?, assigneeId=?, dueDate=?, repeat=?, checklist=?, position=?, completedAt=?, remindAt=?, remindBy=?, remindedAt=?, clientHidden=?, updatedAt=? WHERE id=?`)
     .run(m.projectId ?? null, m.title, m.description, m.stage, m.priority, m.assigneeId, m.dueDate, m.repeat, JSON.stringify(m.checklist ?? []), m.position, completedAt, m.remindAt ?? null, remindBy, remindedAt, m.clientHidden ? 1 : 0, now(), id);
+  // Time logged on a task moves with it to another project (a task taken out of projects leaves its time where it was)
+  if (m.projectId && m.projectId !== cur.projectId) d().prepare("UPDATE ProjectTime SET projectId = ? WHERE taskId = ?").run(m.projectId, id);
   let next: TaskRow | null = null;
   if (nowDone && !wasDone && m.repeat !== "none") {
     // Repeat: same task, next day / weekday / week / month, back in the first column with the checklist unticked
     const from = m.dueDate ?? today(), due = nextDue(from, m.repeat);
+    // Ticked, unticked and ticked again: the next one already exists, don't add another
+    const already = d().prepare("SELECT id FROM ProjectTask WHERE id <> ? AND projectId IS ? AND title = ? AND repeat = ? AND dueDate = ? AND createdAt >= ? LIMIT 1")
+      .get(id, m.projectId ?? null, m.title, m.repeat, due, cur.createdAt) as { id: string } | undefined;
+    if (already) return { task: getTask(id)!, next: null };
     // The reminder moves forward with the due date (same time of day, same days before)
     const shift = Date.parse(due + "T00:00:00Z") - Date.parse(from + "T00:00:00Z");
     const remindAt = m.remindAt ? new Date(Date.parse(m.remindAt) + shift).toISOString() : null;
@@ -412,14 +445,19 @@ export function commenters(taskId: string): string[] {
 
 // ── Reminders (run every minute) ────────────────────────────────────────────
 
-/** Open tasks in open projects that may need a reminder: a one-off reminder now due, or a due date within a day. */
-export function reminderCandidates(tomorrowKey: string): (TaskRow & { dueNotice: string | null; ownerId: string | null })[] {
+/** Open tasks in open projects that may need a reminder: a one-off reminder now due, or a due date within a day
+ *  that hasn't had its last ("overdue") notice yet. Runs every minute, so only the needed columns, filtered in SQL. */
+export type ReminderRow = Pick<Task, "id" | "projectId" | "title" | "assigneeId" | "dueDate" | "remindAt" | "remindBy" | "remindedAt" | "createdBy">
+  & { projectName: string | null; ownerId: string | null; dueNotice: string | null };
+export function reminderCandidates(tomorrowKey: string): ReminderRow[] {
   const done = doneIds(), ph = done.map(() => "?").join(",") || "''";
-  return (d().prepare(`${TASK_SELECT.replace("SELECT k.*,", "SELECT k.*, p.ownerId AS ownerId,")} WHERE k.stage NOT IN (${ph}) AND (p.id IS NULL OR p.status NOT IN ('completed','cancelled'))
-    AND ((k.remindAt IS NOT NULL AND k.remindedAt IS NULL AND k.remindAt <= ?) OR (k.dueDate IS NOT NULL AND k.dueDate <= ?))`)
-    .all(...done, now(), tomorrowKey) as (TaskRaw & TaskRow & { dueNotice: string | null; ownerId: string | null })[])
-    .map((r) => parseTask(r) as TaskRow & { dueNotice: string | null; ownerId: string | null })
-    .filter((t) => (t.remindAt && !t.remindedAt) || t.dueNotice !== `overdue:${t.dueDate}`);
+  return d().prepare(`SELECT k.id, k.projectId, k.title, k.assigneeId, k.dueDate, k.remindAt, k.remindBy, k.remindedAt, k.createdBy, k.dueNotice,
+      p.name AS projectName, p.ownerId AS ownerId
+    FROM ProjectTask k LEFT JOIN Project p ON p.id = k.projectId
+    WHERE k.stage NOT IN (${ph}) AND (p.id IS NULL OR p.status NOT IN ('completed','cancelled'))
+      AND ((k.remindAt IS NOT NULL AND k.remindedAt IS NULL AND k.remindAt <= ?)
+        OR (k.dueDate IS NOT NULL AND k.dueDate <= ? AND (k.dueNotice IS NULL OR k.dueNotice <> 'overdue:' || k.dueDate)))`)
+    .all(...done, now(), tomorrowKey) as ReminderRow[];
 }
 export function markReminded(id: string) { d().prepare("UPDATE ProjectTask SET remindedAt = ? WHERE id = ?").run(now(), id); }
 export function markDueNotice(id: string, key: string) { d().prepare("UPDATE ProjectTask SET dueNotice = ? WHERE id = ?").run(key, id); }
@@ -433,10 +471,14 @@ export function listTemplates(): Template[] {
   return (d().prepare("SELECT id, name, billingType, tasks, createdAt FROM ProjectTemplate ORDER BY name COLLATE NOCASE").all() as (Omit<Template, "tasks"> & { tasks: string })[])
     .map((r) => ({ ...r, tasks: JSON.parse(r.tasks || "[]") }));
 }
-export function getTemplate(id: string): Template | null { return listTemplates().find((t) => t.id === id) ?? null; }
-export function saveTemplate(v: { id?: string; name: string; billingType: BillingType; tasks: TemplateTask[] }): Template {
+export function getTemplate(id: string): Template | null {
+  const r = d().prepare("SELECT id, name, billingType, tasks, createdAt FROM ProjectTemplate WHERE id = ?").get(id) as (Omit<Template, "tasks"> & { tasks: string }) | undefined;
+  if (!r) return null;
+  try { return { ...r, tasks: JSON.parse(r.tasks || "[]") }; } catch { return { ...r, tasks: [] }; }
+}
+export function saveTemplate(v: { id?: string; name: string; billingType: BillingType; tasks: TemplateTask[] }): Template | null {
   const id = v.id ?? createId();
-  if (v.id) d().prepare("UPDATE ProjectTemplate SET name=?, billingType=?, amount=0, tasks=? WHERE id=?").run(v.name, v.billingType, JSON.stringify(v.tasks), id);
+  if (v.id) { if (!d().prepare("UPDATE ProjectTemplate SET name=?, billingType=?, amount=0, tasks=? WHERE id=?").run(v.name, v.billingType, JSON.stringify(v.tasks), id).changes) return null; }
   else d().prepare("INSERT INTO ProjectTemplate (id, name, billingType, amount, tasks, createdAt) VALUES (?,?,?,0,?,?)").run(id, v.name, v.billingType, JSON.stringify(v.tasks), now());
   return getTemplate(id)!;
 }
@@ -462,7 +504,7 @@ export function overview(u: Viewer) {
   const done = doneIds();
   const vis = visibleProjectIds(u);
   const mine = listTasks({ assigneeId: u.id, open: true });
-  const weekAgo = new Date(Date.now() - 6 * 864e5).toISOString().slice(0, 10);
+  const weekAgo = dayKey(Date.now() - 6 * 864e5);
   const minutesWeek = (d().prepare("SELECT COALESCE(SUM(minutes),0) AS m FROM ProjectTime WHERE userId = ? AND date >= ?").get(u.id, weekAgo) as { m: number }).m;
   // Overdue across everything this person can see: a light query, not full task rows
   const ph = done.map(() => "?").join(",") || "''";

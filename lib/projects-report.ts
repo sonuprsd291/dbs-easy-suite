@@ -36,7 +36,6 @@ function projectReport(p: Project, month: string, keepEmpty: boolean): ProjectRe
   const next = nextMonthOf(month), monthEnd = `${month}-31`;
   const all = listTasks({ projectId: p.id });
   const shown = all.filter((t) => !t.clientHidden);
-  const hiddenIds = new Set(all.filter((t) => t.clientHidden).map((t) => t.id));
   const finishedIn = (t: TaskRow) => doneIds.has(t.stage) && !!t.completedAt && dayKey(Date.parse(t.completedAt)).slice(0, 7) === month;
 
   // Done: repeating work (same title) is shown once with how many times and on which days
@@ -58,12 +57,13 @@ function projectReport(p: Project, month: string, keepEmpty: boolean): ProjectRe
   const upcoming = open.filter((t) => !inProgress.includes(t) && !!t.dueDate && t.dueDate.slice(0, 7) === next).sort(byDue);
 
   // Time in the month, without time on hidden tasks
-  const logs = projectsDb().prepare(`SELECT m.taskId, m.minutes, k.title FROM ProjectTime m LEFT JOIN ProjectTask k ON k.id = m.taskId
-    WHERE m.projectId = ? AND substr(m.date, 1, 7) = ?`).all(p.id, month) as { taskId: string | null; minutes: number; title: string | null }[];
+  // (hidden is read from the task itself, wherever it is now, so time left behind by a moved task stays hidden)
+  const logs = projectsDb().prepare(`SELECT m.taskId, m.minutes, k.title, k.clientHidden AS hidden FROM ProjectTime m LEFT JOIN ProjectTask k ON k.id = m.taskId
+    WHERE m.projectId = ? AND substr(m.date, 1, 7) = ?`).all(p.id, month) as { taskId: string | null; minutes: number; title: string | null; hidden: number | null }[];
   const byTask = new Map<string, number>();
   let minutes = 0;
   for (const l of logs) {
-    if (l.taskId && hiddenIds.has(l.taskId)) continue;
+    if (l.hidden) continue;
     minutes += l.minutes;
     const title = l.title ?? "Other work";
     byTask.set(title, (byTask.get(title) ?? 0) + l.minutes);
