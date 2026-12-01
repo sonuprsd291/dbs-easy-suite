@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { requireAdmin, requireUser } from "@/lib/auth";
 import { audit } from "@/lib/audit";
+import { featureOn } from "@/lib/features";
 import { DETAIL_KEYS, branchForPin, branchSettings, cleanPins, listBranches, saveBranch, saveBranchSettings } from "@/lib/branches";
 
 /** Branches. Everyone in the CRM gets names (to show and pick); admins also get PINs, team and settings. ?pin= tests routing. */
@@ -22,6 +23,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const auth = requireAdmin(req);
   if ("error" in auth) return auth.error;
+  // Branches come with the Repair Service pack: with it off or unlicensed, nothing is saved
+  if (!featureOn("branches")) return NextResponse.json({ error: "Branches need the Repair Service pack" }, { status: 404 });
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   if (b.settings && typeof b.settings === "object") { saveBranchSettings(b.settings as never); return NextResponse.json({ settings: branchSettings() }); }
   const name = typeof b.name === "string" ? b.name.trim().slice(0, 60) : "";
