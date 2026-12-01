@@ -11,12 +11,12 @@ type Page = { id: string; name: string; igId: string | null; igUsername: string 
 type Pixel = { id: string; name: string };
 type Done = {
   kind: Kind; pageName?: string; igUsername?: string | null; pixelName?: string | null; warning?: string | null;
-  displayPhone?: string | null; verifiedName?: string | null; pin?: string | null; email?: string; name?: string;
+  displayPhone?: string | null; verifiedName?: string | null; pin?: string | null; email?: string; name?: string; products?: string[];
 };
 
 const KINDS: Kind[] = ["facebook", "whatsapp", "google", "microsoft", "zoho", "linkedin"];
 const TITLE: Record<Kind, string> = {
-  facebook: "Connecting Facebook & Instagram", whatsapp: "Connecting WhatsApp", google: "Connecting Google Ads",
+  facebook: "Connecting Facebook & Instagram", whatsapp: "Connecting WhatsApp", google: "Connecting Google",
   microsoft: "Connecting Outlook email", zoho: "Connecting Zoho Mail", linkedin: "Connecting LinkedIn",
 };
 const BACK: Record<Kind, string> = {
@@ -26,7 +26,7 @@ const BACK: Record<Kind, string> = {
 function doneText(d: Done): string {
   switch (d.kind) {
     case "whatsapp": return `WhatsApp is connected${d.displayPhone ? `: ${d.displayPhone}` : ""}${d.verifiedName ? ` (${d.verifiedName})` : ""}.`;
-    case "google": return `Google Ads is connected as ${d.email}. Now add your Customer ID and conversion actions.`;
+    case "google": return `Google is connected as ${d.email}${d.products?.length ? ` (${d.products.length} product${d.products.length > 1 ? "s" : ""})` : ""}.`;
     case "zoho":
     case "microsoft": return `Email now goes out from ${d.email}.`;
     case "linkedin": return `LinkedIn is connected${d.name || d.email ? ` as ${d.name || d.email}` : ""}.`;

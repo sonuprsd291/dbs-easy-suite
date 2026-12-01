@@ -38,10 +38,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ done: true, kind, displayPhone: w.displayPhone, verifiedName: w.verifiedName, pin: w.pin });
     }
     if (r.kind === "google") {
-      db.settings.setMany({ "google.refreshToken": r.refreshToken, "google.via": "connect", "google.connectEmail": r.email });
+      // Older connect services don't send the list: they only asked for Ads conversions
+      const products = r.products?.length ? r.products : ["conversions"];
+      db.settings.setMany({ "connect.googleRefreshToken": r.refreshToken, "google.via": "connect", "google.connectEmail": r.email, "google.connectProducts": products.join(",") });
       done(kind, handoff);
-      audit(auth.user.id, "google.connect", `${r.email} via Google sign-in`);
-      return NextResponse.json({ done: true, kind, email: r.email });
+      audit(auth.user.id, "google.connect", `${r.email} via Google sign-in (${products.join(", ")})`);
+      return NextResponse.json({ done: true, kind, email: r.email, products });
     }
     if (r.kind === "microsoft") {
       db.settings.setMany({ "mail.provider": "microsoft", "mail.msRefreshToken": r.refreshToken, "mail.msEmail": r.email, "mail.msName": r.name });

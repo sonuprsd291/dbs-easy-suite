@@ -4,7 +4,8 @@
  *
  *  - facebook:     Facebook Login for Business → Pages (+ linked Instagram), Page tokens, Pixels for the Conversions API
  *  - whatsapp:     WhatsApp Embedded Signup → WhatsApp Business Account, phone number, business token
- *  - google:       Google Ads conversions (Data Manager API) → refresh token
+ *  - google:       Google Ads (conversions, reports), Analytics, Search Console, Merchant Center, Business Profile
+ *                  → one refresh token and the list of products the person allowed
  *  - google-login: "Sign in with Google" for the install's team → a verified email address
  *  - microsoft:    Outlook / Microsoft 365 email (Mail.Send) → refresh token
  *  - zoho:         Zoho Mail (any data centre) → refresh token, mail account id and from address
@@ -69,9 +70,23 @@ const zohoServer = (s) => {
   return /^https:\/\/accounts\.(zoho\.(com|eu|in|com\.au|jp|com\.cn|sa|uk)|zohocloud\.ca)$/.test(v) || (!!env("ZOHO_ACCOUNTS_TEST") && v === env("ZOHO_ACCOUNTS_TEST")) ? v : null;
 };
 const zohoMailApi = (server) => env("ZOHO_MAIL_API") || server.replace("://accounts.", "://mail.");
+// Google products behind one "Continue with Google". GOOGLE_PRODUCTS (comma list of the keys) limits what is asked
+// for, e.g. while Google hasn't approved Business Profile API access yet. Empty = all.
+const GOOGLE_SCOPES = {
+  conversions: "https://www.googleapis.com/auth/datamanager",
+  ads: "https://www.googleapis.com/auth/adwords",
+  analytics: "https://www.googleapis.com/auth/analytics.readonly",
+  searchconsole: "https://www.googleapis.com/auth/webmasters.readonly",
+  merchant: "https://www.googleapis.com/auth/content",
+  business: "https://www.googleapis.com/auth/business.manage",
+};
+const GOOGLE_ON = (() => {
+  const want = env("GOOGLE_PRODUCTS").split(",").map((x) => x.trim()).filter((x) => GOOGLE_SCOPES[x]);
+  return want.length ? want : Object.keys(GOOGLE_SCOPES);
+})();
 // What each sign-in asks for, and which provider app it uses
 const KINDS = {
-  google: { provider: "google", scope: "openid email https://www.googleapis.com/auth/datamanager", extra: { access_type: "offline", prompt: "consent", include_granted_scopes: "false" } },
+  google: { provider: "google", scope: `openid email ${GOOGLE_ON.map((k) => GOOGLE_SCOPES[k]).join(" ")}`, extra: { access_type: "offline", prompt: "consent", include_granted_scopes: "false" } },
   "google-login": { provider: "google", scope: "openid email", extra: { prompt: "select_account" } },
   microsoft: { provider: "microsoft", scope: "openid email profile offline_access https://graph.microsoft.com/User.Read https://graph.microsoft.com/Mail.Send", extra: { prompt: "select_account" } },
   zoho: { provider: "zoho", scope: "ZohoMail.accounts.READ,ZohoMail.messages.CREATE", extra: { access_type: "offline", prompt: "consent" } },
@@ -175,7 +190,7 @@ async function handle(req, res) {
 
   if (p === "/health") {
     const kinds = ["facebook", "whatsapp", ...Object.keys(KINDS)].filter(kindOn);
-    return send(res, 200, { ok: true, configured: metaOn(), facebook: kindOn("facebook"), whatsapp: kindOn("whatsapp"), kinds, installs: new Set(Object.values(routes).map((r) => r.install)).size }, { "Access-Control-Allow-Origin": "*" });
+    return send(res, 200, { ok: true, configured: metaOn(), facebook: kindOn("facebook"), whatsapp: kindOn("whatsapp"), kinds, googleProducts: kindOn("google") ? GOOGLE_ON : [], installs: new Set(Object.values(routes).map((r) => r.install)).size }, { "Access-Control-Allow-Origin": "*" });
   }
 
   // 1. The install sends the admin here: /start?kind=facebook|whatsapp&install=https://crm.example.com&nh=<sha256 of a secret only the install knows>
@@ -252,8 +267,11 @@ async function handle(req, res) {
         if (st.kind === "google-login") result = { kind: "google-login", email: c.email.toLowerCase() };
         else {
           if (!t.refresh_token) throw new Error("Google didn't give offline access. Remove DBS from your Google account's third-party access and try again");
-          if (!String(t.scope || "").includes("datamanager")) throw new Error("Tick the Google Ads permission on Google's screen and try again");
-          result = { kind: "google", email: c.email.toLowerCase(), refreshToken: t.refresh_token };
+          // Google lets the person untick products on its screen: keep the list of what they allowed
+          const granted = new Set(String(t.scope || "").split(/\s+/));
+          const products = Object.keys(GOOGLE_SCOPES).filter((k) => granted.has(GOOGLE_SCOPES[k]));
+          if (!products.length) throw new Error("Tick at least one Google product on Google's screen and try again");
+          result = { kind: "google", email: c.email.toLowerCase(), refreshToken: t.refresh_token, products };
         }
       } else if (provider === "microsoft") {
         if (!t.refresh_token) throw new Error("Microsoft didn't give offline access");

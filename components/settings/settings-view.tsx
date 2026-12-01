@@ -85,7 +85,7 @@ const HUB: Group[] = [
   { id: "inventory", label: "Inventory", blurb: "Stock rules and connected apps", module: "inventory", items: [{ id: "inventory", label: "Inventory", keywords: "stock locations warehouse low stock negative purchase order approval manufacturing" }] },
   { id: "marketing", label: "Marketing", blurb: "Ads, lead forms and tracking", items: [
     { id: "meta", label: "Meta", keywords: "facebook instagram pixel conversions api capi instant forms lead ads mapping sync" },
-    { id: "google", label: "Google Ads", keywords: "conversions gclid" },
+    { id: "google", label: "Google", keywords: "google ads conversions gclid analytics search console seo merchant center shopping business profile reviews" },
     { id: "tracking", label: "Website & tracking", module: "crm", keywords: "website form wordpress plugin utm marketing hub key" },
   ] },
   { id: "automations", label: "Automations", blurb: "Rules that work across your apps", items: [{ id: "automations", label: "Automations", keywords: "rules triggers workflow" }] },

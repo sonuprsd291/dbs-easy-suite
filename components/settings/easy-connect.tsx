@@ -13,7 +13,8 @@ import { EmailSetupCard } from "./email-setup";
 export type ConnectKind = "facebook" | "whatsapp" | "google" | "microsoft" | "zoho" | "linkedin";
 export type ConnectStatus = {
   kinds: string[];
-  google: { email: string } | null;
+  google: { email: string; products: string[] } | null;
+  googleProducts: string[];
   microsoft: { email: string; name: string } | null;
   zoho: { email: string; name: string } | null;
   linkedin: { name: string; email: string; picture: string; expiresAt: number; expired: boolean } | null;
@@ -139,18 +140,41 @@ function MetaPixelCard({ s, reload }: { s: ConnectStatus; reload: () => void }) 
   );
 }
 
-/** Core settings → Google Ads: sign in with Google instead of a Cloud project, client ID and refresh token */
-function GoogleAdsCard({ s, reload }: { s: ConnectStatus; reload: () => void }) {
+const GOOGLE_LABELS: Record<string, { name: string; what: string }> = {
+  conversions: { name: "Google Ads conversions", what: "Sends Qualified and Won leads to Google Ads" },
+  ads: { name: "Google Ads", what: "Campaigns, spend and results" },
+  analytics: { name: "Google Analytics", what: "Website visits and where they come from" },
+  searchconsole: { name: "Search Console", what: "Google searches, clicks and positions" },
+  merchant: { name: "Merchant Center", what: "Products and shopping feed" },
+  business: { name: "Business Profile", what: "Google reviews, profile and posts" },
+};
+
+/** Settings → Google: one sign-in for Google Ads, Analytics, Search Console, Merchant Center and Business Profile */
+function GoogleCard({ s, reload }: { s: ConnectStatus; reload: () => void }) {
   if (!s.kinds.includes("google") && !s.google) return null;
+  const offered = s.googleProducts.length ? s.googleProducts : s.google?.products ?? [];
+  const has = (k: string) => !!s.google?.products.includes(k);
   return (
     <div className={card}>
       <div>
-        <h2 className="text-base font-semibold">Connect Google Ads with one click</h2>
-        <p className="text-sm text-muted-foreground">Sign in with the Google account that can open your Google Ads account. No Google Cloud project, client ID or refresh token needed.</p>
+        <h2 className="text-base font-semibold">Connect Google with one click</h2>
+        <p className="text-sm text-muted-foreground">Sign in once with the Google account that manages your business. On Google&apos;s screen, tick the products to share. No Google Cloud project, client ID or refresh token needed.</p>
       </div>
-      {s.google && <Connected onDisconnect={() => disconnect("google", "Google Ads", reload)}>Signed in as <b>{s.google.email}</b>. Now fill in the Customer ID and conversion action IDs below.</Connected>}
+      {s.google && <Connected onDisconnect={() => disconnect("google", "Google", reload)}>Signed in as <b>{s.google.email}</b></Connected>}
+      {offered.length > 0 && <ul className="grid sm:grid-cols-2 gap-2">
+        {offered.map((k) => (
+          <li key={k} className="flex items-start gap-2 rounded-lg border px-3 py-2">
+            <CheckCircle2 className={`w-4 h-4 mt-0.5 shrink-0 ${has(k) ? "text-green-600" : "text-muted-foreground/40"}`} aria-hidden />
+            <span className="min-w-0">
+              <span className="block text-sm font-medium">{GOOGLE_LABELS[k]?.name ?? k} <span className={`text-xs font-normal ${has(k) ? "text-green-600" : "text-muted-foreground"}`}>{has(k) ? "Connected" : s.google ? "Not shared" : ""}</span></span>
+              <span className="block text-xs text-muted-foreground">{GOOGLE_LABELS[k]?.what}</span>
+            </span>
+          </li>
+        ))}
+      </ul>}
       {s.kinds.includes("google") && <ConnectButton kind="google" label={s.google ? "Sign in again" : "Continue with Google"} />}
-      {s.google && <p className="text-xs text-muted-foreground">While connected this way, the OAuth Client ID, Client Secret and Refresh Token fields below aren&apos;t used.</p>}
+      {s.google && has("conversions") && <p className="text-xs text-muted-foreground">For conversions, fill in the Customer ID and conversion action IDs below. While connected this way, the OAuth Client ID, Client Secret and Refresh Token fields aren&apos;t used.</p>}
+      {s.google && !has("conversions") && <p className="text-xs text-muted-foreground">Ads conversions weren&apos;t shared, so the manual fields below are still used for them.</p>}
     </div>
   );
 }
@@ -205,7 +229,7 @@ export function ConnectCards({ tab, sub = "" }: { tab: string; sub?: string }) {
   const [s, reload] = useConnectStatus();
   if (!s) return null;
   if (tab === "meta" && (!sub || sub === "ads")) return <MetaPixelCard s={s} reload={reload} />;
-  if (tab === "google") return <GoogleAdsCard s={s} reload={reload} />;
+  if (tab === "google") return <GoogleCard s={s} reload={reload} />;
   if (tab === "notifications" && (!sub || sub === "email")) return <EmailSetupCard s={s} reload={reload} />;
   if (tab === "signin") return <GoogleSignInCard s={s} reload={reload} />;
   if (tab === "linkedin") return <LinkedInCard s={s} reload={reload} />;
