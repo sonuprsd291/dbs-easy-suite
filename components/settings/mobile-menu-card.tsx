@@ -15,7 +15,7 @@ type Row = { href: string; label: string; admin: boolean; place: Place };
 
 /**
  * Settings → Mobile menu: for each app, which pages sit in the phone's bottom bar (and in what order),
- * which follow, and which are hidden on phones. The computer's sidebar doesn't change.
+ * which go under More, and which are hidden on phones. The computer's sidebar doesn't change.
  */
 export function MobileMenuCard() {
   const cfg = usePublicConfig();
@@ -57,7 +57,7 @@ export function MobileMenuCard() {
   return (
     <div className="rounded-xl border bg-card p-6 space-y-4">
       <div><h2 className="text-base font-semibold">Mobile menu</h2>
-        <p className="text-sm text-muted-foreground mt-0.5">The row of pages at the top of each app on a phone: up to {MAX_BAR} pages first, in your order, then the rest; or hide a page on phones. People still only see the pages their role allows. Admin pages can&apos;t be hidden, so settings stay reachable. The sidebar on a computer doesn&apos;t change.</p></div>
+        <p className="text-sm text-muted-foreground mt-0.5">The bottom bar of each app on a phone: up to {MAX_BAR} pages, in your order (swipe left and right moves between them); the rest go under More, or hide them on phones. People still only see the pages their role allows. Admin pages can&apos;t be hidden, so settings stay reachable. The sidebar on a computer doesn&apos;t change.</p></div>
 
       {apps.length > 1 && (
         <div className="flex flex-wrap gap-2" role="tablist" aria-label="App">
@@ -68,9 +68,10 @@ export function MobileMenuCard() {
         </div>
       )}
 
-      {/* What the phone's page row will look like */}
-      <div className="rounded-xl border bg-muted/40 p-2 flex gap-1.5 overflow-x-auto max-w-md [scrollbar-width:none]" aria-label="Preview of the page row">
-        {rows.filter((r) => r.place !== "hidden").map((r, i) => <span key={r.href} className={`shrink-0 text-[11px] rounded-full px-2.5 py-1 ${i === 0 ? "bg-indigo-600 text-white" : "bg-background"}`}>{r.label}</span>)}
+      {/* What the phone's bar will look like */}
+      <div className="rounded-xl border bg-muted/40 p-2 flex gap-1 max-w-md" aria-label="Preview of the bottom bar">
+        {rows.filter((r) => r.place === "bar").slice(0, MAX_BAR).map((r) => <span key={r.href} className="flex-1 min-w-0 truncate text-center text-[10px] rounded-lg bg-background px-0.5 py-2">{r.label}</span>)}
+        <span className="flex-1 text-center text-[11px] rounded-lg bg-background px-1 py-2 text-muted-foreground">More</span>
       </div>
 
       <ul className="divide-y rounded-lg border">
@@ -79,8 +80,8 @@ export function MobileMenuCard() {
             <span className="min-w-[6rem] flex-1 text-sm break-words">{r.label}{r.admin && <span className="ml-1.5 text-[11px] text-muted-foreground">admins</span>}</span>
             <SelectField aria-label={`Where ${r.label} goes`} value={r.place} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, place: e.target.value as Place } : x)))}
               className="h-8 w-32 shrink-0 rounded-lg border bg-background px-1.5 text-sm">
-              <option value="bar">First</option>
-              <option value="more">After</option>
+              <option value="bar">Bottom bar</option>
+              <option value="more">Under More</option>
               {!r.admin && <option value="hidden">Hidden on phones</option>}
             </SelectField>
             <button type="button" className="p-1.5 rounded hover:bg-muted disabled:opacity-30" aria-label={`Move ${r.label} up`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp className="w-3.5 h-3.5" /></button>
@@ -88,7 +89,7 @@ export function MobileMenuCard() {
           </li>
         ))}
       </ul>
-      {inBar > MAX_BAR && <p role="alert" className="text-sm text-red-600">The bar fits {MAX_BAR} pages; move {inBar - MAX_BAR} to “After”.</p>}
+      {inBar > MAX_BAR && <p role="alert" className="text-sm text-red-600">The bar fits {MAX_BAR} pages; move {inBar - MAX_BAR} under More.</p>}
       <div className="save-bar flex flex-wrap items-center gap-3">
         <button className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 disabled:opacity-60" disabled={busy || inBar > MAX_BAR || inBar === 0} onClick={() => void save()}>{busy && <Loader2 className="w-4 h-4 animate-spin" />} Save</button>
         {cfg.mobileMenu?.[app] && <button className="h-9 px-3 rounded-lg border text-sm font-medium hover:bg-muted" disabled={busy} onClick={() => void save(true)}>Use the standard menu</button>}

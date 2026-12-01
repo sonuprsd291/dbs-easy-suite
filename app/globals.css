@@ -473,9 +473,13 @@ label:has(> input.switch:first-child) { flex-direction: row-reverse; justify-con
 .st-spark { animation: st-spark 1.6s steps(2, jump-none) infinite; }
 @keyframes st-spark { 0%, 100% { opacity: 1; } 50% { opacity: .2; } }
 @media (prefers-reduced-motion: reduce) { .st-search, .st-plug, .st-socket, .st-gap, .st-spark, .conn-banner { animation: none; } }
-/* Phones: the app's page strip at the top */
-.m-strip { background: color-mix(in oklab, var(--background) 92%, transparent); backdrop-filter: saturate(1.6) blur(16px); -webkit-backdrop-filter: saturate(1.6) blur(16px); border-bottom: 1px solid var(--border); padding-top: env(safe-area-inset-top, 0px); }
-@media screen and (max-width: 767px) {
-  html.has-app-strip .app-shell { top: calc(52px + env(safe-area-inset-top, 0px)); }
-  html.has-app-strip .phone-header { padding-top: 0.75rem; }
-}
+
+/* Phones: sliding highlight in the bar, the floating + and a slide when swiping between pages */
+.m-indicator { position: absolute; top: 0; left: 0; height: 3px; display: flex; justify-content: center; transition: transform .32s cubic-bezier(0.22, 1, 0.36, 1); pointer-events: none; }
+.m-indicator::after { content: ""; width: 28px; height: 3px; border-radius: 0 0 3px 3px; background: var(--color-indigo-600); }
+.dark .m-indicator::after { background: var(--color-indigo-400); }
+.m-fab { bottom: calc(var(--mobile-nav-h) + 14px); }
+@keyframes swipe-next { from { opacity: .4; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes swipe-prev { from { opacity: .4; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+html[data-swipe=next] .app-shell > main, html[data-swipe=next] .app-shell > .page { animation: swipe-next .26s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+html[data-swipe=prev] .app-shell > main, html[data-swipe=prev] .app-shell > .page { animation: swipe-prev .26s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
