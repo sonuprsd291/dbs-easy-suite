@@ -7,7 +7,7 @@ import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
 import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff, UserRound, AtSign, Plus, ChevronRight, Wrench } from "lucide-react";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -405,7 +405,7 @@ export const PHONE_BAR: Partial<Record<AppId, string[]>> = {
   inventory: ["/inventory", "/inventory/items", "/inventory/stock"],
 };
 /** Short labels for the phone's bar, where space is tight */
-const PHONE_LABEL: Record<string, string> = { "/crm/inbox": "Inbox", "/crm/repair": "Repairs", "/invoicing": "Overview", "/inventory/stock": "Stock", "/inventory/plant": "Plant", "/inventory/plant/production": "Production", "/inventory/plant/inward": "Inward", "/inventory/plant/dispatch": "Dispatch", "/projects/all": "Projects", "/accounts": "Home" };
+const PHONE_LABEL: Record<string, string> = { "/crm/inbox": "Inbox", "/crm/repair": "Repairs", "/invoicing": "Overview", "/inventory/stock": "Stock", "/inventory/plant": "Plant", "/inventory/plant/production": "Production", "/inventory/plant/inward": "Inward", "/inventory/plant/dispatch": "Dispatch", "/projects/all": "Projects", "/accounts": "Overview" };
 
 const APP_TILE: Record<AppId, { icon: typeof Mail; tone: string }> = {
   crm: { icon: Kanban, tone: "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" },
@@ -415,9 +415,14 @@ const APP_TILE: Record<AppId, { icon: typeof Mail; tone: string }> = {
   inventory: { icon: Boxes, tone: "bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300" },
 };
 
-/** Phone navigation: three pages, a + (create anything) and Apps (switch app, everything else). Hidden from md up. */
+/**
+ * Phone navigation, the same in every app:
+ *  - top: the app you're in (tap to switch) and all of its pages as a row you swipe across
+ *  - bottom: Home, Team Chat, + (create anything), Alerts, Me
+ * Hidden from md up, where the sidebar takes over.
+ */
 function MobileNav({
-  notifs, pathname, isAdmin, user, brandColor, brandName, whatsappEnabled, notifState, enableNotifications,
+  notifs, pathname, isAdmin, user, brandName, whatsappEnabled, notifState, enableNotifications,
 }: {
   notifs: ReturnType<typeof useNotifications>; pathname: string; isAdmin: boolean; user: { name?: string; role?: string } | null | undefined;
   brandColor: string; brandName: string; whatsappEnabled: boolean; notifState: NotifState; enableNotifications: () => void;
@@ -425,17 +430,17 @@ function MobileNav({
   const { modules, easy, mobileMenu, features } = usePublicConfig();
   const [portal, setPortal] = useState<HTMLElement | null>(null);
   useEffect(() => { setPortal(document.body); }, []);
-  const [sheet, setSheet] = useState<"" | "apps" | "create">("");
+  const [sheet, setSheet] = useState<"" | "apps" | "create" | "me">("");
   const [closing, setClosing] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
-  useEffect(() => { setSheet(""); setClosing(false); setPending(null); }, [pathname]);
+  useEffect(() => { setSheet(""); setClosing(false); setPending(null); setBellOpen(false); }, [pathname]);
 
   function closeSheet() {
     setClosing(true);
     setTimeout(() => { setSheet(""); setClosing(false); }, 180);
   }
-  function toggle(which: "apps" | "create") {
+  function toggle(which: "apps" | "create" | "me") {
     tap();
     if (sheet === which && !closing) closeSheet(); else { setClosing(false); setSheet(which); }
   }
@@ -449,49 +454,105 @@ function MobileNav({
   const myApps = appsForUser(modules, me);
   const appNav = navFor(app).filter((n) => packRoleOk(n, modules, me as never) && easyOk(n, modules, easy, me as never) && (n.href !== "/apps" || myApps.length > 1) && (n.href !== "/team-chat" || myApps.length > 0) && (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me) && (!n.feature || !!features?.[n.feature]));
   const usable = appNav.filter((n) => moduleOn(modules, n.module) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
-  // The business's own arrangement (Settings → Mobile menu), else a pack's, else the app's built-in three
+  // Page order in the app's strip: the admin's arrangement (Settings → Mobile menu), else a pack's, else the app's built-in favourites first
   const packBar = packMobileBar(modules, app);
   const builtIn = PHONE_BAR[app]?.filter((h) => usable.some((n) => n.href === h));
   const saved = mobileMenu?.[app] ?? (packBar ? { bar: packBar, more: [], hidden: [] } : builtIn?.length ? { bar: builtIn, more: [], hidden: [] } : undefined);
   const arranged = arrange(usable, saved, () => false);
-  const tabs = arranged.bar.slice(0, 3);
   const shared = (h: string) => SHARED_HREFS.includes(h) || h === "/apps";
-  const moreItems = [...arranged.bar.slice(3), ...arranged.more].filter((n) => !shared(n.href));
+  // Unarranged: favourites first, then the rest in sidebar order, setup pages last
+  const pinned = arranged.bar.map((n) => n.href);
+  const rest = mobileMenu?.[app] ? arranged.more : usable.filter((n) => !pinned.includes(n.href)).sort((x, y) => Number(!!x.admin) - Number(!!y.admin));
+  const pages = [...arranged.bar, ...rest].filter((n) => !shared(n.href));
   const chatItem = usable.find((n) => n.href === "/team-chat");
   const contactsItem = usable.find((n) => n.href === "/contacts");
   const settingsItem = usable.find((n) => n.href === "/settings");
-
-  const isActive = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/inventory/plant" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
-  const pendingIdx = pending ? tabs.findIndex((t) => t.href === pending) : -1;
-  const activeIdx = sheet && !closing ? -1 : pendingIdx >= 0 ? pendingIdx : tabs.findIndex((t) => isActive(t.href));
-  const appsActive = (sheet === "apps" && !closing) || (activeIdx < 0 && !sheet && (moreItems.some((n) => pathname.startsWith(n.href)) || pathname === "/apps" || pathname.startsWith("/account") || pathname.startsWith("/team-chat") || pathname.startsWith("/contacts")));
-  const creates = createActions(modules, me as never, app);
   const tech = !!packRoleHome(modules, me as never);
+  const creates = createActions(modules, me as never, app);
 
+  const inApp = APPS.some((a) => a.prefixes.some((p) => pathname === p || pathname.startsWith(p + "/")));
+  const showStrip = inApp && pages.length > 0;
+  const isActive = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/inventory/plant" ? pathname === href : pathname === href || pathname.startsWith(href + "/")) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
+  const activeHref = pending ?? pages.find((n) => isActive(n.href))?.href ?? null;
   const badgeFor = (href: string) => { const k = href === "/crm/inbox" ? "message" : href === "/crm/social" ? "social" : ""; return k ? notifs.badges[k] ?? 0 : 0; };
-  const Tab = ({ item, idx }: { item: (typeof tabs)[number]; idx: number }) => (
-    <PhoneTab key={item.href} href={item.href} icon={item.icon} label={PHONE_LABEL[item.href] ?? item.label} on={activeIdx === idx} busy={pending === item.href} badge={badgeFor(item.href)} onTap={() => tap(item.href)} />
-  );
+  const chatBadge = notifs.badges["team-chat"] ?? 0;
+  const curApp = APPS.find((a) => a.id === app) ?? APPS[0];
+  const CurIcon = APP_TILE[curApp.id].icon;
+
+  // Pages sit below the strip on phones
+  useEffect(() => {
+    const r = document.documentElement;
+    r.classList.toggle("has-app-strip", showStrip);
+    return () => r.classList.remove("has-app-strip");
+  }, [showStrip]);
+  const strip = useRef<HTMLElement>(null);
+  // Keep the current page's chip in view (also once the strip first appears)
+  useEffect(() => {
+    const row = strip.current, el = row?.querySelector<HTMLElement>("[aria-current=page]");
+    if (row && el) row.scrollLeft += el.getBoundingClientRect().left - row.getBoundingClientRect().left - (row.clientWidth - el.offsetWidth) / 2;
+  }, [activeHref, showStrip, portal]);
 
   if (!portal) return null;
   const open = !!sheet;
+  const bottom = (key: string, label: string, Icon: typeof Mail, opts: { href?: string; onClick?: () => void; on: boolean; badge?: number; dot?: boolean }) => {
+    const inner = <>
+      <span className="relative"><Icon className="w-[22px] h-[22px]" strokeWidth={opts.on ? 2.4 : 1.9} />
+        {!!opts.badge && <span className="m-badge bg-red-500">{opts.badge > 9 ? "9+" : opts.badge}</span>}
+        {opts.dot && <span className="absolute -top-0.5 -right-1 size-2.5 rounded-full bg-amber-500 ring-2 ring-background" />}
+      </span>{label}</>;
+    return opts.href
+      ? <Link key={key} href={opts.href} onClick={() => tap()} aria-current={opts.on ? "page" : undefined} className={`m-tab ${opts.on ? "m-tab-on" : ""}`}>{inner}</Link>
+      : <button key={key} type="button" onClick={opts.onClick} aria-expanded={opts.on} className={`m-tab ${opts.on ? "m-tab-on" : ""}`}>{inner}</button>;
+  };
+  const sheetOpen = (w: string) => sheet === w && !closing;
+
   return createPortal(
     <div className="md:hidden">
       {bellOpen && <NotificationPanel {...notifs} onClose={() => setBellOpen(false)} />}
+
+      {/* Top: which app, and every page in it */}
+      {showStrip && (
+        <div className="m-strip fixed inset-x-0 top-0 z-[35]">
+          <div className="flex h-[52px] items-center gap-2 pl-3">
+            <button type="button" onClick={() => toggle("apps")} aria-expanded={sheet === "apps"} aria-label={`${curApp.short}. Switch app`}
+              className={`m-press flex h-9 shrink-0 items-center gap-1.5 rounded-full pl-1 pr-2.5 text-sm font-bold ${myApps.length > 1 ? "bg-[#0b1b3a] text-white dark:bg-white dark:text-slate-900" : "bg-muted"}`}>
+              <span className={`grid size-7 place-items-center rounded-full ${APP_TILE[curApp.id].tone}`}><CurIcon className="w-4 h-4" /></span>
+              {curApp.short}
+              {myApps.length > 1 && <ChevronsUpDown className="w-3.5 h-3.5 opacity-70" />}
+            </button>
+            <span aria-hidden className="h-5 w-px shrink-0 bg-border" />
+            {/* Only the pages scroll; the app stays put */}
+            <nav ref={strip} aria-label={`${curApp.short} pages`} className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pr-3 [mask-image:linear-gradient(to_right,transparent,#000_10px,#000_calc(100%-16px),transparent)]">
+              {pages.map((n) => {
+                const on = activeHref === n.href, b = badgeFor(n.href);
+                return (
+                  <Link key={n.href} href={n.href} onClick={() => tap(n.href)} aria-current={on ? "page" : undefined}
+                    className={`m-press flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm whitespace-nowrap transition-colors ${on ? "bg-indigo-600 text-white font-semibold" : "text-muted-foreground font-medium active:bg-muted"} ${pending === n.href ? "animate-pulse" : ""}`}>
+                    <n.icon className="w-4 h-4" />{PHONE_LABEL[n.href] ?? n.label}
+                    {b > 0 && <span className={`min-w-5 rounded-full px-1.5 text-center text-[11px] font-bold ${on ? "bg-white text-indigo-700" : "bg-green-500 text-white"}`}>{b > 9 ? "9+" : b}</span>}
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
+        </div>
+      )}
+
       {open && (
         <div className="mobile-more-open fixed inset-0 z-[34]" onClick={closeSheet}>
           <div className={`absolute inset-0 bg-slate-950/45 transition-opacity duration-200 ${closing ? "opacity-0" : "fade-in-fast"}`} />
-          <div role="dialog" aria-label={sheet === "create" ? "Create" : "Apps and more"} onClick={(e) => e.stopPropagation()}
+          <div role="dialog" aria-label={sheet === "create" ? "Create" : sheet === "apps" ? "Switch app" : "Me"} onClick={(e) => e.stopPropagation()}
             onKeyDown={(e) => { if (e.key === "Escape") closeSheet(); }}
             className={`${closing ? "translate-y-full" : "sheet-up"} mobile-more-sheet transition-transform duration-200 absolute left-0 right-0 flex flex-col overflow-hidden rounded-t-[28px] bg-background text-foreground shadow-2xl`}>
             <div className="flex justify-center pt-2.5 pb-1"><span className="h-1.5 w-10 rounded-full bg-border" /></div>
-            {sheet === "create" ? (
-              <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5">
-                <div className="flex items-center justify-between py-2">
-                  <h2 className="text-xl font-bold">Create</h2>
-                  <button type="button" onClick={closeSheet} className="grid size-9 place-items-center rounded-full bg-muted text-muted-foreground" aria-label="Close"><X className="w-4 h-4" /></button>
-                </div>
-                <div className="grid grid-cols-4 gap-2 pt-2">
+            <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5 space-y-5">
+              <div className="flex items-center justify-between pt-1">
+                <h2 className="text-xl font-bold">{sheet === "create" ? "Create" : sheet === "apps" ? "Switch app" : "Me"}</h2>
+                <button type="button" onClick={closeSheet} className="grid size-9 place-items-center rounded-full bg-muted text-muted-foreground" aria-label="Close"><X className="w-4 h-4" /></button>
+              </div>
+
+              {sheet === "create" && (
+                <div className="grid grid-cols-4 gap-2">
                   {creates.map((c) => (
                     <Link key={c.href} href={c.href} onClick={() => tap()} className="m-press flex flex-col items-center justify-center gap-1.5 rounded-2xl bg-card border border-border/60 h-[88px] px-1 text-center text-xs font-semibold">
                       <span className={`grid size-10 place-items-center rounded-[13px] ${c.tone}`}><c.icon className="w-5 h-5" /></span>
@@ -499,86 +560,55 @@ function MobileNav({
                     </Link>
                   ))}
                 </div>
-              </div>
-            ) : (
-              <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5 space-y-5">
-                <div className="flex items-center gap-3 pt-1">
-                  <Link href="/account" onClick={() => tap()} className="flex min-w-0 flex-1 items-center gap-3">
-                    <span className="grid size-11 shrink-0 place-items-center rounded-full text-white font-bold" style={{ backgroundColor: "#0b1b3a" }}>{(user?.name?.[0] || brandName[0] || "?").toUpperCase()}</span>
-                    <span className="min-w-0"><span className="block truncate font-semibold">{user?.name ?? "…"}</span><span className="block text-xs text-muted-foreground capitalize">{user?.role ?? ""} · My account</span></span>
-                  </Link>
-                  <BellButton unread={notifs.unread} onClick={() => { closeSheet(); setBellOpen(true); }} className="p-2" />
-                  <button type="button" onClick={closeSheet} className="grid size-9 place-items-center rounded-full bg-muted text-muted-foreground" aria-label="Close"><X className="w-4 h-4" /></button>
+              )}
+
+              {sheet === "apps" && (
+                <div className="grid grid-cols-4 gap-y-4 gap-x-2">
+                  {myApps.map((a) => { const t = APP_TILE[a.id]; return (
+                    <Link key={a.id} href={a.home} onClick={() => tap()} aria-current={a.id === app ? "true" : undefined} className="m-press flex flex-col items-center gap-1.5 text-xs font-medium text-center">
+                      <span className={`grid size-[60px] place-items-center rounded-[20px] ${t.tone} ${a.id === app ? "ring-2 ring-offset-2 ring-offset-background ring-indigo-600" : ""}`}><t.icon className="w-6 h-6" /></span>
+                      {a.short}
+                    </Link>
+                  ); })}
                 </div>
-                {myApps.length > 1 && (
-                  <div className="grid grid-cols-4 gap-y-3 gap-x-2">
-                    {myApps.map((a) => { const t = APP_TILE[a.id]; return (
-                      <Link key={a.id} href={a.home} onClick={() => tap()} aria-current={a.id === app ? "true" : undefined} className="m-press flex flex-col items-center gap-1.5 text-xs font-medium text-center">
-                        <span className={`grid size-[60px] place-items-center rounded-[20px] ${t.tone} ${a.id === app ? "ring-2 ring-offset-2 ring-offset-background ring-indigo-600" : ""}`}><t.icon className="w-6 h-6" /></span>
-                        {a.short}
-                      </Link>
-                    ); })}
-                  </div>
-                )}
-                {moreItems.length > 0 && (
-                  <section>
-                    <h3 className="m-group-label">More in {APPS.find((a) => a.id === app)?.short}</h3>
-                    <div className="m-list">
-                      {moreItems.map(({ icon: Icon, label, href }) => (
-                        <Link key={href} href={href} onClick={() => tap()} className="m-row"><Icon className="w-[18px] h-[18px] text-muted-foreground" /><span className="flex-1">{label}</span>{badgeFor(href) > 0 && <span className="rounded-full bg-green-500 px-1.5 text-xs font-semibold text-white">{badgeFor(href)}</span>}<ChevronRight className="w-4 h-4 text-muted-foreground/60" /></Link>
-                      ))}
-                    </div>
-                  </section>
-                )}
-                <section>
-                  <h3 className="m-group-label">Workspace</h3>
-                  <div className="m-list">
-                    {chatItem && <Link href="/team-chat" onClick={() => tap()} className="m-row"><MessagesSquare className="w-[18px] h-[18px] text-muted-foreground" /><span className="flex-1">Team Chat</span>{(notifs.badges["team-chat"] ?? 0) > 0 && <span className="rounded-full bg-indigo-600 px-1.5 text-xs font-semibold text-white">{notifs.badges["team-chat"]}</span>}<ChevronRight className="w-4 h-4 text-muted-foreground/60" /></Link>}
-                    {contactsItem && <Link href="/contacts" onClick={() => tap()} className="m-row"><BookUser className="w-[18px] h-[18px] text-muted-foreground" /><span className="flex-1">Contacts</span><ChevronRight className="w-4 h-4 text-muted-foreground/60" /></Link>}
-                    {settingsItem && <Link href="/settings" onClick={() => tap()} className="m-row"><Settings className="w-[18px] h-[18px] text-muted-foreground" /><span className="flex-1">Settings<span className="block text-xs text-muted-foreground">Most settings are easier on a computer</span></span><ChevronRight className="w-4 h-4 text-muted-foreground/60" /></Link>}
-                    {notifState !== "unsupported" && notifState !== "granted" && (
-                      <button onClick={enableNotifications} disabled={notifState === "denied"} className="m-row w-full text-left disabled:opacity-50"><Bell className="w-[18px] h-[18px] text-muted-foreground" /><span className="flex-1">{notifState === "denied" ? "Notifications blocked in the browser" : "Turn on notifications"}</span></button>
-                    )}
-                    <div className="m-row"><span className="flex-1">Appearance</span><ThemeToggle /></div>
-                  </div>
+              )}
+
+              {sheet === "me" && <>
+                <Link href="/account" onClick={() => tap()} className="m-list m-press flex items-center gap-3 p-3">
+                  <span className="grid size-12 shrink-0 place-items-center rounded-full text-white text-lg font-bold" style={{ backgroundColor: "#0b1b3a" }}>{(user?.name?.[0] || brandName[0] || "?").toUpperCase()}</span>
+                  <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{user?.name ?? "…"}</span><span className="block text-xs text-muted-foreground"><span className="capitalize">{user?.role ?? ""}</span> · My account, password, calendar</span></span>
+                  <ChevronRight className="w-4 h-4 text-muted-foreground/60" />
+                </Link>
+                <section className="m-list">
+                  {contactsItem && <Link href="/contacts" onClick={() => tap()} className="m-row"><BookUser className="w-[18px] h-[18px] text-muted-foreground" /><span className="flex-1">Contacts</span><ChevronRight className="w-4 h-4 text-muted-foreground/60" /></Link>}
+                  {settingsItem && <Link href="/settings" onClick={() => tap()} className="m-row"><Settings className="w-[18px] h-[18px] text-muted-foreground" /><span className="flex-1">Settings<span className="block text-xs text-muted-foreground">Most settings are easier on a computer</span></span><ChevronRight className="w-4 h-4 text-muted-foreground/60" /></Link>}
+                  {notifState !== "unsupported" && notifState !== "granted" && (
+                    <button onClick={enableNotifications} disabled={notifState === "denied"} className="m-row w-full text-left disabled:opacity-50"><Bell className="w-[18px] h-[18px] text-muted-foreground" /><span className="flex-1">{notifState === "denied" ? "Notifications blocked in the browser" : "Turn on notifications"}</span></button>
+                  )}
+                  <div className="m-row"><span className="flex-1">Appearance</span><ThemeToggle /></div>
                 </section>
                 <UpdateNotice />
                 <button onClick={logout} className="m-press w-full h-12 rounded-2xl bg-card border border-border/60 text-sm font-semibold text-red-600 dark:text-red-400 flex items-center justify-center gap-2"><LogOut className="w-4 h-4" /> Sign out</button>
-              </div>
-            )}
+              </>}
+            </div>
           </div>
         </div>
       )}
 
+      {/* Bottom: the same five everywhere */}
       <nav aria-label="Main" className="m-bar fixed bottom-0 inset-x-0 z-[35] grid grid-cols-5 items-center"
         style={{ height: "var(--mobile-nav-h)", paddingBottom: "var(--mobile-nav-inset)" }}>
-        {tabs.slice(0, 2).map((t, i) => Tab({ item: t, idx: i }))}
-        {tabs.length < 2 && Array.from({ length: 2 - tabs.length }, (_, i) => <span key={`l${i}`} />)}
+        {bottom("home", "Home", House, { href: "/apps", on: pathname === "/apps" && !sheet && !bellOpen })}
+        {chatItem ? bottom("chat", "Chat", MessagesSquare, { href: "/team-chat", on: pathname.startsWith("/team-chat") && !sheet && !bellOpen, badge: chatBadge }) : <span />}
         {creates.length > 0 && !tech ? (
           <button type="button" onClick={() => toggle("create")} aria-label="Create" aria-expanded={sheet === "create"} className="justify-self-center grid size-[52px] -mt-5 place-items-center rounded-full bg-indigo-600 text-white shadow-[0_8px_20px_-6px_rgba(37,99,235,.55)] ring-4 ring-background transition-transform active:scale-90">
-            <Plus className={`w-6 h-6 transition-transform duration-300 ${sheet === "create" && !closing ? "rotate-45" : ""}`} strokeWidth={2.4} />
+            <Plus className={`w-6 h-6 transition-transform duration-300 ${sheetOpen("create") ? "rotate-45" : ""}`} strokeWidth={2.4} />
           </button>
         ) : <span />}
-        {tabs[2] ? Tab({ item: tabs[2], idx: 2 }) : <span />}
-        <button type="button" onClick={() => toggle("apps")} aria-expanded={sheet === "apps"} className={`m-tab ${appsActive ? "m-tab-on" : ""}`}>
-          <span className="relative"><LayoutGrid className="w-[22px] h-[22px]" strokeWidth={appsActive ? 2.4 : 1.9} />
-            {notifs.unread > 0 && <span aria-label={`${notifs.unread} unread notifications`} className="absolute -top-0.5 -right-1 w-2.5 h-2.5 rounded-full bg-red-500 ring-2 ring-background" />}
-          </span>
-          Apps
-        </button>
+        {bottom("alerts", "Alerts", Bell, { onClick: () => { tap(); setSheet(""); setBellOpen((v) => !v); }, on: bellOpen, badge: notifs.unread })}
+        {bottom("me", "Me", UserRound, { onClick: () => toggle("me"), on: sheetOpen("me") || pathname === "/account" || pathname.startsWith("/account/") || pathname.startsWith("/settings") || pathname.startsWith("/contacts"), dot: notifState === "default" })}
       </nav>
     </div>, portal,
-  );
-}
-
-function PhoneTab({ href, icon: Icon, label, on, busy, badge, onTap }: { href: string; icon: typeof Mail; label: string; on: boolean; busy: boolean; badge: number; onTap: () => void }) {
-  return (
-    <Link href={href} onClick={onTap} aria-current={on ? "page" : undefined} className={`m-tab ${on ? "m-tab-on" : ""} ${busy ? "animate-pulse" : ""}`}>
-      <span className="relative"><Icon className="w-[22px] h-[22px]" strokeWidth={on ? 2.4 : 1.9} />
-        {badge > 0 && <span aria-label={`${badge} chats with new messages`} className="m-badge bg-green-500">{badge > 9 ? "9+" : badge}</span>}
-      </span>
-      <span className="truncate max-w-full px-1">{label}</span>
-    </Link>
   );
 }
 
