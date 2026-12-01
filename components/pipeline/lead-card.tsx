@@ -82,7 +82,7 @@ export function LeadCardView({ lead, lifted }: { lead: Lead; lifted?: boolean })
           </div>
 
           {(view.value || (view.actions && digits)) && <div className="flex items-center justify-between">
-            {view.value ? <span className="text-sm font-semibold">{formatValue(lead.value)}</span> : <span />}
+            {view.value ? <span className={`text-sm font-semibold ${lead.value ? "" : "max-md:invisible"}`}>{formatValue(lead.value)}</span> : <span />}
             {view.actions && digits && (
               <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                 <a {...noDrag} href={`tel:${lead.phone}`} title="Call" className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors">

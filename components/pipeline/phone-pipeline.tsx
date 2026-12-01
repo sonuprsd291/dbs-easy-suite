@@ -9,6 +9,7 @@ import { LeadCardView } from "./lead-card";
 import { sortLeads } from "./pipeline-column";
 import { FilterBar, isFiltered, type Filters } from "./filter-bar";
 import type { Lead, Stage } from "./pipeline-board";
+import { usePhoneAction } from "@/components/mobile/phone-action";
 import { ChipRow, PhoneHeader, PhoneIconButton, PhoneSearch, PhoneSheet } from "@/components/mobile/ui";
 
 const money = (n: number) => (n >= 100000 ? `₹${(n / 100000).toFixed(1)}L` : `₹${n.toLocaleString("en-IN")}`);
@@ -33,6 +34,7 @@ export function PhonePipeline({ stages, loading, search, onSearch, filters, onFi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stages, current, q, filters.sort]);
   const value = leads.reduce((t, x) => t + (x.l.value || 0), 0);
+  usePhoneAction({ label: w("New lead"), icon: Plus, href: `/crm/leads/new${current ? `?stage=${encodeURIComponent(current.id)}` : ""}` });
 
   return (
     <div className="flex h-full flex-col bg-background">

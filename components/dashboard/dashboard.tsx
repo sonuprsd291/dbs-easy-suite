@@ -65,7 +65,7 @@ export function Dashboard() {
       <main className="flex-1 min-w-0 overflow-y-auto">
         <div className="viz-root max-w-7xl mx-auto p-4 md:p-6 space-y-4">
           <header className="flex flex-wrap items-center gap-3">
-            <h1 className="text-xl font-semibold mr-auto">Dashboard</h1>
+            <h1 className="text-xl font-semibold mr-auto max-md:font-heading max-md:text-[28px] max-md:font-extrabold max-md:tracking-tight">Dashboard</h1>
             <div role="group" aria-label="Date range" className="inline-flex rounded-lg border bg-card p-0.5 text-sm">
               {RANGES.map((x) => (
                 <button key={x.v} onClick={() => setRange(x.v)} aria-pressed={range === x.v}

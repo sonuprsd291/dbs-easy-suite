@@ -3,6 +3,7 @@
 import { w } from "@/lib/words";
 import { useState, useEffect, useCallback, useDeferredValue, useMemo, useRef } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Search, Phone, MessageSquare, ArrowLeft, ExternalLink, EyeOff, MailOpen, PanelRight, CheckCircle2, RotateCcw, Megaphone, UserRound, UserPlus } from "lucide-react";
 import { useTeam } from "@/components/auth/use-team";
 import { useCurrentUser } from "@/components/auth/use-current-user";
@@ -60,7 +61,8 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("open");
-  const { features } = usePublicConfig();
+  const { features, whatsappEnabled } = usePublicConfig();
+  const router = useRouter();
   const socialOn = kind === "social" && !!features?.socialInbox;
   const [chan, setChan] = useState<"all" | ChannelId>("all");
   const [view, setView] = useState<"chats" | "comments">("chats");
@@ -74,6 +76,9 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
   }, [socialOn, view]);
   const team = useTeam();
   const { user: me, isAdmin } = useCurrentUser();
+  // Salespeople start on their own chats; admins and managers see everything open
+  const defaulted = useRef(false);
+  useEffect(() => { if (!me || defaulted.current) return; defaulted.current = true; if (!isAdmin && me.appRoles?.crm !== "manager") setFilter("mine"); }, [me, isAdmin]);
   const ownerName = (id?: string | null) => (id ? team.find((t) => t.id === id)?.name ?? null : null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [leadFormFor, setLeadFormFor] = useState<string | null>(null);
@@ -202,7 +207,26 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
     </div>
   ) : null;
 
-  if (view === "comments" && socialOn) return (<><Sidebar /><CommentsView tabs={viewTabs} onChanged={(n) => setOpenComments(n)} /></>);
+  // Phones: one switch for every inbox (WhatsApp, Instagram & Facebook, comments) under the single Inbox tab
+  const both = whatsappEnabled && !!features?.socialInbox;
+  const src = kind === "whatsapp" ? "wa" : view === "comments" ? "comments" : "dm";
+  const phoneSwitch = both ? (
+    <div className="md:hidden grid grid-cols-3 gap-1 rounded-2xl bg-muted p-1 text-[13px] font-semibold" role="tablist" aria-label="Inbox">
+      {([["wa", "WhatsApp", 0], ["dm", "Insta & FB", 0], ["comments", "Comments", openComments]] as const).map(([k, label, n]) => (
+        <button key={k} role="tab" aria-selected={src === k} onClick={() => {
+          if (k === src) return;
+          if (k === "wa") router.push("/crm/inbox");
+          else if (kind === "whatsapp") router.push(k === "comments" ? "/crm/social?tab=comments" : "/crm/social");
+          else { setView(k === "comments" ? "comments" : "chats"); setSelectedId(null); try { history.replaceState(null, "", k === "comments" ? `${location.pathname}?tab=comments` : location.pathname); } catch {} }
+        }} className={`m-press h-9 rounded-xl transition-colors ${src === k ? "bg-card text-foreground shadow-sm" : "text-muted-foreground"}`}>
+          {label}{n > 0 && <span className="ml-1 inline-flex min-w-4 h-4 px-1 rounded-full bg-pink-500 text-white text-[10px] items-center justify-center tabular-nums">{n}</span>}
+        </button>
+      ))}
+    </div>
+  ) : null;
+  const desktopTabs = viewTabs && phoneSwitch ? <div className="max-md:hidden">{viewTabs}</div> : viewTabs;
+
+  if (view === "comments" && socialOn) return (<><Sidebar /><CommentsView tabs={<>{phoneSwitch}{desktopTabs}</>} onChanged={(n) => setOpenComments(n)} /></>);
 
   return (
     <>
@@ -212,14 +236,15 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
       <div className={`${selectedId ? "hidden md:flex" : "flex"} w-full md:w-80 lg:w-96 shrink-0 border-r flex-col h-full bg-card`}>
         <div className="px-4 pt-4 pb-3 space-y-3 border-b">
           <div className="flex items-center gap-2">
-            <h1 className="font-semibold text-lg mr-auto max-md:font-heading max-md:text-[26px] max-md:font-extrabold max-md:tracking-tight">{kind === "social" ? "Social inbox" : "WhatsApp"}</h1>
-            {kind === "whatsapp" && (isAdmin || me?.appRoles?.crm === "manager") && (
-              <Link href="/crm/broadcasts" className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs font-medium hover:bg-muted">
-                <Megaphone className="w-3.5 h-3.5" /> Broadcasts
+            <h1 className="font-semibold text-lg mr-auto max-md:font-heading max-md:text-[28px] max-md:font-extrabold max-md:tracking-tight">{phoneSwitch ? <><span className="md:hidden">Inbox</span><span className="max-md:hidden">{kind === "social" ? "Social inbox" : "WhatsApp"}</span></> : kind === "social" ? "Social inbox" : "WhatsApp"}</h1>
+            {(isAdmin || me?.appRoles?.crm === "manager") && whatsappEnabled && (kind === "whatsapp" || phoneSwitch) && (
+              <Link href="/crm/broadcasts" aria-label="Broadcasts" title="Broadcasts" className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs font-medium hover:bg-muted max-md:size-10 max-md:p-0 max-md:justify-center max-md:rounded-full max-md:bg-card max-md:border-border/50 max-md:shadow-[0_1px_2px_rgba(15,23,42,.08)] ${kind === "social" ? "md:hidden" : ""}`}>
+                <Megaphone className="w-3.5 h-3.5 max-md:w-[18px] max-md:h-[18px]" /> <span className="max-md:hidden">Broadcasts</span>
               </Link>
             )}
           </div>
-          {viewTabs}
+          {phoneSwitch}
+          {desktopTabs}
           <div className="relative">
             <Search className="absolute left-3 top-2.5 max-md:top-3.5 w-4 h-4 text-muted-foreground pointer-events-none" />
             <input

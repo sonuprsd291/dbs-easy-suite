@@ -13,6 +13,40 @@ import { SelectField } from "@/components/ui/select-field";
 type Summary = { role: string; open: number; byStatus: Record<string, number>; overdue: number; unassigned: number; mine: number;
   today: { in: number; promised: number }; ready: number; due: number; dueInvoices: number; techLoad: { name: string; open: number }[] };
 
+/** Phone Today, Repair pack on: the four workshop numbers that need someone now, each opening the matching jobs */
+export function PhoneWorkshop() {
+  const [s, setS] = useState<Summary | null>(null);
+  const { statuses } = useRepairConfig();
+  useEffect(() => { void api<Summary>("/api/repair/summary").then((r) => r.ok && setS(r.data)); }, []);
+  const tech = s?.role === "technician";
+  const waiting = s ? statuses.filter((x) => x.id === "approval" || x.id === "parts").reduce((t, x) => t + (s.byStatus[x.id] ?? 0), 0) : 0;
+  const tiles = [
+    { label: "Ready for pickup", n: s?.ready, href: "/crm/repair?status=ready", tone: "text-emerald-600 dark:text-emerald-400", hint: "call the customer" },
+    { label: "Due today", n: s?.today.promised, href: "/crm/repair?status=today", tone: "", hint: `${s?.today.in ?? 0} booked in today` },
+    { label: "Late", n: s?.overdue, href: "/crm/repair?status=late", tone: "text-red-600 dark:text-red-400", hint: "past promised date" },
+    tech ? { label: "Given to me", n: s?.mine, href: "/crm/repair", tone: "", hint: "open jobs" }
+      : { label: "No technician", n: s?.unassigned, href: "/crm/repair?tech=none", tone: "text-amber-600 dark:text-amber-400", hint: "give them to someone" },
+  ];
+  return (
+    <section aria-label="Workshop" className="space-y-2">
+      <div className="flex items-baseline justify-between px-1">
+        <h2 className="m-group-label !p-0">Workshop</h2>
+        <Link href="/crm/repair" className="text-[13px] font-semibold text-indigo-600 dark:text-indigo-400">{s ? `${s.open} open` : ""} <ArrowRight className="inline w-3.5 h-3.5" /></Link>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        {tiles.map((t) => (
+          <Link key={t.label} href={t.href} className="m-press phone-card p-3.5">
+            <span className={`block font-heading text-[26px] font-extrabold leading-none tabular-nums ${t.n ? t.tone : "text-muted-foreground/60"}`}>{s ? t.n ?? 0 : "–"}</span>
+            <span className="mt-1.5 block text-[13px] font-semibold">{t.label}</span>
+            <span className="block truncate text-xs text-muted-foreground">{t.hint}</span>
+          </Link>
+        ))}
+      </div>
+      {waiting > 0 && <Link href="/crm/repair?status=waiting" className="m-press phone-card flex items-center gap-2 px-3.5 py-3 text-sm"><span className="size-2 rounded-full bg-amber-500" /><span className="flex-1">{waiting} waiting for approval or parts</span><ArrowRight className="w-4 h-4 text-muted-foreground" /></Link>}
+    </section>
+  );
+}
+
 /** Home dashboard: the workshop first thing — today's jobs, ready for pickup, money to collect, and who has how much. */
 export function RepairHomeCard() {
   const [s, setS] = useState<Summary | null>(null);
