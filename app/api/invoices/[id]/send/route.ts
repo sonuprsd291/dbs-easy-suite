@@ -35,9 +35,9 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     result = { ...result, sentTo: r.to, sentRecipients: r.sentRecipients, failedRecipients: r.failedRecipients };
   } else if (channel === "whatsapp") {
-    const r = await whatsappDocument(inv, typeof body.to === "string" ? body.to : null, publicBase(req));
-    if (!r.ok) return NextResponse.json({ error: r.error, ...result, waLink: r.waLink }, { status: /country code|isn.t connected/.test(r.error) ? 400 : 502 });
-    result = { ...result, sentTo: r.to };
+    const r = await whatsappDocument(inv, typeof body.to === "string" ? body.to : null, publicBase(req), { userId: auth.user.id });
+    if (!r.ok) return NextResponse.json({ error: r.error, ...result, waLink: r.waLink }, { status: /country code|isn.t connected|24 hours/.test(r.error) ? 400 : 502 });
+    result = { ...result, sentTo: r.to, delivery: r.delivery, viaTemplate: r.viaTemplate };
   } else if (channel !== "link") {
     return NextResponse.json({ error: "channel must be email, whatsapp or link" }, { status: 400 });
   }

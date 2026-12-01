@@ -110,6 +110,7 @@ export function InvoiceSettings({ part }: { part?: "business" | "numbering" } = 
           <L label="Default customer notes" wide><textarea className={field + " resize-y"} rows={2} value={s("notes")} onChange={(e) => set("notes", e.target.value)} /></L>
         </div>
       </section>
+      <WaTemplates invoice={s("waTemplate")} quote={s("waTemplateQuote")} onChange={(k, v) => set(k, v)} />
       </>}
 
       <div className="save-bar flex items-center gap-3">
@@ -149,5 +150,70 @@ function ImagePick({ label, value, onChange }: { label: string; value: string; o
       </div>
       {err && <p role="alert" className="text-xs text-red-500">{err}</p>}
     </div>
+  );
+}
+
+type Tpl = { name: string; language: string; status: string; body: string; headerFormat: string };
+const READY = ["invoice_available", "quote_available"];
+
+/**
+ * The WhatsApp templates sent when the customer hasn't messaged in 24 hours (WhatsApp won't deliver a typed
+ * message then). One click submits the ready-made "Invoice ready" and "Quote ready" templates to Meta.
+ */
+function WaTemplates({ invoice, quote, onChange }: { invoice: string; quote: string; onChange: (key: "waTemplate" | "waTemplateQuote", v: string) => void }) {
+  const [list, setList] = useState<Tpl[] | null>(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const load = () => api<Tpl[]>("/api/whatsapp/templates").then((r) => {
+    if (r.ok && Array.isArray(r.data)) { setList(r.data); setErr(""); } else setErr(r.data.error ?? "Could not load WhatsApp templates");
+  });
+  useEffect(() => { void load(); }, []);
+
+  async function setup() {
+    setBusy(true); setNote("");
+    const r = await api<{ results: { name: string; status: string; error?: string }[] }>("/api/whatsapp/templates/presets", { method: "POST", body: JSON.stringify({ names: READY }) });
+    setBusy(false);
+    if (!r.ok) { setNote(r.data.error ?? "Could not set up the templates"); return; }
+    onChange("waTemplate", "invoice_available|en"); onChange("waTemplateQuote", "quote_available|en");
+    setNote(r.data.results.map((x) => `${x.name}: ${x.error ?? x.status.toLowerCase()}`).join(" · ") + ". Meta usually approves within minutes to a day. Save to keep the choice.");
+    void load();
+  }
+
+  const missing = list && READY.some((n) => !list.some((t) => t.name === n && t.language === "en"));
+  const pick = (key: "waTemplate" | "waTemplateQuote", value: string, label: string) => {
+    const [name, lang = "en"] = value.split("|");
+    const t = list?.find((x) => x.name === name && x.language === lang);
+    const state = !name || name === "-" ? "" : !list ? "" : !t ? "not set up in WhatsApp yet" : t.status === "APPROVED" ? "approved" : `${t.status.toLowerCase()} at Meta`;
+    return (
+      <div className="space-y-1.5">
+        <L label={label}>
+          <SelectField className={field} value={value || "-"} onChange={(e) => onChange(key, e.target.value)}>
+            <option value="-">None: offer “Open in WhatsApp”</option>
+            {name && name !== "-" && !t && <option value={value}>{name} ({lang})</option>}
+            {(list ?? []).map((x) => <option key={`${x.name}|${x.language}`} value={`${x.name}|${x.language}`}>{x.name} ({x.language}){x.status === "APPROVED" ? "" : ` · ${x.status.toLowerCase()}`}</option>)}
+          </SelectField>
+        </L>
+        {state && <p className={`text-xs ${state === "approved" ? "text-green-600" : "text-amber-600"}`}>{state === "approved" ? "Approved: used automatically." : `Not usable yet: ${state}.`}</p>}
+        {t && <p className="whitespace-pre-wrap rounded-lg bg-muted/40 p-2.5 text-xs">{t.headerFormat === "DOCUMENT" ? "[Invoice PDF]\n" : ""}{t.body}</p>}
+      </div>
+    );
+  };
+  return (
+    <section className="rounded-xl border bg-card p-6 space-y-4">
+      <div><h2 className="text-base font-semibold">WhatsApp</h2>
+        <p className="text-sm text-muted-foreground">WhatsApp only delivers a typed message if the customer messaged you in the last 24 hours. After that, invoices and quotes go out with these approved templates; with none, the Send dialog offers “Open in WhatsApp”.</p></div>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className={btnPrimary} disabled={busy || !!err} onClick={setup}>{busy && <Loader2 className="w-4 h-4 animate-spin" />} Set up ready-made templates</button>
+        <span className="text-xs text-muted-foreground">{missing === false ? "“Invoice ready” and “Quote ready” are in your WhatsApp account." : "Submits “Invoice ready” and “Quote ready” to Meta for approval."}</span>
+      </div>
+      {note && <p role="status" className="text-sm">{note}</p>}
+      {err && <p className="text-xs text-muted-foreground">{err}</p>}
+      <div className="grid sm:grid-cols-2 gap-4">
+        {pick("waTemplate", invoice, "Invoices")}
+        {pick("waTemplateQuote", quote, "Quotes")}
+      </div>
+      <p className="text-xs text-muted-foreground">Your own template? Its variables are filled in order: {"{{1}}"} customer name, {"{{2}}"} number, {"{{3}}"} amount due, {"{{4}}"} link, {"{{5}}"} your business name. A document header gets the PDF.</p>
+    </section>
   );
 }

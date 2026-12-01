@@ -126,7 +126,7 @@ export async function makeInvoice(r: Recurring, forDate: string, opts: { advance
       results.push(e.ok ? `Emailed ${e.to}` : `Email not sent: ${e.error}`); failed ||= !e.ok;
     }
     if (r.sendWhatsApp) {
-      const w = await whatsappDocument(fresh);
+      const w = await whatsappDocument(fresh, null, undefined, { userId: r.createdBy });
       results.push(w.ok ? `WhatsApp sent to ${w.to}` : `WhatsApp not sent: ${w.error}`); failed ||= !w.ok;
     }
     if (!r.sendEmail && !r.sendWhatsApp) results.push("Issued (not sent: no channel chosen)");
