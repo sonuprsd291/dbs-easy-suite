@@ -23,8 +23,9 @@ export async function GET() {
       description: "Manage leads and conversations",
       start_url: "/",
       display: "standalone",
-      background_color: "#ffffff",
-      theme_color: b.color,
+      // Installed app: system bars and splash match the app surface, not a coloured strip
+      background_color: "#f7f8fb",
+      theme_color: "#f7f8fb",
       orientation: "portrait-primary",
       icons,
     }),

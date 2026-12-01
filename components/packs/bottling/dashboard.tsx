@@ -1,5 +1,6 @@
 "use client";
 
+import { PhoneHero } from "@/components/mobile/ui";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ClipboardList, Factory, PackageCheck, Truck } from "lucide-react";
@@ -44,7 +45,9 @@ export function PlantDashboard() {
       </div>
       {!d ? <div className="skeleton h-96 rounded-2xl" /> : (
         <>
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+          <PhoneHero label={`${up(T.packs)} packed`} value={d.kpi.boxes.toLocaleString("en-IN")} note={d.pending ? `${d.pending} to approve` : undefined}
+            tiles={[{ label: `${up(T.units)} ${T.filled}`, value: d.kpi.filled.toLocaleString("en-IN") }, { label: `${up(T.packs)} dispatched`, value: d.kpi.dispatched.toLocaleString("en-IN"), href: "/inventory/plant/dispatch" }, { label: "Open orders", value: d.kpi.openOrders, href: "/inventory/plant/orders" }]} />
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 max-md:[&>*:nth-child(1)]:hidden max-md:[&>*:nth-child(2)]:hidden max-md:[&>*:nth-child(5)]:hidden max-md:[&>*:nth-child(6)]:hidden">
             <Tile label={`${up(T.units)} ${T.filled}`} value={d.kpi.filled.toLocaleString("en-IN")} />
             <Tile label={`${up(T.packs)} packed`} value={d.kpi.boxes.toLocaleString("en-IN")} />
             <Tile label="Wastage (weighted)" value={<span className="text-base">{T.sleeve[0]} {pct(d.kpi.sleevePct)} · {T.cap[0]} {pct(d.kpi.capPct)} · {T.box[0]} {pct(d.kpi.boxPct)}</span>} />

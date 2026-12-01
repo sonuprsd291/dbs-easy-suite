@@ -24,7 +24,8 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: process.env.NEXT_PUBLIC_BRAND_COLOR || "#2563eb",
+  // System bars take the app's own surface colour (kept in step with light/dark by the theme scripts)
+  themeColor: "#f7f8fb",
   viewportFit: "cover",
 };
 

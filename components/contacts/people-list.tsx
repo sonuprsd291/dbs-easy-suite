@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Search } from "lucide-react";
+import { Phone, Search } from "lucide-react";
 import { RowsSkeleton } from "@/components/ui/skeletons";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { useShortcutActions } from "@/components/shortcuts/shortcuts";
@@ -62,7 +62,24 @@ export function PeopleList() {
       {!rows ? <RowsSkeleton rows={6} /> : shown.length === 0 ? (
         <p className="text-center text-muted-foreground py-16">{q || label || owner ? "No one matches." : "No people yet. New leads and customers show up here automatically."}</p>
       ) : (
-        <div className={`${card} overflow-x-auto`}>
+        <>
+        {/* Phones: one row per person with a call button */}
+        <ul className="md:hidden phone-card divide-y divide-border/60 overflow-hidden">
+          {shown.map((c) => (
+            <li key={c.id} className="flex items-center gap-3 px-3.5 py-3">
+              <Link href={`/contacts/${c.id}`} className="flex min-w-0 flex-1 items-center gap-3">
+                <Avatar name={c.name} size="md" />
+                <span className="min-w-0">
+                  <span className="block truncate text-[15px] font-semibold">{c.name}</span>
+                  <span className="block truncate text-[13px] text-muted-foreground">{[c.company, c.jobTitle].filter(Boolean).join(" · ") || c.phone || c.email || ""}</span>
+                  {parseLabels(c.labels).length > 0 && <span className="mt-1 flex flex-wrap gap-1">{parseLabels(c.labels).slice(0, 2).map((l) => <LabelChip key={l} l={l} />)}</span>}
+                </span>
+              </Link>
+              {c.phone && <a href={`tel:${c.phone}`} aria-label={`Call ${c.name}`} className="m-press grid size-10 shrink-0 place-items-center rounded-full bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300"><Phone className="w-[18px] h-[18px]" /></a>}
+            </li>
+          ))}
+        </ul>
+        <div className={`${card} overflow-x-auto max-md:hidden`}>
           <table className="w-full text-sm min-w-[720px]">
             <thead><tr className="text-left text-xs text-muted-foreground border-b">
               <th className="px-4 py-2.5 font-medium">Name</th><th className="px-3 py-2.5 font-medium">Company</th><th className="px-3 py-2.5 font-medium">Phone</th>
@@ -84,6 +101,7 @@ export function PeopleList() {
             </tbody>
           </table>
         </div>
+        </>
       )}
       {rows && <p className="text-xs text-muted-foreground">{shown.length} of {all} {all === 1 ? "person" : "people"}</p>}
     </ContactsShell>

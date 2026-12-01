@@ -64,7 +64,7 @@ export function RecurringList() {
             <h1 className="text-2xl font-bold">Recurring invoices</h1>
             <p className="text-sm text-muted-foreground">Retainers, rent, subscriptions, AMCs: invoices that make and send themselves on schedule.</p>
           </div>
-          <Link href="/invoicing/recurring/new" className={btnPrimary}><Plus className="w-4 h-4" /> New recurring invoice</Link>
+          <Link href="/invoicing/recurring/new" className={`${btnPrimary} max-md:w-full max-md:justify-center`}><Plus className="w-4 h-4" /> New recurring invoice</Link>
         </div>
         {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
         {rows === null ? <div className="skeleton h-40 rounded-xl" /> : rows.length === 0 ? (
@@ -76,24 +76,27 @@ export function RecurringList() {
         ) : (
           <>
             <p className="text-sm text-muted-foreground">{rows.filter((r) => r.active).length} active · about <span className="font-semibold text-foreground">{formatINR(Math.round(monthly), { decimals: false })}</span> a month</p>
-            <ul className="grid gap-3">
+            <ul className="grid grid-cols-[minmax(0,1fr)] gap-3">
               {rows.map((r) => (
-                <li key={r.id}>
-                  <Link href={`/invoicing/recurring/${r.id}`} className="flex flex-wrap items-center gap-3 rounded-2xl border bg-card p-4">
-                    <span className={`tile-icon ${r.active ? "tone-blue" : "tone-slate"}`}><Repeat className="w-[18px] h-[18px]" /></span>
+                <li key={r.id} className="min-w-0">
+                  <Link href={`/invoicing/recurring/${r.id}`} className="m-press flex items-center gap-3 rounded-2xl border bg-card p-3.5 md:p-4">
+                    <span className={`tile-icon shrink-0 ${r.active ? "tone-blue" : "tone-slate"}`}><Repeat className="w-[18px] h-[18px]" /></span>
                     <div className="min-w-0 flex-1">
-                      <p className="font-semibold truncate">{r.name}</p>
-                      <p className="text-xs text-muted-foreground truncate">{r.template.customerName} · {freqLabel(r.frequency)} · {r.count} made</p>
-                    </div>
-                    <div className="text-right">
-                      <p className="font-semibold tabular-nums">{formatINR(totalOf(r.template, seller))}</p>
-                      <p className="text-xs text-muted-foreground">{r.active ? <>Next {fmtDate(r.nextDate)}</> : r.count && (r.endDate || r.maxCount) ? "Finished" : "Paused"}</p>
-                    </div>
-                    <div className="flex gap-1 w-full sm:w-auto">
-                      {r.issueAs === "draft" ? <span className="text-[11px] rounded-full border px-2 py-0.5 text-muted-foreground">Draft to check</span> : <>
-                        {r.sendEmail && <span className="inline-flex items-center gap-1 text-[11px] rounded-full border px-2 py-0.5 text-muted-foreground"><Mail className="w-3 h-3" />Email</span>}
-                        {r.sendWhatsApp && <span className="inline-flex items-center gap-1 text-[11px] rounded-full border px-2 py-0.5 text-muted-foreground"><MessageCircle className="w-3 h-3" />WhatsApp</span>}
-                      </>}
+                      <div className="flex items-baseline gap-2">
+                        <p className="font-semibold truncate flex-1 min-w-0">{r.name}</p>
+                        <p className="font-semibold tabular-nums shrink-0">{formatINR(totalOf(r.template, seller), { decimals: false })}</p>
+                      </div>
+                      <p className="text-xs text-muted-foreground truncate">{r.template.customerName}</p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                        <span className={`rounded-full px-2 py-0.5 font-medium ${r.active ? "bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300" : "bg-muted"}`}>
+                          {r.active ? <>Next {fmtDate(r.nextDate)}</> : r.count && (r.endDate || r.maxCount) ? "Finished" : "Paused"}
+                        </span>
+                        <span>{freqLabel(r.frequency)} · {r.count} made</span>
+                        {r.issueAs === "draft" ? <span className="rounded-full border px-2 py-0.5">Draft to check</span> : <>
+                          {r.sendEmail && <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5"><Mail className="w-3 h-3" />Email</span>}
+                          {r.sendWhatsApp && <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5"><MessageCircle className="w-3 h-3" />WhatsApp</span>}
+                        </>}
+                      </div>
                     </div>
                   </Link>
                 </li>
