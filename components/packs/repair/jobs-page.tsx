@@ -19,7 +19,8 @@ export function RepairJobsPage() {
   const [q, setQ] = useState("");
   const dq = useDeferredValue(q);
   const { data, error, reload } = useJobs(`status=all`);
-  const [booking, setBooking] = useState(false);
+  // Opened from the phone's + button (?new=1): start with the booking form open
+  const [booking, setBooking] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("new"));
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { open: 0, all: 0 };

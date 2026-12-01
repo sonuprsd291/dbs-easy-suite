@@ -242,6 +242,8 @@ export function LeadPage({ id }: { id: string }) {
   const days = Math.max(0, Math.floor((Date.now() - Date.parse(lead.createdAt)) / 864e5));
   const accent = stage?.color ?? "#6366f1";
   const btn = "inline-flex items-center gap-1.5 h-9 rounded-lg border bg-card px-3 text-sm font-medium hover:bg-muted transition-colors";
+  // Header actions: buttons on a computer, labelled tiles on a phone
+  const tile = `${btn} max-sm:h-16 max-sm:flex-col max-sm:justify-center max-sm:gap-1 max-sm:rounded-2xl max-sm:px-1 max-sm:text-xs`;
 
   return shell(
     <div className="max-w-6xl mx-auto p-4 md:p-6 space-y-5">
@@ -254,34 +256,34 @@ export function LeadPage({ id }: { id: string }) {
       <header className="rounded-2xl border bg-card overflow-hidden">
         <div className="h-1" style={{ backgroundColor: accent }} />
         <div className="p-4 md:p-5 space-y-5">
-          <div className="flex flex-wrap items-start gap-4">
-            <div className="w-14 h-14 rounded-2xl grid place-items-center shrink-0 text-white text-xl font-bold" style={{ backgroundColor: accent }} aria-hidden>
+          <div className="flex flex-wrap items-start gap-4 max-sm:flex-col max-sm:items-center max-sm:text-center">
+            <div className="w-14 h-14 rounded-2xl grid place-items-center shrink-0 text-white text-xl font-bold max-sm:w-16 max-sm:h-16 max-sm:rounded-full max-sm:text-2xl" style={{ backgroundColor: accent }} aria-hidden>
               {lead.name.charAt(0).toUpperCase()}
             </div>
-            <div className="min-w-0 flex-1 basis-60">
-              <h1 className="text-xl md:text-2xl font-bold leading-tight break-words">{lead.name}</h1>
-              <div className="mt-1 flex items-center gap-x-2 gap-y-1 text-sm text-muted-foreground flex-wrap">
+            <div className="min-w-0 flex-1 basis-60 max-sm:basis-auto max-sm:w-full">
+              <h1 className="text-xl md:text-2xl font-bold leading-tight break-words max-sm:text-[26px] max-sm:font-extrabold">{lead.name}</h1>
+              <div className="mt-1 flex items-center gap-x-2 gap-y-1 text-sm text-muted-foreground flex-wrap max-sm:justify-center">
                 {lead.company && <span className="inline-flex items-center gap-1"><Building2 className="w-3.5 h-3.5" />{lead.company}</span>}
                 <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded-full ${SOURCE_COLORS[lead.source] ?? SOURCE_COLORS.manual}`}>{SOURCE_LABELS[lead.source] ?? lead.source}</span>
                 <span>Added {new Date(lead.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</span>
                 {packs.map((p) => p.leadHeader && <p.leadHeader key={p.id} lead={slotLead} />)}
               </div>
               {tags.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-1.5">{tags.map((t) => <span key={t} className="rounded-md bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-xs font-medium px-2 py-0.5">{t}</span>)}</div>
+                <div className="mt-2 flex flex-wrap gap-1.5 max-sm:justify-center">{tags.map((t) => <span key={t} className="rounded-md bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-xs font-medium px-2 py-0.5">{t}</span>)}</div>
               )}
             </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              {lead.phone && <a href={`tel:${lead.phone}`} className={btn}><Phone className="w-4 h-4 text-indigo-600" /> <span className="sr-only sm:not-sr-only">Call</span></a>}
-              {convId && <button type="button" onClick={() => setTab("whatsapp")} className={btn}><MessageCircle className="w-4 h-4 text-green-600" /> <span className="sr-only sm:not-sr-only">WhatsApp</span></button>}
-              {lead.email && <button type="button" onClick={() => { setMailTo(null); setTab("email"); }} className={btn}><Mail className="w-4 h-4 text-indigo-600" /> <span className="sr-only sm:not-sr-only">Email</span></button>}
+            <div className="flex items-center gap-2 flex-wrap max-sm:grid max-sm:w-full max-sm:grid-cols-4">
+              {lead.phone && <a href={`tel:${lead.phone}`} className={tile}><Phone className="w-4 h-4 text-indigo-600" /> <span>Call</span></a>}
+              {convId && <button type="button" onClick={() => setTab("whatsapp")} className={tile}><MessageCircle className="w-4 h-4 text-green-600" /> <span>WhatsApp</span></button>}
+              {lead.email && <button type="button" onClick={() => { setMailTo(null); setTab("email"); }} className={tile}><Mail className="w-4 h-4 text-indigo-600" /> <span>Email</span></button>}
               {moduleOn(modules, "invoice") && (
                 <>
                   {features?.quickInvoice ? <>
-                    <button type="button" onClick={() => setQuick("quote")} className={btn}><FileText className="w-4 h-4 text-muted-foreground" /> <span className="sr-only sm:not-sr-only">Quote</span></button>
-                    <button type="button" onClick={() => setQuick("invoice")} className={btn}><ReceiptText className="w-4 h-4 text-muted-foreground" /> <span className="sr-only sm:not-sr-only">Invoice</span></button>
+                    <button type="button" onClick={() => setQuick("quote")} className={tile}><FileText className="w-4 h-4 text-muted-foreground" /> <span>Quote</span></button>
+                    <button type="button" onClick={() => setQuick("invoice")} className={tile}><ReceiptText className="w-4 h-4 text-muted-foreground" /> <span>Invoice</span></button>
                   </> : <>
-                    <Link href={`/invoicing/invoices/new?type=quote&leadId=${lead.id}`} className={btn}><FileText className="w-4 h-4 text-muted-foreground" /> <span className="sr-only sm:not-sr-only">Quote</span></Link>
-                    <Link href={`/invoicing/invoices/new?type=invoice&leadId=${lead.id}`} className={btn}><ReceiptText className="w-4 h-4 text-muted-foreground" /> <span className="sr-only sm:not-sr-only">Invoice</span></Link>
+                    <Link href={`/invoicing/invoices/new?type=quote&leadId=${lead.id}`} className={tile}><FileText className="w-4 h-4 text-muted-foreground" /> <span>Quote</span></Link>
+                    <Link href={`/invoicing/invoices/new?type=invoice&leadId=${lead.id}`} className={tile}><ReceiptText className="w-4 h-4 text-muted-foreground" /> <span>Invoice</span></Link>
                   </>}
                 </>
               )}
@@ -290,12 +292,14 @@ export function LeadPage({ id }: { id: string }) {
                   onClose={() => setQuick(null)} onChanged={() => { setActivityKey((k) => k + 1); window.dispatchEvent(new Event("repair:changed")); }}
                   prefill={async () => { for (const p of packs) { const b = await p.billing?.(lead.id); if (b?.lines.length) return b; } return null; }} />
               )}
+              <div className="flex items-center gap-2 max-sm:col-span-4 max-sm:justify-center">
               <ShareInChat kind="lead" id={lead.id} />
               {isAdmin && (
                 <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-red-500" onClick={remove} disabled={deleting} aria-label={w("Delete lead")} title={w("Delete lead")}>
                   {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
                 </Button>
               )}
+              </div>
             </div>
           </div>
 
@@ -501,10 +505,10 @@ export function LeadPage({ id }: { id: string }) {
 
         {/* Right: work on the lead */}
         <section className="rounded-2xl border bg-card min-w-0 overflow-hidden">
-          <div role="tablist" className="flex overflow-x-auto border-b px-2 [scrollbar-width:none]">
+          <div role="tablist" className="flex overflow-x-auto border-b px-2 [scrollbar-width:none] max-sm:m-2 max-sm:mb-0 max-sm:gap-1 max-sm:rounded-xl max-sm:border-0 max-sm:bg-muted max-sm:p-1">
             {tabs.map((t) => (
               <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}
-                className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-3 text-sm font-medium border-b-2 -mb-px transition-colors ${tab === t.key ? "border-indigo-600 text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+                className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-3 text-sm font-medium border-b-2 -mb-px transition-colors max-sm:mb-0 max-sm:rounded-lg max-sm:border-b-0 max-sm:px-3 max-sm:py-2 ${tab === t.key ? "border-indigo-600 text-foreground max-sm:bg-background max-sm:shadow-sm" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
                 <t.icon className="w-4 h-4" />{t.label}
                 {!!t.count && <span className="text-[11px] bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 px-1.5 rounded-full tabular-nums">{t.count}</span>}
               </button>

@@ -431,3 +431,28 @@ label:has(> input.switch:first-child) { flex-direction: row-reverse; justify-con
   border-top: 1px solid var(--border);
   border-radius: 0 0 0.75rem 0.75rem;
 }
+
+/* ── Phone app shell: bottom bar, sheets, grouped lists ───────────────────── */
+.m-bar { background: color-mix(in oklab, var(--background) 92%, transparent); backdrop-filter: saturate(1.6) blur(16px); -webkit-backdrop-filter: saturate(1.6) blur(16px); border-top: 1px solid var(--border); }
+.m-tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; height: 100%; min-width: 0; font-size: 11px; font-weight: 500; color: var(--muted-foreground); -webkit-tap-highlight-color: transparent; transition: transform .12s ease, color .2s ease; }
+.m-tab:active { transform: scale(.9); }
+.m-tab-on { color: var(--color-indigo-600); font-weight: 600; }
+.dark .m-tab-on { color: var(--color-indigo-400); }
+.m-badge { position: absolute; top: -5px; left: 14px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; color: #fff; font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 2px var(--background); }
+.m-press { -webkit-tap-highlight-color: transparent; transition: transform .12s ease; }
+.m-press:active { transform: scale(.95); }
+.m-group-label { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted-foreground); padding: 0 4px 8px; }
+.m-list { border-radius: 18px; background: var(--card); border: 1px solid color-mix(in oklab, var(--border) 70%, transparent); overflow: hidden; }
+.m-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 14px; font-size: 15px; -webkit-tap-highlight-color: transparent; }
+.m-row + .m-row { border-top: 1px solid color-mix(in oklab, var(--border) 70%, transparent); }
+.m-row:active { background: var(--muted); }
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+/* Phone screens: large titles on a soft ground, like a native app */
+.phone-header { padding-top: max(0.75rem, env(safe-area-inset-top, 0px)); }
+.phone-title { font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif; font-size: 28px; line-height: 1.15; font-weight: 800; letter-spacing: -0.02em; }
+.phone-card { background: var(--card); border-radius: 18px; border: 1px solid color-mix(in oklab, var(--border) 60%, transparent); box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+/* Phones: page titles read as large native titles */
+@media (max-width: 767px) {
+  .app-shell main h1 { font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif; font-size: 26px; line-height: 1.15; font-weight: 800; letter-spacing: -0.02em; }
+}
