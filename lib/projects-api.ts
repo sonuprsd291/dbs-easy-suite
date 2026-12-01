@@ -1,12 +1,12 @@
 /** DBS Easy Projects: guards and input checks shared by the API routes. */
 import { enabledModules } from "@/lib/licence";
 import { NextRequest, NextResponse } from "next/server";
-import db, { type PublicUser } from "@/lib/db";
+import db, { toPublicUser, type PublicUser } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { moduleOn } from "@/lib/modules";
 import { userHasApp } from "@/lib/apps";
 import { validRepeat } from "@/lib/task-repeat";
-import { BILLING_TYPES, PRIORITIES, PROJECT_STATUSES, canSeeProject, canSeeTask, getProject, getTask, seesAllProjects, type Project, type ProjectInput, type TaskInput, type TaskRow } from "@/lib/projects-db";
+import { BILLING_TYPES, PRIORITIES, PROJECT_STATUSES, canSeeProject, canSeeTask, getProject, getTask, isAssignedIn, seesAllProjects, type Project, type ProjectInput, type TaskInput, type TaskRow } from "@/lib/projects-db";
 
 export const projectsOn = () => moduleOn(enabledModules(), "projects");
 
@@ -33,6 +33,25 @@ export const canEditTask = (user: PublicUser, t: TaskRow, p: Project | null) =>
   seesAllProjects(user) || t.createdBy === user.id || t.assigneeId === user.id || (!!p && canManageProject(user, p));
 /** Change settings, billing or delete: admins, Project managers and the project's owner. */
 export const canManageProject = (user: PublicUser, p: Project) => seesAllProjects(user) || p.ownerId === user.id || p.createdBy === user.id;
+/** What someone may do to a task: edit it at all; reassign it (its creator too); move it or hide it from the client report (lead or manager). */
+export function taskRights(user: PublicUser, t: TaskRow, p: Project | null) {
+  const edit = canEditTask(user, t, p);
+  const manage = p ? canManageProject(user, p) : seesAllProjects(user) || t.createdBy === user.id;
+  return { edit, reassign: manage || (edit && t.createdBy === user.id), manage };
+}
+/** Is this person already part of the project (lead, creator, member, or assigned a task in it)? */
+export const onProject = (userId: string, p: Project) => p.ownerId === userId || p.createdBy === userId || p.members.includes(userId) || isAssignedIn(p.id, userId);
+/**
+ * Can `assigneeId` be given a task in `p`? They need the Projects app; and unless the person assigning manages the
+ * project, they must already be on it (assigning someone opens the whole project to them).
+ */
+export function assignError(user: PublicUser, p: Project | null, assigneeId: string | null | undefined): string | null {
+  if (!assigneeId) return null;
+  const u = db.user.findById(assigneeId);
+  if (!u?.active || !userHasApp(toPublicUser(u), "projects")) return "That teammate doesn't use Projects";
+  if (p && !canManageProject(user, p) && !onProject(assigneeId, p)) return "Only the project lead can give tasks to people who aren't on the project yet";
+  return null;
+}
 /** May make invoices in Invoicing: admins, and Invoicing accountants. */
 export const canInvoice = (user: PublicUser) =>
   enabledModules().includes("invoice") && (user.role === "admin" || (userHasApp(user, "invoice") && user.appRoles?.invoice === "accountant"));
@@ -40,7 +59,9 @@ export const notFound = () => NextResponse.json({ error: "Not found" }, { status
 export const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : undefined);
-const date = (v: unknown) => (v === null || v === "" ? null : typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v)) ? v : undefined);
+/** A real calendar date (2026-02-31 is refused, not rolled over to March). */
+export const isRealDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v + "T00:00:00Z")) && new Date(v + "T00:00:00Z").toISOString().slice(0, 10) === v;
+const date = (v: unknown) => (v === null || v === "" ? null : isRealDate(v) ? v : undefined);
 const activeUser = (id: unknown) => typeof id === "string" && !!db.user.findById(id)?.active;
 
 /** Project fields from a body; `partial` allows leaving things out (PATCH). */

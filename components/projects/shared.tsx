@@ -134,7 +134,7 @@ export function Progress({ done, total, color = "#2563eb" }: { done: number; tot
       <div className="h-1.5 flex-1 rounded-full bg-muted overflow-hidden" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Tasks done">
         <div className="h-full rounded-full" style={{ width: `${pct}%`, background: color }} />
       </div>
-      <span className="text-xs text-muted-foreground tabular-nums w-16 text-right">{done}/{total} done</span>
+      <span className="text-xs text-muted-foreground tabular-nums shrink-0 whitespace-nowrap text-right min-w-16">{done}/{total} done</span>
     </div>
   );
 }
@@ -143,12 +143,25 @@ let metaCache: Promise<Meta | null> | null = null;
 /** Columns, team and templates (cached for the page's life; call refresh after changing settings). */
 export function useMeta() {
   const [meta, setMeta] = useState<Meta | null>(null);
+  const [failed, setFailed] = useState(false);
   const load = useCallback((fresh = false) => {
     if (fresh || !metaCache) metaCache = api<Meta>("/api/projects/meta").then((r) => (r.ok ? r.data : null));
-    metaCache.then(setMeta);
+    metaCache.then((m) => {
+      setMeta(m); setFailed(!m);
+      if (!m) metaCache = null; // try again next time instead of keeping the failure
+    });
   }, []);
   useEffect(() => { load(); }, [load]);
-  return { meta, refresh: () => load(true) };
+  return { meta, failed, refresh: () => load(true) };
+}
+/** Shown when a Projects screen couldn't load. */
+export function LoadError({ text = "Couldn't load this. Check your connection and try again.", onRetry }: { text?: string; onRetry: () => void }) {
+  return (
+    <div role="alert" className="rounded-xl border border-red-200 bg-red-50 dark:bg-red-950/30 p-4 text-sm flex flex-wrap items-center gap-3">
+      <span className="mr-auto">{text}</span>
+      <button type="button" className="rounded-lg border bg-background px-3 py-1.5 text-sm hover:bg-muted" onClick={onRetry}>Try again</button>
+    </div>
+  );
 }
 
 /** Client search over Contacts (the same people the CRM and Invoicing use). */

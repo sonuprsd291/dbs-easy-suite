@@ -8,17 +8,18 @@ import {
   ArrowLeft, Bell, CalendarClock, CheckCircle2, CheckSquare, ClipboardList, Clock, EyeOff, FileText, History, LayoutGrid, List, MessageSquare, MoreHorizontal, Plus, Repeat, Search, Trash2, X,
 } from "lucide-react";
 import {
-  ActivityList, api, billingLine, btnGhost, btnPrimary, dueLabel, field, fmtDate, hours, Initials, isOverdue, Linkify, Portal, PRIORITY, Progress,
+  ActivityList, api, billingLine, LoadError, btnGhost, btnPrimary, dueLabel, field, fmtDate, hours, Initials, isOverdue, Linkify, Portal, PRIORITY, Progress,
   RepeatPicker, remindLabel, StatusPill, Toast, todayISO, useConfirm, useMeta, type Activity, type Meta, type Priority, type Project, type Stage, type Task,
 } from "./shared";
 import { ProjectForm } from "./projects-list";
 import { ReportView } from "./client-report";
 import { SelectField } from "@/components/ui/select-field";
 
-type Client = { id: string; name: string; company: string | null; phone: string | null; email: string | null } | null;
+type Client = { id: string | null; name: string; company: string | null; phone: string | null; email: string | null } | null;
 type TimeLog = { id: string; taskId: string | null; userId: string | null; userName: string | null; taskTitle: string | null; minutes: number; date: string; note: string | null };
 type Data = { project: Project; client: Client; tasks: Task[]; time: TimeLog[]; stages: Stage[]; canManage: boolean; canInvoice: boolean; activity: Activity[] };
 type Msg = { ok: boolean; text: string } | null;
+type Rights = { edit: boolean; reassign: boolean; manage: boolean };
 type Tab = "board" | "list" | "time" | "report" | "activity" | "details";
 type Filter = { q: string; who: string; priority: string; due: string };
 const NO_FILTER: Filter = { q: "", who: "", priority: "", due: "" };
@@ -39,7 +40,7 @@ export function ProjectPage({ id }: { id: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
-  const { meta } = useMeta();
+  const { meta, failed: metaFailed, refresh: refreshMeta } = useMeta();
   const [data, setData] = useState<Data | null>(null);
   const [missing, setMissing] = useState(false);
   const [tab, setTab] = useState<Tab>("board");
@@ -98,6 +99,7 @@ export function ProjectPage({ id }: { id: string }) {
   }, [data, meta, filter, doneIds]);
 
   if (missing) return <div className="page flex-1 p-8 text-sm text-muted-foreground space-y-2"><p>This project doesn&apos;t exist or isn&apos;t shared with you.</p><Link className="text-indigo-600 hover:underline" href="/projects/all">All projects</Link></div>;
+  if (metaFailed) return <div className="page flex-1 p-4 md:p-8"><LoadError onRetry={refreshMeta} /></div>;
   if (!data || !meta) return <div className="page flex-1 p-4 md:p-8"><div className="skeleton h-96 rounded-xl" /></div>;
 
   const { project: p, tasks, stages, canManage } = data;
@@ -181,9 +183,9 @@ export function ProjectPage({ id }: { id: string }) {
 
         <div role="tablist" className="flex gap-1 border-b overflow-x-auto">
           {TABS.map(([k, label, Icon]) => (
-            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+            <button key={k} role="tab" aria-selected={tab === k} title={label} onClick={() => setTab(k)}
               className={`flex items-center gap-1.5 px-3 py-2 text-sm -mb-px border-b-2 whitespace-nowrap ${tab === k ? "border-indigo-600 font-medium" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
-              <Icon className="w-4 h-4" /> {label}
+              <Icon className="w-4 h-4" aria-hidden /> <span className={tab === k ? "" : "sr-only sm:not-sr-only"}>{label}</span>
             </button>
           ))}
         </div>
@@ -272,6 +274,13 @@ function Board({ tasks, stages, onOpen, onPatch, onAdd }: {
 }) {
   const [drag, setDrag] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  // Long columns show 50 cards at a time (a board with hundreds of tasks stays quick on phones)
+  const [shownPer, setShownPer] = useState<Record<string, number>>({});
+  const PAGE = 50;
+  // Cards added or moved in since the board opened always show, even in a long column
+  const [seen] = useState(() => new Set(tasks.map((t) => `${t.id}:${t.stage}`)));
+  const visibleIn = (col: Task[], stage: string) => { const n = shownPer[stage] ?? PAGE; return col.filter((t, i) => i < n || !seen.has(`${t.id}:${t.stage}`)); };
+  const hiddenIn = (col: Task[], stage: string) => col.length - visibleIn(col, stage).length;
   const byStage = (s: string) => tasks.filter((t) => t.stage === s).sort((a, b) => a.position - b.position);
 
   /** Drop on a column (end) or on a card (before it). Positions are spaced so one write moves one card. */
@@ -297,7 +306,7 @@ function Board({ tasks, stages, onOpen, onPatch, onAdd }: {
             className={`snap-start shrink-0 w-[82vw] sm:w-72 rounded-xl p-2 space-y-2 ${over === s.id ? "bg-indigo-50 dark:bg-indigo-950/40 ring-2 ring-indigo-300" : "bg-muted/50"}`}>
             <h2 className="flex items-center gap-2 px-1 pt-1 text-sm font-semibold">{s.name}<span className="text-xs font-normal text-muted-foreground">{col.length}</span>{s.done && <CheckSquare className="w-3.5 h-3.5 text-green-600" aria-label="Done column" />}</h2>
             <ul className="space-y-2 min-h-8">
-              {col.map((t) => (
+              {visibleIn(col, s.id).map((t) => (
                 <li key={t.id} draggable onDragStart={(e) => { setDrag(t.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", t.id); }}
                   onDragEnd={() => { setDrag(null); setOver(null); }}
                   onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setOver(s.id); }} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); drop(s.id, t.id); }}
@@ -306,6 +315,12 @@ function Board({ tasks, stages, onOpen, onPatch, onAdd }: {
                 </li>
               ))}
             </ul>
+            {hiddenIn(col, s.id) > 0 && (
+              <button type="button" className="w-full rounded-lg border border-dashed py-1.5 text-xs text-muted-foreground hover:bg-muted"
+                onClick={() => setShownPer((m) => ({ ...m, [s.id]: (m[s.id] ?? PAGE) + PAGE }))}>
+                Show {Math.min(PAGE, hiddenIn(col, s.id))} more of {hiddenIn(col, s.id)}
+              </button>
+            )}
             <QuickAdd placeholder={`Add to ${s.name}`} onAdd={(title) => onAdd({ title, stage: s.id })} />
           </section>
         );
@@ -431,7 +446,7 @@ function LogTime({ projectId, tasks, taskId, onDone, setMsg, compact }: { projec
 function TimeTab({ data, meta, reload, setMsg }: { data: Data; meta: Meta; reload: () => void; setMsg: (m: Msg) => void }) {
   const { project: p, time } = data;
   const total = time.reduce((s, l) => s + l.minutes, 0);
-  const weekAgo = new Date(Date.now() - 6 * 864e5).toISOString().slice(0, 10);
+  const weekAgo = (() => { const d = new Date(); d.setDate(d.getDate() - 6); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; })();
   const week = time.filter((l) => l.date >= weekAgo).reduce((s, l) => s + l.minutes, 0);
   const byPerson = Object.entries(time.reduce<Record<string, number>>((m, l) => { const k = l.userName ?? "Someone"; m[k] = (m[k] ?? 0) + l.minutes; return m; }, {})).sort((a, b) => b[1] - a[1]);
   async function del(l: TimeLog) {
@@ -490,6 +505,11 @@ export function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, on
   const [logging, setLogging] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const t = task;
+  // What this person may change (a first guess, then the server's answer)
+  const [rights, setRights] = useState<Rights>(() => ({
+    edit: canManage || task.createdBy === meta.me.id || task.assigneeId === meta.me.id,
+    reassign: canManage || task.createdBy === meta.me.id, manage: canManage,
+  }));
   const [projects, setProjects] = useState<{ id: string; name: string }[] | null>(null);
   useEffect(() => { api<{ projects: { id: string; name: string }[] }>("/api/projects?status=open").then((r) => setProjects(r.ok ? r.data.projects.map((x) => ({ id: x.id, name: x.name })) : [])); }, []);
 
@@ -498,9 +518,10 @@ export function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, on
   // Comments and history; the history refreshes after each change to the task
   const histKey = [t.stage, t.assigneeId, t.dueDate, t.priority, t.title, t.description, t.checklist.filter((c) => c.done).length, t.remindAt, t.minutes, comments?.length].join("|");
   useEffect(() => {
-    const h = setTimeout(() => api<{ comments: Comment[]; activity: Activity[] }>(`/api/projects/tasks/${t.id}`).then((r) => {
+    const h = setTimeout(() => api<{ comments: Comment[]; activity: Activity[]; rights?: Rights }>(`/api/projects/tasks/${t.id}`).then((r) => {
       setComments((c) => c ?? (r.ok ? r.data.comments : []));
       setHistory(r.ok ? r.data.activity : []);
+      if (r.ok && r.data.rights) setRights(r.data.rights);
     }), 400);
     return () => clearTimeout(h);
   }, [t.id, histKey]);
@@ -527,6 +548,7 @@ export function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, on
   async function delComment(c: Comment) {
     const r = await api(`/api/projects/tasks/${t.id}/comments?commentId=${c.id}`, { method: "DELETE" });
     if (r.ok) { const next = (comments ?? []).filter((y) => y.id !== c.id); setComments(next); onComments(next.length); }
+    else setMsg({ ok: false, text: r.data.error ?? "Couldn't delete the comment" });
   }
   async function del() {
     if (!(await confirm({ title: "Delete this task?", body: "Its comments go too. Time logged on it stays on the project.", action: "Delete task", danger: true }))) return;
@@ -534,7 +556,8 @@ export function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, on
     if (r.ok) onDeleted(); else setMsg({ ok: false, text: r.data.error ?? "Couldn't delete" });
   }
 
-  const canDelete = canManage || t.createdBy === meta.me.id || t.assigneeId === meta.me.id;
+  const canDelete = rights.edit;
+  const canDelComment = (c: Comment) => c.userId === meta.me.id || (t.projectId ? rights.manage : meta.me.manager);
   const label = "block text-xs font-medium text-muted-foreground mb-1";
   return (
     <Portal>
@@ -548,6 +571,8 @@ export function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, on
             <button aria-label="Close" className="p-2 rounded-lg hover:bg-muted" onClick={onClose}><X className="w-4 h-4" /></button>
           </div>
           <div className="flex-1 overflow-y-auto p-4 space-y-5">
+            {!rights.edit && <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">You can see and comment on this task. Only the person it&apos;s assigned to, whoever added it or the project lead can change it.</p>}
+            <fieldset disabled={!rights.edit} className="space-y-5 min-w-0 border-0 p-0 m-0 disabled:[&_input]:opacity-70 disabled:[&_textarea]:opacity-70">
             <textarea aria-label="Task title" rows={1} className="w-full resize-none bg-transparent text-lg font-semibold outline-none focus:ring-2 ring-indigo-300 rounded-md px-1 -mx-1" value={title}
               onChange={(e) => setTitle(e.target.value)} onBlur={saveTitle} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLTextAreaElement).blur(); } }} />
 
@@ -556,7 +581,7 @@ export function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, on
                 <SelectField className={field} value={t.stage} onChange={(e) => set({ stage: e.target.value })}>{stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</SelectField>
               </label>
               <label><span className={label}>Assigned to</span>
-                <SelectField className={field} value={t.assigneeId ?? ""} onChange={(e) => set({ assigneeId: e.target.value || null, assigneeName: meta.team.find((m) => m.id === e.target.value)?.name ?? null })}>
+                <SelectField className={field} disabled={!rights.reassign} title={rights.reassign ? undefined : "Only whoever added it or the project lead can reassign it"} value={t.assigneeId ?? ""} onChange={(e) => set({ assigneeId: e.target.value || null, assigneeName: meta.team.find((m) => m.id === e.target.value)?.name ?? null })}>
                   <option value="">Nobody</option>{meta.team.map((m) => <option key={m.id} value={m.id}>{m.name}{m.id === meta.me.id ? " (me)" : ""}</option>)}
                 </SelectField>
               </label>
@@ -568,15 +593,15 @@ export function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, on
                 <RepeatPicker className={field} value={t.repeat} onChange={(r) => set({ repeat: r })} />
                 {t.repeat !== "none" && <span className="block text-xs text-muted-foreground mt-1">When it&apos;s marked done, the next one is added with its new due date.</span>}
               </div>
-              <label className="col-span-2"><span className={label}>Project</span>
+              {rights.manage && <label className="col-span-2"><span className={label}>Project</span>
                 <SelectField className={field} value={t.projectId ?? ""} onChange={(e) => set({ projectId: e.target.value || null, projectName: projects?.find((x) => x.id === e.target.value)?.name ?? null })}>
                   <option value="">No project (a task on its own)</option>
                   {t.projectId && !projects?.some((x) => x.id === t.projectId) && <option value={t.projectId}>{t.projectName}</option>}
                   {(projects ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                 </SelectField>
-              </label>
+              </label>}
               <Reminder value={t.remindAt} onChange={(v) => set({ remindAt: v })} />
-              {t.projectId && (
+              {t.projectId && rights.manage && (
                 <label className="col-span-2 flex items-center gap-2 text-sm">
                   <input type="checkbox" className="w-4 h-4" checked={t.clientHidden} onChange={(e) => set({ clientHidden: e.target.checked })} />
                   Hide from client report <span className="text-xs text-muted-foreground">(internal work)</span>
@@ -607,6 +632,7 @@ export function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, on
                 <button disabled={!item.trim()} className={btnGhost}>Add</button>
               </form>
             </div>
+            </fieldset>
 
             {t.projectId && <div className="space-y-2">
               <div className="flex items-center"><span className={label + " !mb-0 mr-auto"}>Time{t.minutes ? ` · ${hours(t.minutes)} logged` : ""}</span>
@@ -623,7 +649,7 @@ export function TaskDrawer({ task, stages, meta, canManage, onClose, onPatch, on
                       <Initials name={c.userName ?? "?"} size={26} />
                       <div className="min-w-0 flex-1">
                         <p className="text-xs"><span className="font-medium">{c.userName ?? "Someone"}</span> <span className="text-muted-foreground">{new Date(c.createdAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span>
-                          {(c.userId === meta.me.id || canManage) && <button className="ml-2 text-muted-foreground hover:text-red-600" onClick={() => delComment(c)}>Delete</button>}</p>
+                          {canDelComment(c) && <button className="ml-2 text-muted-foreground hover:text-red-600" onClick={() => delComment(c)}>Delete</button>}</p>
                         <p className="text-sm whitespace-pre-wrap break-words"><Linkify text={c.body} /></p>
                       </div>
                     </li>
