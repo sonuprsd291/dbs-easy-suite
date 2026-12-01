@@ -42,7 +42,6 @@ const BASE_NAV: NavItem[] = [
   { icon: Package, label: "Items", href: "/invoicing/items", admin: false, more: true, module: "invoice", app: "invoice" },
   { icon: BarChart3, label: "GST reports", href: "/invoicing/reports", admin: false, more: true, module: "invoice", app: "invoice" },
   { icon: Zap, label: "Automations", href: "/crm/automations", admin: true, module: "crm", app: "crm", group: "Setup" },
-  { icon: SlidersHorizontal, label: "CRM settings", href: "/settings#fields", admin: true, module: "crm", app: "crm", group: "Setup" },
   { icon: Zap, label: "Automations", href: "/invoicing/automations", admin: true, module: "invoice", app: "invoice", group: "Setup" },
   { icon: SlidersHorizontal, label: "Billing settings", href: "/settings#invoice", admin: true, module: "invoice", app: "invoice", group: "Setup" },
   { icon: LayoutDashboard, label: "Overview", href: "/projects", admin: false, module: "projects", app: "projects" },
