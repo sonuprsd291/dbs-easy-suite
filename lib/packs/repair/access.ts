@@ -17,15 +17,20 @@ export function repairRole(u: Who): RepairRole {
   return r.crm === "technician" ? "technician" : "sales";
 }
 
-export function canSeeJob(u: Who, job: Pick<RepairJob, "technicianId" | "leadId">): boolean {
+/** `seen` remembers each lead's answer, for checking many jobs at once (one lookup per customer, not per job). */
+export function canSeeJob(u: Who, job: Pick<RepairJob, "technicianId" | "leadId">, seen?: Map<string, boolean>): boolean {
   const role = repairRole(u);
   if (role === "manager" || job.technicianId === u.id) return true; // anyone given the job can open it
   if (role === "technician") return false;
-  return canSeeLead(u, db.lead.findById(job.leadId));
+  const hit = seen?.get(job.leadId);
+  if (hit !== undefined) return hit;
+  const ok = canSeeLead(u, db.lead.findById(job.leadId));
+  seen?.set(job.leadId, ok);
+  return ok;
 }
 
 /** Fields a technician may change on their own jobs */
-export const TECH_FIELDS = ["status", "diagnosis", "parts", "accessories", "condition", "serial", "work", "power", "liquid", "physical", "photoId"] as const;
+export const TECH_FIELDS = ["status", "diagnosis", "parts", "accessories", "condition", "serial", "work", "power", "liquid", "physical"] as const;
 
 /** People who can be given repair work: Technicians, plus branch managers, managers and admins who fix things too. */
 export function technicians() {

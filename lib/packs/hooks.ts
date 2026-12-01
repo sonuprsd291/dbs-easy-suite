@@ -58,4 +58,10 @@ export async function invoicePaid(invoiceId: string) {
   if (!enabledModules().includes("repair")) return;
   const { markPaid } = await import("@/lib/packs/repair/service");
   markPaid(invoiceId);
+  await (await import("@/lib/packs/repair/docs")).queuePaidDoc(invoiceId);
+}
+
+/** Two leads were merged (fromId folded into intoId): pack records follow, whether or not the pack is on now. */
+export function leadsMerged(fromId: string, intoId: string) {
+  try { repairDb.moveLead(fromId, intoId); } catch (e) { console.warn("[packs] merge", e); }
 }

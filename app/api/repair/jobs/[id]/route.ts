@@ -4,6 +4,7 @@ import { repairDb } from "@/lib/packs/repair/db";
 import { repairRole, technicians } from "@/lib/packs/repair/access";
 import { afterChange, logJobEdits, cleanJobInput, deliveryBlock, toView, visibleJob } from "@/lib/packs/repair/service";
 import { audit } from "@/lib/audit";
+import { getInvoice } from "@/lib/invoice-db";
 
 type Ctx = { params: Promise<{ id: string }> };
 const notFound = () => NextResponse.json({ error: "Job not found" }, { status: 404 });
@@ -23,9 +24,17 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const before = visibleJob(auth.user, (await params).id);
   if (!before) return notFound();
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  const input = cleanJobInput(body, auth.user, false);
+  const input = cleanJobInput(body, auth.user, false, before);
   if ("error" in input) return NextResponse.json({ error: input.error }, { status: 400 });
-  if (typeof body.invoiceId === "string" && repairRole(auth.user) !== "technician") input.invoiceId = body.invoiceId.slice(0, 40);
+  // Unlink, or link an invoice of this same customer (making an invoice links through /jobs/link)
+  if ("invoiceId" in body && repairRole(auth.user) !== "technician") {
+    if (body.invoiceId === null || body.invoiceId === "") input.invoiceId = null;
+    else {
+      const inv = typeof body.invoiceId === "string" ? getInvoice(body.invoiceId) : null;
+      if (!inv || inv.type !== "invoice" || inv.leadId !== before.leadId) return NextResponse.json({ error: "That invoice isn't this customer's" }, { status: 400 });
+      input.invoiceId = inv.id;
+    }
+  }
   if (input.status === "delivered" && before.status !== "delivered") {
     const why = deliveryBlock({ ...before, ...input });
     if (why) return NextResponse.json({ error: why }, { status: 400 });

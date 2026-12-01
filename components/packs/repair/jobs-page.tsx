@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Loader2, Plus, Search, Wrench, X } from "lucide-react";
@@ -17,22 +17,17 @@ export function RepairJobsPage() {
   const [filter, setFilter] = useState<Filter>("open");
   const [techFilter, setTechFilter] = useState("");
   const [q, setQ] = useState("");
-  const dq = useDeferredValue(q);
-  const { data, error, reload } = useJobs(`status=all`);
+  // Filters and search run on the server over every job (a busy workshop has thousands), the list shows the first 500.
+  // A search looks at every status: the job you are looking for may already be delivered.
+  const [dq, setDq] = useState("");
+  useEffect(() => { const t = setTimeout(() => setDq(q.trim()), 300); return () => clearTimeout(t); }, [q]);
+  const { data, error, reload } = useJobs(`status=${encodeURIComponent(dq ? "all" : filter)}&tech=${encodeURIComponent(techFilter)}&q=${encodeURIComponent(dq)}`);
   const [booking, setBooking] = useState(false);
 
-  const counts = useMemo(() => {
-    const c: Record<string, number> = { open: 0, all: 0 };
-    for (const j of data?.jobs ?? []) { c.all++; c[j.status] = (c[j.status] ?? 0) + 1; if (isOpen(j.status, statuses)) c.open++; }
-    return c;
-  }, [data, statuses]);
+  const counts = data?.counts ?? {};
   const now = Date.now();
-  const shown = useMemo(() => {
-    const s = dq.trim().toLowerCase();
-    return (data?.jobs ?? []).filter((j) => (filter === "all" ? true : filter === "open" ? isOpen(j.status, statuses) : j.status === filter))
-      .filter((j) => !techFilter || (techFilter === "none" ? !j.technicianId : j.technicianId === techFilter))
-      .filter((j) => !s || [j.code, deviceName(j), j.serial, j.issue, j.customer?.name, j.customer?.phone, j.customer?.company].some((x) => x?.toLowerCase().includes(s)));
-  }, [data, filter, techFilter, dq, statuses]);
+  const shown = data?.jobs ?? [];
+  const more = (data?.total ?? 0) - shown.length;
   const tech = data?.role === "technician";
 
   return (
@@ -52,8 +47,8 @@ export function RepairJobsPage() {
             {(["open", ...statuses.filter((x) => x.on || counts[x.id]).map((x) => x.id), "all"] as Filter[]).map((f) => {
               const s = statuses.find((x) => x.id === f);
               return (
-                <button key={f} role="tab" aria-selected={filter === f} onClick={() => setFilter(f)}
-                  className={`shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full border text-sm ${filter === f ? "bg-foreground text-background border-foreground" : "bg-card hover:bg-muted"}`}>
+                <button key={f} role="tab" aria-selected={filter === f && !dq} onClick={() => { setFilter(f); setQ(""); setDq(""); }}
+                  className={`shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full border text-sm ${filter === f && !dq ? "bg-foreground text-background border-foreground" : "bg-card hover:bg-muted"}`}>
                   {s && <span className="w-2 h-2 rounded-full" style={{ backgroundColor: s.color }} />}
                   {f === "open" ? "All open" : f === "all" ? "Everything" : s?.label}
                   <span className="tabular-nums text-xs opacity-70">{counts[f] ?? 0}</span>
@@ -80,8 +75,8 @@ export function RepairJobsPage() {
             : shown.length === 0 ? (
               <div className="rounded-2xl border bg-card p-10 text-center">
                 <Wrench className="w-8 h-8 mx-auto text-muted-foreground" />
-                <p className="mt-2 font-medium">{data.jobs.length ? "No jobs match" : tech ? "No jobs given to you yet" : `No ${lc}s booked in yet`}</p>
-                {!data.jobs.length && !tech && <p className="text-sm text-muted-foreground">Book in {aOr(lc)} {lc} from here or from a lead&apos;s Devices tab.</p>}
+                <p className="mt-2 font-medium">{dq || techFilter || counts.all ? "No jobs match" : tech ? "No jobs given to you yet" : `No ${lc}s booked in yet`}</p>
+                {!dq && !techFilter && !counts.all && !tech && <p className="text-sm text-muted-foreground">Book in {aOr(lc)} {lc} from here or from a lead&apos;s Devices tab.</p>}
               </div>
             ) : (
               <ul className="rounded-2xl border bg-card divide-y overflow-hidden">
@@ -109,6 +104,7 @@ export function RepairJobsPage() {
                 })}
               </ul>
             )}
+          {more > 0 && <p className="text-sm text-muted-foreground text-center">Showing the newest {shown.length} of {data?.total}. Search or pick a status to find the others.</p>}
         </div>
       </main>
       {booking && data && <BookInDialog techs={data.technicians} onClose={() => setBooking(false)} onDone={() => { setBooking(false); void reload(); }} />}

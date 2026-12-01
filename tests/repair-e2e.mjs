@@ -166,6 +166,52 @@ const cfg2 = (await admin.j("/api/repair/settings")).b;
 check("custom status added", cfg2.statuses.some((s) => s.id === "c_qcheck" && s.kind === "working"), cfg2.statuses.map((s) => s.id));
 check("required statuses stay on", cfg2.statuses.filter((s) => ["received", "delivered", "cancelled"].includes(s.id)).every((s) => s.on));
 
+// ── Fixes: money, status and data safety
+const salesMe = (await sales.j("/api/auth/me")).b; const sid = salesMe.user?.id ?? salesMe.id;
+const cA = (await admin.j("/api/leads", P({ name: "Acme A", phone: "+91 96000 00001", assignedTo: sid }))).b;
+const cB = (await admin.j("/api/leads", P({ name: "Acme B", phone: "+91 96000 00002", assignedTo: sid }))).b;
+const invB = (await admin.j("/api/invoices", P({ type: "invoice", customerName: "Acme B", leadId: cB.id, items: [{ description: "x", qty: 1, rate: 10000 }] }))).b;
+const invBId = invB.id ?? invB.invoice?.id;
+const totB = ((await admin.j(`/api/invoices/${invBId}`)).b.invoice ?? (await admin.j(`/api/invoices/${invBId}`)).b).total;
+await admin.j(`/api/invoices/${invBId}/payments`, P({ amount: totB, method: "UPI" }));
+const jA = (await sales.j("/api/repair/jobs", P({ leadId: cA.id, deviceType: "Laptop", issue: "x" }))).b;
+r = await sales.j(`/api/repair/jobs/${jA.id}`, PATCH({ invoiceId: invBId, status: "delivered" }));
+check("another customer's paid invoice can't be put on a job", r.s === 400, r);
+r = await admin.j(`/api/repair/jobs/link?ids=${jA.id}`, P({ invoiceId: invBId }));
+check("link refuses another customer's invoice", (r.b?.linked ?? []).length === 0, r.b);
+const walkin = (await admin.j("/api/invoices", P({ type: "invoice", customerName: "Walk-in", items: [{ description: "x", qty: 1, rate: 100 }] }))).b;
+r = await admin.j(`/api/repair/jobs/link?ids=${jA.id}`, P({ invoiceId: walkin.id ?? walkin.invoice?.id }));
+check("link refuses an invoice with no customer", (r.b?.linked ?? []).length === 0, r.b);
+r = await sales.j("/api/repair/jobs", P({ leadId: cA.id, deviceType: "Laptop", issue: "x", status: "delivered" }));
+check("a new job can't start as delivered", r.s === 400, r);
+r = await sales.j("/api/repair/jobs", P({ leadId: cA.id, deviceType: "Laptop", issue: "x", status: "received" }));
+check("a new job can start as received", r.s === 201 && r.b.status === "received", r);
+const jT = (await admin.j("/api/repair/jobs", P({ leadId: cA.id, deviceType: "Laptop", issue: "x", technicianId: techId, parts: [{ name: "Screen", qty: 1, rate: 4000 }] }))).b;
+r = await tech.j(`/api/repair/jobs/${jT.id}`, PATCH({ parts: [{ id: jT.parts[0].id, name: "Screen", qty: 2, rate: 0 }, { name: "Cable", qty: 1, rate: 150 }] }));
+check("technician can't change a price, can add a part", r.s === 200 && r.b.parts[0].rate === 4000 && r.b.parts[0].qty === 2 && r.b.parts[1].rate === 150, r.b?.parts);
+r = await tech.j(`/api/repair/jobs/${jT.id}`, PATCH({ status: "paid" })); check("technician can't mark Payment received", r.s === 400, r);
+r = await tech.j(`/api/repair/jobs/${jT.id}`, PATCH({ status: "cancelled" })); check("technician can't return unrepaired", r.s === 400, r);
+r = await admin.j(`/api/repair/jobs/${jT.id}`, PATCH({ status: "diagnosing" })); check("switched-off status refused", r.s === 400, r);
+r = await tech.j(`/api/repair/jobs/${jT.id}`, PATCH({ photoId: "someone-elses-file" })); check("file ids can't be set by hand", r.b?.photoId === null, r.b?.photoId);
+const d1 = (await admin.j("/api/leads", P({ name: "Dup One", phone: "+91 96000 00003" }))).b;
+const d2 = (await admin.j("/api/leads", P({ name: "Dup Two", phone: "+91 96000 00004" }))).b;
+const jD = (await admin.j("/api/repair/jobs", P({ leadId: d1.id, deviceType: "Laptop", issue: "merge me" }))).b;
+await admin.j(`/api/repair/jobs/${jD.id}`);
+r = await admin.j(`/api/leads/${d1.id}/merge`, P({ intoId: d2.id }));
+r = await admin.j(`/api/repair/jobs/${jD.id}`);
+check("merging customers moves their jobs", r.b.job.leadId === d2.id && r.b.job.customer?.name === "Dup Two", r.b.job);
+r = await admin.j(`/api/repair/jobs?leadId=${d2.id}`); check("kept customer's Devices tab has the job", r.b.jobs.length === 1);
+check("customer link follows the merge", (await (await fetch(`${BASE}/r/${r.b.jobs[0] && (await admin.j(`/api/repair/jobs/${jD.id}`)).b.customerToken}`)).text()).includes(jD.code));
+
+// Big workshop: filters, search and counts cover every job, not just the newest 500
+for (let i = 0; i < 520; i += 20) await Promise.all(Array.from({ length: 20 }, (_, k) => admin.j("/api/repair/jobs", P({ leadId: cA.id, deviceType: "Laptop", issue: `Bulk ${i + k}` }))));
+r = await admin.j("/api/repair/jobs?status=all");
+check("list is capped at 500 with the real total", r.b.jobs.length === 500 && r.b.total > 500 && r.b.counts.all === r.b.total, { n: r.b.jobs.length, total: r.b.total });
+r = await admin.j(`/api/repair/jobs?status=all&q=${encodeURIComponent(job.code)}`);
+check("search finds an old job", r.b.jobs.some((x) => x.id === job.id), r.b.jobs.map((x) => x.code));
+r = await admin.j("/api/repair/jobs?status=open&tech=none");
+check("status + technician filters on the server", r.b.jobs.every((x) => !x.technicianId), r.b.total);
+
 // Delete
 r = await admin.j(`/api/repair/jobs/${job2.id}`, { method: "DELETE" }); check("manager deletes job", r.s === 200, r);
 
@@ -173,7 +219,7 @@ r = await admin.j(`/api/repair/jobs/${job2.id}`, { method: "DELETE" }); check("m
 await admin.j("/api/settings", P({ "modules.enabled": JSON.stringify(["crm", "invoice"]) }));
 r = await admin.j("/api/branches?pin=110092"); check("pack off: PIN routing off", r.s >= 400 || r.b?.branch === null, r.b);
 await admin.j("/api/settings", P({ "modules.enabled": JSON.stringify(["crm", "invoice", "repair"]) }));
-r = await admin.j("/api/repair/jobs?status=all"); check("pack back on: data kept", r.b?.jobs?.some((x) => x.id === job.id), r.b?.jobs?.length);
+r = await admin.j(`/api/repair/jobs?status=all&q=${job.code}`); check("pack back on: data kept", r.b?.jobs?.some((x) => x.id === job.id), r.b?.jobs?.length);
 
 console.log(`\n${n - fail}/${n} passed`);
 process.exit(fail ? 1 : 0);

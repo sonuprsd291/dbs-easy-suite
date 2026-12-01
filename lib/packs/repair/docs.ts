@@ -72,25 +72,28 @@ export async function queueDoc(job: RepairJob, kind: DocKind, again = false) {
   return { ok: true as const };
 }
 
-/** Every minute: retry what's still queued; also send paid invoices that got paid since. */
+/** Every minute: retry what's still queued. */
 export async function runDocQueue() {
   const g = d();
   for (const r of g.prepare("SELECT * FROM RepairDoc WHERE status = 'queued' AND updatedAt < ? LIMIT 20").all(new Date(Date.now() - 50_000).toISOString()) as DocRow[]) await attempt(r);
-  // Paid invoices: once per job, when the linked invoice is fully paid
+}
+
+/**
+ * An invoice was just fully paid: send its "paid invoice" PDF once (one per invoice, even when it covers several devices).
+ * Driven by the payment itself, so switching the template on never sends PDFs for invoices paid before.
+ */
+export async function queuePaidDoc(invoiceId: string) {
   const cfg = repairSettings().docs.paid;
-  if (cfg.template && cfg.auto) {
-    const jobs = g.prepare(`SELECT j.id FROM RepairJob j WHERE j.invoiceId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM RepairDoc r WHERE r.jobId = j.id AND r.kind = 'paid')
-      ORDER BY j.updatedAt DESC LIMIT 200`).all() as { id: string }[];
-    const seen = new Set<string>();
-    for (const { id } of jobs) {
-      const job = repairDb.get(id);
-      const inv = job?.invoiceId ? getInvoice(job.invoiceId) : null;
-      if (!job || !inv || seen.has(inv.id) || inv.total <= 0 || inv.paid < inv.total) continue;
-      seen.add(inv.id); // one paid invoice per invoice, even when it covers several devices
-      await queueDoc(job, "paid");
-      for (const other of repairDb.list({ leadId: job.leadId })) if (other.invoiceId === inv.id && other.id !== job.id) d().prepare("INSERT INTO RepairDoc (id, jobId, kind, status, tries, createdAt, updatedAt) VALUES (?, ?, 'paid', 'sent', 0, ?, ?)").run(createId(), other.id, new Date().toISOString(), new Date().toISOString());
-    }
-  }
+  if (!cfg.template || !cfg.auto) return;
+  const inv = getInvoice(invoiceId);
+  if (!inv?.leadId || inv.total <= 0 || inv.paid < inv.total) return;
+  const jobs = repairDb.list({ leadId: inv.leadId }).filter((j) => j.invoiceId === inv.id);
+  if (!jobs.length) return;
+  const g = d();
+  if (g.prepare(`SELECT 1 FROM RepairDoc WHERE kind = 'paid' AND jobId IN (${jobs.map(() => "?").join(",")}) LIMIT 1`).get(...jobs.map((j) => j.id))) return;
+  await queueDoc(jobs[0], "paid");
+  const now = new Date().toISOString();
+  for (const other of jobs.slice(1)) g.prepare("INSERT INTO RepairDoc (id, jobId, kind, status, tries, createdAt, updatedAt) VALUES (?, ?, 'paid', 'sent', 0, ?, ?)").run(createId(), other.id, now, now);
 }
 
 async function attempt(r: DocRow) {

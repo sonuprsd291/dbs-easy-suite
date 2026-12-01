@@ -29,7 +29,7 @@ function cleanParts(v: unknown): JobPart[] | undefined {
 }
 
 /** Turns a request body into the fields this person may set. Unknown or not-allowed fields are dropped. */
-export function cleanJobInput(body: Record<string, unknown>, who: PublicUser, creating: boolean): Partial<RepairJob> | { error: string } {
+export function cleanJobInput(body: Record<string, unknown>, who: PublicUser, creating: boolean, before?: RepairJob): Partial<RepairJob> | { error: string } {
   const out: Partial<RepairJob> = {};
   const set = <K extends keyof RepairJob>(k: K, v: RepairJob[K] | undefined) => { if (k in body && v !== undefined) out[k] = v; };
   const cfg = repairSettings();
@@ -58,15 +58,27 @@ export function cleanJobInput(body: Record<string, unknown>, who: PublicUser, cr
   set("work", str(body.work, 3000)); set("errorMsg", str(body.errorMsg, 300));
   set("warrantyDays", "warrantyDays" in body ? Math.min(3650, Math.max(0, Math.round(Number(body.warrantyDays) || 0))) : undefined);
   set("paymentMode", (PAYMENT_MODES as readonly string[]).includes(body.paymentMode as string) ? (body.paymentMode as string) : "paymentMode" in body ? null : undefined);
-  for (const k of ["photoId", "paymentProofId"] as const) set(k, typeof body[k] === "string" && (body[k] as string).length <= 40 ? (body[k] as string) || null : body[k] === null ? null : undefined);
-  if ("status" in body) { if (!isStatus(body.status, repairSettings().statuses)) return { error: "Unknown status" }; out.status = body.status; }
+  // photoId / paymentProofId are only set by the upload route (it checks the file belongs to this job)
+  const tech = repairRole(who) === "technician";
+  if ("status" in body && !(before && body.status === before.status)) {
+    if (!isStatus(body.status, cfg.statuses)) return { error: "Unknown status" };
+    const st = statusOf(body.status, cfg.statuses);
+    if (!st.on) return { error: `"${st.label}" is switched off in Settings → Repair jobs` };
+    // A new job starts at the beginning: booked, picked up or received (payment and delivery come later, with their checks)
+    if (creating && !["booked", "picked", "received"].includes(st.kind)) return { error: "A new job starts as booked or received" };
+    // Money and hand-back decisions are the front desk's
+    if (tech && (st.kind === "paid" || st.kind === "cancelled")) return { error: "Ask the front desk to record a payment or return the item unrepaired" };
+    out.status = body.status;
+  }
   if ("technicianId" in body) {
     const t = body.technicianId;
     if (t !== null && t !== "" && !technicians().some((x) => x.id === t)) return { error: "Pick a technician from the team" };
     out.technicianId = (t as string) || null;
   }
-  if (repairRole(who) === "technician") {
+  if (tech) {
     for (const k of Object.keys(out)) if (!(TECH_FIELDS as readonly string[]).includes(k)) delete (out as Record<string, unknown>)[k];
+    // Technicians list the parts they used; prices already on the job stay as the front desk set them
+    if (out.parts && before) out.parts = out.parts.map((p) => { const old = before.parts.find((x) => x.id === p.id); return old ? { ...p, rate: old.rate } : p; });
   }
   if (creating && !out.issue) return { error: "Describe the problem" };
   return out;
