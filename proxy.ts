@@ -18,6 +18,7 @@ const PUBLIC_API = [
   "/api/brand", // logo image (shown on the login page and as the favicon)
   "/api/pub-invoice", // customer view of an invoice/quote (the secret link is the credential)
   "/api/mcp", // AI assistants (MCP): checks its own bearer token
+  "/api/meta/relay", // Meta events forwarded by the DBS connect service (signed with this install's secret)
   "/api/oauth/token", // OAuth token endpoint (PKCE)
   "/api/oauth/register", // OAuth dynamic client registration
   "/api/marketing/leads", // Marketing Hub lead feed: checks its own bearer token
@@ -28,7 +29,7 @@ const ADMIN_PAGES = ["/settings", "/users", "/crm/automations", "/crm/settings",
 
 const under = (path: string, list: string[]) => list.some((p) => path === p || path.startsWith(p + "/"));
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
-const EXTERNAL_WRITE_API = new Set(["/api/form", "/api/leads/inbound", "/api/leads/inbound/fields", "/api/mcp", "/api/oauth/token", "/api/oauth/register",
+const EXTERNAL_WRITE_API = new Set(["/api/form", "/api/leads/inbound", "/api/leads/inbound/fields", "/api/mcp", "/api/oauth/token", "/api/oauth/register", "/api/meta/relay",
   "/api/whatsapp/webhook", "/api/meta/leads/webhook"]);
 
 function originOf(value: string | null | undefined): string | null {
