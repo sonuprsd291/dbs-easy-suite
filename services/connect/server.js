@@ -218,15 +218,7 @@ async function handle(req, res) {
       const acc = await graph("me/accounts", { token, query: { fields: "id,name,access_token,instagram_business_account{id,username}", limit: "100" } });
       const pages = (acc.data || []).filter((x) => x.access_token).map((x) => ({ id: x.id, name: x.name, token: x.access_token, igId: x.instagram_business_account?.id || null, igUsername: x.instagram_business_account?.username || null }));
       // Pixels (datasets) the person shared, for the Conversions API. Optional: needs the Pixel asset in the configuration.
-      const pixels = new Map();
-      try {
-        const ad = await graph("me/adaccounts", { token, query: { fields: "adspixels{id,name}", limit: "100" } });
-        for (const a of ad.data || []) for (const x of a.adspixels?.data || []) pixels.set(x.id, { id: x.id, name: x.name || x.id });
-      } catch { /* no ad accounts shared */ }
-      try {
-        const bz = await graph("me/businesses", { token, query: { fields: "owned_pixels{id,name}", limit: "50" } });
-        for (const b of bz.data || []) for (const x of b.owned_pixels?.data || []) pixels.set(x.id, { id: x.id, name: x.name || x.id });
-      } catch { /* not a business admin */ }
+      const pixels = await findPixels(token);
       if (!pages.length && !pixels.size) return redirect(res, back(st.install, "facebook", { error: "No Facebook Pages were shared. Sign in again and tick your Page (and its Instagram account)." }));
       const h = rand();
       handoffs.set(h, { ...st, at: Date.now(), result: { kind: "facebook", pages, pixels: [...pixels.values()], userToken: token }, ids: pages.flatMap((x) => [x.id, x.igId].filter(Boolean)) });
@@ -391,6 +383,44 @@ async function handle(req, res) {
   return send(res, 404, { error: "Not found" });
 }
 
+/**
+ * The Pixels (datasets) a Facebook Login for Business token can use. A system-user token often lists no ad accounts
+ * under "me", so this also reads the exact assets the person ticked (debug_token → granular_scopes) and asks each one
+ * what it is: a Pixel is used directly, an ad account or business contributes its Pixels.
+ */
+async function findPixels(token) {
+  const pixels = new Map();
+  const add = (x) => { if (x?.id) pixels.set(String(x.id), { id: String(x.id), name: x.name || String(x.id) }); };
+  const tryRead = async (what, fn) => { try { await fn(); } catch (e) { console.warn(`[connect] pixels: ${what} failed: ${e.message}`); } };
+  await tryRead("me/adaccounts", async () => {
+    const ad = await graph("me/adaccounts", { token, query: { fields: "adspixels{id,name}", limit: "100" } });
+    for (const a of ad.data || []) for (const x of a.adspixels?.data || []) add(x);
+  });
+  const ids = new Set();
+  await tryRead("debug_token", async () => {
+    const d = await graph("debug_token", { query: { input_token: token, access_token: `${APP_ID}|${APP_SECRET}` } });
+    for (const g of d.data?.granular_scopes || []) for (const t of g.target_ids || []) ids.add(String(t));
+  });
+  for (const id of [...ids].slice(0, 30)) {
+    await tryRead(`asset ${id}`, async () => {
+      const m = await graph(id, { token, query: { metadata: "1", fields: "id,name" } });
+      const type = m.metadata?.type || "";
+      if (type === "adspixel") add(m);
+      else if (type === "adaccount") {
+        const px = await graph(`act_${id.replace(/^act_/, "")}/adspixels`, { token, query: { fields: "id,name", limit: "50" } });
+        for (const x of px.data || []) add(x);
+      } else if (type === "business") {
+        for (const edge of ["owned_pixels", "client_pixels"]) {
+          const px = await graph(`${id}/${edge}`, { token, query: { fields: "id,name", limit: "50" } }).catch(() => ({}));
+          for (const x of px.data || []) add(x);
+        }
+      }
+    });
+  }
+  console.log(`[connect] facebook sign-in: ${pixels.size} pixel(s) found`);
+  return pixels;
+}
+
 /** Signed POST to the install, retried a few times */
 async function forward(r, payload) {
   const body = JSON.stringify(payload);
@@ -399,7 +429,7 @@ async function forward(r, payload) {
   for (let i = 0; i < 4; i++) {
     try {
       const res = await fetch(r.callback, { method: "POST", headers: { "Content-Type": "application/json", "x-dbs-relay-timestamp": ts, "x-dbs-relay-signature": sig }, body, signal: AbortSignal.timeout(15000) });
-      if (res.ok) return;
+      if (res.ok) { console.log(`[connect] ${payload.object} x${payload.entry.length} → ${new URL(r.install).host}${i ? ` (try ${i + 1})` : ""}`); return; }
       if (res.status === 401 || res.status === 404) { console.warn(`[connect] ${r.install} refused (${res.status})`); return; }
     } catch { /* retry */ }
     await new Promise((s) => setTimeout(s, [2000, 10000, 60000][i] ?? 60000));
