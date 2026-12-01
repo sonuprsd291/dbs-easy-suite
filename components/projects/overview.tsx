@@ -1,5 +1,6 @@
 "use client";
 
+import { PhoneHero } from "@/components/mobile/ui";
 import { EmptyState, StatCard } from "@/components/ui/stat-card";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -39,7 +40,9 @@ export function ProjectsOverview() {
         {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
         {!o ? <div className="skeleton h-64 rounded-xl" /> : (
           <>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <PhoneHero label="Active projects" value={o.activeProjects} note={o.retainers ? `${o.retainers} retainers` : undefined}
+              tiles={[{ label: "Overdue tasks", value: o.teamOverdue, tone: o.teamOverdue ? "red" : "green", href: "/projects/tasks?scope=all" }, { label: "Your time, 7 days", value: hours(o.minutesWeek) }, { label: "All projects", value: "Open", href: "/projects/all" }]} />
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 max-md:hidden">
               <StatCard icon={FolderKanban} tone="blue" label="Active projects" value={String(o.activeProjects)} href="/projects/all" />
               <StatCard icon={Repeat} tone="violet" label="Ongoing retainers" value={String(o.retainers)} href="/projects/all?billing=retainer" />
               <StatCard icon={AlertTriangle} tone={o.teamOverdue ? "red" : "green"} label="Overdue tasks" value={String(o.teamOverdue)} valueClass={o.teamOverdue ? "text-red-600 dark:text-red-400" : ""} href="/projects/tasks?scope=all" />
