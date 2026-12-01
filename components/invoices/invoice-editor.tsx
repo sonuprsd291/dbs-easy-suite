@@ -793,6 +793,14 @@ function SendDialog({ doc, onClose, act }: { doc: Doc; onClose: () => void; act:
   const [busy, setBusy] = useState<"" | "email" | "whatsapp" | "link">("");
   const [out, setOut] = useState<{ ok: boolean; text: string; link?: string; waLink?: string; email?: boolean } | null>(null);
   const label = doc.type === "quote" ? "quote" : "invoice";
+  const [preview, setPreview] = useState<Messages | null>(null);
+
+  // The exact text the customer gets (refreshed after a send: the amount due can change)
+  useEffect(() => {
+    let live = true;
+    api<Messages>(`/api/invoices/${doc.id}/send`).then((r) => { if (live && r.ok) setPreview(r.data); });
+    return () => { live = false; };
+  }, [doc.id, doc.paid, doc.status]);
 
   useEffect(() => {
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -866,6 +874,7 @@ function SendDialog({ doc, onClose, act }: { doc: Doc; onClose: () => void; act:
           </p>
           <button type="button" className={btnPrimary} disabled={!!busy || !Object.values(email).some(value => value.trim())}
             onClick={() => send("email")}>{busy === "email" && <Loader2 className="w-4 h-4 animate-spin" />} Send email</button>
+          <MessagePreview title="Preview email" subject={preview?.email.subject} text={preview?.email.text} link={preview?.link} />
           {out?.email && <p role={out.ok ? "status" : "alert"} className={`break-words rounded-lg p-2.5 text-sm ${out.ok ? "bg-green-500/10 text-green-700 dark:text-green-300" : "bg-red-500/10 text-red-700 dark:text-red-300"}`}>{out.text}</p>}
         </section>
 
@@ -876,6 +885,7 @@ function SendDialog({ doc, onClose, act }: { doc: Doc; onClose: () => void; act:
             <button type="button" className={btnPrimary + " shrink-0"} disabled={!!busy || !phone} onClick={() => send("whatsapp")}>{busy === "whatsapp" ? <Loader2 className="w-4 h-4 animate-spin" /> : null} Send</button>
           </div>
           <p className="text-xs text-muted-foreground">Sends from your WhatsApp Business number. WhatsApp only delivers a typed message within 24 hours of the customer&apos;s last message; otherwise use “Open in WhatsApp”.</p>
+          <MessagePreview title="Preview WhatsApp message" text={preview?.whatsapp.text} link={preview?.link} />
         </section>
 
         <section className="space-y-2">
@@ -892,6 +902,24 @@ function SendDialog({ doc, onClose, act }: { doc: Doc; onClose: () => void; act:
         )}
       </div>
     </div></Portal>
+  );
+}
+
+type Messages = { link: string; email: { subject: string; text: string }; whatsapp: { text: string } };
+
+/** The message as the customer will read it, with the customer link clickable to check it. */
+function MessagePreview({ title, subject, text, link }: { title: string; subject?: string; text?: string; link?: string }) {
+  if (!text) return null;
+  const parts = link ? text.split(link) : [text];
+  return (
+    <details className="rounded-lg border bg-muted/30 text-sm">
+      <summary className="cursor-pointer select-none px-3 py-2 font-medium">{title}</summary>
+      <div className="space-y-1.5 border-t px-3 py-2">
+        {subject && <p><span className="text-muted-foreground">Subject:</span> {subject}</p>}
+        <p className="whitespace-pre-wrap break-words">{parts.map((p, i) => <span key={i}>{p}{i < parts.length - 1 && <a className="text-indigo-700 dark:text-indigo-300 underline" href={link} target="_blank" rel="noreferrer">{link}</a>}</span>)}</p>
+        {subject && <p className="text-xs text-muted-foreground">The PDF is attached.</p>}
+      </div>
+    </details>
   );
 }
 

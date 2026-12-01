@@ -2,9 +2,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireInvoiceUser, canSeeInvoice, publicBase, logOnLead } from "@/lib/invoice-api";
 import { audit } from "@/lib/audit";
 import { getInvoice, issueBlock, setStatus } from "@/lib/invoice-db";
-import { emailDocument, whatsappDocument } from "@/lib/invoice-send";
+import { documentMessages, emailDocument, whatsappDocument } from "@/lib/invoice-send";
 
 type Ctx = { params: Promise<{ id: string }> };
+
+/** Preview: the exact email and WhatsApp text the customer will get, with the link. Sends nothing. */
+export async function GET(req: NextRequest, { params }: Ctx) {
+  const auth = requireInvoiceUser(req);
+  if ("error" in auth) return auth.error;
+  const inv = getInvoice((await params).id);
+  if (!inv || !canSeeInvoice(auth.user, inv)) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  return NextResponse.json(documentMessages(inv, publicBase(req)), { headers: { "Cache-Control": "private, no-store" } });
+}
 
 /** { channel: "email" | "whatsapp" | "link", to?: string } — sends the PDF (email) or the public link (WhatsApp), and marks a draft as sent. */
 export async function POST(req: NextRequest, { params }: Ctx) {
