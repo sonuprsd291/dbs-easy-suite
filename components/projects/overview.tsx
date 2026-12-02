@@ -28,13 +28,13 @@ export function ProjectsOverview() {
       <div className="max-w-6xl mx-auto w-full p-4 md:p-8 space-y-6">
         <div className="flex flex-wrap items-end gap-3">
           <div className="mr-auto">
-            <h1 className="text-2xl font-bold">Projects</h1>
+            <h1 className="text-2xl font-bold max-md:font-heading max-md:text-[28px] max-md:font-extrabold max-md:tracking-tight">Projects</h1>
             <p className="text-sm text-muted-foreground">Your clients&apos; work, who&apos;s doing what, and what&apos;s due.</p>
           </div>
           <div className="flex gap-2">
             <Link href="/projects/reports" className={btnGhost}><ClipboardList className="w-4 h-4" /> Client reports</Link>
-            <Link href="/projects/tasks?new=1" className={btnGhost}><Plus className="w-4 h-4" /> New task</Link>
-            <Link href="/projects/all?new=1" className={btnPrimary}><Plus className="w-4 h-4" /> New project</Link>
+            <Link href="/projects/tasks?new=1" data-phone-hide className={btnGhost}><Plus className="w-4 h-4" /> New task</Link>
+            <Link href="/projects/all?new=1" data-phone-hide className={btnPrimary}><Plus className="w-4 h-4" /> New project</Link>
           </div>
         </div>
         {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
@@ -53,9 +53,9 @@ export function ProjectsOverview() {
               <div className="space-y-5">
               <section className="rounded-xl border bg-card p-4 md:p-5 space-y-4">
                 <div className="flex items-center"><h2 className="font-semibold mr-auto">Your tasks</h2><Link href="/projects/tasks" className="text-sm text-indigo-600 hover:underline">All my tasks</Link></div>
-                <TaskGroup title="Overdue" tone="red" tasks={o.myOverdue} onDone={done} />
-                <TaskGroup title="Today" tasks={o.myToday} onDone={done} />
-                <TaskGroup title="Coming up" tasks={o.myUpcoming} onDone={done} />
+                <TaskGroup title="Overdue" tone="red" tasks={o.myOverdue} onDone={done} limit={5} />
+                <TaskGroup title="Today" tasks={o.myToday} onDone={done} limit={5} />
+                <TaskGroup title="Coming up" tasks={o.myUpcoming} onDone={done} limit={5} />
                 {!o.myOverdue.length && !o.myToday.length && !o.myUpcoming.length && (
                   <EmptyState icon={CheckCircle2} title="You're all caught up" text="Nothing with a due date is assigned to you." />
                 )}
@@ -100,12 +100,15 @@ export function ProjectsOverview() {
   );
 }
 
-export function TaskGroup({ title, tasks, tone, onDone }: { title: string; tasks: Task[]; tone?: "red"; onDone?: (t: Task) => void }) {
+export function TaskGroup({ title, tasks, tone, onDone, limit }: { title: string; tasks: Task[]; tone?: "red"; onDone?: (t: Task) => void; limit?: number }) {
+  const [all, setAll] = useState(false);
   if (!tasks.length) return null;
+  const shown = limit && !all ? tasks.slice(0, limit) : tasks;
   return (
     <div className="space-y-1">
       <h3 className={`text-xs font-medium uppercase tracking-wide ${tone === "red" ? "text-red-600" : "text-muted-foreground"}`}>{title} · {tasks.length}</h3>
-      <ul>{tasks.map((t) => <TaskLine key={t.id} t={t} overdue={tone === "red"} onDone={onDone} />)}</ul>
+      <ul>{shown.map((t) => <TaskLine key={t.id} t={t} overdue={tone === "red"} onDone={onDone} />)}</ul>
+      {shown.length < tasks.length && <button type="button" onClick={() => setAll(true)} className="w-full py-2 text-sm font-semibold text-indigo-600 dark:text-indigo-400">Show all {tasks.length}</button>}
     </div>
   );
 }

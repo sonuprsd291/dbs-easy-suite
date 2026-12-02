@@ -495,3 +495,5 @@ body:has([role=dialog]) .m-fab, body:has([aria-modal=true]) .m-fab { display: no
 @media (max-width: 767px) { body:has([role=dialog]:not(.mobile-more-sheet)) .m-bar { display: none; } }
 /* Phones: grid cells may shrink, so long names truncate instead of pushing cards off the screen */
 @media (max-width: 767px) { .app-shell .grid > * { min-width: 0; } }
+/* Phones: a page's main button moves to the floating button; desktop-only extras (CSV, import) step aside */
+@media (max-width: 767px) { .app-shell [data-phone-action], .app-shell [data-phone-hide] { display: none !important; } }

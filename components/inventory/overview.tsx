@@ -41,8 +41,8 @@ export function InventoryOverview() {
   return (
     <Page wide>
       <PageHead title="Inventory" sub="What you have, where it is, and what's running low">
-        {manager && <Link href="/inventory/items?new=1" className={btnGhost}><Plus className="w-4 h-4" /> New item</Link>}
-        {canRecord && <Link href="/inventory/stock" className={btnPrimary}><ArrowLeftRight className="w-4 h-4" /> Record stock</Link>}
+        {manager && <Link href="/inventory/items?new=1" data-phone-hide className={btnGhost}><Plus className="w-4 h-4" /> New item</Link>}
+        {canRecord && <Link href="/inventory/stock" data-phone-hide className={btnPrimary}><ArrowLeftRight className="w-4 h-4" /> Record stock</Link>}
       </PageHead>
       {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
       {!d ? <div className="skeleton h-96 rounded-2xl" /> : d.tracked === 0 ? (

@@ -25,7 +25,7 @@ export function BankingPage() {
       <PageHead title="Banking" sub="Bank and cash balances. Import a statement to check every line against the books.">
         {canWrite && <>
           <button className={btnGhost} onClick={() => setMoving((m) => !m)}><ArrowLeftRight className="w-4 h-4" /> Transfer</button>
-          <Link href="/accounts/chart?new=bank" className={btnPrimary}><Plus className="w-4 h-4" /> Bank account</Link>
+          <Link href="/accounts/chart?new=bank" data-phone-hide className={btnPrimary}><Plus className="w-4 h-4" /> Bank account</Link>
         </>}
       </PageHead>
       {moving && meta && <Transfer accounts={meta.accounts.filter(isMoney)} onDone={() => { setMoving(false); load(); setMsg({ ok: true, text: "Transfer recorded" }); }} onCancel={() => setMoving(false)} setMsg={setMsg} />}

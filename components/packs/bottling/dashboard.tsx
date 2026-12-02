@@ -32,9 +32,9 @@ export function PlantDashboard() {
   return (
     <Page wide>
       <PageHead title="Plant" sub="Live stock, production and orders">
-        {meta.can.grn && <Link href="/inventory/plant/inward" className={btnGhost}><PackageCheck className="w-4 h-4" /> Inward</Link>}
-        {meta.can.dispatch && <Link href="/inventory/plant/dispatch?new=1" className={btnGhost}><Truck className="w-4 h-4" /> Dispatch</Link>}
-        {meta.can.run && <Link href="/inventory/plant/production?new=1" className={btnPrimary}><Factory className="w-4 h-4" /> Production entry</Link>}
+        {meta.can.grn && <Link href="/inventory/plant/inward" data-phone-hide className={btnGhost}><PackageCheck className="w-4 h-4" /> Inward</Link>}
+        {meta.can.dispatch && <Link href="/inventory/plant/dispatch?new=1" data-phone-hide className={btnGhost}><Truck className="w-4 h-4" /> Dispatch</Link>}
+        {meta.can.run && <Link href="/inventory/plant/production?new=1" data-phone-hide className={btnPrimary}><Factory className="w-4 h-4" /> Production entry</Link>}
       </PageHead>
       <div className="flex flex-wrap items-center gap-2">
         <PlantSelect meta={meta} value={plant} onChange={setPlant} all />

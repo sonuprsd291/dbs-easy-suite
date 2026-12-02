@@ -219,7 +219,7 @@ export function WOPage({ id }: { id: string }) {
     <Page>
       <Link href="/inventory/production" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Production</Link>
       <div className="flex flex-wrap items-start gap-3">
-        <div className="mr-auto"><h1 className="text-2xl font-bold flex items-center gap-2">{w.ref} <WOChip w={w} /></h1>
+        <div className="mr-auto"><h1 className="text-2xl font-bold max-md:font-heading max-md:text-[24px] max-md:font-extrabold max-md:tracking-tight flex items-center gap-2">{w.ref} <WOChip w={w} /></h1>
           <p className="text-sm text-muted-foreground">{w.itemName} × {qtyText(w.qty)} · {w.locationName}{w.dueDate ? ` · due ${fmtDate(w.dueDate)}` : ""} · {qtyText(w.produced)} made so far</p></div>
         {meta.seesCost && w.cost > 0 && <p className="text-right"><span className="block text-xl font-bold tabular-nums">{inr(w.cost, true)}</span><span className="text-xs text-muted-foreground">cost so far</span></p>}
       </div>

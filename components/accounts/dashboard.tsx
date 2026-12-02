@@ -38,8 +38,8 @@ export function AccountsDashboard() {
       <PageHead title="Dashboard" sub={d ? `${fyLabel(d.fy[0])} · books kept from Invoicing, Banking, Expenses and Bills` : "Your books at a glance"}>
         {canWrite && <>
           <Link href="/accounts/journals/new" className={btnGhost}><Plus className="w-4 h-4" /> Journal</Link>
-          <Link href="/accounts/expenses/new?kind=bill" className={btnGhost}><Plus className="w-4 h-4" /> Bill</Link>
-          <Link href="/accounts/expenses/new" className={btnPrimary}><Plus className="w-4 h-4" /> Expense</Link>
+          <Link href="/accounts/expenses/new?kind=bill" data-phone-hide className={btnGhost}><Plus className="w-4 h-4" /> Bill</Link>
+          <Link href="/accounts/expenses/new" data-phone-hide className={btnPrimary}><Plus className="w-4 h-4" /> Expense</Link>
         </>}
       </PageHead>
       {err && <p role="alert" className="text-sm text-red-500">{err}</p>}

@@ -54,7 +54,7 @@ export function StockHistory() {
     <Page wide>
       {group ? <button onClick={() => router.push("/inventory/history")} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> All movements</button> : null}
       <PageHead title={group && groups[0] ? `Movement #${groups[0].head.number}` : "Stock history"} sub={group ? undefined : "Every change to stock: who, when, where and why"}>
-        {!group && <button className={btnGhost} onClick={exportCsv} disabled={!rows?.length}><Download className="w-4 h-4" /> CSV</button>}
+        {!group && <button data-phone-hide className={btnGhost} onClick={exportCsv} disabled={!rows?.length}><Download className="w-4 h-4" /> CSV</button>}
       </PageHead>
       {!group && (
         <div className="flex flex-wrap gap-2">

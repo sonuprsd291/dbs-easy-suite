@@ -93,13 +93,13 @@ export function MyTasks() {
     <div className="page flex-1 overflow-y-auto">
       <div className="max-w-3xl mx-auto w-full p-4 md:p-8 space-y-5">
         <div className="flex flex-wrap items-end gap-3">
-          <div className="mr-auto"><h1 className="text-2xl font-bold">{scope === "mine" ? "My tasks" : "Everyone's tasks"}</h1><p className="text-sm text-muted-foreground">Open tasks, in projects and on their own, by when they&apos;re due.</p></div>
+          <div className="mr-auto"><h1 className="text-2xl font-bold max-md:font-heading max-md:text-[28px] max-md:font-extrabold max-md:tracking-tight">{scope === "mine" ? "My tasks" : "Everyone's tasks"}</h1><p className="text-sm text-muted-foreground">Open tasks, in projects and on their own, by when they&apos;re due.</p></div>
           <div role="tablist" className="inline-flex rounded-lg border p-0.5">
             {([["mine", "Mine"], ["all", "Everyone"]] as const).map(([k, l]) => (
               <button key={k} role="tab" aria-selected={scope === k} onClick={() => setScope(k)} className={`px-3 py-1 rounded-md text-sm ${scope === k ? "bg-foreground text-background font-medium" : "text-muted-foreground"}`}>{l}</button>
             ))}
           </div>
-          <button className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "New task"}</button>
+          <button data-phone-action="New task" className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "New task"}</button>
         </div>
 
         {adding && meta && <NewTask meta={meta} onCancel={() => setAdding(false)} onDone={(t) => { setMsg({ ok: true, text: `Task added${t.repeat !== "none" ? `, ${repeatPhrase(t.repeat)}` : ""}` }); load(); }} setMsg={setMsg} />}
