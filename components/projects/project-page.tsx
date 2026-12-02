@@ -142,7 +142,7 @@ export function ProjectPage({ id }: { id: string }) {
         <header className="flex flex-wrap items-start gap-3">
           <span className="w-1.5 self-stretch rounded-full" style={{ background: p.color }} />
           <div className="mr-auto min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2"><h1 className="text-2xl font-bold">{p.name}</h1><StatusPill status={p.status} /></div>
+            <div className="flex flex-wrap items-center gap-2"><h1 className="text-2xl font-bold max-md:font-heading max-md:text-[24px] max-md:font-extrabold max-md:tracking-tight">{p.name}</h1><StatusPill status={p.status} /></div>
             <p className="text-sm text-muted-foreground">
               {[data.client ? data.client.company || data.client.name : p.clientName, billingLine(p), p.dueDate ? `due ${fmtDate(p.dueDate)}` : null].filter(Boolean).join(" · ")}
             </p>

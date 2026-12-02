@@ -418,8 +418,9 @@ const APP_TILE: Record<AppId, { icon: typeof Mail; tone: string }> = {
 };
 
 /** What each page is for, and where it sits in the phone's More sheet, so nothing there needs guessing */
-const MORE_GROUPS = ["Daily work", "Reach customers", "Reports", "Setup"] as const;
-const MORE_INFO: Record<string, { group: (typeof MORE_GROUPS)[number]; desc: string }> = {
+const MORE_GROUPS = ["Daily work", "Reach customers", "Plant", "Stock", "Buying", "Money in", "Money out", "Reports", "Tax", "Setup"] as const;
+type MoreGroup = (typeof MORE_GROUPS)[number];
+const MORE_INFO: Record<string, { group: MoreGroup; desc: string }> = {
   "/crm/today": { group: "Daily work", desc: "What needs you today" },
   "/crm/pipeline": { group: "Daily work", desc: "Every customer, stage by stage" },
   "/crm/repair": { group: "Daily work", desc: "Devices in for repair" },
@@ -431,11 +432,51 @@ const MORE_INFO: Record<string, { group: (typeof MORE_GROUPS)[number]; desc: str
   "/crm/automations": { group: "Setup", desc: "Routine work that runs itself" },
   "/crm/dashboard": { group: "Reports", desc: "Leads, wins and revenue" },
   "/crm/team-performance": { group: "Reports", desc: "Reply speed and follow-ups by person" },
+  // Billing
+  "/invoicing/items": { group: "Daily work", desc: "Products and services with prices" },
+  "/invoicing/reports": { group: "Reports", desc: "GSTR-1 and sales register" },
+  "/invoicing/automations": { group: "Setup", desc: "Reminders that send themselves" },
+  "/invoicing/settings": { group: "Setup", desc: "Business details, numbering, templates" },
+  // Projects
+  "/projects/reports": { group: "Reports", desc: "Progress reports to share with clients" },
+  "/projects/settings": { group: "Setup", desc: "Templates and project types" },
+  // Accounts
+  "/accounts/customers": { group: "Money in", desc: "Who owes you" },
+  "/accounts/payments-received": { group: "Money in", desc: "Money customers paid" },
+  "/accounts/vendors": { group: "Money out", desc: "Who you buy from" },
+  "/accounts/bills": { group: "Money out", desc: "Supplier bills to pay" },
+  "/accounts/payments-made": { group: "Money out", desc: "Money you paid out" },
+  "/accounts/journals": { group: "Setup", desc: "Adjustments by your accountant" },
+  "/accounts/chart": { group: "Setup", desc: "Your list of accounts" },
+  "/accounts/settings": { group: "Setup", desc: "Year, opening balances, preferences" },
+  "/accounts/tax": { group: "Tax", desc: "GSTR-3B and returns" },
+  "/accounts/tds": { group: "Tax", desc: "Tax deducted at source" },
+  // Inventory
+  "/inventory/items": { group: "Stock", desc: "Everything you stock, with quantities" },
+  "/inventory/stock": { group: "Stock", desc: "Stock in, out, transfer or count" },
+  "/inventory/history": { group: "Stock", desc: "Every stock movement" },
+  "/inventory/production": { group: "Stock", desc: "Make goods from materials" },
+  "/inventory/purchases": { group: "Buying", desc: "Purchase orders and receiving" },
+  "/inventory/suppliers": { group: "Buying", desc: "Who you buy from" },
+  "/inventory/settings": { group: "Setup", desc: "Locations, units, categories" },
+  "/inventory/plant": { group: "Plant", desc: "Today's output and orders" },
+  "/inventory/plant/orders": { group: "Plant", desc: "Customer orders to make and send" },
+  "/inventory/plant/inward": { group: "Plant", desc: "Material received" },
+  "/inventory/plant/production": { group: "Plant", desc: "Bottles filled and boxes packed" },
+  "/inventory/plant/dispatch": { group: "Plant", desc: "Boxes sent out" },
+  "/inventory/plant/reports": { group: "Reports", desc: "Output, wastage and stock" },
+  "/inventory/plant/setup": { group: "Setup", desc: "Plants, products and packing" },
 };
-const GROUP_TONE: Record<(typeof MORE_GROUPS)[number], string> = {
+const GROUP_TONE: Record<MoreGroup, string> = {
   "Daily work": "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300",
   "Reach customers": "bg-green-100 text-green-700 dark:bg-green-500/15 dark:text-green-300",
+  Plant: "bg-orange-100 text-orange-700 dark:bg-orange-500/15 dark:text-orange-300",
+  Stock: "bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300",
+  Buying: "bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300",
+  "Money in": "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
+  "Money out": "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",
   Reports: "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300",
+  Tax: "bg-teal-100 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300",
   Setup: "bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200",
 };
 
@@ -493,8 +534,27 @@ function MobileNav({
   const contactsItem = usable.find((n) => n.href === "/contacts");
   // CRM: Contacts sits with the daily pages; Social inbox is one tap from the Inbox tab's switch, so it isn't listed twice
   const crmRest = app === "crm" ? [...rest.filter((n) => !(n.href === "/crm/social" && tabHrefs.includes("/crm/inbox"))), ...(contactsItem ? [contactsItem] : [])] : rest;
-  const grouped = app === "crm" ? MORE_GROUPS.map((g) => ({ g, items: crmRest.filter((n) => (MORE_INFO[n.href]?.group ?? "Setup") === g) })).filter((x) => x.items.length) : [];
-  const phoneAction = useCurrentPhoneAction();
+  // Every app's other pages, grouped by what they're for and explained in a line
+  const grouped = MORE_GROUPS.map((g) => ({ g, items: crmRest.filter((n) => (MORE_INFO[n.href]?.group ?? (n.label.toLowerCase().includes("setting") || n.label.toLowerCase().includes("setup") ? "Setup" : "Daily work")) === g) })).filter((x) => x.items.length);
+  const hookAction = useCurrentPhoneAction();
+  // A page can also mark its main button with data-phone-action; the floating button then presses it
+  const [domAction, setDomAction] = useState<{ label: string; el: HTMLElement } | null>(null);
+  useEffect(() => {
+    let raf = 0;
+    const scan = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const el = document.querySelector<HTMLElement>(".app-shell [data-phone-action]");
+        const label = el ? (el.dataset.phoneAction || el.textContent || "").trim() : "";
+        setDomAction((cur) => (el ? (cur?.el === el && cur.label === label ? cur : { label, el }) : null));
+      });
+    };
+    scan();
+    const mo = new MutationObserver(scan);
+    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-phone-action", "disabled"] });
+    return () => { mo.disconnect(); cancelAnimationFrame(raf); };
+  }, [pathname]);
+  const phoneAction = hookAction ?? (domAction && !(domAction.el as HTMLButtonElement).disabled ? { label: domAction.label, onClick: () => { domAction.el.click(); document.querySelector(".app-shell main, .app-shell .page")?.scrollTo({ top: 0, behavior: "smooth" }); } } : null);
   const settingsItem = usable.find((n) => n.href === "/settings");
   const tech = !!packRoleHome(modules, me as never);
   const creates = createActions(modules, me as never, app);
@@ -618,12 +678,6 @@ function MobileNav({
                     <div className="m-list">{items.map((n) => richRow(n, GROUP_TONE[g]))}</div>
                   </section>
                 ))}
-                {app !== "crm" && rest.length > 0 && (
-                  <section>
-                    <h3 className="m-group-label">More in {curApp.short}</h3>
-                    <div className="m-list">{rest.map((n) => row(n.href, n.label, n.icon, badgeFor(n.href) > 0 ? <span className="rounded-full bg-green-500 px-1.5 text-xs font-semibold text-white">{badgeFor(n.href)}</span> : null))}</div>
-                  </section>
-                )}
                 {myApps.length > 1 && (
                   <section>
                     <h3 className="m-group-label">Switch app</h3>
@@ -728,8 +782,10 @@ function createActions(modules: string[], user: { role: string; appRoles?: Recor
     { app: "invoice", label: "Invoice", href: "/invoicing/invoices/new", icon: FileText, tone: teal, show: has("invoice") && invoiceRole !== "viewer" },
     { app: "invoice", label: "Quote", href: "/invoicing/invoices/new?type=quote", icon: FileText, tone: teal, show: has("invoice") && invoiceRole !== "viewer" },
     { app: "accounts", label: "Expense", href: "/accounts/expenses/new", icon: ReceiptText, tone: violet, show: has("accounts") && accountsRole !== "viewer" },
+    { app: "accounts", label: "Bill", href: "/accounts/expenses/new?kind=bill", icon: Banknote, tone: violet, show: has("accounts") && accountsRole === "accountant" },
     { app: "projects", label: "Project task", href: "/projects/tasks?new=1", icon: ListChecks, tone: amber, show: has("projects") },
     { app: "inventory", label: "Stock in/out", href: "/inventory/stock", icon: ArrowLeftRight, tone: purple, show: has("inventory") && invRole !== "viewer" },
+    { app: "inventory", label: "Purchase order", href: "/inventory/purchases/new", icon: ShoppingCart, tone: purple, show: has("inventory") && invRole === "manager" },
     { app: "inventory", label: "Production", href: "/inventory/plant/production?new=1", icon: Factory, tone: orange, show: has("inventory") && moduleOn(modules, "bottling") },
     { app: "crm", label: "Contact", href: "/contacts?new=1", icon: BookUser, tone: "bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200", show: true },
   ];

@@ -184,7 +184,7 @@ export function BillEditor({ id }: { id: string | null }) {
     <Page wide>
       <Link href={kind === "bill" ? "/accounts/bills" : "/accounts/expenses"} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> {kind === "bill" ? "Bills" : "Expenses"}</Link>
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-bold mr-auto">{title}</h1>
+        <h1 className="text-2xl font-bold max-md:font-heading max-md:text-[24px] max-md:font-extrabold max-md:tracking-tight mr-auto">{title}</h1>
         {bill && <BillStatus b={bill} />}
       </div>
       {isNew && role === "accountant" && (

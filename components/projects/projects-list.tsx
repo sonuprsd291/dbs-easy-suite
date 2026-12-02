@@ -37,9 +37,9 @@ export function ProjectsList() {
     <div className="page flex-1 overflow-y-auto">
       <div className="max-w-6xl mx-auto w-full p-4 md:p-8 space-y-5">
         <div className="flex flex-wrap items-end gap-3">
-          <div className="mr-auto"><h1 className="text-2xl font-bold">All projects</h1><p className="text-sm text-muted-foreground">Every client job, retainer and internal project.</p></div>
+          <div className="mr-auto"><h1 className="text-2xl font-bold max-md:font-heading max-md:text-[28px] max-md:font-extrabold max-md:tracking-tight">All projects</h1><p className="text-sm text-muted-foreground">Every client job, retainer and internal project.</p></div>
           <Link href="/projects/reports" className={btnGhost}><ClipboardList className="w-4 h-4" /> Client reports</Link>
-          <button className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "New project"}</button>
+          <button data-phone-action="New project" className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "New project"}</button>
         </div>
 
         {adding && meta && <NewProject meta={meta} onCancel={() => setAdding(false)} onDone={(p) => router.push(`/projects/p/${p.id}`)} />}

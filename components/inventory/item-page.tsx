@@ -40,7 +40,7 @@ export function ItemPage({ id }: { id: string }) {
       <Link href="/inventory/items" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Items</Link>
       <div className="flex flex-wrap items-start gap-3">
         <div className="mr-auto min-w-0">
-          <h1 className="text-2xl font-bold break-words">{it.name}</h1>
+          <h1 className="text-2xl font-bold max-md:font-heading max-md:text-[24px] max-md:font-extrabold max-md:tracking-tight break-words">{it.name}</h1>
           <p className="text-sm text-muted-foreground">{[it.sku, it.category, it.trackStock ? null : "Stock not tracked"].filter(Boolean).join(" · ")}</p>
         </div>
         <div className="text-right"><StockChip it={it} />{meta.seesCost && <p className="text-xs text-muted-foreground mt-1">{inr(it.value)} at cost</p>}</div>

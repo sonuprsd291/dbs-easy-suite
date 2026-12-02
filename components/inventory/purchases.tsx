@@ -23,7 +23,7 @@ export function PurchasesPage() {
   return (
     <Page wide>
       <PageHead title="Purchases" sub="Order stock from suppliers, receive it, and send the bill to Accounts">
-        {manager && <button className={btnPrimary} onClick={() => router.push("/inventory/purchases/new")}><Plus className="w-4 h-4" /> New purchase order</button>}
+        {manager && <button data-phone-action="New order" className={btnPrimary} onClick={() => router.push("/inventory/purchases/new")}><Plus className="w-4 h-4" /> New purchase order</button>}
       </PageHead>
       <div role="tablist" className="flex gap-1.5">
         {([["orders", "Purchase orders"], ["reorder", "Reorder"]] as const).map(([id, label]) => (
@@ -274,7 +274,7 @@ export function POPage({ id }: { id: string }) {
       <Link href="/inventory/purchases" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Purchases</Link>
       <div className="flex flex-wrap items-start gap-3">
         <div className="mr-auto min-w-0">
-          <h1 className="text-2xl font-bold flex items-center gap-2">{p.ref} <POChip po={p} /></h1>
+          <h1 className="text-2xl font-bold max-md:font-heading max-md:text-[24px] max-md:font-extrabold max-md:tracking-tight flex items-center gap-2">{p.ref} <POChip po={p} /></h1>
           <p className="text-sm text-muted-foreground">{p.vendorName} · {fmtDate(p.date)}{p.expectedDate ? ` · expected ${fmtDate(p.expectedDate)}` : ""} · to {p.locationName}</p>
         </div>
         {cost && <p className="text-2xl font-bold tabular-nums">{inr(p.total, true)}</p>}

@@ -35,7 +35,7 @@ export function VendorsList() {
   return (
     <Page>
       <PageHead title="Vendors" sub="Suppliers, landlords, freelancers: who you buy from and what you owe them.">
-        {canWrite && <button className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "New vendor"}</button>}
+        {canWrite && <button data-phone-action="New vendor" className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "New vendor"}</button>}
       </PageHead>
       {adding && <section className={`${card} p-4 md:p-5`}><VendorForm onSaved={(v) => { refresh(); router.push(`/accounts/vendors/${v.id}`); }} onCancel={() => setAdding(false)} /></section>}
       <div className="flex flex-wrap items-center gap-2">

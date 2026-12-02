@@ -14,7 +14,7 @@ export function ProjectsSettings() {
   return (
     <div className="page flex-1 overflow-y-auto">
       <div className="max-w-4xl mx-auto w-full p-4 md:p-8 space-y-6">
-        <div><h1 className="text-2xl font-bold">Project settings</h1><p className="text-sm text-muted-foreground">Set the board up the way your business works.</p></div>
+        <div><h1 className="text-2xl font-bold max-md:font-heading max-md:text-[28px] max-md:font-extrabold max-md:tracking-tight">Project settings</h1><p className="text-sm text-muted-foreground">Set the board up the way your business works.</p></div>
         <Columns setMsg={setMsg} />
         <Templates setMsg={setMsg} />
         <p className="text-xs text-muted-foreground">Who can use Projects, and as Manager or Member, is set per person in Settings → Team.</p>

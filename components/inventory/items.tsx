@@ -59,9 +59,9 @@ export function ItemsList() {
   return (
     <Page wide>
       <PageHead title="Items" sub="Everything you keep in stock. The same items show in Billing when you make a quote or invoice.">
-        <button className={btnGhost} onClick={exportCsv} disabled={!shown.length}><Download className="w-4 h-4" /> CSV</button>
-        {manager && <button className={btnGhost} onClick={() => setPanel(panel === "import" ? "" : "import")}><FileUp className="w-4 h-4" /> Import</button>}
-        {manager && <button className={btnPrimary} onClick={() => setPanel(panel === "new" ? "" : "new")}>{panel === "new" ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {panel === "new" ? "Close" : "New item"}</button>}
+        <button data-phone-hide className={btnGhost} onClick={exportCsv} disabled={!shown.length}><Download className="w-4 h-4" /> CSV</button>
+        {manager && <button data-phone-hide className={btnGhost} onClick={() => setPanel(panel === "import" ? "" : "import")}><FileUp className="w-4 h-4" /> Import</button>}
+        {manager && <button data-phone-action="New item" className={btnPrimary} onClick={() => setPanel(panel === "new" ? "" : "new")}>{panel === "new" ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {panel === "new" ? "Close" : "New item"}</button>}
       </PageHead>
 
       {manager && untracked > 0 && panel !== "track" && (
