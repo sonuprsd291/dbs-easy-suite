@@ -39,6 +39,7 @@ import { ProjectsSettings } from "@/components/projects/projects-settings";
 import { InventorySettings } from "@/components/inventory/settings";
 import { GeneralSettings as AccountsBooks } from "@/components/accounts/settings";
 import { ImportBooks } from "@/components/accounts/migrate";
+import { HrSettings } from "@/components/hr/settings";
 import { ConnectCards, WhatsAppConnectCard, linkedInTabOn, useConnectStatus } from "./easy-connect";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -52,7 +53,7 @@ interface FieldDef {
   hint?: string;
 }
 
-type TabId = `pack:${string}` | "overview" | "mobilemenu" | "team" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "automations" | "gst" | "signin" | "social" | "projects" | "inventory" | "accounts" | "linkedin";
+type TabId = `pack:${string}` | "overview" | "mobilemenu" | "team" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "automations" | "gst" | "signin" | "social" | "projects" | "inventory" | "accounts" | "hr" | "linkedin";
 
 type Item = { id: TabId; label: string; keywords?: string; module?: string };
 type Group = { id: string; label: string; blurb: string; module?: string; items: Item[] };
@@ -85,6 +86,7 @@ const HUB: Group[] = [
   ] },
   { id: "projects", label: "Projects", blurb: "Boards and templates", module: "projects", items: [{ id: "projects", label: "Projects", keywords: "board columns templates" }] },
   { id: "inventory", label: "Inventory", blurb: "Stock rules and connected apps", module: "inventory", items: [{ id: "inventory", label: "Inventory", keywords: "stock locations warehouse low stock negative purchase order approval manufacturing" }] },
+  { id: "hr", label: "HR", blurb: "Shifts, leave, holidays, punch-in and PF/ESI", module: "hr", items: [{ id: "hr", label: "HR", keywords: "attendance shift leave holiday weekly off selfie punch location workplace payroll pf esi professional tax overtime" }] },
   { id: "accounts", label: "Accounts", blurb: "Books, locking and importing", module: "accounts", items: [{ id: "accounts", label: "Accounts", keywords: "books start lock locking period opening balance deposit bank import tally zoho busy quickbooks migrate" }] },
   { id: "marketing", label: "Marketing", blurb: "Ads, lead forms and tracking", items: [
     { id: "meta", label: "Meta", keywords: "facebook instagram pixel conversions api capi instant forms lead ads mapping sync" },
@@ -419,6 +421,7 @@ export function SettingsView() {
         {tab === "team" && <div className="settings-embed"><TeamList /></div>}
         {tab === "projects" && <div className="settings-embed"><ProjectsSettings /></div>}
         {tab === "inventory" && <div className="settings-embed"><InventorySettings /></div>}
+        {tab === "hr" && <div className="settings-embed"><HrSettings /></div>}
         {tab === "accounts" && <div className="settings-embed">{sub === "import" ? <ImportBooks /> : <AccountsBooks />}</div>}
         {tab === "mobilemenu" && <MobileMenuCard />}
         {tab === "social" && <SocialInboxCard />}
