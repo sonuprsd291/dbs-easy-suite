@@ -93,7 +93,7 @@ const KINDS = {
   "google-login": { provider: "google", scope: "openid email", extra: { prompt: "select_account" } },
   microsoft: { provider: "microsoft", scope: "openid email profile offline_access https://graph.microsoft.com/User.Read https://graph.microsoft.com/Mail.Send", extra: { prompt: "select_account" } },
   zoho: { provider: "zoho", scope: "ZohoMail.accounts.READ,ZohoMail.messages.CREATE", extra: { access_type: "offline", prompt: "consent" } },
-  linkedin: { provider: "linkedin", scope: "openid profile email", extra: {} },
+  linkedin: { provider: "linkedin", scope: "openid profile email w_member_social", extra: {} },
 };
 const oauthOn = (provider) => !!(OAUTH[provider]?.id && OAUTH[provider]?.secret);
 const metaOn = () => !!(APP_ID && APP_SECRET);
