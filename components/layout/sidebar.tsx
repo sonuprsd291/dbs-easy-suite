@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { ClipboardList, FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff, UserRound, AtSign, Plus, ChevronRight, Wrench } from "lucide-react";
+import { ClipboardList, Fingerprint, IndianRupee, Plane, UsersRound, FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff, UserRound, AtSign, Plus, ChevronRight, Wrench } from "lucide-react";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -72,6 +72,13 @@ const BASE_NAV: NavItem[] = [
   { icon: Factory, label: "Production", href: "/inventory/production", admin: false, module: "inventory", app: "inventory", feature: "manufacturing", group: "Stock" },
   { icon: History, label: "Stock history", href: "/inventory/history", admin: false, more: true, module: "inventory", app: "inventory", group: "Stock" },
   { icon: Truck, label: "Suppliers", href: "/inventory/suppliers", admin: false, more: true, module: "inventory", app: "inventory", group: "Buying" },
+  { icon: LayoutDashboard, label: "Today", href: "/hr", admin: false, module: "hr", app: "hr", roles: ["manager"] },
+  { icon: CalendarCheck, label: "Attendance", href: "/hr/attendance", admin: false, module: "hr", app: "hr", roles: ["manager"] },
+  { icon: Plane, label: "Leave", href: "/hr/leave", admin: false, module: "hr", app: "hr", roles: ["manager"] },
+  { icon: IndianRupee, label: "Payroll", href: "/hr/payroll", admin: false, module: "hr", app: "hr", roles: ["manager"] },
+  { icon: UsersRound, label: "Staff", href: "/hr/staff", admin: false, module: "hr", app: "hr", roles: ["manager"] },
+  { icon: Fingerprint, label: "My attendance", href: "/hr/me", admin: false, module: "hr", app: "hr" },
+  { icon: SlidersHorizontal, label: "HR settings", href: "/hr/settings", admin: false, more: true, module: "hr", app: "hr", roles: ["manager"], group: "Setup" },
   { icon: SlidersHorizontal, label: "Inventory settings", href: "/inventory/settings", admin: false, more: true, module: "inventory", app: "inventory", roles: ["manager"], group: "Setup" },
   { icon: Settings, label: "Settings", href: "/settings", admin: true },
 ];
@@ -101,10 +108,11 @@ function easyOk(n: NavItem, modules: string[], easy: Record<string, string[]> | 
 }
 
 /** Items limited to some roles inside an app (Accounts, Inventory). Admins get the top role. */
-function roleOk(n: { roles?: string[]; app?: AppId }, user: { role: string; appRoles?: { accounts?: string; inventory?: string } } | null | undefined) {
+function roleOk(n: { roles?: string[]; app?: AppId }, user: { role: string; appRoles?: { accounts?: string; inventory?: string; hr?: string } } | null | undefined) {
   if (!n.roles) return true;
   if (!user) return false;
-  const r = n.app === "inventory"
+  const r = n.app === "hr" ? (user.role === "admin" || user.appRoles?.hr === "manager" ? "manager" : "member")
+    : n.app === "inventory"
     ? baseInvRole(user.appRoles?.inventory, user.role === "admin")
     : (user.role === "admin" ? "accountant" : user.appRoles?.accounts ?? "staff");
   return n.roles.includes(r);
@@ -405,9 +413,10 @@ export const PHONE_BAR: Partial<Record<AppId, string[]>> = {
   projects: ["/projects", "/projects/all", "/projects/tasks"],
   accounts: ["/accounts", "/accounts/expenses", "/accounts/banking", "/accounts/reports"],
   inventory: ["/inventory", "/inventory/items", "/inventory/stock", "/inventory/purchases"],
+  hr: ["/hr", "/hr/attendance", "/hr/payroll", "/hr/staff"],
 };
 /** Short labels for the phone's bar, where space is tight */
-const PHONE_LABEL: Record<string, string> = { "/crm/inbox": "Inbox", "/crm/repair": "Repairs", "/invoicing": "Overview", "/invoicing/quotes": "Quotes", "/inventory/stock": "Stock", "/inventory/plant": "Plant", "/inventory/plant/production": "Production", "/inventory/plant/inward": "Inward", "/inventory/plant/dispatch": "Dispatch", "/projects/all": "Projects", "/accounts": "Overview" };
+const PHONE_LABEL: Record<string, string> = { "/crm/inbox": "Inbox", "/crm/repair": "Repairs", "/invoicing": "Overview", "/invoicing/quotes": "Quotes", "/inventory/stock": "Stock", "/inventory/plant": "Plant", "/inventory/plant/production": "Production", "/inventory/plant/inward": "Inward", "/inventory/plant/dispatch": "Dispatch", "/projects/all": "Projects", "/accounts": "Overview", "/hr": "Today", "/hr/me": "Me" };
 
 const APP_TILE: Record<AppId, { icon: typeof Mail; tone: string }> = {
   crm: { icon: Kanban, tone: "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" },
@@ -415,6 +424,7 @@ const APP_TILE: Record<AppId, { icon: typeof Mail; tone: string }> = {
   projects: { icon: FolderKanban, tone: "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300" },
   accounts: { icon: Landmark, tone: "bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300" },
   inventory: { icon: Boxes, tone: "bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300" },
+  hr: { icon: UsersRound, tone: "bg-pink-100 text-pink-700 dark:bg-pink-500/15 dark:text-pink-300" },
 };
 
 /** What each page is for, and where it sits in the phone's More sheet, so nothing there needs guessing */
@@ -466,6 +476,10 @@ const MORE_INFO: Record<string, { group: MoreGroup; desc: string }> = {
   "/inventory/plant/dispatch": { group: "Plant", desc: "Boxes sent out" },
   "/inventory/plant/reports": { group: "Reports", desc: "Output, wastage and stock" },
   "/inventory/plant/setup": { group: "Setup", desc: "Plants, products and packing" },
+  // HR
+  "/hr/leave": { group: "Daily work", desc: "Requests to approve and who's away" },
+  "/hr/me": { group: "Daily work", desc: "Your punches, leave and payslips" },
+  "/hr/settings": { group: "Setup", desc: "Shifts, leave, holidays, PF/ESI and workplaces" },
 };
 const GROUP_TONE: Record<MoreGroup, string> = {
   "Daily work": "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300",
@@ -786,6 +800,7 @@ function createActions(modules: string[], user: { role: string; appRoles?: Recor
     { app: "projects", label: "Project task", href: "/projects/tasks?new=1", icon: ListChecks, tone: amber, show: has("projects") },
     { app: "inventory", label: "Stock in/out", href: "/inventory/stock", icon: ArrowLeftRight, tone: purple, show: has("inventory") && invRole !== "viewer" },
     { app: "inventory", label: "Purchase order", href: "/inventory/purchases/new", icon: ShoppingCart, tone: purple, show: has("inventory") && invRole === "manager" },
+    { app: "hr", label: "Staff member", href: "/hr/staff/new", icon: UsersRound, tone: "bg-pink-100 text-pink-700 dark:bg-pink-500/15 dark:text-pink-300", show: has("hr") && (user.role === "admin" || user.appRoles?.hr === "manager") },
     { app: "inventory", label: "Production", href: "/inventory/plant/production?new=1", icon: Factory, tone: orange, show: has("inventory") && moduleOn(modules, "bottling") },
     { app: "crm", label: "Contact", href: "/contacts?new=1", icon: BookUser, tone: "bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200", show: true },
   ];
