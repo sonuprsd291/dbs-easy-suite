@@ -24,7 +24,7 @@ import { baseInvRole } from "@/lib/inventory-roles";
 import { useCurrentPhoneAction } from "@/components/mobile/phone-action";
 import { PACKS, easyFor, packMobileBar, packRoleHome, useApplyWords } from "@/components/packs/registry";
 
-export type NavItem = { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string; app?: AppId; roles?: string[]; group?: string; packRole?: string; feature?: string };
+export type NavItem = { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string; app?: AppId; roles?: string[]; group?: string; packRole?: string; feature?: string; notAdmin?: boolean };
 const BASE_NAV: NavItem[] = [
   { icon: House, label: "Home", href: "/apps", admin: false },
   { icon: CalendarCheck, label: "Today", href: "/crm/today", admin: false, module: "crm", app: "crm" },
@@ -45,11 +45,9 @@ const BASE_NAV: NavItem[] = [
   { icon: BarChart3, label: "GST reports", href: "/invoicing/reports", admin: false, more: true, module: "invoice", app: "invoice" },
   { icon: Zap, label: "Automations", href: "/crm/automations", admin: true, module: "crm", app: "crm", group: "Setup" },
   { icon: Zap, label: "Automations", href: "/invoicing/automations", admin: true, module: "invoice", app: "invoice", group: "Setup" },
-  { icon: SlidersHorizontal, label: "Billing settings", href: "/settings#invoice", admin: true, module: "invoice", app: "invoice", group: "Setup" },
   { icon: LayoutDashboard, label: "Overview", href: "/projects", admin: false, module: "projects", app: "projects" },
   { icon: FolderKanban, label: "Projects", href: "/projects/all", admin: false, module: "projects", app: "projects" },
   { icon: ListChecks, label: "My tasks", href: "/projects/tasks", admin: false, module: "projects", app: "projects" },
-  { icon: SlidersHorizontal, label: "Project settings", href: "/settings#projects", admin: true, module: "projects", app: "projects", group: "Setup" },
   // Accounts, arranged like Zoho Books: Home, Banking, Sales, Purchases, Accountant, Reports, Taxes
   { icon: LayoutDashboard, label: "Home", href: "/accounts", admin: false, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
   { icon: Landmark, label: "Banking", href: "/accounts/banking", admin: false, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
@@ -61,7 +59,7 @@ const BASE_NAV: NavItem[] = [
   { icon: Banknote, label: "Payments made", href: "/accounts/payments-made", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Purchases" },
   { icon: BookOpen, label: "Manual journals", href: "/accounts/journals", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Accountant" },
   { icon: ListTree, label: "Chart of accounts", href: "/accounts/chart", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Accountant" },
-  { icon: Settings, label: "Accounts settings", href: "/accounts/settings", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant"], group: "Accountant" },
+  { icon: Settings, label: "Accounts settings", href: "/accounts/settings", admin: false, notAdmin: true, more: true, module: "accounts", app: "accounts", roles: ["accountant"], group: "Accountant" },
   { icon: BarChart3, label: "Reports", href: "/accounts/reports", admin: false, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "" },
   { icon: Percent, label: "GST filing", href: "/accounts/tax", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Taxes" },
   { icon: Percent, label: "TDS", href: "/accounts/tds", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Taxes" },
@@ -72,7 +70,7 @@ const BASE_NAV: NavItem[] = [
   { icon: Factory, label: "Production", href: "/inventory/production", admin: false, module: "inventory", app: "inventory", feature: "manufacturing", group: "Stock" },
   { icon: History, label: "Stock history", href: "/inventory/history", admin: false, more: true, module: "inventory", app: "inventory", group: "Stock" },
   { icon: Truck, label: "Suppliers", href: "/inventory/suppliers", admin: false, more: true, module: "inventory", app: "inventory", group: "Buying" },
-  { icon: SlidersHorizontal, label: "Inventory settings", href: "/inventory/settings", admin: false, more: true, module: "inventory", app: "inventory", roles: ["manager"], group: "Setup" },
+  { icon: SlidersHorizontal, label: "Inventory settings", href: "/inventory/settings", admin: false, notAdmin: true, more: true, module: "inventory", app: "inventory", roles: ["manager"], group: "Setup" },
   { icon: Settings, label: "Settings", href: "/settings", admin: true },
 ];
 
@@ -120,6 +118,13 @@ const groupRank = (app: AppId, g: string | undefined) => {
   const i = order.indexOf(g ?? "");
   return i >= 0 ? i : order.length - 1.5; // a pack's own heading sits just before Setup
 };
+/** Admins have one Settings (the hub); from inside an app it opens on that app's section. Accountants and inventory managers who aren't admins keep their app's own settings page (notAdmin items). */
+const SETTINGS_TAB: Partial<Record<AppId, string>> = { crm: "fields", invoice: "invoice", projects: "projects", inventory: "inventory", accounts: "accounts" };
+function settingsHref(app: AppId, pathname: string) {
+  const a = APPS.find((x) => x.id === app);
+  const inside = !!a && (pathname === a.home || a.prefixes.some((p) => pathname === p || pathname.startsWith(p + "/")));
+  return inside && SETTINGS_TAB[app] ? `/settings#${SETTINGS_TAB[app]}` : "/settings";
+}
 /** Shared pages every app has: shown in the sidebar's bottom dock, not repeated in each app's list */
 export const SHARED_HREFS = ["/team-chat", "/contacts", "/settings"];
 
@@ -208,7 +213,7 @@ export function Sidebar() {
   useAppGuard(pathname, modules, loaded ? user : null);
   const chatAvailable = appsForUser(modules, user).length > 0;
   const multiApp = appsForUser(modules, user).length > 1;
-  const allItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.feature || !!features?.[n.feature]) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
+  const allItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.feature || !!features?.[n.feature]) && (!n.admin || isAdmin) && (!n.notAdmin || !isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   const navItems = [...allItems.filter((n) => !SHARED_HREFS.includes(n.href)), ...allItems.filter((n) => n.href === "/team-chat" || n.href === "/contacts").map((n) => ({ ...n, group: "Workspace" }))];
   const settingsItem = allItems.find((n) => n.href === "/settings");
   const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/inventory/plant" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
@@ -379,7 +384,7 @@ export function Sidebar() {
           )}
         </button>
           {settingsItem && (
-            <Link href="/settings" onClick={() => setPending("/settings")} aria-label="Settings" title="Settings" aria-current={pathname.startsWith("/settings") ? "page" : undefined}
+            <Link href={settingsHref(app, pathname)} onClick={() => setPending("/settings")} aria-label="Settings" title="Settings" aria-current={pathname.startsWith("/settings") ? "page" : undefined}
               className={`h-9 w-9 shrink-0 inline-flex items-center justify-center rounded-lg transition-colors ${pathname.startsWith("/settings") ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}>
               <Settings className="w-4 h-4" />
             </Link>
@@ -520,7 +525,7 @@ function MobileNav({
   const { user: me } = useCurrentUser();
   const myApps = appsForUser(modules, me);
   const appNav = navFor(app).filter((n) => packRoleOk(n, modules, me as never) && easyOk(n, modules, easy, me as never) && (n.href !== "/apps" || myApps.length > 1) && (n.href !== "/team-chat" || myApps.length > 0) && (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me) && (!n.feature || !!features?.[n.feature]));
-  const usable = appNav.filter((n) => moduleOn(modules, n.module) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
+  const usable = appNav.filter((n) => moduleOn(modules, n.module) && (!n.admin || isAdmin) && (!n.notAdmin || !isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   // The app's bar: the admin's arrangement (Settings → Mobile menu), else a pack's, else the built-in four
   const packBar = packMobileBar(modules, app);
   const builtIn = PHONE_BAR[app]?.filter((h) => usable.some((n) => n.href === h));
@@ -702,7 +707,7 @@ function MobileNav({
                     </Link>
                     {chatItem && row("/team-chat", "Team Chat", MessagesSquare, chatBadge > 0 ? <span className="rounded-full bg-indigo-600 px-1.5 text-xs font-semibold text-white">{chatBadge}</span> : null)}
                     {contactsItem && app !== "crm" && row("/contacts", "Contacts", BookUser)}
-                    {settingsItem && row("/settings", "Settings", Settings, <span className="text-xs text-muted-foreground">Best on a computer</span>)}
+                    {settingsItem && row(settingsHref(app, pathname), "Settings", Settings, <span className="text-xs text-muted-foreground">Best on a computer</span>)}
                     {notifState !== "unsupported" && notifState !== "granted" && (
                       <button onClick={enableNotifications} disabled={notifState === "denied"} className="m-row w-full text-left disabled:opacity-50"><Bell className="w-[18px] h-[18px] text-muted-foreground" /><span className="flex-1">{notifState === "denied" ? "Notifications blocked in the browser" : "Turn on notifications"}</span></button>
                     )}

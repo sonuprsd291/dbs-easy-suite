@@ -27,7 +27,7 @@ export function AccountsSettings() {
   );
 }
 
-function GeneralSettings() {
+export function GeneralSettings() {
   const { meta, refresh } = useAcMeta();
   const [f, setF] = useState<{ startDate: string; lockDate: string; depositAccountId: string } | null>(null);
   const [msg, setMsg] = useState<Msg>(null);

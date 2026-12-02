@@ -37,6 +37,8 @@ import { SocialInboxCard } from "./social-card";
 import { TeamList } from "@/components/team/team-list";
 import { ProjectsSettings } from "@/components/projects/projects-settings";
 import { InventorySettings } from "@/components/inventory/settings";
+import { GeneralSettings as AccountsBooks } from "@/components/accounts/settings";
+import { ImportBooks } from "@/components/accounts/migrate";
 import { ConnectCards, WhatsAppConnectCard, linkedInTabOn, useConnectStatus } from "./easy-connect";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -50,7 +52,7 @@ interface FieldDef {
   hint?: string;
 }
 
-type TabId = `pack:${string}` | "overview" | "mobilemenu" | "team" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "automations" | "gst" | "signin" | "social" | "projects" | "inventory" | "linkedin";
+type TabId = `pack:${string}` | "overview" | "mobilemenu" | "team" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "automations" | "gst" | "signin" | "social" | "projects" | "inventory" | "accounts" | "linkedin";
 
 type Item = { id: TabId; label: string; keywords?: string; module?: string };
 type Group = { id: string; label: string; blurb: string; module?: string; items: Item[] };
@@ -83,6 +85,7 @@ const HUB: Group[] = [
   ] },
   { id: "projects", label: "Projects", blurb: "Boards and templates", module: "projects", items: [{ id: "projects", label: "Projects", keywords: "board columns templates" }] },
   { id: "inventory", label: "Inventory", blurb: "Stock rules and connected apps", module: "inventory", items: [{ id: "inventory", label: "Inventory", keywords: "stock locations warehouse low stock negative purchase order approval manufacturing" }] },
+  { id: "accounts", label: "Accounts", blurb: "Books, locking and importing", module: "accounts", items: [{ id: "accounts", label: "Accounts", keywords: "books start lock locking period opening balance deposit bank import tally zoho busy quickbooks migrate" }] },
   { id: "marketing", label: "Marketing", blurb: "Ads, lead forms and tracking", items: [
     { id: "meta", label: "Meta", keywords: "facebook instagram pixel conversions api capi instant forms lead ads mapping sync" },
     { id: "google", label: "Google", keywords: "google ads conversions gclid analytics search console seo merchant center shopping business profile reviews" },
@@ -103,6 +106,7 @@ const SUBTABS: Partial<Record<TabId, { id: string; label: string }[]>> = {
   whatsapp: [{ id: "connection", label: "Connection" }, { id: "replies", label: "Auto-replies" }, { id: "flow", label: "Question flow" }, { id: "hours", label: "Office hours" }, { id: "templates", label: "Templates" }, { id: "history", label: "History" }],
   meta: [{ id: "ads", label: "Pixel & lead ads" }, { id: "forms", label: "Lead form mapping" }],
   notifications: [{ id: "email", label: "Email" }, { id: "push", label: "Push & sound" }],
+  accounts: [{ id: "books", label: "Books & locking" }, { id: "import", label: "Import from other software" }],
   data: [{ id: "backups", label: "Backups" }, { id: "import", label: "Import & export" }, { id: "replies", label: "Saved replies" }, { id: "audit", label: "Activity log" }, { id: "demo", label: "Sample data" }],
 };
 /** The sub-tab each key/value form section sits on */
@@ -415,6 +419,7 @@ export function SettingsView() {
         {tab === "team" && <div className="settings-embed"><TeamList /></div>}
         {tab === "projects" && <div className="settings-embed"><ProjectsSettings /></div>}
         {tab === "inventory" && <div className="settings-embed"><InventorySettings /></div>}
+        {tab === "accounts" && <div className="settings-embed">{sub === "import" ? <ImportBooks /> : <AccountsBooks />}</div>}
         {tab === "mobilemenu" && <MobileMenuCard />}
         {tab === "social" && <SocialInboxCard />}
         <ConnectCards tab={tab} sub={sub} />
