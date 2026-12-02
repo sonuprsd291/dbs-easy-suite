@@ -11,7 +11,7 @@ Customers never create an app, a client ID, a token or a webhook.
 | Let the team sign in with Google | Core settings → Google sign-in | Google | The person's verified email, per sign-in |
 | Continue with Microsoft | Core settings → Email & push | Microsoft | Refresh token to send mail as that Outlook / Microsoft 365 mailbox |
 | Continue with Zoho | Core settings → Email & push | Zoho | Refresh token, data centre and account id to send mail as that Zoho Mail mailbox |
-| Continue with LinkedIn | Core settings → LinkedIn | LinkedIn | Access token and profile (connect only for now) |
+| Continue with LinkedIn | Core settings → LinkedIn | LinkedIn | Access token (incl. posting to the person's own profile) and profile |
 
 A provider left empty in `.env` is off: its button doesn't show on any install (installs read `/health`).
 
@@ -149,7 +149,9 @@ are still there.
 ## LinkedIn app (once, by DBS) — free
 
 1. linkedin.com/developers → **Create app**, linked to the DBS company page; verify it from the page.
-2. **Products**: add **Sign In with LinkedIn using OpenID Connect**.
+2. **Products**: add **Sign In with LinkedIn using OpenID Connect** and **Share on LinkedIn** (both instant). The sign-in asks
+   for `openid profile email w_member_social`. Posting to company pages needs the **Community Management API**, which
+   LinkedIn only grants to a separate app with no other products.
 3. **Auth**: redirect URL `https://connect.marketingwithdbs.com/cb/linkedin`. Copy the client ID and secret into
    `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`.
 

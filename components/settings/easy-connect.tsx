@@ -20,6 +20,7 @@ export type ConnectStatus = {
   linkedin: { name: string; email: string; picture: string; expiresAt: number; expired: boolean } | null;
   pixel: { id: string } | null;
   signIn: boolean;
+  social?: boolean;
   mail: { via: "microsoft" | "zoho" | "smtp" | null; smtpFrom: string };
 };
 
@@ -224,7 +225,7 @@ function LinkedInCard({ s, reload }: { s: ConnectStatus; reload: () => void }) {
       {li && <Connected onDisconnect={() => disconnect("linkedin", "LinkedIn", reload)}>
         Connected as <b>{li.name || li.email}</b>{li.name && li.email ? ` (${li.email})` : ""}
         {li.expired ? <span className="block text-xs text-red-600">The sign-in has expired. Connect again.</span>
-          : li.expiresAt ? <span className="block text-xs text-muted-foreground">LinkedIn asks you to sign in again by {new Date(li.expiresAt).toLocaleDateString()}.</span> : null}
+          : li.expiresAt ? <span className="block text-xs text-muted-foreground">LinkedIn asks you to sign in again by {new Date(li.expiresAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}.</span> : null}
       </Connected>}
       {s.kinds.includes("linkedin") && <ConnectButton kind="linkedin" label={li ? "Connect again" : "Continue with LinkedIn"} />}
     </div>

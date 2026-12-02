@@ -4,6 +4,7 @@ import { audit } from "@/lib/audit";
 import db from "@/lib/db";
 import { availableConnect, googleConnection } from "@/lib/connect";
 import { getSmtpConfig, mailProvider } from "@/lib/mailer";
+import { socialConfig } from "@/lib/social";
 
 const get = (k: string) => db.settings.get(k) || "";
 
@@ -14,6 +15,7 @@ export async function GET(req: NextRequest) {
   const { kinds, googleProducts } = await availableConnect();
   const gc = googleConnection();
   const exp = Number(get("linkedin.expiresAt")) || 0;
+  const sc = socialConfig();
   return NextResponse.json({
     kinds,
     googleProducts,
@@ -23,6 +25,8 @@ export async function GET(req: NextRequest) {
     linkedin: get("linkedin.accessToken") ? { name: get("linkedin.name"), email: get("linkedin.email"), picture: get("linkedin.picture"), expiresAt: exp, expired: !!exp && exp < Date.now() } : null,
     pixel: get("meta.via") === "connect" && get("meta.pixelId") ? { id: get("meta.pixelId") } : null,
     signIn: get("login.googleVia") === "connect",
+    // A Page and its token, from Continue with Facebook or entered by hand
+    social: !!(sc.pageId && sc.token),
     mail: { via: mailProvider(), smtpFrom: getSmtpConfig().from },
   }, { headers: { "Cache-Control": "private, no-store" } });
 }

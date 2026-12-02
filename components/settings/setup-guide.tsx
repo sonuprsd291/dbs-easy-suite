@@ -226,7 +226,7 @@ const has = (v: Record<string, string>, ...keys: string[]) => keys.every((k) => 
 
 /** Is each connection set up? Shown as a dot in the settings menu and a pill on its page. Tabs not listed have no status. */
 /** What is connected, from the saved settings plus the one-click connections made through DBS Connect (`c`) */
-export function connectionStatus(v: Record<string, string>, c?: { mail?: { via: string | null }; google?: unknown; signIn?: boolean } | null): Record<string, boolean> {
+export function connectionStatus(v: Record<string, string>, c?: { mail?: { via: string | null }; google?: unknown; signIn?: boolean; social?: boolean; linkedin?: { expired: boolean } | null } | null): Record<string, boolean> {
   return {
     notifications: has(v, "smtp.host", "smtp.user", "smtp.pass") || !!c?.mail?.via,
     // Connected with Facebook: the token and number come from DBS Connect, no app secret or verify token of their own
@@ -234,6 +234,10 @@ export function connectionStatus(v: Record<string, string>, c?: { mail?: { via: 
     meta: has(v, "meta.pixelId", "meta.accessToken") || (has(v, "meta.appSecret", "meta.leadVerifyToken") && (has(v, "meta.leadsToken") || has(v, "meta.accessToken"))),
     google: has(v, "google.customerId", "google.refreshToken", "google.clientId", "google.clientSecret") || !!c?.google,
     signin: has(v, "login.googleClientId", "login.googleClientSecret") || !!c?.signIn,
+    // A Page and its token, saved by Continue with Facebook or entered by hand (the token isn't in the settings values)
+    social: !!c?.social,
+    // Only once LinkedIn is offered or connected: the tab is hidden otherwise
+    ...(c?.linkedin !== undefined ? { linkedin: !!c.linkedin && !c.linkedin.expired } : {}),
   };
 }
 
