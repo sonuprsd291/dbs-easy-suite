@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff, UserRound, AtSign, Plus, ChevronRight, Wrench } from "lucide-react";
+import { ClipboardList, FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff, UserRound, AtSign, Plus, ChevronRight, Wrench } from "lucide-react";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -39,6 +39,7 @@ const BASE_NAV: NavItem[] = [
   { icon: BookUser, label: "Contacts", href: "/contacts", admin: false, more: true },
   { icon: LayoutDashboard, label: "Billing", href: "/invoicing", admin: false, module: "invoice", app: "invoice" },
   { icon: FileText, label: "Invoices", href: "/invoicing/invoices", admin: false, module: "invoice", app: "invoice" },
+  { icon: ClipboardList, label: "Quotes", href: "/invoicing/quotes", admin: false, module: "invoice", app: "invoice" },
   { icon: Repeat, label: "Recurring", href: "/invoicing/recurring", admin: false, module: "invoice", app: "invoice" },
   { icon: Package, label: "Items", href: "/invoicing/items", admin: false, more: true, module: "invoice", app: "invoice" },
   { icon: BarChart3, label: "GST reports", href: "/invoicing/reports", admin: false, more: true, module: "invoice", app: "invoice" },
@@ -400,13 +401,13 @@ function MenuLink({ href, icon: Icon, label, onClick }: { href: string; icon: ty
 /** The pages each app puts in the phone's bar when nobody has arranged it (Settings → Mobile menu) */
 export const PHONE_BAR: Partial<Record<AppId, string[]>> = {
   crm: ["/crm/today", "/crm/pipeline", "/crm/inbox", "/crm/tasks"],
-  invoice: ["/invoicing", "/invoicing/invoices", "/invoicing/recurring", "/invoicing/items"],
+  invoice: ["/invoicing", "/invoicing/invoices", "/invoicing/quotes", "/invoicing/recurring"],
   projects: ["/projects", "/projects/all", "/projects/tasks"],
   accounts: ["/accounts", "/accounts/expenses", "/accounts/banking", "/accounts/reports"],
   inventory: ["/inventory", "/inventory/items", "/inventory/stock", "/inventory/purchases"],
 };
 /** Short labels for the phone's bar, where space is tight */
-const PHONE_LABEL: Record<string, string> = { "/crm/inbox": "Inbox", "/crm/repair": "Repairs", "/invoicing": "Overview", "/inventory/stock": "Stock", "/inventory/plant": "Plant", "/inventory/plant/production": "Production", "/inventory/plant/inward": "Inward", "/inventory/plant/dispatch": "Dispatch", "/projects/all": "Projects", "/accounts": "Overview" };
+const PHONE_LABEL: Record<string, string> = { "/crm/inbox": "Inbox", "/crm/repair": "Repairs", "/invoicing": "Overview", "/invoicing/quotes": "Quotes", "/inventory/stock": "Stock", "/inventory/plant": "Plant", "/inventory/plant/production": "Production", "/inventory/plant/inward": "Inward", "/inventory/plant/dispatch": "Dispatch", "/projects/all": "Projects", "/accounts": "Overview" };
 
 const APP_TILE: Record<AppId, { icon: typeof Mail; tone: string }> = {
   crm: { icon: Kanban, tone: "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" },

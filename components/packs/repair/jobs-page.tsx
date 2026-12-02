@@ -41,13 +41,14 @@ export function RepairJobsPage() {
       : filter === "late" ? isLate(j)
       : filter === "today" ? isOpen(j.status, statuses) && !!j.promisedAt && new Date(j.promisedAt).toDateString() === day
       : filter === "waiting" ? j.status === "approval" || j.status === "parts"
+      : filter === "unbilled" ? !j.invoiceId && (j.status === "ready" || j.status === "out" || j.status === "delivered")
       : j.status === filter))
       .filter((j) => !techFilter || (techFilter === "none" ? !j.technicianId : j.technicianId === techFilter))
       .filter((j) => !s || [j.code, deviceName(j), j.serial, j.issue, j.customer?.name, j.customer?.phone, j.customer?.company].some((x) => x?.toLowerCase().includes(s)));
   }, [data, filter, techFilter, dq, statuses]);
   const tech = data?.role === "technician";
   usePhoneAction(phone && !tech ? { label: "Book in", icon: Plus, onClick: () => setBooking(true) } : null);
-  const special: Record<string, string> = { late: "Late", today: "Due today", waiting: "Approval or parts" };
+  const special: Record<string, string> = { late: "Late", today: "Due today", waiting: "Approval or parts", unbilled: "Not billed" };
 
   if (phone) return (
     <div className="app-shell bg-background">

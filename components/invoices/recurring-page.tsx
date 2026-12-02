@@ -12,6 +12,7 @@ import { InvoiceDocument, type InvoiceAssets } from "./invoice-document";
 import { FREQUENCIES, PERIOD_TAGS, advance, upcoming, fillPeriod, type Frequency } from "@/lib/recurring-dates";
 import { EmptyState } from "@/components/ui/stat-card";
 import { CustomerPicker, type Customer } from "./invoice-editor";
+import { usePhoneAction } from "@/components/mobile/phone-action";
 import { api, btnGhost, btnPrimary, field, fmtDate, StatusBadge, Toast, useConfirm, useInvoiceRole } from "./shared";
 import { SelectField } from "@/components/ui/select-field";
 
@@ -42,6 +43,7 @@ function totalOf(t: Pick<Tpl, "items" | "placeOfSupply">, seller: Seller | null)
 // ── List ─────────────────────────────────────────────────────────────────────
 
 export function RecurringList() {
+  usePhoneAction({ label: "New recurring", icon: Plus, href: "/invoicing/recurring/new" });
   const role = useInvoiceRole();
   const [rows, setRows] = useState<Rec[] | null>(null);
   const [seller, setSeller] = useState<Seller | null>(null);
@@ -61,10 +63,10 @@ export function RecurringList() {
       <div className="max-w-5xl mx-auto w-full p-4 md:p-8 space-y-5">
         <div className="flex flex-wrap items-end gap-3">
           <div className="mr-auto">
-            <h1 className="text-2xl font-bold">Recurring invoices</h1>
+            <h1 className="text-2xl font-bold max-md:font-heading max-md:text-[28px] max-md:font-extrabold max-md:tracking-tight">Recurring invoices</h1>
             <p className="text-sm text-muted-foreground">Retainers, rent, subscriptions, AMCs: invoices that make and send themselves on schedule.</p>
           </div>
-          <Link href="/invoicing/recurring/new" className={`${btnPrimary} max-md:w-full max-md:justify-center`}><Plus className="w-4 h-4" /> New recurring invoice</Link>
+          <Link href="/invoicing/recurring/new" className={`${btnPrimary} max-md:hidden`}><Plus className="w-4 h-4" /> New recurring invoice</Link>
         </div>
         {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
         {rows === null ? <div className="skeleton h-40 rounded-xl" /> : rows.length === 0 ? (
