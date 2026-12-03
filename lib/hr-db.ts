@@ -18,9 +18,11 @@ export type Shift = { id: string; name: string; start: string; end: string; grac
 export type LeaveType = { id: string; name: string; perYear: number; paid: boolean };
 export type Holiday = { date: string; name: string };
 export type Site = { id: string; name: string; lat: number; lng: number; radius: number };
+/** An office internet connection, by its public address (IPv6: the /64 network the office router hands out) */
+export type Network = { id: string; name: string; ip: string };
 export type HrSettings = {
   shifts: Shift[]; weeklyOff: number[]; leaveTypes: LeaveType[]; holidays: Holiday[]; sites: Site[];
-  selfie: boolean; onSite: boolean; otMultiplier: number; statutory: Statutory;
+  selfie: boolean; onSite: boolean; wifiOnly: boolean; networks: Network[]; otMultiplier: number; statutory: Statutory;
 };
 
 export const DEFAULT_SETTINGS: HrSettings = {
@@ -31,7 +33,7 @@ export const DEFAULT_SETTINGS: HrSettings = {
     { id: "sl", name: "Sick leave", perYear: 6, paid: true },
     { id: "lop", name: "Unpaid leave", perYear: 0, paid: false },
   ],
-  holidays: [], sites: [], selfie: true, onSite: false, otMultiplier: 1, statutory: DEFAULT_STATUTORY,
+  holidays: [], sites: [], selfie: true, onSite: false, wifiOnly: false, networks: [], otMultiplier: 1, statutory: DEFAULT_STATUTORY,
 };
 
 export function hrSettings(): HrSettings {
@@ -136,6 +138,9 @@ export function hrDb() {
         data TEXT NOT NULL, net INTEGER NOT NULL, UNIQUE(runId, employeeId)
       );
     `);
+    // Added later: the internet address each punch came from
+    const cols = (g.prepare("PRAGMA table_info(HrAttendance)").all() as { name: string }[]).map((c) => c.name);
+    if (!cols.includes("inIp")) g.exec("ALTER TABLE HrAttendance ADD COLUMN inIp TEXT; ALTER TABLE HrAttendance ADD COLUMN outIp TEXT;");
     ready = true;
   }
   return g;
@@ -248,10 +253,33 @@ function savePhoto(dataUrl: string | undefined): string | null {
 }
 export const photoPath = (id: string) => (/^hr-[a-z0-9]+\.jpg$/.test(id) ? path.join(UPLOAD_DIR, id) : null);
 
+// ── office Wi-Fi ─────────────────────────────────────────────────────────────
+
+/** A public address in comparable form: IPv4 as is; IPv6 cut to its /64 network (phones change the rest for privacy). */
+export function netKey(ip: string): string | null {
+  let s = ip.trim().toLowerCase();
+  if (s.startsWith("::ffff:") && s.includes(".")) s = s.slice(7);
+  if (/^(\d{1,3}\.){3}\d{1,3}$/.test(s)) return s.split(".").every((n) => Number(n) <= 255) ? s : null;
+  if (!/^[0-9a-f:]+$/.test(s) || !s.includes(":")) return null;
+  const [head, tail] = s.split("::");
+  const h = head ? head.split(":") : [], tl = tail !== undefined && tail ? tail.split(":") : [];
+  if (s.split("::").length > 2 || h.length + tl.length > 8) return null;
+  const full = [...h, ...Array(8 - h.length - tl.length).fill("0"), ...tl];
+  if (tail === undefined && full.length !== 8) return null;
+  return full.slice(0, 4).map((x) => (parseInt(x || "0", 16) || 0).toString(16)).join(":") + "::/64";
+}
+/** Which office connection (if any) this address belongs to */
+export const officeNetwork = (ip: string | null | undefined, nets = hrSettings().networks) => {
+  const k = ip ? netKey(ip) : null;
+  return k ? nets.find((n) => netKey(n.ip) === k) ?? null : null;
+};
+
 export type PunchIn = { lat?: number | null; lng?: number | null; accuracy?: number | null; photo?: string };
-/** Punch in, or out if already in. Returns the day, or why it was refused. */
-export function punch(e: Employee, p: PunchIn): { error: string } | { att: Attendance; did: "in" | "out" } {
+/** Punch in, or out if already in. `ip` is the public address the phone came from. Returns the day, or why it was refused. */
+export function punch(e: Employee, p: PunchIn, ip?: string | null): { error: string } | { att: Attendance; did: "in" | "out" } {
   const s = hrSettings(), date = todayIst(), t = now();
+  const net = officeNetwork(ip, s.networks);
+  if (s.wifiOnly && s.networks.length && !net) return { error: "Connect to the office Wi-Fi to punch in. Turn off mobile data if it's still not working." };
   const loc = typeof p.lat === "number" && typeof p.lng === "number" && Number.isFinite(p.lat) && Number.isFinite(p.lng) ? { lat: p.lat, lng: p.lng } : null;
   if (s.onSite && s.sites.length) {
     if (!loc) return { error: "Turn on location to punch in" };
@@ -261,19 +289,20 @@ export function punch(e: Employee, p: PunchIn): { error: string } | { att: Atten
   const photo = savePhoto(p.photo);
   if (s.selfie && !photo) return { error: "Take a selfie to punch in" };
   const site = loc && s.sites.length ? s.sites.map((x) => ({ x, d: metres(loc, x) })).sort((a, b) => a.d - b.d)[0] : null;
-  const siteName = site && site.d <= site.x.radius + 100 ? site.x.name : null;
+  const siteName = (site && site.d <= site.x.radius + 100 ? site.x.name : null) ?? (net ? `${net.name} Wi-Fi` : null);
+  const ipKey = ip ? netKey(ip) ?? null : null;
   const cur = attendance.get(e.id, date), sh = shiftOf(e, s);
   if (!cur?.inAt) {
     const j = judgeDay(sh, istMinutes(t), null);
-    if (cur) hrDb().prepare("UPDATE HrAttendance SET status='present', inAt=?, inLat=?, inLng=?, inPhoto=?, site=?, lateMins=?, source='punch', updatedAt=? WHERE id=?")
-      .run(t, loc?.lat ?? null, loc?.lng ?? null, photo, siteName, j.late, t, cur.id);
-    else hrDb().prepare("INSERT INTO HrAttendance (id, employeeId, date, status, inAt, inLat, inLng, inPhoto, site, lateMins, source, updatedAt) VALUES (?,?,?,'present',?,?,?,?,?,?,'punch',?)")
-      .run(createId(), e.id, date, t, loc?.lat ?? null, loc?.lng ?? null, photo, siteName, j.late, t);
+    if (cur) hrDb().prepare("UPDATE HrAttendance SET status='present', inAt=?, inLat=?, inLng=?, inPhoto=?, inIp=?, site=?, lateMins=?, source='punch', updatedAt=? WHERE id=?")
+      .run(t, loc?.lat ?? null, loc?.lng ?? null, photo, ipKey, siteName, j.late, t, cur.id);
+    else hrDb().prepare("INSERT INTO HrAttendance (id, employeeId, date, status, inAt, inLat, inLng, inPhoto, inIp, site, lateMins, source, updatedAt) VALUES (?,?,?,'present',?,?,?,?,?,?,?,'punch',?)")
+      .run(createId(), e.id, date, t, loc?.lat ?? null, loc?.lng ?? null, photo, ipKey, siteName, j.late, t);
     return { att: attendance.get(e.id, date)!, did: "in" };
   }
   const j = judgeDay(sh, istMinutes(cur.inAt), istMinutes(t));
-  hrDb().prepare("UPDATE HrAttendance SET outAt=?, outLat=?, outLng=?, outPhoto=?, workMins=?, otMins=?, status=?, updatedAt=? WHERE id=?")
-    .run(t, loc?.lat ?? null, loc?.lng ?? null, photo, j.work, e.otEligible ? j.ot : 0, j.half ? "half" : "present", t, cur.id);
+  hrDb().prepare("UPDATE HrAttendance SET outAt=?, outLat=?, outLng=?, outPhoto=?, outIp=?, workMins=?, otMins=?, status=?, updatedAt=? WHERE id=?")
+    .run(t, loc?.lat ?? null, loc?.lng ?? null, photo, ipKey, j.work, e.otEligible ? j.ot : 0, j.half ? "half" : "present", t, cur.id);
   return { att: attendance.get(e.id, date)!, did: "out" };
 }
 

@@ -13,13 +13,13 @@ export type LeaveType = { id: string; name: string; perYear: number; paid: boole
 export type Site = { id: string; name: string; lat: number; lng: number; radius: number };
 export type Settings = {
   shifts: Shift[]; weeklyOff: number[]; leaveTypes: LeaveType[]; holidays: { date: string; name: string }[]; sites: Site[];
-  selfie: boolean; onSite: boolean; otMultiplier: number;
+  selfie: boolean; onSite: boolean; wifiOnly: boolean; networks: { id: string; name: string; ip: string }[]; otMultiplier: number;
   statutory: { pf: { on: boolean; rate: number; employerRate: number; capped: boolean; capWage: number }; esi: { on: boolean; rate: number; employerRate: number; limit: number }; ptState: string };
 };
 export type Meta = {
   role: "manager" | "member"; me: { id: string; name: string } | null; settings: Settings; ptStates: { id: string; name: string }[];
   staff: { id: string; name: string; code: string | null; designation: string | null; status: string; userId: string | null }[];
-  users: { id: string; name: string }[]; accounts: boolean; payFrom: { id: string; name: string }[];
+  users: { id: string; name: string }[]; here: { ip: string | null; office: string | null } | null; accounts: boolean; payFrom: { id: string; name: string }[];
 };
 export type TodayState = "in" | "out" | "late" | "leave" | "off" | "absent" | "notyet" | "half";
 export type TodayRow = {

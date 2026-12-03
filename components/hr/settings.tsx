@@ -2,7 +2,7 @@
 
 /** HR settings: shifts, weekly off, leave, holidays, punch-in rules and workplaces, PF / ESI / professional tax. */
 import { useEffect, useState } from "react";
-import { LocateFixed, Plus, Trash2 } from "lucide-react";
+import { LocateFixed, Plus, Trash2, Wifi } from "lucide-react";
 import { api, DOW, Field, input, Notice, Page, primary, Toggle, Title, useHrMeta, type Settings } from "./shared";
 
 const uid = () => Math.random().toString(36).slice(2, 8);
@@ -64,7 +64,29 @@ export function HrSettings() {
         <h2 className="m-group-label !p-0">Punching in</h2>
         <div className="m-list">
           <Toggle on={s.selfie} onChange={(v) => up({ selfie: v })} label="Selfie when punching in" hint="Stops friends punching in for each other" />
-          <Toggle on={s.onSite} onChange={(v) => up({ onSite: v })} label="Only at the workplace" hint="Punching works only near a place below" />
+          <Toggle on={s.wifiOnly} onChange={(v) => (v && !s.networks.length ? setMsg({ ok: false, text: "Add the office Wi-Fi below first" }) : up({ wifiOnly: v }))} label="Only on the office Wi-Fi" hint="The surest check: punching works only from your office internet, so fake location apps don't help" />
+          <Toggle on={s.onSite} onChange={(v) => up({ onSite: v })} label="Only at the workplace (location)" hint="Punching works only near a place below, using the phone's GPS" />
+        </div>
+        {/* Office internet connections */}
+        <div className="phone-card space-y-3 p-3.5">
+          <p className="flex items-center gap-2 font-semibold"><Wifi className="w-4 h-4 text-indigo-600" /> Office Wi-Fi</p>
+          {s.networks.map((n, i) => (
+            <div key={n.id} className="grid grid-cols-[1fr_auto] items-center gap-2">
+              <div className="grid grid-cols-2 gap-2">
+                <input aria-label="Name" className={`${input} !h-10`} value={n.name} onChange={(e) => up({ networks: s.networks.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} />
+                <input aria-label="Internet address" className={`${input} !h-10 font-mono !text-sm`} value={n.ip} onChange={(e) => up({ networks: s.networks.map((x, j) => (j === i ? { ...x, ip: e.target.value.trim() } : x)) })} />
+              </div>
+              <button type="button" aria-label="Remove" onClick={() => { const rest = s.networks.filter((_, j) => j !== i); up({ networks: rest, wifiOnly: rest.length ? s.wifiOnly : false }); }} className="grid size-10 place-items-center text-muted-foreground"><Trash2 className="w-4 h-4" /></button>
+            </div>
+          ))}
+          {meta.here?.ip && !s.networks.some((n) => n.ip === meta.here!.ip) && (
+            <button type="button" onClick={() => up({ networks: [...s.networks, { id: uid(), name: s.networks.length ? `Office ${s.networks.length + 1}` : "Office", ip: meta.here!.ip! }] })}
+              className="m-press flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-indigo-50 text-sm font-semibold text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+              <Plus className="w-4 h-4" /> Add the Wi-Fi I&apos;m on now <span className="font-mono text-xs opacity-70">{meta.here.ip}</span>
+            </button>
+          )}
+          {meta.here?.office && <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">You&apos;re on {meta.here.office} right now.</p>}
+          <p className="text-xs text-muted-foreground">Open this page on a phone or computer connected to the office Wi-Fi and tap Add. If your internet provider changes your address (some do after a router restart), staff will be told to connect to office Wi-Fi: add it again from the office. Add each connection if you have two.</p>
         </div>
         {s.sites.map((x, i) => (
           <div key={x.id} className="phone-card space-y-3 p-3.5">

@@ -51,7 +51,7 @@ export function selfView(e: Employee) {
   return {
     employee: { id: e.id, name: e.name, designation: e.designation, code: e.code, phone: e.phone, joinedOn: e.joinedOn },
     shift: sh, date, off: offKind(e, date, s), holidayName: s.holidays.find((h) => h.date === date)?.name ?? null,
-    rules: { selfie: s.selfie, onSite: s.onSite && s.sites.length > 0, sites: s.sites.map((x) => ({ name: x.name, lat: x.lat, lng: x.lng, radius: x.radius })) },
+    rules: { selfie: s.selfie, wifi: s.wifiOnly && s.networks.length > 0, onSite: s.onSite && s.sites.length > 0, sites: s.sites.map((x) => ({ name: x.name, lat: x.lat, lng: x.lng, radius: x.radius })) },
     today: today && shapeAtt(today),
     month: { month, days: kinds, present: pastKinds.filter((k) => k === "present").length + pastKinds.filter((k) => k === "half").length / 2,
       late: atts.filter((a) => a.lateMins > 0).length, absent: pastKinds.filter((k) => k === "absent").length, leave: kinds.filter((k) => k === "leave" || k === "unpaid").length,

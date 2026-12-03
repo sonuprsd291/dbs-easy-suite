@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, connection } from "next/server";
+import { clientIp } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { punch, staff } from "@/lib/hr-db";
 import { selfView, shapeAtt } from "@/lib/hr-views";
@@ -20,7 +21,7 @@ export async function POST(req: NextRequest) {
   if ("error" in auth) return auth.error;
   const e = staff.byUser(auth.user.id);
   if (!e) return bad("You aren't set up in HR yet. Ask HR to add you.");
-  const r = punch(e, await req.json().catch(() => ({})));
+  const r = punch(e, await req.json().catch(() => ({})), clientIp(req));
   if ("error" in r) return bad(r.error);
   audit(auth.user.id, `hr.punch.${r.did}`, e.name);
   return NextResponse.json({ did: r.did, today: shapeAtt(r.att) });

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, connection } from "next/server";
+import { clientIp } from "@/lib/auth";
 import { enabledModules } from "@/lib/licence";
 import { leave, payroll, punch, staff } from "@/lib/hr-db";
 import { selfView, shapeAtt } from "@/lib/hr-views";
@@ -33,7 +34,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   if (!e) return gone();
   const b = await req.json().catch(() => ({}));
   if (b.action === "punch") {
-    const r = punch(e, b);
+    const r = punch(e, b, clientIp(req));
     if ("error" in r) return NextResponse.json({ error: r.error }, { status: 400 });
     return NextResponse.json({ did: r.did, today: shapeAtt(r.att) });
   }

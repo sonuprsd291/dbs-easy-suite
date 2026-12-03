@@ -16,7 +16,7 @@ type View = {
   linked: boolean;
   employee: { id: string; name: string; designation: string | null; code: string | null };
   shift: { name: string; start: string; end: string }; date: string; off: "holiday" | "weekoff" | null; holidayName: string | null;
-  rules: { selfie: boolean; onSite: boolean; sites: { name: string; lat: number; lng: number; radius: number }[] };
+  rules: { selfie: boolean; wifi: boolean; onSite: boolean; sites: { name: string; lat: number; lng: number; radius: number }[] };
   today: Att | null;
   month: { month: string; days: string[]; present: number; late: number; absent: number; leave: number; records: Att[] };
   leaveTypes: { id: string; name: string; paid: boolean }[]; balances: { id: string; name: string; left: number | null; used: number; perYear: number }[];
@@ -196,6 +196,7 @@ function PunchCard({ v, busy, setBusy, base, publicLink, onDone, onError }: { v:
         <p className="mt-1 text-[13px] text-white/75">
           {t?.inAt ? <>In {fmtTime(t.inAt)}{t.outAt ? ` · Out ${fmtTime(t.outAt)} · ${hours(t.workMins)}` : ""}{t.lateMins ? ` · ${t.lateMins} min late` : ""}</>
             : v.rules.selfie ? "Tap to take a selfie and punch in" : "Tap to punch in"}
+          {!t?.outAt && v.rules.wifi && <span className="mt-1 block text-white/60">Connect to the office Wi-Fi first</span>}
         </p>
       </div>
       <input ref={file} type="file" accept="image/*" capture="user" className="hidden" onChange={(e) => { void onPhoto(e.target.files?.[0]); e.target.value = ""; }} />
