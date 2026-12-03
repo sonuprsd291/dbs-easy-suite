@@ -67,7 +67,8 @@ environment variable or the `meta.connectUrl` setting.
    instagram_basic, instagram_manage_messages, instagram_manage_comments, leads_retrieval, ads_management, business_management`.
    Copy the configuration id into `FB_CONFIG_ID`.
 4. **WhatsApp → Embedded Signup → Create configuration** with `whatsapp_business_management, whatsapp_business_messaging`.
-   Copy its id into `WA_CONFIG_ID`.
+   Copy its id into `WA_CONFIG_ID`. Meta fixes its token at 60 days; installs renew it every 30 days through this
+   service (`POST /meta/refresh`), so it never runs out while the install is running.
 5. **Valid OAuth redirect URI**: `https://connect.marketingwithdbs.com/cb`. **Allowed domains for the JavaScript SDK**:
    `connect.marketingwithdbs.com`.
 6. **Webhooks**: callback `https://connect.marketingwithdbs.com/webhook`, verify token = `META_VERIFY_TOKEN`.

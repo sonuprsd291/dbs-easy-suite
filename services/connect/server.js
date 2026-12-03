@@ -312,6 +312,7 @@ async function handle(req, res) {
     try {
       const t = await graph("oauth/access_token", { query: { client_id: APP_ID, client_secret: APP_SECRET, code: String(b.code || "") } });
       const token = t.access_token;
+      const expiresIn = Number(t.expires_in) || null;
       // Events for this account come to this app, and the number is registered for the Cloud API
       await graph(`${b.wabaId}/subscribed_apps`, { token, method: "POST" });
       const pin = String(crypto.randomInt(100000, 999999));
@@ -320,7 +321,7 @@ async function handle(req, res) {
       let display = null;
       try { display = (await graph(`${b.phoneNumberId}`, { token, query: { fields: "display_phone_number,verified_name" } })); } catch { /* optional */ }
       const h = rand();
-      handoffs.set(h, { ...st, at: Date.now(), result: { kind: "whatsapp", wabaId: String(b.wabaId), phoneNumberId: String(b.phoneNumberId), token, pin: registered ? pin : null, displayPhone: display?.display_phone_number || null, verifiedName: display?.verified_name || null }, ids: [String(b.wabaId)] });
+      handoffs.set(h, { ...st, at: Date.now(), result: { kind: "whatsapp", wabaId: String(b.wabaId), phoneNumberId: String(b.phoneNumberId), token, pin: registered ? pin : null, displayPhone: display?.display_phone_number || null, verifiedName: display?.verified_name || null, expiresIn }, ids: [String(b.wabaId)] });
       return send(res, 200, { redirect: back(st.install, "whatsapp", { handoff: h }) });
     } catch (e) {
       return send(res, 502, { error: e.message, redirect: back(st.install, "whatsapp", { error: `WhatsApp: ${e.message}` }) });
@@ -374,6 +375,23 @@ async function handle(req, res) {
       return send(res, 200, { accessToken: t.access_token, expiresIn: Number(t.expires_in) || 3600, refreshToken: t.refresh_token || null });
     } catch (e) {
       return send(res, e.code === "invalid_grant" ? 401 : 502, { error: e.code === "invalid_grant" ? "The sign-in has expired or was removed. Connect again." : e.message, code: e.code });
+    }
+  }
+
+  // 6. A WhatsApp business token lasts 60 days: the install swaps it for a new one before then: { token }
+  //    The current token is the credential; renewing needs the app secret, which stays here.
+  if (p === "/meta/refresh" && req.method === "POST") {
+    if (limited(req)) return send(res, 429, { error: "Too many requests" });
+    let b; try { b = JSON.parse(await readBody(req, 10_000)); } catch { return send(res, 400, { error: "Bad request" }); }
+    const token = String(b.token || "");
+    if (!token || token.length > 4000) return send(res, 400, { error: "Bad request" });
+    if (!metaOn()) return send(res, 503, { error: "Meta isn't set up on the connect service" });
+    try {
+      const t = await graph("oauth/access_token", { query: { grant_type: "fb_exchange_token", client_id: APP_ID, client_secret: APP_SECRET, fb_exchange_token: token, set_token_expires_in_60_days: "true" } });
+      if (!t.access_token) return send(res, 502, { error: "Meta didn't return a token" });
+      return send(res, 200, { token: t.access_token, expiresIn: Number(t.expires_in) || null });
+    } catch (e) {
+      return send(res, e.code === 190 ? 401 : 502, { error: e.code === 190 ? "The WhatsApp connection has expired or was removed. Connect again." : e.message, code: e.code });
     }
   }
 

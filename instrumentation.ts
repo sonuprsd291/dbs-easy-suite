@@ -100,6 +100,13 @@ export async function register() {
   setTimeout(bk, 60_000);
   setInterval(bk, 3_600_000).unref();
 
+  // WhatsApp connected with "Continue with Facebook": renew its 60-day token every 30 days (checked every 6 hours)
+  const waRenew = () => import("@/lib/connect").then((m) => m.renewWhatsAppToken())
+    .then((r) => { if (r === "renewed") console.log("[whatsapp] token renewed"); })
+    .catch((e) => console.warn("[whatsapp] token renewal failed:", e instanceof Error ? e.message : e));
+  setTimeout(waRenew, 90_000);
+  setInterval(waRenew, 6 * 3_600_000).unref();
+
   // Meta Instant Forms safety net: every 6 hours, import any leads the webhook missed
   const sync = async () => {
     if (!enabledModules().includes("crm")) return;

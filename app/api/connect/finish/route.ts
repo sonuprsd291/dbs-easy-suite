@@ -33,6 +33,7 @@ export async function POST(req: NextRequest) {
       db.settings.set("wa.accessToken", w.token);
       db.settings.set("wa.wabaId", w.wabaId);
       db.settings.set("wa.via", "connect");
+      db.settings.set("wa.tokenRenewedAt", String(Date.now()));
       await register("whatsapp", handoff, [w.wabaId], origin);
       audit(auth.user.id, "whatsapp.connect", `${w.displayPhone ?? w.phoneNumberId} via Facebook sign-in`);
       return NextResponse.json({ done: true, kind, displayPhone: w.displayPhone, verifiedName: w.verifiedName, pin: w.pin });

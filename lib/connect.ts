@@ -51,7 +51,7 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 
 export type FbPage = { id: string; name: string; token: string; igId: string | null; igUsername: string | null };
 export type FbResult = { kind: "facebook"; pages: FbPage[]; pixels?: { id: string; name: string }[]; userToken?: string };
-export type WaResult = { kind: "whatsapp"; wabaId: string; phoneNumberId: string; token: string; pin: string | null; displayPhone: string | null; verifiedName: string | null };
+export type WaResult = { kind: "whatsapp"; wabaId: string; phoneNumberId: string; token: string; pin: string | null; displayPhone: string | null; verifiedName: string | null; expiresIn?: number | null };
 
 /** Google products one "Continue with Google" can cover (keys as the connect service sends them) */
 export const GOOGLE_PRODUCTS = {
@@ -162,4 +162,21 @@ export function verifyRelay(raw: string, ts: string | null, sig: string | null):
   const want = Buffer.from("sha256=" + crypto.createHmac("sha256", secret).update(`${ts}.${raw}`).digest("hex"));
   const got = Buffer.from(sig);
   return want.length === got.length && crypto.timingSafeEqual(want, got);
+}
+
+/**
+ * WhatsApp connected through the service: its business token lasts 60 days, so renew it every 30 days (and once after an
+ * update, for numbers connected before renewal existed). Tokens entered by hand (a permanent System User token) are left alone.
+ */
+const WA_RENEW_MS = 30 * 24 * 3_600_000;
+export async function renewWhatsAppToken(): Promise<"renewed" | "skipped"> {
+  const get = (k: string) => db.settings.get(k) || "";
+  const token = get("wa.accessToken");
+  if (get("wa.via") !== "connect" || !token) return "skipped";
+  const at = Number(get("wa.tokenRenewedAt")) || 0;
+  if (Date.now() - at < WA_RENEW_MS) return "skipped";
+  const r = await post<{ token: string; expiresIn: number | null }>("/meta/refresh", { token });
+  if (!r.token) throw new Error("The connect service didn't return a token");
+  db.settings.setMany({ "wa.accessToken": r.token, "wa.tokenRenewedAt": String(Date.now()) });
+  return "renewed";
 }
