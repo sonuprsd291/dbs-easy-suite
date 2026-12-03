@@ -252,3 +252,14 @@ test("hr: punches → late, overtime and half days; leave skips days off; distan
   assert.equal(leaveDays("2026-11-27", "2026-11-27", true, () => false), 0.5);
   assert.ok(Math.abs(metres({ lat: 19.076, lng: 72.8777 }, { lat: 19.0769, lng: 72.8777 }) - 100) < 3);
 });
+
+test("hr: office Wi-Fi addresses compare IPv4 exactly and IPv6 by /64", async () => {
+  const { netKey } = await import("../lib/hr-db");
+  assert.equal(netKey("49.36.12.7"), "49.36.12.7");
+  assert.equal(netKey("::ffff:49.36.12.7"), "49.36.12.7");
+  assert.equal(netKey("2401:4900:1c3a:5d10:a1b2:c3d4:e5f6:7788"), "2401:4900:1c3a:5d10::/64");
+  assert.equal(netKey("2401:4900:1c3a:5d10::1"), "2401:4900:1c3a:5d10::/64");
+  assert.equal(netKey("2401:4900::5"), "2401:4900:0:0::/64");
+  assert.equal(netKey("999.1.1.1"), null);
+  assert.equal(netKey("local"), null);
+});

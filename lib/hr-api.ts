@@ -6,7 +6,7 @@ import { userHasApp } from "@/lib/apps";
 import { enabledModules } from "@/lib/licence";
 import { notify } from "@/lib/notifications";
 import { PT_STATES, type Component, type Salary } from "@/lib/hr-pay";
-import { hrSettings, leave, staff, type Employee, type EmployeeInput, type HrSettings, type Leave } from "@/lib/hr-db";
+import { hrSettings, leave, netKey, staff, type Employee, type EmployeeInput, type HrSettings, type Leave } from "@/lib/hr-db";
 
 export type HrRole = "manager" | "member";
 export const hrRole = (u: Pick<PublicUser, "role" | "appRoles">): HrRole => (u.role === "admin" || u.appRoles?.hr === "manager" ? "manager" : "member");
@@ -111,6 +111,14 @@ export function cleanSettings(b: Record<string, unknown>, cur: HrSettings): { er
   }
   if (b.selfie !== undefined) v.selfie = !!b.selfie;
   if (b.onSite !== undefined) v.onSite = !!b.onSite;
+  if (b.wifiOnly !== undefined) v.wifiOnly = !!b.wifiOnly;
+  if (Array.isArray(b.networks)) {
+    const nets = (b.networks as Record<string, unknown>[]).slice(0, 20).map((n, i) => ({ id: str(n.id, 40) || `net${i + 1}`, name: str(n.name, 60) || `Office ${i + 1}`, ip: str(n.ip, 60) ?? "" }));
+    const badNet = nets.find((n) => !netKey(n.ip));
+    if (badNet) return { error: `"${badNet.ip || badNet.name}" isn't an internet address` };
+    v.networks = nets;
+  }
+  if (v.wifiOnly && !v.networks.length) return { error: "Add the office Wi-Fi first, then turn this on" };
   if (b.otMultiplier !== undefined) v.otMultiplier = [1, 1.5, 2].includes(Number(b.otMultiplier)) ? Number(b.otMultiplier) : 1;
   if (b.statutory && typeof b.statutory === "object") {
     const s = b.statutory as Record<string, Record<string, unknown> | string>;

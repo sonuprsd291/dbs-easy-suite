@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import db, { toPublicUser } from "@/lib/db";
 import { userHasApp } from "@/lib/apps";
-import { hrSettings, staff } from "@/lib/hr-db";
+import { hrSettings, netKey, officeNetwork, staff } from "@/lib/hr-db";
+import { clientIp } from "@/lib/auth";
 import { requireHr } from "@/lib/hr-api";
 import { accountsOn, payFromAccounts } from "@/lib/hr-accounts";
 import { PT_STATES } from "@/lib/hr-pay";
@@ -18,6 +19,8 @@ export async function GET(req: NextRequest) {
     ptStates: Object.entries(PT_STATES).map(([id, s]) => ({ id, name: s.name })),
     staff: manager ? staff.list(true).map((e) => ({ id: e.id, name: e.name, code: e.code, designation: e.designation, status: e.status, userId: e.userId })) : [],
     users: manager ? db.user.findAll().filter((u) => u.active).map(toPublicUser).filter((u) => userHasApp(u, "hr")).map((u) => ({ id: u.id, name: u.name })) : [],
+    // The internet address this device is on, to add the office Wi-Fi from the office
+    here: manager ? { ip: netKey(clientIp(req)) ? clientIp(req) : null, office: officeNetwork(clientIp(req))?.name ?? null } : null,
     accounts: manager && accountsOn(), payFrom: manager ? await payFromAccounts() : [],
   }, { headers: { "Cache-Control": "private, no-store" } });
 }
