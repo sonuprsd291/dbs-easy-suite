@@ -3,14 +3,16 @@
  * so they only ever see and change what that person could in the app.
  * A tool is listed only when its app is switched on for this workspace and this person.
  */
-import type { PublicUser } from "@/lib/db";
-import { errorOf, type Call, type CallResult } from "./call";
+import { S, ToolError, must, num, pick, rupees, str, team, userId, type Ctx, type Tool } from "./shared";
+import { PROJECT_TOOLS } from "./tools-projects";
+import { INVENTORY_TOOLS } from "./tools-inventory";
+import { ACCOUNTS_TOOLS } from "./tools-accounts";
+import { HR_TOOLS } from "./tools-hr";
 
 import * as pipelineRoute from "@/app/api/pipeline/route";
 import * as leadsRoute from "@/app/api/leads/route";
 import * as leadRoute from "@/app/api/leads/[id]/route";
 import * as commentsRoute from "@/app/api/leads/[id]/comments/route";
-import * as teamRoute from "@/app/api/team/route";
 import * as tasksRoute from "@/app/api/tasks/route";
 import * as taskRoute from "@/app/api/tasks/[id]/route";
 import * as invoicesRoute from "@/app/api/invoices/route";
@@ -21,46 +23,16 @@ import * as contactRoute from "@/app/api/contacts/[id]/route";
 import * as companiesRoute from "@/app/api/companies/route";
 import * as companyRoute from "@/app/api/companies/[id]/route";
 
-export type Ctx = { user: PublicUser; call: Call; origin: string; apps: string[] };
-type Schema = { type: "object"; properties: Record<string, unknown>; required?: string[]; additionalProperties?: boolean };
-export type Tool = {
-  name: string; title: string; description: string; app: string | null; input: Schema;
-  readOnly: boolean; destructive?: boolean;
-  run: (ctx: Ctx, a: Record<string, unknown>) => Promise<unknown>;
-};
-
-/** A tool's failure: shown to the assistant as an error result */
-export class ToolError extends Error {}
-const must = (r: CallResult) => { if (!r.ok) throw new ToolError(errorOf(r)); return r.data; };
-const str = (v: unknown) => (typeof v === "string" ? v.trim() : v === undefined || v === null ? "" : String(v));
-const num = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : Number(v));
-const rupees = (paise: number) => Math.round(paise) / 100;
-const pick = <T extends Record<string, unknown>>(o: T, keys: string[]) => Object.fromEntries(keys.filter((k) => o[k] !== undefined && o[k] !== null && o[k] !== "").map((k) => [k, o[k]]));
-
-const S = {
-  str: (description: string, extra: Record<string, unknown> = {}) => ({ type: "string", description, ...extra }),
-  num: (description: string, extra: Record<string, unknown> = {}) => ({ type: "number", description, ...extra }),
-  int: (description: string, extra: Record<string, unknown> = {}) => ({ type: "integer", description, ...extra }),
-  bool: (description: string) => ({ type: "boolean", description }),
-  obj: (properties: Record<string, unknown>, required: string[] = []): Schema => ({ type: "object", properties, ...(required.length ? { required } : {}), additionalProperties: false }),
-};
+export { ToolError, type Ctx, type Tool } from "./shared";
 
 type Stage = { id: string; name: string; type?: string; leads?: Record<string, unknown>[] };
 type Lead = Record<string, unknown> & { id: string; name: string; stageId: string; assignedTo?: string | null };
 
-async function team(ctx: Ctx) { return must(await ctx.call(teamRoute.GET, "/api/team")) as { id: string; name: string }[]; }
 async function stages(ctx: Ctx) { return must(await ctx.call(pipelineRoute.GET, "/api/pipeline")) as Stage[]; }
 function stageId(list: Stage[], v: string): string {
   const s = list.find((x) => x.id === v) ?? list.find((x) => x.name.toLowerCase() === v.toLowerCase());
   if (!s) throw new ToolError(`Unknown stage "${v}". Stages: ${list.map((x) => x.name).join(", ")}`);
   return s.id;
-}
-function userId(ctx: Ctx, list: { id: string; name: string }[], v: string): string | null {
-  if (!v || v === "none" || v === "unassigned") return null;
-  if (v === "me") return ctx.user.id;
-  const t = list.find((x) => x.id === v) ?? list.find((x) => x.name.toLowerCase() === v.toLowerCase()) ?? list.filter((x) => x.name.toLowerCase().includes(v.toLowerCase())).at(0);
-  if (!t) throw new ToolError(`No active teammate called "${v}"`);
-  return t.id;
 }
 const leadOut = (ctx: Ctx, l: Lead, stageName: Map<string, string>, people: Map<string, string>) => ({
   id: l.id, name: l.name, ...pick(l, ["company", "phone", "email", "city", "source", "tags", "nextFollowUpAt", "createdAt", "lostReason"]),
@@ -74,13 +46,13 @@ const invOut = (ctx: Ctx, d: Record<string, unknown>) => ({
   due_rupees: rupees(Math.max(0, (Number(d.total) || 0) - (Number(d.paid) || 0))), url: `${ctx.origin}/invoicing/invoices/${d.id}`,
 });
 
-export const TOOLS: Tool[] = [
+const CORE_TOOLS: Tool[] = [
   // ── General ───────────────────────────────────────────────────────────
   {
     name: "whoami", title: "Who am I", app: null, readOnly: true,
-    description: "The signed-in person, their role, and the apps they can use in this workspace. Call this first if unsure what's available.",
+    description: "The signed-in person, their role in the workspace and in each app (e.g. HR manager, accountant), the apps they can use, and today's date in India. Call this first if unsure what's available.",
     input: S.obj({}),
-    run: async (ctx) => ({ id: ctx.user.id, name: ctx.user.name, email: ctx.user.email, role: ctx.user.role, apps: ctx.apps, workspace: ctx.origin }),
+    run: async (ctx) => ({ id: ctx.user.id, name: ctx.user.name, email: ctx.user.email, role: ctx.user.role, apps: ctx.apps, app_roles: ctx.user.appRoles ?? {}, workspace: ctx.origin, today: new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10) }),
   },
   {
     name: "list_team", title: "List teammates", app: null, readOnly: true,
@@ -202,7 +174,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "list_tasks", title: "List tasks", app: "crm", readOnly: true,
-    description: "Tasks the person can see: their own by default, or for one lead.",
+    description: "CRM to-dos (follow-ups) the person can see: their own by default, or for one lead. Project tasks are under list_project_tasks.",
     input: S.obj({
       status: S.str("open (default), done or all", { enum: ["open", "done", "all"] }),
       mine_only: S.bool("Only tasks assigned to me (default true unless lead_id is given)"),
@@ -216,7 +188,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "create_task", title: "Create a task", app: "crm", readOnly: false,
-    description: "Add a to-do, optionally for a lead and for a teammate (they're notified).",
+    description: "Add a CRM to-do (a follow-up), optionally for a lead and for a teammate (they're notified). For work inside a project use create_project_task.",
     input: S.obj({
       title: S.str("What to do"), due_at: S.str("When, as an ISO date-time"), lead_id: S.str("The lead it's about"),
       assignee: S.str("\"me\" (default) or a teammate's name or id"),
@@ -229,7 +201,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "complete_task", title: "Complete a task", app: "crm", readOnly: false,
-    description: "Mark a task done (or not done).",
+    description: "Mark a CRM to-do done (or not done).",
     input: S.obj({ task_id: S.str("The task's id"), done: S.bool("true to mark done (default), false to reopen") }, ["task_id"]),
     run: async (ctx, a) => {
       const id = str(a.task_id);
@@ -356,3 +328,5 @@ export const TOOLS: Tool[] = [
   },
 ];
 
+/** Every tool, by app. The server lists only those whose app is on for the workspace and the person. */
+export const TOOLS: Tool[] = [...CORE_TOOLS, ...PROJECT_TOOLS, ...INVENTORY_TOOLS, ...ACCOUNTS_TOOLS, ...HR_TOOLS];

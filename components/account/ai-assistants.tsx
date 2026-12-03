@@ -81,7 +81,7 @@ export function AiAssistants() {
   const apps = tokens.filter((t) => t.kind === "oauth"), pats = tokens.filter((t) => t.kind === "pat");
   return (
     <AccountCard id="ai" icon={Bot} title="AI assistants" status={{ on: !!on, label: on ? (apps.length + pats.length ? `${apps.length + pats.length} connected` : "Ready") : "Off" }}
-      description="Connect Claude or another AI assistant to work here as you: find leads, add notes and tasks, draft quotes. It only sees and changes what you can.">
+      description="Connect Claude or another AI assistant to work here as you: find leads, add notes and tasks, draft quotes, check stock, book expenses, see who's in today and read the books. It only sees and changes what you can, in the apps you have.">
       {!on ? (
         <p className="text-sm rounded-lg bg-muted/60 px-3 py-2.5">Not available for this workspace.</p>
       ) : (<>

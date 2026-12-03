@@ -14,7 +14,7 @@ import { caller } from "./call";
 import { TOOLS, ToolError, type Ctx, type Tool } from "./tools";
 
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-const SERVER = { name: "dbs-easy-business-suite", title: "DBS Easy Business Suite", version: "1.0.0" };
+const SERVER = { name: "dbs-easy-business-suite", title: "DBS Easy Business Suite", version: "1.1.0" };
 
 /** This workspace's public address (behind the reverse proxy) */
 export function publicOrigin(req: NextRequest): string {
@@ -71,7 +71,7 @@ export async function handleMcp(req: NextRequest): Promise<Response> {
           protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0],
           capabilities: { tools: { listChanged: false } },
           serverInfo: SERVER,
-          instructions: `You are working in ${user.name}'s DBS Easy Business Suite workspace (${origin}). Every tool acts as ${user.name} with their permissions. Amounts are in Indian rupees. Quotes and invoices are created as drafts; nothing is sent to customers by these tools. ${canWrite ? "Ask before changing records unless the user asked for the change." : "This connection is READ-ONLY: you can look things up but not create or change anything."}`,
+          instructions: `You are working in ${user.name}'s DBS Easy Business Suite workspace (${origin}). Every tool acts as ${user.name} with their permissions. Apps on for them: ${apps.join(", ") || "none"}; tools are grouped by app (CRM leads and to-dos, Billing quotes and invoices, Contacts, Projects and their tasks, Inventory stock, Accounts books and expenses, HR attendance, leave and payroll). Amounts are in Indian rupees and dates are India time. Quotes and invoices are created as drafts; nothing is sent to customers by these tools. ${canWrite ? "Ask before changing records unless the user asked for the change." : "This connection is READ-ONLY: you can look things up but not create or change anything."}`,
         });
       }
       case "ping": return ok(m.id, {});

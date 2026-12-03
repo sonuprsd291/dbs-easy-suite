@@ -8,7 +8,7 @@ import type { User } from "@/lib/db";
 import { SESSION_COOKIE, signSession } from "@/lib/session";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Handler = (req: NextRequest, ctx: { params: Promise<any> }) => Promise<Response> | Response;
+type Handler = (req: NextRequest, ctx: { params: Promise<any> }) => Promise<Response | undefined | void> | Response;
 export type CallResult = { ok: boolean; status: number; data: unknown };
 
 export function caller(user: User, origin: string) {
@@ -22,6 +22,7 @@ export function caller(user: User, origin: string) {
       body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
     });
     const res = await handler(req, { params: Promise.resolve(opts.params ?? {}) });
+    if (!res) return { ok: false, status: 500, data: null };
     const text = await res.text();
     let data: unknown = text;
     try { data = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
