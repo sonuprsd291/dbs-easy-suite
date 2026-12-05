@@ -31,5 +31,7 @@ export async function GET() {
     mobileMenu: parseMobileMenus(db.settings.get("menu.mobile")),
     /** "Sign in with Google" button on the login page */
     googleLogin: googleLoginOn(),
+    /** Plant pack in simple mode: the stock pages it replaces are hidden for admins too */
+    plantSimple: enabledModules().includes("bottling") && db.settings.get("bottling.simple") !== "0",
   });
 }

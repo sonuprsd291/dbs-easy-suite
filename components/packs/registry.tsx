@@ -63,8 +63,8 @@ const under = (path: string, p: string) => path === p || path.startsWith(p + "/"
 export const packOfPath = (path: string) => PACKS.find((p) => p.paths.some((x) => under(path, x))) ?? null;
 
 export const activePacks = (modules: readonly string[]) => PACKS.filter((p) => modules.includes(p.id));
-/** False when a switched-on pack replaces this base menu item (admins still see it) */
-export const packHidesOk = (href: string, modules: readonly string[], user: { role: string } | null | undefined) => !user || user.role === "admin" || !activePacks(modules).some((p) => p.hideNav?.includes(href));
+/** False when a switched-on pack replaces this base menu item (admins still see it, unless allUsers: e.g. the plant pack in simple mode) */
+export const packHidesOk = (href: string, modules: readonly string[], user: { role: string } | null | undefined, allUsers = false) => !user || (user.role === "admin" && !allUsers) || !activePacks(modules).some((p) => p.hideNav?.includes(href));
 
 /** The packs switched on for this workspace (licensed and turned on in Products). */
 export function usePacks(): PackClient[] {

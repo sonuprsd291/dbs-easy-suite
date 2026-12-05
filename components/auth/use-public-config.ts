@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 
-export type PublicConfig = { brandName: string; brandColor: string; logoUrl: string; soundUrl: string; vapidPublicKey: string; whatsappEnabled: boolean; modules: string[]; licensed?: string[]; cardView: string; easy?: Record<string, string[]>; features?: Partial<Record<string, boolean>>; mobileMenu?: Partial<Record<string, { bar: string[]; more: string[]; hidden: string[] }>>; googleLogin?: boolean };
+export type PublicConfig = { brandName: string; brandColor: string; logoUrl: string; soundUrl: string; vapidPublicKey: string; whatsappEnabled: boolean; modules: string[]; licensed?: string[]; cardView: string; easy?: Record<string, string[]>; features?: Partial<Record<string, boolean>>; mobileMenu?: Partial<Record<string, { bar: string[]; more: string[]; hidden: string[] }>>; googleLogin?: boolean; plantSimple?: boolean };
 
 const FALLBACK: PublicConfig = {
   brandName: process.env.NEXT_PUBLIC_BRAND_NAME || "DBS Easy Business Suite",

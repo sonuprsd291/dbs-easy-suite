@@ -6,6 +6,7 @@ import { FileSpreadsheet, Plus, Sparkles, Trash2 } from "lucide-react";
 import { PRESETS, TERM_KEYS, type Terms } from "@/lib/packs/bottling/terms";
 import { NoAccess, Page, PageHead, ROLE_LABEL, Toast, api, btnGhost, btnPrimary, card, field, inr, plural, rupeesIn, termsOf, toRupees, up, usePlantMeta, type Meta } from "./shared";
 import { SelectField } from "@/components/ui/select-field";
+import { refreshPublicConfig } from "@/components/auth/use-public-config";
 
 type Msg = { ok: boolean; text: string } | null;
 
@@ -19,6 +20,7 @@ export function PlantSetup() {
     const r = await api<{ made?: string[] }>("/api/bottling/setup", { method: "POST", body: JSON.stringify(body) });
     setMsg(r.ok ? { ok: true, text: r.data.made ? (r.data.made.length ? `Added ${r.data.made.length}: ${r.data.made.slice(0, 4).join(", ")}${r.data.made.length > 4 ? "…" : ""}` : "Nothing new to add") : ok } : { ok: false, text: r.data.error ?? "Couldn't save" });
     if (r.ok) await refresh();
+    if (r.ok && "simple" in body) refreshPublicConfig(); // the menu hides or shows the stock pages
     return r.ok;
   };
   if (meta.settings.simple) return <SimpleSetup meta={meta} post={post} msg={msg} setMsg={setMsg} />;
