@@ -94,7 +94,7 @@ export const SelectField = forwardRef<HTMLSelectElement, Props>(function SelectF
   const toggle = () => { if (props.disabled) return; if (!idRef.current) idRef.current = `sel-list-${++seq}`; setOpen((o) => !o); };
 
   return (
-    <span className={wrap} style={style} data-open={open || undefined} onClick={long ? () => { ref.current?.focus(); toggle(); } : undefined}>
+    <span className={wrap} style={style} data-open={open || undefined} onClick={long ? (e) => { if (e.target === ref.current || !e.currentTarget.contains(e.target as Node)) return; /* a <label> around us re-sends the click to the select; clicks in the list (a portal) bubble here too */ ref.current?.focus(); toggle(); } : undefined}>
       <select
         ref={ref}
         {...props}

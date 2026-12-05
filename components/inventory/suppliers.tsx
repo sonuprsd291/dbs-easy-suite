@@ -21,7 +21,7 @@ export function SuppliersPage() {
   return (
     <Page>
       <PageHead title="Suppliers" sub="Who you buy stock from. The same list as Vendors in Accounts.">
-        {manager && <button data-phone-action="New supplier" className={btnPrimary} onClick={() => { setAdding((a) => !a); setEdit(null); }}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "New supplier"}</button>}
+        {manager && <button data-phone-action={adding ? undefined : "New supplier"} className={btnPrimary} onClick={() => { setAdding((a) => !a); setEdit(null); }}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "New supplier"}</button>}
       </PageHead>
       {adding && <section className={`${card} p-4 md:p-5`}><SupplierForm onSaved={(s) => { setAdding(false); setMsg({ ok: true, text: `${s.name} added` }); void reload(); }} onCancel={() => setAdding(false)} /></section>}
       <input aria-label="Search suppliers" className={`${field} !py-2`} placeholder="Search name, GSTIN or phone" value={q} onChange={(e) => setQ(e.target.value)} />

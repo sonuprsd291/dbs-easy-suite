@@ -53,7 +53,7 @@ export function ProductionPage() {
     <Page wide>
       <PageHead title="Production" sub={`One entry per run or shift. Stock moves when the Plant Head approves it${meta.settings.qc ? ", after the quality check" : ""}.`}>
         <button data-phone-hide className={btnGhost} onClick={exportCsv} disabled={!rows?.length}>CSV</button>
-        {meta.can.run && <button data-phone-action="Production entry" className={btnPrimary} onClick={() => setForm(form ? null : "new")}>{form ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {form ? "Close" : "Production entry"}</button>}
+        {meta.can.run && <button data-phone-action={form ? undefined : "Production entry"} className={btnPrimary} onClick={() => setForm(form ? null : "new")}>{form ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {form ? "Close" : "Production entry"}</button>}
       </PageHead>
       {form && <RunForm meta={meta} initial={form === "new" ? null : form} onDone={(t) => { setForm(null); setMsg({ ok: true, text: t }); void refresh(); router.replace("/inventory/plant/production"); void load(); }} onCancel={() => setForm(null)} />}
       <div role="tablist" className="flex flex-wrap gap-1.5">
@@ -161,7 +161,7 @@ function RunForm({ meta, initial, onDone, onCancel }: { meta: Meta; initial: Run
   }
   const warn = (p: number) => (p > rulesFor(meta, plant).wasteAlertPct ? "text-red-600 font-medium" : "text-muted-foreground");
   return (
-    <section className={`${card} p-4 md:p-5 space-y-4`}>
+    <section data-phone-nofab className={`${card} p-4 md:p-5 space-y-4`}>
       <h2 className="font-semibold">{initial ? `Edit run #${initial.number}` : "Production entry"}</h2>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {meta.plants.length > 1 && <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Plant</span><PlantSelect meta={meta} value={plant} onChange={setPlant} /></label>}
