@@ -19,7 +19,7 @@ type PO = { id: string; ref: string; vendorId: string; status: string; locationI
 // ── Goods inward (GRN) ──────────────────────────────────────────────────────
 
 export function InwardPage() {
-  const { meta } = usePlantMeta();
+  const { meta, refresh } = usePlantMeta();
   const [rows, setRows] = useState<Grn[] | null>(null);
   const [adding, setAdding] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
@@ -40,7 +40,7 @@ export function InwardPage() {
         <button data-phone-hide className={btnGhost} disabled={!rows?.length} onClick={() => downloadCsv("grn-register.csv", [["GRN", "Date", "Supplier", "Invoice", "Material", "Received", "Rejected", "Lot", "By", "Status"], ...(rows ?? []).flatMap((g) => g.lines.map((l) => [g.ref, g.date, g.vendorName, g.invoiceNo, l.name, l.received, l.rejected, l.lot, g.by, g.status]))])}>CSV</button>
         {meta.can.grn && <button data-phone-action="Goods receipt" className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "Goods receipt"}</button>}
       </PageHead>
-      {adding && <GrnForm meta={meta} onDone={(t) => { setAdding(false); setMsg({ ok: true, text: t }); void load(); }} onCancel={() => setAdding(false)} />}
+      {adding && <GrnForm meta={meta} onDone={(t) => { setAdding(false); setMsg({ ok: true, text: t }); void load(); void refresh(); }} onCancel={() => setAdding(false)} />}
       {rows === null ? <div className="skeleton h-64 rounded-2xl" /> : rows.length === 0 ? <div className={card}><EmptyState icon={PackageCheck} title="No receipts yet" text="Every truck of material gets a goods receipt: supplier (or the client, for their own material), their invoice or challan number, and what came in. The same number can't be entered twice." /></div> : (
         <ul className="space-y-3">
           {rows.map((g) => (

@@ -17,7 +17,7 @@ type Msg = { ok: boolean; text: string } | null;
 export function ProductionPage() {
   const sp = useSearchParams();
   const router = useRouter();
-  const { meta } = usePlantMeta();
+  const { meta, refresh } = usePlantMeta();
   const [rows, setRows] = useState<Run[] | null>(null);
   const [status, setStatus] = useState(sp.get("status") ?? "");
   const [form, setForm] = useState<Run | "new" | null>(sp.get("new") ? "new" : null);
@@ -53,7 +53,7 @@ export function ProductionPage() {
         <button data-phone-hide className={btnGhost} onClick={exportCsv} disabled={!rows?.length}>CSV</button>
         {meta.can.run && <button data-phone-action="Production entry" className={btnPrimary} onClick={() => setForm(form ? null : "new")}>{form ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {form ? "Close" : "Production entry"}</button>}
       </PageHead>
-      {form && <RunForm meta={meta} initial={form === "new" ? null : form} onDone={(t) => { setForm(null); setMsg({ ok: true, text: t }); router.replace("/inventory/plant/production"); void load(); }} onCancel={() => setForm(null)} />}
+      {form && <RunForm meta={meta} initial={form === "new" ? null : form} onDone={(t) => { setForm(null); setMsg({ ok: true, text: t }); void refresh(); router.replace("/inventory/plant/production"); void load(); }} onCancel={() => setForm(null)} />}
       <div role="tablist" className="flex flex-wrap gap-1.5">
         {[["", "All"], ["pending", "Waiting for approval"], ["approved", "Approved"], ["reversed", "Reversed"]].map(([id, label]) => (
           <button key={id} role="tab" aria-selected={status === id} onClick={() => setStatus(id)} className={`h-8 px-3 rounded-full border text-sm ${status === id ? "bg-foreground text-background border-foreground" : "bg-card hover:bg-muted"}`}>{label}</button>
@@ -178,7 +178,7 @@ function RunForm({ meta, initial, onDone, onCancel }: { meta: Meta; initial: Run
         <NumField label={`${up(t.units)} for testing`} value={f.test} onChange={set("test")} />
         <NumField label={`${up(t.packs)} packed`} value={boxesTouched ? f.boxes : String(maxBoxes)} onChange={(v) => { setBoxesTouched(true); set("boxes")(v); }} hint={`Up to ${maxBoxes} from ${good} good ${t.units}`} />
         {(!product || product.sleeveItemId) && <NumField label={`${t.sleeve} wastage`} value={f.sleeveWaste} onChange={set("sleeveWaste")} hint={<span className={warn(sp)}>{sp}%</span>} />}
-        {!simple && (!product || product.capItemId) && <NumField label={`${t.cap} wastage`} value={f.capWaste} onChange={set("capWaste")} hint={<span className={warn(cp)}>{cp}%</span>} />}
+        {(!product || product.capItemId) && <NumField label={`${t.cap} wastage`} value={f.capWaste} onChange={set("capWaste")} hint={<span className={warn(cp)}>{cp}%</span>} />}
         <NumField label={`${t.box} wastage`} value={f.boxWaste} onChange={set("boxWaste")} hint={<span className={warn(bp)}>{bp}%</span>} />
         {!simple && product?.extras.map((x) => { const m = meta.materials.find((y) => y.itemId === x.itemId); const used = x.qty * (x.per === "pack" ? boxes : n(f.filled)); const w = Number(xw[x.itemId] || 0); const p2 = pct(w, used); return (
           <label key={x.itemId} className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">{m?.name ?? "Material"} wastage{m?.unit ? ` (${m.unit})` : ""}</span>

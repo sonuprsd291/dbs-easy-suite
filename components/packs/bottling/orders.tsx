@@ -17,7 +17,7 @@ type Msg = { ok: boolean; text: string } | null;
 export function OrdersPage() {
   const sp = useSearchParams();
   const router = useRouter();
-  const { meta } = usePlantMeta();
+  const { meta, refresh } = usePlantMeta();
   const [rows, setRows] = useState<Order[] | null>(null);
   const [status, setStatus] = useState("open");
   const [adding, setAdding] = useState(!!sp.get("new"));
@@ -34,7 +34,7 @@ export function OrdersPage() {
         {meta.can.order && <button data-phone-action="New order" className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "New order"}</button>}
       </PageHead>
       {links && <PortalLinks onMsg={setMsg} />}
-      {adding && <OrderForm meta={meta} onDone={(id, t) => { setMsg({ ok: true, text: t }); router.push(`/inventory/plant/orders/${id}`); }} onCancel={() => setAdding(false)} />}
+      {adding && <OrderForm meta={meta} onDone={(id, t) => { void refresh(); setMsg({ ok: true, text: t }); router.push(`/inventory/plant/orders/${id}`); }} onCancel={() => setAdding(false)} />}
       <div role="tablist" className="flex flex-wrap gap-1.5">
         {[["open", "Open"], ["draft", "Draft"], ["dispatched", "Dispatched"], ["closed", "Closed"], ["", "All"]].map(([id, label]) => (
           <button key={id} role="tab" aria-selected={status === id} onClick={() => setStatus(id)} className={`h-8 px-3 rounded-full border text-sm ${status === id ? "bg-foreground text-background border-foreground" : "bg-card hover:bg-muted"}`}>{label}</button>
