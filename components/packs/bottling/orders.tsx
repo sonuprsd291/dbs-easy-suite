@@ -38,7 +38,7 @@ export function OrdersPage() {
       {adding && <OrderForm meta={meta} onDone={(id, t) => { void refresh(); setMsg({ ok: true, text: t }); router.push(`/inventory/plant/orders/${id}`); }} onCancel={() => setAdding(false)} />}
       <div role="tablist" className="flex flex-wrap gap-1.5">
         {[["open", "Open"], ["draft", "Draft"], ["dispatched", "Dispatched"], ["closed", "Closed"], ["", "All"]].map(([id, label]) => (
-          <button key={id} role="tab" aria-selected={status === id} onClick={() => setStatus(id)} className={`h-8 px-3 rounded-full border text-sm ${status === id ? "bg-foreground text-background border-foreground" : "bg-card hover:bg-muted"}`}>{label}</button>
+          <button key={id} role="tab" aria-selected={status === id} onClick={() => setStatus(id)} className={`h-8 px-3 rounded-full border text-sm ${status === id ? "bg-indigo-600 text-white border-indigo-600" : "bg-card hover:bg-muted"}`}>{label}</button>
         ))}
       </div>
       {rows === null ? <div className="skeleton h-64 rounded-2xl" /> : rows.length === 0 ? (

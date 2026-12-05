@@ -110,7 +110,7 @@ function GrnForm({ meta, initial, onDone, onCancel }: { meta: Meta; initial?: Gr
     <section className={`${card} p-4 md:p-5 space-y-4`}>
       <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold mr-auto">{initial ? `Edit ${initial.ref}` : "Goods receipt"}</h2>
         {!initial && meta.materials.some((m) => m.clientSupplied) && <div role="radiogroup" aria-label="From" className="inline-flex rounded-lg border p-0.5 text-sm">
-          {([["Supplier", null], ["Client's material", ""]] as const).map(([l, v]) => <button key={l} role="radio" aria-checked={(client === null) === (v === null)} className={`px-3 h-8 rounded-md ${(client === null) === (v === null) ? "bg-foreground text-background" : ""}`} onClick={() => { setClient(v); setPoId(""); setLines([{ ...NEW_LINE }]); }}>{l}</button>)}
+          {([["Supplier", null], ["Client's material", ""]] as const).map(([l, v]) => <button key={l} role="radio" aria-checked={(client === null) === (v === null)} className={`px-3 h-8 rounded-md ${(client === null) === (v === null) ? "bg-indigo-600 text-white" : ""}`} onClick={() => { setClient(v); setPoId(""); setLines([{ ...NEW_LINE }]); }}>{l}</button>)}
         </div>}</div>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {meta.plants.length > 1 && !initial && <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Plant</span><PlantSelect meta={meta} value={plant} onChange={setPlant} /></label>}

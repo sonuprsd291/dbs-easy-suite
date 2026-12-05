@@ -38,7 +38,7 @@ export function PlantReports() {
   return (
     <Page wide>
       <PageHead title="Plant reports" sub="Every report exports to CSV (opens in Excel)." />
-      <div className="flex flex-wrap gap-1.5">{TABS.map(([id, label]) => <button key={id} onClick={() => setTab(id)} className={`h-8 px-3 rounded-full border text-sm ${tab === id ? "bg-foreground text-background border-foreground" : "bg-card hover:bg-muted"}`}>{label}</button>)}</div>
+      <div className="flex flex-wrap gap-1.5">{TABS.map(([id, label]) => <button key={id} onClick={() => setTab(id)} className={`h-8 px-3 rounded-full border text-sm ${tab === id ? "bg-indigo-600 text-white border-indigo-600" : "bg-card hover:bg-muted"}`}>{label}</button>)}</div>
       {tab !== "trace" ? (
         <div className="flex flex-wrap items-center gap-2">
           <PlantSelect meta={meta} value={plant} onChange={setPlant} all />
