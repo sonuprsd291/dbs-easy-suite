@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/ui/stat-card";
 import { PhotoPicker, PhotoStrip, uploadPhoto, type Photo } from "./photos";
 import { NoAccess, NumField, Page, PageHead, PlantSelect, Toast, api, btnGhost, btnPrimary, card, downloadCsv, field, fmtDate, today, useConfirm, usePlant, usePlantMeta, type Meta, termsOf, up, plural, rulesFor } from "./shared";
 import { SelectField } from "@/components/ui/select-field";
+import { PickFields, emptyPick, pickDone, productOf, type Pick } from "./simple-pick";
 
 type Msg = { ok: boolean; text: string } | null;
 type Line = { itemId: string; received: string; rejected: string; lot: string; poLineId?: string; type: "" | "sleeve" | "cap" | "box"; brandId: string; sizeMl: string; capType: string; houseBox: boolean; perBox: string };
@@ -219,7 +220,9 @@ function DispatchForm({ meta, orderId, onDone, onCancel }: { meta: Meta; orderId
   useEffect(() => { void api<{ items: { id: string; byLocation: Record<string, number> }[] }>("/api/inventory/items").then((r) => r.ok && setFg(Object.fromEntries(r.data.items.map((i) => [i.id, i.byLocation[plant] ?? 0])))); }, [plant]);
   const o = orders.find((x) => x.id === f.orderId);
   useEffect(() => { if (o) { setPlant(o.locationId); setF((x) => ({ ...x, deliverTo: x.deliverTo || o.deliverTo || "", boxes: x.boxes || String(Math.max(0, o.track.orderedBoxes - o.track.dispatched)) })); } }, [o?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const product = meta.products.find((p) => p.id === (o?.productId ?? f.productId));
+  const simple = meta.settings.simple;
+  const [pick, setPick] = useState<Pick>(emptyPick);
+  const product = o ? meta.products.find((p) => p.id === o.productId) : simple ? productOf(meta, pick, plant) : meta.products.find((p) => p.id === f.productId);
   const have = product ? fg[product.itemId] ?? 0 : 0;
   const want = Number(f.boxes || 0) + Number(f.damaged || 0);
   const set = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
@@ -241,7 +244,8 @@ function DispatchForm({ meta, orderId, onDone, onCancel }: { meta: Meta; orderId
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Date</span><input type="date" className={`${field} h-11`} value={f.date} max={today()} onChange={(e) => set("date")(e.target.value)} /></label>
         <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Order</span>
           <SelectField className={`${field} h-11`} value={f.orderId} onChange={(e) => set("orderId")(e.target.value)}><option value="">No order</option>{plantOrders.map((x) => <option key={x.id} value={x.id}>{x.ref} · {x.party} · {meta.products.find((p) => p.id === x.productId)?.name}</option>)}</SelectField></label>
-        {!f.orderId && <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Product</span>
+        {!f.orderId && simple && <PickFields meta={meta} plant={plant} value={pick} onChange={setPick} />}
+        {!f.orderId && !simple && <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Product</span>
           <SelectField className={`${field} h-11`} value={f.productId} onChange={(e) => set("productId")(e.target.value)}><option value="">Choose…</option>{meta.products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</SelectField></label>}
         <NumField label={`${up(T.packs)} dispatched`} value={f.boxes} onChange={set("boxes")} hint={product ? `${have} ${T.packs} in stock · ${Number(f.boxes || 0) * product.perBox} ${T.units}` : undefined} />
         <NumField label={`Damaged / replacement ${T.packs}`} value={f.damaged} onChange={set("damaged")} />
@@ -251,6 +255,7 @@ function DispatchForm({ meta, orderId, onDone, onCancel }: { meta: Meta; orderId
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Invoice no. (if made elsewhere)</span><input className={`${field} h-11`} value={f.invoiceNo} onChange={(e) => set("invoiceNo")(e.target.value)} /></label>
       </div>
       <div><p className="text-xs font-medium text-muted-foreground mb-1.5">Photos (optional)</p><PhotoPicker refType="disp" value={photos} onChange={setPhotos} /></div>
+      {simple && !f.orderId && pickDone(pick) && !product && <p className="text-sm text-red-600">Nothing like this has been made yet, so there&apos;s nothing to dispatch.</p>}
       {product && want > have && <p className="text-sm text-red-600">Only {have} {T.packs} of {product.name} in finished stock here. Dispatch can&apos;t be more than that.</p>}
       {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
       <div className="flex gap-2"><button className={btnPrimary} disabled={busy || !product || !want || want > have} onClick={save}>{busy ? "Saving…" : "Save dispatch"}</button><button className={btnGhost} onClick={onCancel}>Cancel</button></div>

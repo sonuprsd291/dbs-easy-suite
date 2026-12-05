@@ -47,5 +47,7 @@ export const bottlingPack: PackClient = {
     { icon: Settings2, label: "Plant setup", href: "/inventory/plant/setup", group: "Setup", visible: (u: Who) => can(plantRole(u), "setup") },
   ],
   homeCards: [PlantHomeCard],
+  // The plant pages cover these; staff seeing both "Production" and "Production entry" would be confused
+  hideNav: ["/inventory/items", "/inventory/stock", "/inventory/production", "/inventory/history"],
   mobileMenu: { inventory: ["/inventory/plant", "/inventory/plant/production", "/inventory/plant/dispatch", "/inventory/plant/inward"] },
 };
