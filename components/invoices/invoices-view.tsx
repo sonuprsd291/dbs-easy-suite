@@ -2,9 +2,9 @@
 
 import { rememberRecordOrder, useShortcutActions } from "@/components/shortcuts/shortcuts";
 import Link from "next/link";
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Archive, ArchiveRestore, FilePlus2, FileText, Search, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, ArrowUpDown, FilePlus2, FileText, Search, Trash2, X } from "lucide-react";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { formatINR } from "@/lib/gst";
 import { StatusBadge, fmtDate, api, btnGhost, btnPrimary, field, useInvoiceRole, useConfirm, Toast, type ListItem } from "./shared";
@@ -18,6 +18,46 @@ type Summary = { outstanding: number; overdue: number; billed: number; collected
 const INVOICE_FILTERS = ["all", "unpaid", "draft", "sent", "partial", "overdue", "paid", "cancelled", "archived"];
 const LABEL: Record<string, string> = { all: "All (not archived)", unpaid: "Unpaid (owed to you)", partial: "Part paid", rejected: "Declined", archived: "Archived" };
 const QUOTE_FILTERS = ["all", "draft", "sent", "accepted", "rejected", "expired", "archived"];
+
+type SortKey = "number" | "customer" | "date" | "due" | "total" | "balance" | "status";
+type Sort = { key: SortKey; dir: "asc" | "desc" };
+const SORT_KEY = "inv.listSort";
+const DEFAULT_SORT: Sort = { key: "number", dir: "desc" };
+const owedOf = (r: ListItem) => (r.status === "draft" || r.status === "cancelled" ? 0 : r.total - r.paid);
+const text = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+const COMPARE: Record<SortKey, (a: ListItem, b: ListItem) => number> = {
+  // Natural order, so DBS/2026-27/0100 comes after DBS/2026-27/0099 and each series stays together
+  number: (a, b) => text(a.number || "", b.number || ""),
+  customer: (a, b) => text(a.customerName || "", b.customerName || ""),
+  date: (a, b) => (a.issueDate || "").localeCompare(b.issueDate || ""),
+  due: (a, b) => (a.dueDate || "").localeCompare(b.dueDate || ""),
+  total: (a, b) => a.total - b.total,
+  balance: (a, b) => owedOf(a) - owedOf(b),
+  status: (a, b) => text(a.displayStatus, b.displayStatus),
+};
+function sortRows(rows: ListItem[], s: Sort) {
+  const m = s.dir === "asc" ? 1 : -1;
+  // Ties fall back to the number, newest first, so the order never jumps around
+  return [...rows].sort((a, b) => m * COMPARE[s.key](a, b) || -COMPARE.number(a, b) || (b.createdAt || "").localeCompare(a.createdAt || ""));
+}
+function Th({ k, label, sort, onSort, className = "" }: { k: SortKey; label: string; sort: Sort; onSort: (k: SortKey) => void; className?: string }) {
+  const on = sort.key === k;
+  const Icon = !on ? ArrowUpDown : sort.dir === "asc" ? ArrowUp : ArrowDown;
+  return (
+    <th className={`p-3 font-medium ${className}`} aria-sort={on ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+      <button type="button" onClick={() => onSort(k)} className={`inline-flex items-center gap-1 hover:text-foreground ${on ? "text-foreground" : ""} ${className.includes("text-right") ? "flex-row-reverse" : ""}`}>
+        {label}<Icon className={`w-3.5 h-3.5 ${on ? "" : "opacity-40"}`} />
+      </button>
+    </th>
+  );
+}
+function readSort(): Sort {
+  try {
+    const v = JSON.parse(localStorage.getItem(SORT_KEY) || "null");
+    if (v && v.key in COMPARE && (v.dir === "asc" || v.dir === "desc")) return v;
+  } catch {}
+  return DEFAULT_SORT;
+}
 
 export function InvoicesView({ fixed }: { fixed?: "quote" } = {}) {
   const role = useInvoiceRole();
@@ -34,7 +74,18 @@ export function InvoicesView({ fixed }: { fixed?: "quote" } = {}) {
   // Sales only work with quotes
   useEffect(() => { if (role === "sales") setType("quote"); }, [role]);
   const [q, setQ] = useState("");
-  const [rows, setRows] = useState<ListItem[] | null>(null);
+  const [raw, setRows] = useState<ListItem[] | null>(null);
+  // Rows load after mount, so the saved order is read before any header is drawn
+  const [sort, setSort] = useState<Sort>(readSort);
+  const rows = useMemo(() => (raw ? sortRows(raw, sort) : null), [raw, sort]);
+  useEffect(() => { if (rows) rememberRecordOrder("/invoicing/invoices", rows.map((x) => x.id)); }, [rows]);
+  function sortBy(key: SortKey) {
+    // First click: numbers, dates and money start highest first; names and statuses A to Z
+    const first: Sort["dir"] = key === "customer" || key === "status" ? "asc" : "desc";
+    const next: Sort = sort.key === key ? { key, dir: sort.dir === "asc" ? "desc" : "asc" } : { key, dir: first };
+    setSort(next);
+    try { localStorage.setItem(SORT_KEY, JSON.stringify(next)); } catch {}
+  }
   const [sum, setSum] = useState<Summary | null>(null);
   const [err, setErr] = useState("");
   // Selecting several to archive or delete together
@@ -53,7 +104,6 @@ export function InvoicesView({ fixed }: { fixed?: "quote" } = {}) {
     const r = await api<{ invoices: ListItem[]; summary: Summary }>(`/api/invoices?${p}`);
     if (!r.ok) { setErr(r.data.error ?? "Could not load"); setRows([]); return; }
     setErr(""); setRows(r.data.invoices); setSum(r.data.summary);
-    rememberRecordOrder("/invoicing/invoices", r.data.invoices.map((x) => x.id));
     setSel((s) => new Set([...s].filter((id) => r.data.invoices.some((x) => x.id === id))));
   }, [type, status, q]);
   useEffect(() => { setSel(new Set()); }, [type, status]);
@@ -242,9 +292,9 @@ export function InvoicesView({ fixed }: { fixed?: "quote" } = {}) {
             <table className="w-full text-sm">
               <thead><tr className="text-left text-xs text-muted-foreground border-b">
                 {canChange && <th className="pl-3 w-8"><input type="checkbox" checked={allOn} onChange={() => setSel(allOn ? new Set() : new Set(rows.map((r) => r.id)))} aria-label="Select all" /></th>}
-                <th className="p-3 font-medium">Number</th><th className="p-3 font-medium">Customer</th><th className="p-3 font-medium hidden sm:table-cell">Date</th>
-                <th className="p-3 font-medium hidden md:table-cell">{type === "invoice" ? "Due" : "Valid until"}</th><th className="p-3 font-medium text-right">Total</th>
-                {type === "invoice" && <th className="p-3 font-medium text-right hidden sm:table-cell">Balance</th>}<th className="p-3 font-medium">Status</th>
+                <Th sort={sort} onSort={sortBy} k="number" label="Number" /><Th sort={sort} onSort={sortBy} k="customer" label="Customer" /><Th sort={sort} onSort={sortBy} k="date" label="Date" className="hidden sm:table-cell" />
+                <Th sort={sort} onSort={sortBy} k="due" label={type === "invoice" ? "Due" : "Valid until"} className="hidden md:table-cell" /><Th sort={sort} onSort={sortBy} k="total" label="Total" className="text-right" />
+                {type === "invoice" && <Th sort={sort} onSort={sortBy} k="balance" label="Balance" className="text-right hidden sm:table-cell" />}<Th sort={sort} onSort={sortBy} k="status" label="Status" />
               </tr></thead>
               <tbody>
                 {rows.map((r) => (
