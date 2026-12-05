@@ -229,24 +229,49 @@ export function formatNumber(type: DocType, n: number, issueDate: string): strin
   const prefix = type === "invoice" ? d.prefixInvoice : d.prefixQuote;
   return d.numberStyle === "continuous" ? `${prefix}${String(n).padStart(6, "0")}` : `${prefix}${financialYear(issueDate)}/${String(n).padStart(4, "0")}`;
 }
+/**
+ * The next number follows the newest document that exists in the series, so numbers of deleted documents
+ * (tests, mistakes) are given out again instead of leaving a gap. A "next number" set in settings (carrying on
+ * from another app) is kept as a floor.
+ */
+function highestInSeries(type: DocType, issueDate: string): number {
+  const def = getInvoiceDefaults();
+  const prefix = (type === "invoice" ? def.prefixInvoice : def.prefixQuote).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = def.numberStyle === "continuous" ? new RegExp(`^${prefix}(\\d+)$`) : new RegExp(`^${prefix}${financialYear(issueDate)}/(\\d+)$`);
+  let max = 0;
+  for (const r of d().prepare("SELECT number FROM Invoice WHERE type = ?").all(type) as { number: string }[]) {
+    const m = re.exec(r.number);
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return max;
+}
+/** The settings floor for a series. First use on an install that predates it: an empty series keeps its old counter (a number set to carry on). */
+function seqFloor(type: DocType, issueDate: string): number {
+  const key = seqKey(type, issueDate), fk = key.replace(/^inv\.seq\./, "inv.seqfloor.");
+  const saved = settings.get(fk);
+  if (saved != null) return Number(saved) || 0;
+  const floor = highestInSeries(type, issueDate) === 0 ? Number(settings.get(key) ?? "0") || 0 : 0;
+  settings.set(fk, String(floor));
+  return floor;
+}
+const nextInSeries = (type: DocType, issueDate: string) => Math.max(highestInSeries(type, issueDate), seqFloor(type, issueDate)) + 1;
+
 /** The number the next document will get (for settings), and setting it (to carry on from another app). */
 export function peekNextNumber(type: DocType): { n: number; number: string } {
   const today = new Date().toISOString().slice(0, 10);
-  const n = (Number(settings.get(seqKey(type, today)) ?? "0") || 0) + 1;
+  const n = nextInSeries(type, today);
   return { n, number: formatNumber(type, n, today) };
 }
 export function setNextNumber(type: DocType, n: number) {
-  settings.set(seqKey(type, new Date().toISOString().slice(0, 10)), String(Math.max(0, Math.floor(n) - 1)));
+  const today = new Date().toISOString().slice(0, 10);
+  seqFloor(type, today); // make sure the floor key exists before overwriting it
+  settings.set(seqKey(type, today).replace(/^inv\.seq\./, "inv.seqfloor."), String(Math.max(0, Math.floor(n) - 1)));
 }
 
 export function nextNumber(type: DocType, issueDate: string): string {
   const db = d();
-  const key = seqKey(type, issueDate);
   const run = db.transaction(() => {
-    for (;;) {
-      const cur = Number(settings.get(key) ?? "0") || 0;
-      const n = cur + 1;
-      settings.set(key, String(n));
+    for (let n = nextInSeries(type, issueDate); ; n++) {
       const number = formatNumber(type, n, issueDate);
       if (!db.prepare("SELECT 1 FROM Invoice WHERE type = ? AND number = ?").get(type, number)) return number;
     }
