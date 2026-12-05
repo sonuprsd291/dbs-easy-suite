@@ -5,7 +5,7 @@ import { useState } from "react";
 import { FileSpreadsheet, Plus, Sparkles, Trash2 } from "lucide-react";
 import { PRESETS, TERM_KEYS, type Terms } from "@/lib/packs/bottling/terms";
 import { NoAccess, Page, PageHead, ROLE_LABEL, Toast, api, btnGhost, btnPrimary, card, field, inr, plural, rupeesIn, termsOf, toRupees, up, usePlantMeta, type Meta } from "./shared";
-import { SelectField } from "@/components/ui/select-field";
+import { SelectField } from "./select";
 import { refreshPublicConfig } from "@/components/auth/use-public-config";
 
 type Msg = { ok: boolean; text: string } | null;

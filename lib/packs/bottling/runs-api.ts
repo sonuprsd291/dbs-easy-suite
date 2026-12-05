@@ -5,7 +5,7 @@ import { up } from "./terms";
 import { productIdFrom } from "./simple";
 
 /** Whole numbers only (text in a number field is refused), whole packs, 0 ≤ loose < units per pack. Extra-material wastage may be decimal (litres, kg). */
-export function cleanRun(b: Record<string, unknown>, locationId: string, exceptId?: string) {
+export function cleanRun(b: Record<string, unknown>, locationId: string, exceptId?: string, fixedLoosePrev?: number) {
   const made = b.orderId ? null : productIdFrom(b);
   if (made && typeof made === "object") return { error: made.error };
   if (made) b = { ...b, productId: made };
@@ -36,7 +36,7 @@ export function cleanRun(b: Record<string, unknown>, locationId: string, exceptI
     if (!Number.isFinite(n) || n < 0) return { error: "Wastage must be a number (0 or more)" };
     if (n > 0) xw[x.itemId] = r3(n);
   }
-  const loosePrev = loosePrevFor(p.id, locationId, exceptId);
+  const loosePrev = fixedLoosePrev ?? loosePrevFor(p.id, locationId, exceptId);
   const base = { filled: f.filled, loosePrev, rejected: f.rejected, test: f.test, boxes: 0, sleeveWaste: f.sleeveWaste, capWaste: f.capWaste, boxWaste: f.boxWaste };
   const m0 = runMaths(base, p.perBox);
   if (m0.good < 0) return { error: `Rejected and testing ${t.units} can't be more than the ${t.units} available` };

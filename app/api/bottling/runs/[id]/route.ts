@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { audit } from "@/lib/audit";
 import { alertLow } from "@/lib/inventory-api";
-import { plantSettings, rulesFor, runs } from "@/lib/packs/bottling/db";
+import { changes, diffOf, plantSettings, products, rulesFor, runs } from "@/lib/packs/bottling/db";
+import { up } from "@/lib/packs/bottling/terms";
 import db, { toPublicUser } from "@/lib/db";
 import { notify } from "@/lib/notifications";
 import { userHasApp } from "@/lib/apps";
@@ -22,12 +23,23 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const mine = r.createdBy === a.user.id && Date.now() - Date.parse(r.createdAt) < plantSettings().editHours * 3600e3;
   switch (b.action) {
     case "edit": {
-      if (r.status !== "pending") return bad("Approved entries are locked. Reverse it and enter it again.");
+      if (r.status !== "pending" && r.status !== "approved") return bad("This entry can't be edited");
+      if (r.status === "approved" && !head) return bad("Only the Plant Head edits an approved entry", 403);
       if (!head && !(mine && can(a.role, "run"))) return bad(`You can change your own entry for ${plantSettings().editHours} hours, until it's approved. After that, ask the Plant Head.`, 403);
-      const c = cleanRun({ ...r, ...b }, r.locationId, r.id);
+      // An approved run keeps the loose bottles it started with (later runs already carried them on)
+      const c = cleanRun({ ...r, ...b }, r.locationId, r.id, r.status === "approved" ? r.loosePrev : undefined);
       if ("error" in c) return bad(c.error!);
       const back = backdateError(a.role, c.v!.date); if (back) return bad(back);
-      const x = runs.update(r.id, c.v!); audit(a.user.id, "bottling.run.edit", `#${r.number}`);
+      const t = plantSettings().terms;
+      const labels = { date: "Date", shift: "Shift", product: "Product", filled: `${up(t.units)} ${t.filled}`, rejected: `Rejected ${t.units}`, test: `${up(t.units)} for testing`, boxes: `${up(t.packs)} packed`, looseLeft: "Loose left",
+        sleeveWaste: `${t.sleeve} wastage`, capWaste: `${t.cap} wastage`, boxWaste: `${t.box} wastage`, extraWaste: "Other wastage", notes: "Notes" };
+      const named = (v: Record<string, unknown>) => ({ ...v, product: products.get(String(v.productId))?.name ?? "" });
+      const before = named(r);
+      let x;
+      if (r.status === "approved") { const e = runs.editApproved(r.id, c.v!, a.user.id); if ("error" in e) return bad(e.error); x = e.run; alertLow(e.low); checkWastage(r.id, rulesFor(r.locationId).wasteAlertPct); }
+      else { if (c.v!.productId !== r.productId) runs.setProduct(r.id, c.v!.productId); x = runs.update(r.id, c.v!); }
+      changes.add("run", r.id, a.user.id, diffOf(before, named(x), labels));
+      audit(a.user.id, "bottling.run.edit", `#${r.number}`);
       return NextResponse.json({ run: x });
     }
     case "qc": {

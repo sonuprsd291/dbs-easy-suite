@@ -11,7 +11,8 @@ import { Children, Fragment, forwardRef, isValidElement, useSyncExternalStore, u
 import { Check, ChevronDown, Search } from "lucide-react";
 
 type Item = { kind: "opt"; value: string; label: string; disabled: boolean; i: number } | { kind: "group"; label: string };
-type Props = React.SelectHTMLAttributes<HTMLSelectElement>;
+/** search: long lists (9+) get a search box, on phones too (our list instead of the native picker) */
+type Props = React.SelectHTMLAttributes<HTMLSelectElement> & { search?: boolean };
 
 const DISPLAY = /(^|\s)(!?)(block|inline-block|flex|inline-flex|grid|inline-grid)(?=\s|$)/g;
 /** True when an event happened inside an open select list (it floats outside its parent menu, so menus should ignore it). */
@@ -58,7 +59,7 @@ function readItems(sel: HTMLSelectElement): Item[] {
   return out;
 }
 
-export const SelectField = forwardRef<HTMLSelectElement, Props>(function SelectField({ className = "", style, multiple, size, ...props }, outer) {
+export const SelectField = forwardRef<HTMLSelectElement, Props>(function SelectField({ className = "", style, multiple, size, search, ...props }, outer) {
   const ref = useRef<HTMLSelectElement>(null);
   useImperativeHandle(outer, () => ref.current as HTMLSelectElement);
   const [open, setOpen] = useState(false);
@@ -75,6 +76,8 @@ export const SelectField = forwardRef<HTMLSelectElement, Props>(function SelectF
   const derived = hit ? { text: hit.text, empty: hit.value === "" } : null;
   const fromKids = derived ?? picked ?? (() => { const d = props.defaultValue !== undefined ? String(props.defaultValue) : null; const o = (d !== null && opts.find((x) => x.value === d)) || opts[0]; return o ? { text: o.text, empty: o.value === "" } : null; })();
   const shown = (fromKids && fromKids.text) ? fromKids : (dom ?? fromKids ?? { text: "", empty: false });
+  const long = !!search && opts.length > 8;
+  const ours = () => long || fine();
 
   useLayoutEffect(() => {
     if (fromKids?.text) return;
@@ -91,21 +94,21 @@ export const SelectField = forwardRef<HTMLSelectElement, Props>(function SelectF
   const toggle = () => { if (props.disabled) return; if (!idRef.current) idRef.current = `sel-list-${++seq}`; setOpen((o) => !o); };
 
   return (
-    <span className={wrap} style={style} data-open={open || undefined}>
+    <span className={wrap} style={style} data-open={open || undefined} onClick={long ? () => { ref.current?.focus(); toggle(); } : undefined}>
       <select
         ref={ref}
         {...props}
         aria-expanded={open}
         aria-controls={open ? idRef.current : undefined}
-        className="col-start-1 row-start-1 appearance-none bg-transparent border-0 p-0 pr-6 m-0 w-full h-full min-w-0 opacity-0 [font:inherit] cursor-[inherit] outline-none"
+        className={`col-start-1 row-start-1 appearance-none bg-transparent border-0 p-0 pr-6 m-0 w-full h-full min-w-0 opacity-0 [font:inherit] cursor-[inherit] outline-none ${long ? "pointer-events-none" : ""}`}
         onMouseDown={(e) => {
           props.onMouseDown?.(e);
-          if (e.defaultPrevented || e.button !== 0 || !fine()) return;
+          if (e.defaultPrevented || e.button !== 0 || !ours()) return;
           e.preventDefault(); e.currentTarget.focus(); toggle();
         }}
         onKeyDown={(e) => {
           props.onKeyDown?.(e);
-          if (e.defaultPrevented || open || !fine()) return;
+          if (e.defaultPrevented || open || !ours()) return;
           if (e.key === " " || e.key === "Enter" || e.key === "ArrowDown" || e.key === "ArrowUp" || (e.altKey && e.key === "ArrowDown")) { e.preventDefault(); toggle(); }
         }}
         onChange={(e) => { const s = e.currentTarget, v = { text: s.selectedOptions[0]?.text ?? "", empty: s.value === "" }; if (props.value === undefined) setPicked(v); if (!fromKids?.text) setDom(v); props.onChange?.(e); }}
@@ -114,22 +117,22 @@ export const SelectField = forwardRef<HTMLSelectElement, Props>(function SelectF
         <span key={hydrated ? "c" : "s"} suppressHydrationWarning className={`truncate flex-1 min-w-0 text-left ${shown.empty ? "text-muted-foreground" : ""}`}>{shown.text || "\u00a0"}</span>
         <ChevronDown className={`w-4 h-4 shrink-0 -mr-0.5 text-muted-foreground transition-transform duration-150 ${open ? "rotate-180" : ""}`} strokeWidth={2} />
       </span>
-      {open && <PopoverFor get={() => ref.current} id={idRef.current} onClose={() => setOpen(false)} />}
+      {open && <PopoverFor get={() => ref.current} id={idRef.current} long={long} onClose={() => setOpen(false)} />}
     </span>
   );
 });
 
-function PopoverFor({ get, id, onClose }: { get: () => HTMLSelectElement | null; id: string; onClose: () => void }) {
+function PopoverFor({ get, id, long, onClose }: { get: () => HTMLSelectElement | null; id: string; long: boolean; onClose: () => void }) {
   const [sel, setSel] = useState<HTMLSelectElement | null>(null);
   useLayoutEffect(() => setSel(get()), [get]);
-  return sel ? <Popover sel={sel} id={id} onClose={onClose} /> : null;
+  return sel ? <Popover sel={sel} id={id} long={long} onClose={onClose} /> : null;
 }
 
-function Popover({ sel, id, onClose }: { sel: HTMLSelectElement; id: string; onClose: () => void }) {
+function Popover({ sel, id, long, onClose }: { sel: HTMLSelectElement; id: string; long: boolean; onClose: () => void }) {
   const [items] = useState(() => readItems(sel));
   const [q, setQ] = useState("");
   const opts = items.filter((x): x is Extract<Item, { kind: "opt" }> => x.kind === "opt");
-  const searchable = opts.length > 9;
+  const searchable = opts.length > 9 || long;
   const shown = q ? items.filter((x) => x.kind === "opt" && x.label.toLowerCase().includes(q.toLowerCase())) : items;
   const shownOpts = shown.filter((x): x is Extract<Item, { kind: "opt" }> => x.kind === "opt");
   const [active, setActive] = useState(() => Math.max(0, sel.selectedIndex));

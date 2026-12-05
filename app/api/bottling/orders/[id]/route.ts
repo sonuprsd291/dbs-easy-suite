@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import { audit } from "@/lib/audit";
-import { dispatches, materialCheck, orders, runs } from "@/lib/packs/bottling/db";
+import { changes, diffOf, dispatches, materialCheck, orders, products, runs } from "@/lib/packs/bottling/db";
 import { bad, can, inPlant, requirePlant, seesPrices } from "@/lib/packs/bottling/access";
 import { trackerRow } from "@/lib/packs/bottling/reports";
 import { cleanOrder, confirmOrder, raisePurchase } from "@/lib/packs/bottling/orders-api";
@@ -27,10 +27,13 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const log = (what: string) => audit(a.user.id, `bottling.order.${what}`, o.ref);
   switch (b.action) {
     case "edit": {
-      if (!["draft", "confirmed", "ready"].includes(o.status)) return bad("Production has started on this order: it can't be changed");
+      if (["closed", "cancelled"].includes(o.status)) return bad("A closed or cancelled order can't be changed");
       const c = cleanOrder({ ...o, ...b });
       if ("error" in c) return bad(c.error!);
+      if (!["draft", "confirmed", "ready"].includes(o.status) && c.v!.productId !== o.productId) return bad("Production has started on this order: the product can't be changed");
       const r = orders.update(id, { ...c.v!, locationId: o.locationId }); orders.refresh(id); log("edit");
+      const named = (v: Record<string, unknown>) => ({ ...v, product: products.get(String(v.productId))?.name ?? "", rate: Number(v.rate ?? 0) / 100 });
+      changes.add("order", id, a.user.id, diffOf(named(o), named(orders.get(id) ?? r), { date: "Date", party: "Party", product: "Product", bottles: "Quantity", rate: "Rate", deliverTo: "Deliver to", materialBy: "Material by", requiredDate: "Required by", notes: "Notes" }));
       return NextResponse.json({ order: orders.get(id) ?? r, warning: c.warning });
     }
     case "confirm": if (o.status !== "draft") return bad("Already confirmed"); log("confirm"); return NextResponse.json(confirmOrder(id, a.user.id));

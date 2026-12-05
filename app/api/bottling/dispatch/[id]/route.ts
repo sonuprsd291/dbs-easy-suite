@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { audit } from "@/lib/audit";
 import { createInvoice } from "@/lib/invoice-db";
 import { enabledModules } from "@/lib/licence";
-import { dispatches, orders, products } from "@/lib/packs/bottling/db";
+import { changes, diffOf, dispatches, orders, plantSettings, products } from "@/lib/packs/bottling/db";
+import { alertLow } from "@/lib/inventory-api";
+import { backdateError, isDate } from "@/lib/packs/bottling/access";
+import { up } from "@/lib/packs/bottling/terms";
 import { bad, can, inPlant, requirePlant } from "@/lib/packs/bottling/access";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -18,6 +21,19 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     if (!can(a.role, "approve")) return bad("Only the Plant Head reverses a dispatch", 403);
     const e = dispatches.reverse(x.id, a.user.id); if (e) return bad(e);
     audit(a.user.id, "bottling.dispatch.reverse", x.challan); return NextResponse.json({ ok: true });
+  }
+  if (b.action === "edit") {
+    if (!can(a.role, "approve")) return bad("Only the Plant Head edits a dispatch", 403);
+    const s = (k: string, n = 80) => (typeof b[k] === "string" ? (b[k] as string).trim().slice(0, n) || null : (x as Record<string, unknown>)[k] as string | null);
+    const v = { date: isDate(b.date) ? (b.date as string) : x.date, boxes: b.boxes === undefined ? x.boxes : Number(b.boxes), damaged: b.damaged === undefined ? x.damaged : Number(b.damaged || 0),
+      vehicle: s("vehicle", 30), driver: s("driver", 60), deliverTo: s("deliverTo", 200), invoiceNo: s("invoiceNo", 60) };
+    const back = backdateError(a.role, v.date); if (back) return bad(back);
+    const r = dispatches.edit(x.id, v, a.user.id);
+    if ("error" in r) return bad(r.error);
+    const t = plantSettings().terms;
+    changes.add("dispatch", x.id, a.user.id, diffOf(x, r.d, { date: "Date", boxes: `${up(t.packs)} dispatched`, damaged: `Damaged / replacement ${t.packs}`, vehicle: "Vehicle no.", driver: "Driver", deliverTo: "Deliver to", invoiceNo: "Invoice no." }));
+    audit(a.user.id, "bottling.dispatch.edit", x.challan); alertLow(r.low);
+    return NextResponse.json({ dispatch: r.d });
   }
   if (b.action === "invoiceNo") {
     if (!can(a.role, "invoice") && !can(a.role, "dispatch")) return bad("Not allowed", 403);

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Copy, Link2, X } from "lucide-react";
 import { api, btnGhost, btnPrimary, card, field, useConfirm } from "./shared";
-import { SelectField } from "@/components/ui/select-field";
+import { SelectField } from "./select";
 
 type Link = { token: string; party: string; createdAt: string; lastSeenAt: string | null };
 

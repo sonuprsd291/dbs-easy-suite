@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Download } from "lucide-react";
-import { SelectField } from "@/components/ui/select-field";
+import { SelectField } from "./select";
 import { BADGE, Chip, Page, PageHead, PlantSelect, api, btnGhost, card, downloadCsv, fmtDate, qtyText, today, usePlantMeta, termsOf, up, plural, type Terms } from "./shared";
 
 type Mat = { itemId: string; name: string; plantId: string; plant: string; balance: number; reserved: number; free: number; cover: number | null; badge: string; reorder: number; clientSupplied: boolean };

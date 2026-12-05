@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { ArrowLeft, Copy, Download, FileSpreadsheet, Trash2, Upload } from "lucide-react";
 import { NoAccess, Page, PageHead, Toast, btnGhost, btnPrimary, card, downloadCsv, field, plural, termsOf, today, usePlantMeta } from "./shared";
-import { SelectField } from "@/components/ui/select-field";
+import { SelectField } from "./select";
 
 type ImpType = "sleeve" | "cap" | "box" | "fg";
 type Row = { type: ImpType; plant: string; brand: string | null; sizeMl: number | null; capType: string | null; perBox: number | null; qty: number; note: string | null; on: boolean };

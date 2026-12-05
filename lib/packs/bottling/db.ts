@@ -16,7 +16,7 @@ import { createId } from "@paralleldrive/cuid2";
 import db, { getDb } from "@/lib/db";
 import { items, locations, recordMove, reverseMove, tracking, type LowHit } from "@/lib/inventory-db";
 import { purchases } from "@/lib/inventory-purchase";
-import { DEFAULT_TERMS, PRESETS, TERM_KEYS, type Terms } from "./terms";
+import { DEFAULT_TERMS, PRESETS, TERM_KEYS, up, type Terms } from "./terms";
 
 export const r3 = (n: number) => Math.round(n * 1000) / 1000;
 export const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
@@ -48,6 +48,8 @@ export function bd() {
     CREATE TABLE IF NOT EXISTS BtlGrn (id TEXT PRIMARY KEY, number INTEGER NOT NULL, date TEXT NOT NULL, locationId TEXT NOT NULL, vendorId TEXT NOT NULL, vendorName TEXT NOT NULL, invoiceNo TEXT NOT NULL,
       poId TEXT, lines TEXT NOT NULL, groupId TEXT, photoId TEXT, status TEXT NOT NULL DEFAULT 'done', reversalGroupId TEXT, createdBy TEXT, createdAt TEXT NOT NULL);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_btlgrn_inv ON BtlGrn(vendorId, invoiceNo COLLATE NOCASE) WHERE status = 'done';
+    CREATE TABLE IF NOT EXISTS BtlChange (id TEXT PRIMARY KEY, refType TEXT NOT NULL, refId TEXT NOT NULL, userId TEXT, at TEXT NOT NULL, changes TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_btlchange_ref ON BtlChange(refType, refId);
     CREATE TABLE IF NOT EXISTS BtlRecipe (productId TEXT NOT NULL, itemId TEXT NOT NULL, qty REAL NOT NULL, per TEXT NOT NULL DEFAULT 'unit', PRIMARY KEY (productId, itemId));`);
   const cols = new Set((g.prepare("PRAGMA table_info(BtlRun)").all() as { name: string }[]).map((c) => c.name));
   for (const [c, t] of [["extraWaste", "TEXT"], ["qc", "TEXT"], ["qcBy", "TEXT"], ["qcAt", "TEXT"], ["qcNote", "TEXT"]]) if (!cols.has(c)) g.exec(`ALTER TABLE BtlRun ADD COLUMN ${c} ${t}`);
@@ -378,6 +380,59 @@ export function nextBatchNo(locationId: string, date: string): string {
   return `${base}-${String(n).padStart(2, "0")}`;
 }
 
+/** What a run takes out of stock: materials used + wasted */
+function runUse(r: Run, p: Product) {
+  const lines: { itemId: string; qty: number }[] = [];
+  if (p.sleeveItemId && r.filled + r.sleeveWaste > 0) lines.push({ itemId: p.sleeveItemId, qty: r.filled + r.sleeveWaste });
+  if (p.capItemId && r.filled + r.capWaste > 0) lines.push({ itemId: p.capItemId, qty: r.filled + r.capWaste });
+  if (p.boxItemId && r.boxes + r.boxWaste > 0) lines.push({ itemId: p.boxItemId, qty: r.boxes + r.boxWaste });
+  const xw = extraWasteOf(r);
+  for (const x of p.extras) { const q = r3(x.qty * (x.per === "pack" ? r.boxes : r.filled) + (xw[x.itemId] ?? 0)); if (q > 0) lines.push({ itemId: x.itemId, qty: q }); }
+  return lines;
+}
+
+// ── Edits: book only the difference, and keep a change history ──────────────
+
+type Signed = { itemId: string; qty: number; batchNo?: string | null };
+const keyOf = (l: Signed) => `${l.itemId}|${l.batchNo ?? ""}`;
+/** What an entry has moved so far (net, per item and batch) */
+function ledgerOf(refType: string, refId: string): Signed[] {
+  return (bd().prepare("SELECT m.itemId, b.batchNo, sum(m.qty) qty FROM InvMove m LEFT JOIN InvBatch b ON b.id = m.batchId WHERE m.refType = ? AND m.refId = ? AND m.reversedBy IS NULL GROUP BY m.itemId, b.batchNo").all(refType, refId) as Signed[])
+    .filter((l) => Math.abs(l.qty) > 1e-9);
+}
+/** Move stock from what the entry booked to what it should book now: only the difference goes in or out. Throws on error (call inside a transaction). */
+function rebook(o: { refType: string; refId: string; date: string; locationId: string; note: string }, after: Signed[], userId: string, opts: { fifoOut?: boolean } = {}): LowHit[] {
+  const diff = new Map<string, Signed>();
+  for (const l of ledgerOf(o.refType, o.refId)) diff.set(keyOf(l), { ...l, qty: -l.qty });
+  for (const l of after) { const k = keyOf(l); const x = diff.get(k); diff.set(k, { ...l, qty: r3((x?.qty ?? 0) + l.qty) }); }
+  const ins = [...diff.values()].filter((l) => l.qty > 1e-9), outs = [...diff.values()].filter((l) => l.qty < -1e-9);
+  let low: LowHit[] = [];
+  for (const [kind, ls] of [["in", ins], ["out", outs]] as const) {
+    if (!ls.length) continue;
+    const m = recordMove({ kind, date: o.date, locationId: o.locationId, refType: o.refType, refId: o.refId, note: `Edit · ${o.note}`, lines: ls.map((l) => ({ itemId: l.itemId, qty: Math.abs(l.qty), batchNo: opts.fifoOut && kind === "out" ? undefined : l.batchNo ?? undefined })) }, userId);
+    if ("error" in m) throw new Error(m.error);
+    low = [...low, ...m.low];
+  }
+  return low;
+}
+
+export type Change = { field: string; from: string; to: string };
+/** Field-by-field differences, with the labels people see */
+export function diffOf(before: Record<string, unknown>, after: Record<string, unknown>, labels: Record<string, string>): Change[] {
+  const txt = (v: unknown) => (v === null || v === undefined || v === "" ? "–" : String(v));
+  return Object.entries(labels).filter(([k]) => txt(before[k]) !== txt(after[k])).map(([k, field]) => ({ field, from: txt(before[k]), to: txt(after[k]) }));
+}
+export const changes = {
+  add(refType: string, refId: string, userId: string, list: Change[]) {
+    if (list.length) bd().prepare("INSERT INTO BtlChange (id, refType, refId, userId, at, changes) VALUES (?,?,?,?,?,?)").run(createId(), refType, refId, userId, now(), JSON.stringify(list));
+  },
+  list(refType: string, refId: string) {
+    return (bd().prepare("SELECT * FROM BtlChange WHERE refType = ? AND refId = ? ORDER BY at DESC").all(refType, refId) as { id: string; userId: string | null; at: string; changes: string }[]).map((r) => ({ ...r, changes: JSON.parse(r.changes) as Change[] }));
+  },
+  /** How many edits each entry has (for the "edited" mark on lists) */
+  counts(refType: string) { return new Map((bd().prepare("SELECT refId, count(*) n FROM BtlChange WHERE refType = ? GROUP BY refId").all(refType) as { refId: string; n: number }[]).map((r) => [r.refId, r.n])); },
+};
+
 export const runs = {
   list(f: { status?: string; locationIds?: string[]; from?: string; to?: string; productId?: string; orderId?: string } = {}): Run[] {
     const where: string[] = [], args: string[] = [];
@@ -403,6 +458,7 @@ export const runs = {
       .run(m.date, m.shift, m.orderId, m.filled, m.loosePrev, m.rejected, m.test, m.boxes, m.looseLeft, m.sleeveWaste, m.capWaste, m.boxWaste, m.extraWaste ?? null, m.notes, now(), id);
     return runs.get(id)!;
   },
+  setProduct(id: string, productId: string) { bd().prepare("UPDATE BtlRun SET productId = ? WHERE id = ?").run(productId, id); },
   setStatus(id: string, status: Run["status"]) { bd().prepare("UPDATE BtlRun SET status = ?, updatedAt = ? WHERE id = ?").run(status, now(), id); },
   /** Quality check result, when QC is switched on: approval needs a pass */
   setQc(id: string, result: "pass" | "fail", note: string | null, userId: string) { bd().prepare("UPDATE BtlRun SET qc = ?, qcNote = ?, qcBy = ?, qcAt = ?, updatedAt = ? WHERE id = ?").run(result, note, userId, now(), now(), id); },
@@ -415,12 +471,8 @@ export const runs = {
     const p = products.get(r.productId);
     if (!p) return { error: "The product no longer exists" };
     const t = plantSettings().terms;
-    const lines: { itemId: string; qty: number }[] = [];
-    if (p.sleeveItemId && r.filled + r.sleeveWaste > 0) lines.push({ itemId: p.sleeveItemId, qty: r.filled + r.sleeveWaste });
-    if (p.capItemId && r.filled + r.capWaste > 0) lines.push({ itemId: p.capItemId, qty: r.filled + r.capWaste });
-    if (p.boxItemId && r.boxes + r.boxWaste > 0) lines.push({ itemId: p.boxItemId, qty: r.boxes + r.boxWaste });
+    const lines = runUse(r, p);
     const xw = extraWasteOf(r);
-    for (const x of p.extras) { const q = r3(x.qty * (x.per === "pack" ? r.boxes : r.filled) + (xw[x.itemId] ?? 0)); if (q > 0) lines.push({ itemId: x.itemId, qty: q }); }
     const wasted = [r.sleeveWaste && `${r.sleeveWaste} ${t.sleeve.toLowerCase()}`, r.capWaste && `${r.capWaste} ${t.cap.toLowerCase()}`, r.boxWaste && `${r.boxWaste} ${t.box.toLowerCase()}`,
       ...Object.entries(xw).filter(([, q]) => q > 0).map(([id, q]) => `${q} ${items.get(id)?.name ?? ""}`)].filter(Boolean);
     const note = `Run #${r.number} · batch ${r.batchNo} · ${r.filled} ${t.filled}${wasted.length ? ` · wasted ${wasted.join(", ")}` : ""}`;
@@ -442,6 +494,29 @@ export const runs = {
         return { run: runs.get(id)!, low };
       })();
     } catch (e) { return { error: e instanceof Error ? e.message : "Couldn't approve" }; }
+  },
+  /** Change an approved run: the stock it booked is corrected by the difference (finished boxes in the same batch) */
+  editApproved(id: string, v: Partial<Run>, userId: string): { run: Run; low: LowHit[] } | { error: string } {
+    const r = runs.get(id);
+    if (!r || r.status !== "approved") return { error: "Only an approved entry is edited this way" };
+    const m = { ...r, ...v } as Run;
+    const p = products.get(m.productId);
+    if (!p) return { error: "The product no longer exists" };
+    const t = plantSettings().terms;
+    const g = bd();
+    try {
+      return g.transaction(() => {
+        runs.setProduct(id, m.productId);
+        const x = runs.update(id, v);
+        const after: Signed[] = [...runUse(x, p).map((l) => ({ itemId: l.itemId, qty: -l.qty })), ...(x.boxes > 0 ? [{ itemId: p.itemId, qty: x.boxes, batchNo: x.batchNo }] : [])];
+        const low = rebook({ refType: "btlrun", refId: id, date: x.date, locationId: x.locationId, note: `Run #${x.number} · batch ${x.batchNo} · ${x.filled} ${t.filled}` }, after, userId);
+        for (const oid of new Set([r.orderId, x.orderId].filter(Boolean) as string[])) orders.refresh(oid);
+        return { run: runs.get(id)!, low };
+      })();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Couldn't save";
+      return { error: /^Only .* at /.test(msg) && msg.includes(p.name) ? `${up(t.packs)} from this run were already dispatched, so it can't go below that: edit or reverse those dispatches first` : msg };
+    }
   },
   /** Undo an approved run: every stock movement it made is booked back (both stay in the history) */
   reverse(id: string, userId: string): string | null {
@@ -498,6 +573,35 @@ export const dispatches = {
       })();
     } catch (e) { return { error: e instanceof Error ? e.message : "Couldn't save" }; }
   },
+  /** Change a dispatch: more boxes go out oldest batch first; fewer come back into the batches they left */
+  edit(id: string, v: { date: string; boxes: number; damaged: number; vehicle: string | null; driver: string | null; deliverTo: string | null; invoiceNo: string | null }, userId: string): { d: Dispatch; low: LowHit[] } | { error: string } {
+    const x = dispatches.get(id);
+    if (!x || x.status !== "done") return { error: "Only a dispatch that's still booked can be edited" };
+    const p = products.get(x.productId);
+    if (!p) return { error: "The product no longer exists" };
+    const packs = plantSettings().terms.packs;
+    if (!Number.isInteger(v.boxes) || v.boxes < 0 || !Number.isInteger(v.damaged) || v.damaged < 0 || v.boxes + v.damaged === 0) return { error: `Enter whole ${packs} dispatched` };
+    const had = ledgerOf("btldisp", id);
+    const was = -had.reduce((s, l) => s + l.qty, 0), want = v.boxes + v.damaged;
+    const have = items.get(p.itemId)?.byLocation[x.locationId] ?? 0;
+    if (want - was > have + 1e-9) return { error: `Only ${have} more ${packs} of ${p.name} in finished stock at this plant` };
+    const g = bd();
+    try {
+      return g.transaction(() => {
+        // Keep the batches already taken; give back the newest first, take more oldest first
+        const after: Signed[] = had.map((l) => ({ ...l })).sort((a, b) => String(a.batchNo).localeCompare(String(b.batchNo)));
+        let extra = want - was;
+        for (let i = after.length - 1; extra < 0 && i >= 0; i--) { const back = Math.min(-after[i].qty, -extra); after[i].qty += back; extra += back; }
+        if (extra > 0) after.push({ itemId: p.itemId, qty: -extra, batchNo: "__fifo" });
+        const fifo = after.filter((l) => l.batchNo === "__fifo");
+        const low = rebook({ refType: "btldisp", refId: id, date: v.date, locationId: x.locationId, note: `Dispatch ${x.challan}${v.deliverTo ? ` → ${v.deliverTo}` : ""}` }, after.filter((l) => l.batchNo !== "__fifo"), userId);
+        if (fifo.length) { const m = recordMove({ kind: "out", date: v.date, locationId: x.locationId, refType: "btldisp", refId: id, note: `Edit · Dispatch ${x.challan}`, lines: [{ itemId: p.itemId, qty: -fifo[0].qty }] }, userId); if ("error" in m) throw new Error(m.error); low.push(...m.low); }
+        g.prepare("UPDATE BtlDispatch SET date = ?, boxes = ?, damaged = ?, vehicle = ?, driver = ?, deliverTo = ?, invoiceNo = ? WHERE id = ?").run(v.date, v.boxes, v.damaged, v.vehicle, v.driver, v.deliverTo, v.invoiceNo, id);
+        if (x.orderId) orders.refresh(x.orderId);
+        return { d: dispatches.get(id)!, low };
+      })();
+    } catch (e) { return { error: e instanceof Error ? e.message : "Couldn't save" }; }
+  },
   setInvoice(id: string, invoiceId: string | null, invoiceNo: string | null) { bd().prepare("UPDATE BtlDispatch SET invoiceId = ?, invoiceNo = ? WHERE id = ?").run(invoiceId, invoiceNo, id); },
   reverse(id: string, userId: string): string | null {
     const x = dispatches.get(id);
@@ -533,19 +637,9 @@ export const grns = {
   /** Stock goes up by received − rejected. With a PO, it's received against that PO. */
   create(v: { date: string; locationId: string; vendorId: string; vendorName: string; invoiceNo: string; poId: string | null; photoId: string | null; lines: { itemId: string; received: number; rejected: number; lot: string | null; poLineId?: string | null }[] }, userId: string): { grn: Grn; low: LowHit[] } | { error: string } {
     const fromClient = v.vendorId.startsWith("client:");
-    if (!v.invoiceNo.trim()) return { error: fromClient ? "Enter the client's challan number" : "Enter the supplier's invoice number" };
-    if (grns.duplicate(v.vendorId, v.invoiceNo)) return { error: `Invoice ${v.invoiceNo} from ${v.vendorName} is already received` };
+    const bad = grnCheck(v);
+    if (bad) return { error: bad };
     const ls = v.lines.filter((l) => l.received > 0);
-    if (!ls.length) return { error: "Enter what arrived" };
-    for (const l of ls) {
-      if (!Number.isFinite(l.received) || !Number.isFinite(l.rejected) || l.rejected < 0 || l.rejected > l.received) return { error: "Rejected can't be more than received" };
-      const it = items.get(l.itemId);
-      if (!it) return { error: "Unknown material" };
-      const mat = materials.get(l.itemId);
-      if (fromClient && (!mat?.clientSupplied || !sameParty(materialOwner(mat), v.vendorName))) return { error: `${it.name} isn't ${v.vendorName}'s material` };
-      if (!fromClient && mat?.clientSupplied) return { error: `${it.name} is supplied by the client: receive it as material from the client` };
-      if (it.tracking === "batch" && !l.lot?.trim()) return { error: `Enter the lot no. for ${it.name}` };
-    }
     const g = bd();
     try {
       return g.transaction(() => {
@@ -579,6 +673,48 @@ export const grns = {
     } catch (e) { return { error: e instanceof Error ? e.message : "Couldn't save" }; }
   },
 };
+
+function grnCheck(v: { vendorId: string; vendorName: string; invoiceNo: string; lines: { itemId: string; received: number; rejected: number; lot: string | null }[] }, exceptId?: string): string | null {
+  const fromClient = v.vendorId.startsWith("client:");
+  if (!v.invoiceNo.trim()) return fromClient ? "Enter the client's challan number" : "Enter the supplier's invoice number";
+  if (bd().prepare("SELECT 1 FROM BtlGrn WHERE vendorId = ? AND invoiceNo = ? COLLATE NOCASE AND status = 'done' AND id != ?").get(v.vendorId, v.invoiceNo.trim(), exceptId ?? "")) return `Invoice ${v.invoiceNo} from ${v.vendorName} is already received`;
+  const ls = v.lines.filter((l) => l.received > 0);
+  if (!ls.length) return "Enter what arrived";
+  for (const l of ls) {
+    if (!Number.isFinite(l.received) || !Number.isFinite(l.rejected) || l.rejected < 0 || l.rejected > l.received) return "Rejected can't be more than received";
+    const it = items.get(l.itemId);
+    if (!it) return "Unknown material";
+    const mat = materials.get(l.itemId);
+    if (fromClient && (!mat?.clientSupplied || !sameParty(materialOwner(mat), v.vendorName))) return `${it.name} isn't ${v.vendorName}'s material`;
+    if (!fromClient && mat?.clientSupplied) return `${it.name} is supplied by the client: receive it as material from the client`;
+    if (it.tracking === "batch" && !l.lot?.trim()) return `Enter the lot no. for ${it.name}`;
+  }
+  return null;
+}
+
+/** Change a receipt: stock is corrected by the difference. Not for receipts made on a purchase order. */
+export function grnEdit(id: string, v: { date: string; vendorId: string; vendorName: string; invoiceNo: string; lines: { itemId: string; received: number; rejected: number; lot: string | null }[] }, userId: string): { grn: Grn; low: LowHit[] } | { error: string } {
+  const x = grns.get(id);
+  if (!x || x.status !== "done") return { error: "Only a receipt that's still booked can be edited" };
+  if (x.poId) return { error: "Received on a purchase order: correct it with a stock count" };
+  const bad = grnCheck(v, id);
+  if (bad) return { error: bad };
+  const ls = v.lines.filter((l) => l.received > 0);
+  const g = bd();
+  try {
+    return g.transaction(() => {
+      const low = rebook({ refType: "btlgrn", refId: id, date: v.date, locationId: x.locationId, note: `${x.ref} · ${v.vendorName} · ${v.invoiceNo}` },
+        ls.filter((l) => l.received - l.rejected > 0).map((l) => ({ itemId: l.itemId, qty: l.received - l.rejected, batchNo: l.lot?.trim() || null })), userId);
+      const lines: GrnLine[] = ls.map((l) => ({ itemId: l.itemId, name: items.get(l.itemId)?.name ?? "", received: l.received, rejected: l.rejected, lot: l.lot?.trim() || null }));
+      g.prepare("UPDATE BtlGrn SET date = ?, vendorId = ?, vendorName = ?, invoiceNo = ?, lines = ? WHERE id = ?").run(v.date, v.vendorId, v.vendorName, v.invoiceNo.trim(), JSON.stringify(lines), id);
+      for (const o of orders.list({ status: "confirmed" })) orders.refresh(o.id);
+      return { grn: grns.get(id)!, low };
+    })();
+  } catch (e) {
+    const m = e instanceof Error ? e.message : "Couldn't save";
+    return { error: /^Only /.test(m) ? `${m}: some of it is already used, so the receipt can't go below that` : m };
+  }
+}
 
 export const grnReverse = (id: string, userId: string): string | null => {
   const x = grns.get(id);

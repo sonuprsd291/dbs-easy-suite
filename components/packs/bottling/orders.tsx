@@ -1,5 +1,6 @@
 "use client";
 
+import { EditHistory, useEditCounts } from "./history";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -7,7 +8,7 @@ import { ArrowLeft, ClipboardList, Link2, Plus, ShoppingCart, Truck, X } from "l
 import { EmptyState } from "@/components/ui/stat-card";
 import { PortalLinks } from "./portal-admin";
 import { Chip, NoAccess, NumField, Page, PageHead, PlantSelect, RUN_STATUS, Toast, api, btnGhost, btnPrimary, card, field, fmtDate, inr, qtyText, rupeesIn, today, useConfirm, usePlant, usePlantMeta, rulesFor, type Meta, termsOf, plural } from "./shared";
-import { SelectField } from "@/components/ui/select-field";
+import { SelectField } from "./select";
 import { PickFields, emptyPick, pickBody, pickDone, pickOf, productOf, type Pick } from "./simple-pick";
 
 type Track = { orderedBoxes: number; packed: number; dispatched: number; pendingBottles: number; late: boolean };
@@ -126,6 +127,8 @@ export function OrderPage({ id }: { id: string }) {
   const { confirm, dialog } = useConfirm();
   const load = () => api<Detail>(`/api/bottling/orders/${id}`).then((r) => r.ok && setD(r.data));
   useEffect(() => { void load(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const counts = useEditCounts(meta, "order", d);
+  const edits = counts[id] ?? 0;
   if (!meta || !d) return <Page><div className="skeleton h-96 rounded-2xl" /></Page>;
   const T = termsOf(meta);
   const o = d.order, p = meta.products.find((x) => x.id === o.productId);
@@ -150,11 +153,12 @@ export function OrderPage({ id }: { id: string }) {
         {meta.can.order && o.status === "draft" && <button className={btnPrimary} onClick={() => act("confirm")}>Confirm order</button>}
         {(meta.can.purchase || meta.can.order) && open && d.check.short.length > 0 && o.status !== "draft" && <button className={btnGhost} onClick={() => act("raise_po")}><ShoppingCart className="w-4 h-4" /> Order the shortfall</button>}
         {meta.can.dispatch && ["packed", "production", "part_dispatched"].includes(o.status) && <Link className={btnGhost} href={`/inventory/plant/dispatch?new=1&order=${o.id}`}><Truck className="w-4 h-4" /> Dispatch</Link>}
-        {meta.can.order && ["draft", "confirmed", "ready"].includes(o.status) && <button className={btnGhost} onClick={() => setEditing((e) => !e)}>Edit</button>}
+        {meta.can.order && !["closed", "cancelled"].includes(o.status) && <button className={btnGhost} onClick={() => setEditing((e) => !e)}>Edit</button>}
         {meta.can.order && ["dispatched", "part_dispatched", "packed"].includes(o.status) && <button className={btnGhost} onClick={() => act("close", "Close this order? (delivered and done)")}>Close</button>}
         {meta.can.order && ["draft", "confirmed", "ready"].includes(o.status) && <button className={`${btnGhost} text-red-600`} onClick={() => act("cancel", `Cancel ${o.ref}?`)}>Cancel order</button>}
       </div>
       {editing && <OrderForm meta={meta} initial={o} onDone={() => { setEditing(false); setMsg({ ok: true, text: "Saved" }); void load(); }} onCancel={() => setEditing(false)} />}
+      <EditHistory meta={meta} type="order" id={o.id} count={edits} />
       <section className={`${card} p-4`}>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
           <div><p className="text-xs text-muted-foreground">Ordered</p><p className="font-semibold tabular-nums">{d.track.orderedBoxes} {T.packs}</p><p className="text-xs text-muted-foreground">{o.bottles.toLocaleString("en-IN")} {T.units}</p></div>

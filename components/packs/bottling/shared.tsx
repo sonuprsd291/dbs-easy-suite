@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/components/invoices/shared";
 import { DEFAULT_TERMS, type Terms } from "@/lib/packs/bottling/terms";
-import { SelectField } from "@/components/ui/select-field";
+import { SelectField } from "./select";
 export { up, plural, sizeText, type Terms } from "@/lib/packs/bottling/terms";
 /** The business's own words (bottle/box, pouch/carton…) */
 export const termsOf = (meta: { settings?: { terms?: Terms } } | null | undefined): Terms => meta?.settings?.terms ?? DEFAULT_TERMS;

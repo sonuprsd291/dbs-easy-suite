@@ -5,7 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Check, Factory, Plus, ShieldCheck, ShieldX, Undo2, X } from "lucide-react";
 import { EmptyState } from "@/components/ui/stat-card";
 import { Chip, NoAccess, NumField, Page, PageHead, PlantSelect, RUN_STATUS, Toast, api, btnGhost, btnPrimary, card, downloadCsv, field, fmtDate, termsOf, today, up, useConfirm, usePlant, usePlantMeta, rulesFor, type Meta } from "./shared";
-import { SelectField } from "@/components/ui/select-field";
+import { SelectField } from "./select";
+import { EditHistory, useEditCounts } from "./history";
 import { PickFields, emptyPick, pickBody, pickDone, pickOf, productOf, type Pick } from "./simple-pick";
 
 type Run = { id: string; number: number; date: string; shift: string | null; locationId: string; orderId: string | null; productId: string; product: string; perBox: number; filled: number; loosePrev: number; rejected: number; test: number;
@@ -26,6 +27,7 @@ export function ProductionPage() {
   const { confirm, dialog } = useConfirm();
   const load = () => api<{ runs: Run[] }>(`/api/bottling/runs${status ? `?status=${status}` : ""}`).then((r) => setRows(r.ok ? r.data.runs : []));
   useEffect(() => { void load(); }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
+  const edits = useEditCounts(meta, "run", rows);
   const focus = sp.get("run");
   if (!meta) return <Page><div className="skeleton h-96 rounded-2xl" /></Page>;
   if (!meta.sees.runs) return <NoAccess />;
@@ -90,8 +92,10 @@ export function ProductionPage() {
                   {r.status === "pending" && meta.can.approve && (!meta.settings.qc || r.qc === "pass") && <button className={btnPrimary} onClick={() => act(r, "approve")}><Check className="w-4 h-4" /> Approve</button>}
                   {r.status === "pending" && (meta.can.approve || mine) && <button className={btnGhost} onClick={() => setForm(r)}>Edit</button>}
                   {r.status === "pending" && (meta.can.approve || mine) && <button className={`${btnGhost} text-red-600`} onClick={() => act(r, "discard")}>Discard</button>}
+                  {r.status === "approved" && meta.can.approve && <button className={btnGhost} onClick={() => setForm(r)}>Edit</button>}
                   {r.status === "approved" && meta.can.approve && <button className={btnGhost} onClick={() => act(r, "reverse")}><Undo2 className="w-4 h-4" /> Reverse</button>}
                 </div>
+                <EditHistory meta={meta} type="run" id={r.id} count={edits[r.id]} />
                 {failing?.id === r.id && <form className="flex flex-wrap gap-2 mt-2" onSubmit={(e) => { e.preventDefault(); void qc(r, "fail", failing.note.trim()); }}>
                   <input autoFocus aria-label="Why it failed" className={`${field} flex-1 min-w-48`} placeholder="Why did it fail? (TDS, leak, seal, label…)" value={failing.note} onChange={(e) => setFailing({ ...failing, note: e.target.value })} />
                   <button className={`${btnPrimary} !bg-red-600`} disabled={!failing.note.trim()}>Mark failed</button><button type="button" className={btnGhost} onClick={() => setFailing(null)}>Cancel</button></form>}
@@ -190,6 +194,7 @@ function RunForm({ meta, initial, onDone, onCancel }: { meta: Meta; initial: Run
         <span>Loose left <b className={`tabular-nums ${loose < 0 ? "text-red-600" : ""}`}>{loose}</b>{loose >= per ? ` (that's ${Math.floor(loose / per)} more ${Math.floor(loose / per) === 1 ? t.pack : t.packs})` : ""}</span>
       </div>
       <input className={field} placeholder="Notes (optional): stoppages, remarks…" value={f.notes} maxLength={500} onChange={(e) => set("notes")(e.target.value)} />
+      {initial?.status === "approved" && <p className="text-xs text-amber-700 dark:text-amber-300">This entry is approved: saving corrects the stock by the difference only. The change is recorded.</p>}
       {meta.settings.qc && !initial && <p className="text-xs text-muted-foreground">Quality control checks the batch first; then the Plant Head approves it.</p>}
       {!initial && meta.can.approve && !meta.settings.qc && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={approve} onChange={(e) => setApprove(e.target.checked)} /> Approve it now (you&apos;re the Plant Head)</label>}
       {err && <p role="alert" className="text-sm text-red-600">{err}</p>}

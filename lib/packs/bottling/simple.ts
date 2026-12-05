@@ -47,25 +47,28 @@ function packFor(boxItemId: string, boxName: string, n: number) {
 const perBoxOf = (v: unknown, locationId?: string | null) => { const n = Number(v); return Number.isInteger(n) && n > 0 ? n : perBoxSetting(locationId); };
 
 /** brand + size + cap type + box (own or house) + per box → the product, made the first time */
-export function productFor(v: { brandId: string; sizeMl: number; capType: string; houseBox: boolean; perBox?: number; locationId?: string | null }): Product | string {
+export function productFor(v: { brandId: string; sizeMl: number; capType: string; houseBox: boolean; boxBrandId?: string | null; perBox?: number; locationId?: string | null }): Product | string {
   const n = perBoxOf(v.perBox, v.locationId);
   const brand = brands.get(v.brandId);
   if (!brand) return "Choose the brand";
   const sleeve = sleeveFor(brand.id, v.sizeMl); if (typeof sleeve === "string") return sleeve;
   const cap = capFor(v.capType); if (typeof cap === "string") return cap;
-  const box = boxFor(v.houseBox ? null : brand.id, v.sizeMl, n); if (typeof box === "string") return box;
+  // The box can be the brand's own, the house box, or another brand's box
+  const boxBrand = v.houseBox ? null : v.boxBrandId && v.boxBrandId !== brand.id ? brands.get(v.boxBrandId) : brand;
+  if (boxBrand === undefined) return "Choose whose box";
+  const box = boxFor(boxBrand?.id ?? null, v.sizeMl, n); if (typeof box === "string") return box;
   const hit = products.list().find((p) => p.brandId === brand.id && p.sizeMl === v.sizeMl && p.capItemId === cap.itemId && p.boxItemId === box.itemId && p.perBox === n);
   if (hit) return hit;
-  const pk = packFor(box.itemId, v.houseBox ? "House" : brand.name, n); if (typeof pk === "string") return pk;
-  const t = plantSettings().terms;
+  const pk = packFor(box.itemId, boxBrand ? boxBrand.name : "House", n); if (typeof pk === "string") return pk;
+  const t = plantSettings().terms, bx = t.box.toLowerCase();
   return products.create({ brandId: brand.id, sizeMl: v.sizeMl, packId: pk.id, sleeveItemId: sleeve.itemId, capItemId: cap.itemId,
-    name: `${brand.name} ${v.sizeMl} ${t.sizeUnit} × ${n} · ${cap.capType} · ${v.houseBox ? `house ${t.box.toLowerCase()}` : `own ${t.box.toLowerCase()}`}` });
+    name: `${brand.name} ${v.sizeMl} ${t.sizeUnit} × ${n} · ${cap.capType} · ${!boxBrand ? `house ${bx}` : boxBrand.id === brand.id ? `own ${bx}` : `${boxBrand.name} ${bx}`}` });
 }
 
 /** If the request names brand/size/cap/box instead of a product, find or make the product and return its id */
 export function productIdFrom(b: Record<string, unknown>): string | { error: string } | null {
   if (b.productId || !b.brandId) return null;
-  const p = productFor({ brandId: String(b.brandId), sizeMl: Number(b.sizeMl), capType: typeof b.capType === "string" ? b.capType : "", houseBox: !!b.houseBox, perBox: Number(b.perBox) || undefined, locationId: typeof b.locationId === "string" ? b.locationId : null });
+  const p = productFor({ brandId: String(b.brandId), sizeMl: Number(b.sizeMl), capType: typeof b.capType === "string" ? b.capType : "", houseBox: !!b.houseBox, boxBrandId: typeof b.boxBrandId === "string" ? b.boxBrandId : null, perBox: Number(b.perBox) || undefined, locationId: typeof b.locationId === "string" ? b.locationId : null });
   return typeof p === "string" ? { error: p } : p.id;
 }
 
