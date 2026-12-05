@@ -7,6 +7,9 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { TaskItem, dueState, type TaskRow } from "./task-item";
+import { usePhone } from "@/components/mobile/use-phone";
+import { PhoneTasks } from "./phone-tasks";
+import { toast } from "@/lib/toast";
 
 type Scope = "mine" | "all";
 
@@ -42,6 +45,22 @@ export function TasksView() {
     await fetch(`/api/tasks/${t.id}`, { method: "DELETE" }).catch(() => {});
     load();
   }
+
+  async function create(title: string, dueAt: string | null) {
+    const r = await fetch("/api/tasks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, dueAt }) }).catch(() => null);
+    if (!r?.ok) { toast("Couldn't add the task"); return false; }
+    toast("Task added"); load(); return true;
+  }
+
+  const phone = usePhone();
+  if (phone) return (
+    <div className="app-shell bg-background">
+      <Sidebar />
+      <main className="flex-1 min-w-0 overflow-y-auto">
+        <PhoneTasks tasks={tasks} loading={loading} scope={scope} onScope={setScope} onDone={toggle} onMove={reschedule} onDelete={remove} onCreate={create} />
+      </main>
+    </div>
+  );
 
   const groups: { title: string; items: TaskRow[] }[] = [
     { title: "Overdue", items: tasks.filter((t) => dueState(t) === "overdue") },

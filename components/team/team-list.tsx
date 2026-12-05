@@ -178,7 +178,7 @@ export function AppAccess({ apps, picked, roles, onToggle, onRole }: {
       {apps.map((a) => {
         const def = APP_ROLES[a.module];
         const on = picked.includes(a.module);
-        const cur = def ? (roles[def.key] ?? (def.key === "projects" ? "member" : def.key === "accounts" || def.key === "inventory" ? "staff" : "sales")) : "";
+        const cur = def ? (roles[def.key] ?? (def.key === "projects" || def.key === "hr" ? "member" : def.key === "accounts" || def.key === "inventory" ? "staff" : "sales")) : "";
         return (
           <div key={a.id} className={`rounded-lg border p-3 flex flex-wrap items-center gap-3 ${on ? "" : "opacity-70"}`}>
             <label className="flex items-center gap-2 text-sm font-medium mr-auto min-w-[160px]">

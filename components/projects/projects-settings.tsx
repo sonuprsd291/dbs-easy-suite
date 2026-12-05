@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
-import { api, BILLING, btnGhost, btnPrimary, field, PRIORITY, RepeatPicker, Toast, useConfirm, useMeta, type BillingType, type Priority, type Repeat, type Stage } from "./shared";
+import { api, BILLING, LoadError, btnGhost, btnPrimary, field, PRIORITY, RepeatPicker, Toast, useConfirm, useMeta, type BillingType, type Priority, type Repeat, type Stage } from "./shared";
 import { SelectField } from "@/components/ui/select-field";
 
 type TTask = { title: string; dueInDays: number | null; priority: Priority; repeat: Repeat; checklist: string[] };
@@ -14,7 +14,7 @@ export function ProjectsSettings() {
   return (
     <div className="page flex-1 overflow-y-auto">
       <div className="max-w-4xl mx-auto w-full p-4 md:p-8 space-y-6">
-        <div><h1 className="text-2xl font-bold">Project settings</h1><p className="text-sm text-muted-foreground">Set the board up the way your business works.</p></div>
+        <div><h1 className="text-2xl font-bold max-md:font-heading max-md:text-[28px] max-md:font-extrabold max-md:tracking-tight">Project settings</h1><p className="text-sm text-muted-foreground">Set the board up the way your business works.</p></div>
         <Columns setMsg={setMsg} />
         <Templates setMsg={setMsg} />
         <p className="text-xs text-muted-foreground">Who can use Projects, and as Manager or Member, is set per person in Settings → Team.</p>
@@ -29,7 +29,10 @@ function Columns({ setMsg }: { setMsg: (m: Msg) => void }) {
   const [cols, setCols] = useState<Stage[] | null>(null);
   const [busy, setBusy] = useState(false);
   const { confirm, dialog } = useConfirm();
-  useEffect(() => { api<{ stages: Stage[] }>("/api/projects/settings").then((r) => r.ok && setCols(r.data.stages)); }, []);
+  const [loadErr, setLoadErr] = useState("");
+  const loadCols = useCallback(() => { api<{ stages: Stage[] }>("/api/projects/settings").then((r) => (r.ok ? setCols(r.data.stages) : setLoadErr(r.data.error ?? "Couldn't load the columns"))); }, []);
+  useEffect(() => { loadCols(); }, [loadCols]);
+  if (loadErr) return <LoadError text={loadErr} onRetry={() => { setLoadErr(""); loadCols(); }} />;
   if (!cols) return <div className="skeleton h-40 rounded-xl" />;
 
   const move = (i: number, d: number) => { const c = [...cols]; [c[i], c[i + d]] = [c[i + d], c[i]]; setCols(c); };

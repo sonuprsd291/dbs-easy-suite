@@ -6,8 +6,8 @@ import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff, UserRound, AtSign } from "lucide-react";
-import { useState, useEffect, useCallback } from "react";
+import { ClipboardList, Fingerprint, IndianRupee, Plane, UsersRound, FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff, UserRound, AtSign, Plus, ChevronRight, Wrench } from "lucide-react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -21,9 +21,10 @@ import { arrange } from "@/lib/mobile-menu";
 import { APPS, appOf, appsForUser, userHasApp, type AppId } from "@/lib/apps";
 import { useRouter } from "next/navigation";
 import { baseInvRole } from "@/lib/inventory-roles";
+import { useCurrentPhoneAction } from "@/components/mobile/phone-action";
 import { PACKS, easyFor, packMobileBar, packRoleHome, useApplyWords } from "@/components/packs/registry";
 
-export type NavItem = { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string; app?: AppId; roles?: string[]; group?: string; packRole?: string; feature?: string; visible?: (user: { role: string; appRoles?: Record<string, string | undefined> }) => boolean };
+export type NavItem = { icon: typeof Zap; label: string; href: string; admin: boolean; more?: boolean; module?: string; app?: AppId; roles?: string[]; group?: string; packRole?: string; feature?: string; notAdmin?: boolean; visible?: (user: { role: string; appRoles?: Record<string, string | undefined> }) => boolean };
 const BASE_NAV: NavItem[] = [
   { icon: House, label: "Home", href: "/apps", admin: false },
   { icon: CalendarCheck, label: "Today", href: "/crm/today", admin: false, module: "crm", app: "crm" },
@@ -38,17 +39,15 @@ const BASE_NAV: NavItem[] = [
   { icon: BookUser, label: "Contacts", href: "/contacts", admin: false, more: true },
   { icon: LayoutDashboard, label: "Billing", href: "/invoicing", admin: false, module: "invoice", app: "invoice" },
   { icon: FileText, label: "Invoices", href: "/invoicing/invoices", admin: false, module: "invoice", app: "invoice" },
+  { icon: ClipboardList, label: "Quotes", href: "/invoicing/quotes", admin: false, module: "invoice", app: "invoice" },
   { icon: Repeat, label: "Recurring", href: "/invoicing/recurring", admin: false, module: "invoice", app: "invoice" },
   { icon: Package, label: "Items", href: "/invoicing/items", admin: false, more: true, module: "invoice", app: "invoice" },
   { icon: BarChart3, label: "GST reports", href: "/invoicing/reports", admin: false, more: true, module: "invoice", app: "invoice" },
   { icon: Zap, label: "Automations", href: "/crm/automations", admin: true, module: "crm", app: "crm", group: "Setup" },
-  { icon: SlidersHorizontal, label: "CRM settings", href: "/settings#fields", admin: true, module: "crm", app: "crm", group: "Setup" },
   { icon: Zap, label: "Automations", href: "/invoicing/automations", admin: true, module: "invoice", app: "invoice", group: "Setup" },
-  { icon: SlidersHorizontal, label: "Billing settings", href: "/settings#invoice", admin: true, module: "invoice", app: "invoice", group: "Setup" },
   { icon: LayoutDashboard, label: "Overview", href: "/projects", admin: false, module: "projects", app: "projects" },
   { icon: FolderKanban, label: "Projects", href: "/projects/all", admin: false, module: "projects", app: "projects" },
   { icon: ListChecks, label: "My tasks", href: "/projects/tasks", admin: false, module: "projects", app: "projects" },
-  { icon: SlidersHorizontal, label: "Project settings", href: "/settings#projects", admin: true, module: "projects", app: "projects", group: "Setup" },
   // Accounts, arranged like Zoho Books: Home, Banking, Sales, Purchases, Accountant, Reports, Taxes
   { icon: LayoutDashboard, label: "Home", href: "/accounts", admin: false, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
   { icon: Landmark, label: "Banking", href: "/accounts/banking", admin: false, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
@@ -60,7 +59,7 @@ const BASE_NAV: NavItem[] = [
   { icon: Banknote, label: "Payments made", href: "/accounts/payments-made", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Purchases" },
   { icon: BookOpen, label: "Manual journals", href: "/accounts/journals", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Accountant" },
   { icon: ListTree, label: "Chart of accounts", href: "/accounts/chart", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Accountant" },
-  { icon: Settings, label: "Accounts settings", href: "/accounts/settings", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant"], group: "Accountant" },
+  { icon: Settings, label: "Accounts settings", href: "/accounts/settings", admin: false, notAdmin: true, more: true, module: "accounts", app: "accounts", roles: ["accountant"], group: "Accountant" },
   { icon: BarChart3, label: "Reports", href: "/accounts/reports", admin: false, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "" },
   { icon: Percent, label: "GST filing", href: "/accounts/tax", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Taxes" },
   { icon: Percent, label: "TDS", href: "/accounts/tds", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Taxes" },
@@ -71,7 +70,14 @@ const BASE_NAV: NavItem[] = [
   { icon: Factory, label: "Production", href: "/inventory/production", admin: false, module: "inventory", app: "inventory", feature: "manufacturing", group: "Stock" },
   { icon: History, label: "Stock history", href: "/inventory/history", admin: false, more: true, module: "inventory", app: "inventory", group: "Stock" },
   { icon: Truck, label: "Suppliers", href: "/inventory/suppliers", admin: false, more: true, module: "inventory", app: "inventory", group: "Buying" },
-  { icon: SlidersHorizontal, label: "Inventory settings", href: "/inventory/settings", admin: false, more: true, module: "inventory", app: "inventory", roles: ["manager"], group: "Setup" },
+  { icon: LayoutDashboard, label: "Today", href: "/hr", admin: false, module: "hr", app: "hr", roles: ["manager"] },
+  { icon: CalendarCheck, label: "Attendance", href: "/hr/attendance", admin: false, module: "hr", app: "hr", roles: ["manager"] },
+  { icon: Plane, label: "Leave", href: "/hr/leave", admin: false, module: "hr", app: "hr", roles: ["manager"] },
+  { icon: IndianRupee, label: "Payroll", href: "/hr/payroll", admin: false, module: "hr", app: "hr", roles: ["manager"] },
+  { icon: UsersRound, label: "Staff", href: "/hr/staff", admin: false, module: "hr", app: "hr", roles: ["manager"] },
+  { icon: Fingerprint, label: "My attendance", href: "/hr/me", admin: false, module: "hr", app: "hr" },
+  { icon: SlidersHorizontal, label: "HR settings", href: "/hr/settings", admin: false, notAdmin: true, more: true, module: "hr", app: "hr", roles: ["manager"], group: "Setup" },
+  { icon: SlidersHorizontal, label: "Inventory settings", href: "/inventory/settings", admin: false, notAdmin: true, more: true, module: "inventory", app: "inventory", roles: ["manager"], group: "Setup" },
   { icon: Settings, label: "Settings", href: "/settings", admin: true },
 ];
 
@@ -103,10 +109,11 @@ function easyOk(n: NavItem, modules: string[], easy: Record<string, string[]> | 
 }
 
 /** Items limited to some roles inside an app (Accounts, Inventory). Admins get the top role. */
-function roleOk(n: { roles?: string[]; app?: AppId }, user: { role: string; appRoles?: { accounts?: string; inventory?: string } } | null | undefined) {
+function roleOk(n: { roles?: string[]; app?: AppId }, user: { role: string; appRoles?: { accounts?: string; inventory?: string; hr?: string } } | null | undefined) {
   if (!n.roles) return true;
   if (!user) return false;
-  const r = n.app === "inventory"
+  const r = n.app === "hr" ? (user.role === "admin" || user.appRoles?.hr === "manager" ? "manager" : "member")
+    : n.app === "inventory"
     ? baseInvRole(user.appRoles?.inventory, user.role === "admin")
     : (user.role === "admin" ? "accountant" : user.appRoles?.accounts ?? "staff");
   return n.roles.includes(r);
@@ -122,6 +129,13 @@ const groupRank = (app: AppId, g: string | undefined) => {
   const i = order.indexOf(g ?? "");
   return i >= 0 ? i : order.length - 1.5; // a pack's own heading sits just before Setup
 };
+/** Admins have one Settings (the hub); from inside an app it opens on that app's section. Accountants and inventory managers who aren't admins keep their app's own settings page (notAdmin items). */
+const SETTINGS_TAB: Partial<Record<AppId, string>> = { crm: "fields", invoice: "invoice", projects: "projects", inventory: "inventory", accounts: "accounts", hr: "hr" };
+function settingsHref(app: AppId, pathname: string) {
+  const a = APPS.find((x) => x.id === app);
+  const inside = !!a && (pathname === a.home || a.prefixes.some((p) => pathname === p || pathname.startsWith(p + "/")));
+  return inside && SETTINGS_TAB[app] ? `/settings#${SETTINGS_TAB[app]}` : "/settings";
+}
 /** Shared pages every app has: shown in the sidebar's bottom dock, not repeated in each app's list */
 export const SHARED_HREFS = ["/team-chat", "/contacts", "/settings"];
 
@@ -210,7 +224,7 @@ export function Sidebar() {
   useAppGuard(pathname, modules, loaded ? user : null);
   const chatAvailable = appsForUser(modules, user).length > 0;
   const multiApp = appsForUser(modules, user).length > 1;
-  const allItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && packItemOk(n, user as never) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.feature || !!features?.[n.feature]) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
+  const allItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && packItemOk(n, user as never) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.feature || !!features?.[n.feature]) && (!n.admin || isAdmin) && (!n.notAdmin || !isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   const navItems = [...allItems.filter((n) => !SHARED_HREFS.includes(n.href)), ...allItems.filter((n) => n.href === "/team-chat" || n.href === "/contacts").map((n) => ({ ...n, group: "Workspace" }))];
   const settingsItem = allItems.find((n) => n.href === "/settings");
   const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/inventory/plant" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
@@ -281,7 +295,7 @@ export function Sidebar() {
           {navItems.map(({ icon: Icon, label, href }, idx) => {
             const on = activeIdx === idx;
             const h = heading(idx);
-            const unread = href === "/team-chat" ? notifs.badges["team-chat"] ?? 0 : href === "/crm/inbox" ? notifs.badges["message"] ?? 0 : 0;
+            const unread = href === "/team-chat" ? notifs.badges["team-chat"] ?? 0 : href === "/crm/inbox" ? notifs.badges["message"] ?? 0 : href === "/crm/social" ? notifs.badges["social"] ?? 0 : 0;
             return (
               <div key={label}>
               {h && <p className="h-[26px] pt-2 px-3 text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground/70">{h}</p>}
@@ -381,7 +395,7 @@ export function Sidebar() {
           )}
         </button>
           {settingsItem && (
-            <Link href="/settings" onClick={() => setPending("/settings")} aria-label="Settings" title="Settings" aria-current={pathname.startsWith("/settings") ? "page" : undefined}
+            <Link href={settingsHref(app, pathname)} onClick={() => setPending("/settings")} aria-label="Settings" title="Settings" aria-current={pathname.startsWith("/settings") ? "page" : undefined}
               className={`h-9 w-9 shrink-0 inline-flex items-center justify-center rounded-lg transition-colors ${pathname.startsWith("/settings") ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}>
               <Settings className="w-4 h-4" />
             </Link>
@@ -399,25 +413,125 @@ function MenuLink({ href, icon: Icon, label, onClick }: { href: string; icon: ty
   return <Link role="menuitem" href={href} onClick={onClick} className="flex items-center gap-2.5 px-2.5 py-2 rounded-md hover:bg-accent"><Icon className="w-4 h-4 text-muted-foreground" /> {label}</Link>;
 }
 
-/** Phone navigation: bottom tab bar + a "More" sheet. Hidden from md up, where the sidebar takes over. */
+
+/** The pages each app puts in the phone's bar when nobody has arranged it (Settings → Mobile menu) */
+export const PHONE_BAR: Partial<Record<AppId, string[]>> = {
+  crm: ["/crm/today", "/crm/pipeline", "/crm/inbox", "/crm/tasks"],
+  invoice: ["/invoicing", "/invoicing/invoices", "/invoicing/quotes", "/invoicing/recurring"],
+  projects: ["/projects", "/projects/all", "/projects/tasks"],
+  accounts: ["/accounts", "/accounts/expenses", "/accounts/banking", "/accounts/reports"],
+  inventory: ["/inventory", "/inventory/items", "/inventory/stock", "/inventory/purchases"],
+  hr: ["/hr", "/hr/attendance", "/hr/payroll", "/hr/staff"],
+};
+/** Short labels for the phone's bar, where space is tight */
+const PHONE_LABEL: Record<string, string> = { "/crm/inbox": "Inbox", "/crm/repair": "Repairs", "/invoicing": "Overview", "/invoicing/quotes": "Quotes", "/inventory/stock": "Stock", "/inventory/plant": "Plant", "/inventory/plant/production": "Production", "/inventory/plant/inward": "Inward", "/inventory/plant/dispatch": "Dispatch", "/projects/all": "Projects", "/accounts": "Overview", "/hr": "Today", "/hr/me": "Me" };
+
+const APP_TILE: Record<AppId, { icon: typeof Mail; tone: string }> = {
+  crm: { icon: Kanban, tone: "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" },
+  invoice: { icon: FileText, tone: "bg-teal-100 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300" },
+  projects: { icon: FolderKanban, tone: "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300" },
+  accounts: { icon: Landmark, tone: "bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300" },
+  inventory: { icon: Boxes, tone: "bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300" },
+  hr: { icon: UsersRound, tone: "bg-pink-100 text-pink-700 dark:bg-pink-500/15 dark:text-pink-300" },
+};
+
+/** What each page is for, and where it sits in the phone's More sheet, so nothing there needs guessing */
+const MORE_GROUPS = ["Daily work", "Reach customers", "Plant", "Stock", "Buying", "Money in", "Money out", "Reports", "Tax", "Setup"] as const;
+type MoreGroup = (typeof MORE_GROUPS)[number];
+const MORE_INFO: Record<string, { group: MoreGroup; desc: string }> = {
+  "/crm/today": { group: "Daily work", desc: "What needs you today" },
+  "/crm/pipeline": { group: "Daily work", desc: "Every customer, stage by stage" },
+  "/crm/repair": { group: "Daily work", desc: "Devices in for repair" },
+  "/crm/inbox": { group: "Daily work", desc: "WhatsApp chats" },
+  "/crm/social": { group: "Daily work", desc: "Instagram and Facebook messages" },
+  "/crm/tasks": { group: "Daily work", desc: "Follow-ups and to-dos" },
+  "/contacts": { group: "Daily work", desc: "People and companies" },
+  "/crm/broadcasts": { group: "Reach customers", desc: "One WhatsApp message to many" },
+  "/crm/automations": { group: "Setup", desc: "Routine work that runs itself" },
+  "/crm/dashboard": { group: "Reports", desc: "Leads, wins and revenue" },
+  "/crm/team-performance": { group: "Reports", desc: "Reply speed and follow-ups by person" },
+  // Billing
+  "/invoicing/items": { group: "Daily work", desc: "Products and services with prices" },
+  "/invoicing/reports": { group: "Reports", desc: "GSTR-1 and sales register" },
+  "/invoicing/automations": { group: "Setup", desc: "Reminders that send themselves" },
+  "/invoicing/settings": { group: "Setup", desc: "Business details, numbering, templates" },
+  // Projects
+  "/projects/reports": { group: "Reports", desc: "Progress reports to share with clients" },
+  "/projects/settings": { group: "Setup", desc: "Templates and project types" },
+  // Accounts
+  "/accounts/customers": { group: "Money in", desc: "Who owes you" },
+  "/accounts/payments-received": { group: "Money in", desc: "Money customers paid" },
+  "/accounts/vendors": { group: "Money out", desc: "Who you buy from" },
+  "/accounts/bills": { group: "Money out", desc: "Supplier bills to pay" },
+  "/accounts/payments-made": { group: "Money out", desc: "Money you paid out" },
+  "/accounts/journals": { group: "Setup", desc: "Adjustments by your accountant" },
+  "/accounts/chart": { group: "Setup", desc: "Your list of accounts" },
+  "/accounts/settings": { group: "Setup", desc: "Year, opening balances, preferences" },
+  "/accounts/tax": { group: "Tax", desc: "GSTR-3B and returns" },
+  "/accounts/tds": { group: "Tax", desc: "Tax deducted at source" },
+  // Inventory
+  "/inventory/items": { group: "Stock", desc: "Everything you stock, with quantities" },
+  "/inventory/stock": { group: "Stock", desc: "Stock in, out, transfer or count" },
+  "/inventory/history": { group: "Stock", desc: "Every stock movement" },
+  "/inventory/production": { group: "Stock", desc: "Make goods from materials" },
+  "/inventory/purchases": { group: "Buying", desc: "Purchase orders and receiving" },
+  "/inventory/suppliers": { group: "Buying", desc: "Who you buy from" },
+  "/inventory/settings": { group: "Setup", desc: "Locations, units, categories" },
+  "/inventory/plant": { group: "Plant", desc: "Today's output and orders" },
+  "/inventory/plant/orders": { group: "Plant", desc: "Customer orders to make and send" },
+  "/inventory/plant/inward": { group: "Plant", desc: "Material received" },
+  "/inventory/plant/production": { group: "Plant", desc: "Bottles filled and boxes packed" },
+  "/inventory/plant/dispatch": { group: "Plant", desc: "Boxes sent out" },
+  "/inventory/plant/reports": { group: "Reports", desc: "Output, wastage and stock" },
+  "/inventory/plant/setup": { group: "Setup", desc: "Plants, products and packing" },
+  // HR
+  "/hr/leave": { group: "Daily work", desc: "Requests to approve and who's away" },
+  "/hr/me": { group: "Daily work", desc: "Your punches, leave and payslips" },
+  "/hr/settings": { group: "Setup", desc: "Shifts, leave, holidays, PF/ESI and workplaces" },
+};
+const GROUP_TONE: Record<MoreGroup, string> = {
+  "Daily work": "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300",
+  "Reach customers": "bg-green-100 text-green-700 dark:bg-green-500/15 dark:text-green-300",
+  Plant: "bg-orange-100 text-orange-700 dark:bg-orange-500/15 dark:text-orange-300",
+  Stock: "bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300",
+  Buying: "bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300",
+  "Money in": "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
+  "Money out": "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",
+  Reports: "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300",
+  Tax: "bg-teal-100 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300",
+  Setup: "bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200",
+};
+
+/**
+ * Phone navigation:
+ *  - bottom bar: the app's four main pages + More (everything else: create, other pages, switch app, alerts, me)
+ *  - swipe left or right anywhere on a page to go to the next or previous page in the bar
+ *  - a round + floats above the bar to create anything
+ * Hidden from md up, where the sidebar takes over.
+ */
 function MobileNav({
-  notifs, pathname, isAdmin, user, brandColor, brandName, whatsappEnabled, notifState, enableNotifications,
+  notifs, pathname, isAdmin, user, brandName, whatsappEnabled, notifState, enableNotifications,
 }: {
   notifs: ReturnType<typeof useNotifications>; pathname: string; isAdmin: boolean; user: { name?: string; role?: string } | null | undefined;
   brandColor: string; brandName: string; whatsappEnabled: boolean; notifState: NotifState; enableNotifications: () => void;
 }) {
   const { modules, easy, mobileMenu, features } = usePublicConfig();
+  const router = useRouter();
   const [portal, setPortal] = useState<HTMLElement | null>(null);
   useEffect(() => { setPortal(document.body); }, []);
-  const [open, setOpen] = useState(false);
+  const [sheet, setSheet] = useState<"" | "more" | "create">("");
   const [closing, setClosing] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
-  useEffect(() => { setOpen(false); setClosing(false); setPending(null); }, [pathname]);
+  useEffect(() => { setSheet(""); setClosing(false); setPending(null); setBellOpen(false); }, [pathname]);
 
   function closeSheet() {
     setClosing(true);
-    setTimeout(() => { setOpen(false); setClosing(false); }, 180);
+    setTimeout(() => { setSheet(""); setClosing(false); }, 180);
+  }
+  function toggle(which: "more" | "create") {
+    tap();
+    if (sheet === which && !closing) closeSheet(); else { setClosing(false); setSheet(which); }
   }
   function tap(href?: string) {
     try { navigator.vibrate?.(8); } catch { /* not supported */ }
@@ -428,125 +542,276 @@ function MobileNav({
   const { user: me } = useCurrentUser();
   const myApps = appsForUser(modules, me);
   const appNav = navFor(app).filter((n) => packRoleOk(n, modules, me as never) && packItemOk(n, me as never) && easyOk(n, modules, easy, me as never) && (n.href !== "/apps" || myApps.length > 1) && (n.href !== "/team-chat" || myApps.length > 0) && (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me) && (!n.feature || !!features?.[n.feature]));
-  // The bottom bar and More list: the business's own arrangement (Settings → Mobile menu), or the built-in one
-  const usable = appNav.filter((n) => moduleOn(modules, n.module) && (!n.admin || isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
+  const usable = appNav.filter((n) => moduleOn(modules, n.module) && (!n.admin || isAdmin) && (!n.notAdmin || !isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
+  // The app's bar: the admin's arrangement (Settings → Mobile menu), else a pack's, else the built-in four
   const packBar = packMobileBar(modules, app);
-  const saved = mobileMenu?.[app] ?? (packBar ? { bar: packBar, more: [], hidden: [] } : undefined);
-  const { bar: tabs, more: moreItems } = arrange(usable, saved, mobileMenu?.[app] || !packBar ? (n) => !n.admin && !n.more : () => false);
-  const isActive = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/inventory/plant" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
-  const moreActive = moreItems.some((n) => pathname.startsWith(n.href)) || pathname === "/account" || pathname.startsWith("/account/");
+  const builtIn = PHONE_BAR[app]?.filter((h) => usable.some((n) => n.href === h));
+  const saved = mobileMenu?.[app] ?? (packBar ? { bar: packBar, more: [], hidden: [] } : builtIn?.length ? { bar: builtIn, more: [], hidden: [] } : undefined);
+  const arranged = arrange(usable, saved, () => false);
+  const shared = (h: string) => SHARED_HREFS.includes(h) || h === "/apps";
+  const tabs = arranged.bar.filter((n) => !shared(n.href)).slice(0, 4);
+  const tabHrefs = tabs.map((t) => t.href);
+  const rest = (mobileMenu?.[app] ? arranged.more : usable.filter((n) => !tabHrefs.includes(n.href)).sort((x, y) => Number(!!x.admin) - Number(!!y.admin))).filter((n) => !shared(n.href) && !tabHrefs.includes(n.href));
+  const chatItem = usable.find((n) => n.href === "/team-chat");
+  const contactsItem = usable.find((n) => n.href === "/contacts");
+  // CRM: Contacts sits with the daily pages; Social inbox is one tap from the Inbox tab's switch, so it isn't listed twice
+  const crmRest = app === "crm" ? [...rest.filter((n) => !(n.href === "/crm/social" && tabHrefs.includes("/crm/inbox"))), ...(contactsItem ? [contactsItem] : [])] : rest;
+  // Every app's other pages, grouped by what they're for and explained in a line
+  const grouped = MORE_GROUPS.map((g) => ({ g, items: crmRest.filter((n) => (MORE_INFO[n.href]?.group ?? (n.label.toLowerCase().includes("setting") || n.label.toLowerCase().includes("setup") ? "Setup" : "Daily work")) === g) })).filter((x) => x.items.length);
+  const hookAction = useCurrentPhoneAction();
+  // A page can also mark its main button with data-phone-action; the floating button then presses it
+  const [domAction, setDomAction] = useState<{ label: string; el: HTMLElement } | null>(null);
+  useEffect(() => {
+    let raf = 0;
+    const scan = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const el = document.querySelector<HTMLElement>(".app-shell [data-phone-action]");
+        const label = el ? (el.dataset.phoneAction || el.textContent || "").trim() : "";
+        setDomAction((cur) => (el ? (cur?.el === el && cur.label === label ? cur : { label, el }) : null));
+      });
+    };
+    scan();
+    const mo = new MutationObserver(scan);
+    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-phone-action", "disabled"] });
+    return () => { mo.disconnect(); cancelAnimationFrame(raf); };
+  }, [pathname]);
+  const phoneAction = hookAction ?? (domAction && !(domAction.el as HTMLButtonElement).disabled ? { label: domAction.label, onClick: () => { domAction.el.click(); document.querySelector(".app-shell main, .app-shell .page")?.scrollTo({ top: 0, behavior: "smooth" }); } } : null);
+  const settingsItem = usable.find((n) => n.href === "/settings");
+  const tech = !!packRoleHome(modules, me as never);
+  const creates = createActions(modules, me as never, app);
 
-  // The highlight follows the finger straight away; it doesn't wait for the page to load
+  const isActive = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/inventory/plant" ? pathname === href : pathname === href || pathname.startsWith(href + "/")) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
+  const current = tabs.findIndex((t) => isActive(t.href));
   const pendingIdx = pending ? tabs.findIndex((t) => t.href === pending) : -1;
-  const activeIdx = open && !closing ? tabs.length : pendingIdx >= 0 ? pendingIdx : tabs.findIndex((t) => isActive(t.href)) >= 0 ? tabs.findIndex((t) => isActive(t.href)) : moreActive ? tabs.length : -1;
+  const activeIdx = sheet === "more" && !closing ? -1 : pendingIdx >= 0 ? pendingIdx : current;
+  const moreOn = (sheet === "more" && !closing) || (activeIdx < 0 && !sheet && (rest.some((n) => isActive(n.href)) || pathname.startsWith("/team-chat") || pathname.startsWith("/contacts") || pathname === "/account" || pathname.startsWith("/account/") || pathname.startsWith("/settings")));
+  const badgeFor = (href: string) => { const k = href === "/crm/inbox" ? "message" : href === "/crm/social" ? "social" : ""; return k ? notifs.badges[k] ?? 0 : 0; };
+  const chatBadge = notifs.badges["team-chat"] ?? 0;
+  const curApp = APPS.find((a) => a.id === app) ?? APPS[0];
+  const inApp = APPS.some((a) => a.prefixes.some((p) => pathname === p || pathname.startsWith(p + "/")));
+  // Swiping and the floating + only on the bar's own pages, not on a lead, invoice or form inside them
+  const onTab = tabs.some((t) => t.href === pathname);
+
+  // Swipe left/right on a page in the bar to go to the next/previous one
+  useEffect(() => {
+    if (!onTab || sheet) return;
+    let x0 = 0, y0 = 0, t0 = 0, ok = false;
+    const scrollsSideways = (el: EventTarget | null) => {
+      if (!(el instanceof Element)) return false;
+      for (let e: Element | null = el; e && e !== document.body; e = e.parentElement) {
+        const cs = getComputedStyle(e);
+        if ((cs.overflowX === "auto" || cs.overflowX === "scroll") && e.scrollWidth > e.clientWidth + 2) return true;
+        if (e.matches("input,textarea,select,[contenteditable=true],[role=slider],[data-no-swipe]")) return true;
+      }
+      return false;
+    };
+    const start = (e: TouchEvent) => {
+      const t = e.touches[0];
+      ok = e.touches.length === 1 && t.clientX > 24 && t.clientX < window.innerWidth - 24 && !scrollsSideways(e.target);
+      x0 = t.clientX; y0 = t.clientY; t0 = Date.now();
+    };
+    const end = (e: TouchEvent) => {
+      if (!ok) return;
+      const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
+      if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6 || Date.now() - t0 > 600) return;
+      if (document.querySelector("[role=dialog]")) return;
+      const here = tabs.findIndex((t) => t.href === window.location.pathname);
+      const next = here < 0 ? undefined : tabs[here + (dx < 0 ? 1 : -1)];
+      if (!next) return;
+      document.documentElement.dataset.swipe = dx < 0 ? "next" : "prev";
+      setTimeout(() => { delete document.documentElement.dataset.swipe; }, 450);
+      tap(next.href);
+      router.push(next.href);
+    };
+    window.addEventListener("touchstart", start, { passive: true });
+    window.addEventListener("touchend", end, { passive: true });
+    return () => { window.removeEventListener("touchstart", start); window.removeEventListener("touchend", end); };
+  }, [onTab, sheet, current, tabs, router]);
+
+  // The floating + tucks away while you scroll down a list and comes back when you scroll up
+  const [fabHidden, setFabHidden] = useState(false);
+  useEffect(() => {
+    const last = new WeakMap<EventTarget, number>();
+    const onScroll = (e: Event) => {
+      const el = e.target instanceof Element ? e.target : document.scrollingElement;
+      if (!el) return;
+      const y = (el as Element).scrollTop, prev = last.get(el) ?? 0;
+      if (Math.abs(y - prev) < 8) return;
+      setFabHidden(y > prev && y > 60);
+      last.set(el, y);
+    };
+    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => window.removeEventListener("scroll", onScroll, { capture: true });
+  }, []);
+  useEffect(() => { setFabHidden(false); }, [pathname]);
 
   if (!portal) return null;
+  const open = !!sheet;
+  const row = (href: string, label: string, Icon: typeof Mail, extra?: React.ReactNode) => (
+    <Link key={href} href={href} onClick={() => tap()} className="m-row"><Icon className="w-[18px] h-[18px] text-muted-foreground" /><span className="flex-1">{label}</span>{extra}<ChevronRight className="w-4 h-4 text-muted-foreground/60" /></Link>
+  );
+
+  const richRow = (n: { href: string; label: string; icon: typeof Mail }, tone: string) => {
+    const b = badgeFor(n.href);
+    return (
+      <Link key={n.href} href={n.href} onClick={() => tap()} className="m-row !min-h-[60px]">
+        <span className={`grid size-9 shrink-0 place-items-center rounded-[11px] ${tone}`}><n.icon className="w-[18px] h-[18px]" /></span>
+        <span className="flex-1 min-w-0"><span className="block truncate font-medium">{n.label === "WhatsApp" ? "Inbox" : n.label}</span>{MORE_INFO[n.href] && <span className="block truncate text-xs text-muted-foreground">{MORE_INFO[n.href].desc}</span>}</span>
+        {b > 0 && <span className="rounded-full bg-green-500 px-1.5 text-xs font-semibold text-white">{b}</span>}
+        <ChevronRight className="w-4 h-4 shrink-0 text-muted-foreground/60" />
+      </Link>
+    );
+  };
+
   return createPortal(
     <div className="md:hidden">
       {bellOpen && <NotificationPanel {...notifs} onClose={() => setBellOpen(false)} />}
+
       {open && (
-        <div className="mobile-more-open fixed inset-0 z-[34]" onClick={closeSheet}>
-          <div className={`absolute inset-0 bg-black/40 transition-opacity duration-200 ${closing ? "opacity-0" : "fade-in-fast"}`} />
-          <div
-            role="dialog" aria-label="More"
-            onClick={(e) => e.stopPropagation()}
-            className={`${closing ? "translate-y-full" : "sheet-up"} mobile-more-sheet transition-transform duration-200 absolute left-0 right-0 flex flex-col overflow-hidden rounded-t-2xl border-t bg-popover text-popover-foreground shadow-2xl`}
-            onKeyDown={event => { if (event.key === "Escape") closeSheet(); }}
-          >
-            <div className="flex shrink-0 items-center gap-3 border-b px-4 py-3">
-              <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ backgroundColor: brandColor }}>
-                <span className="text-white text-sm font-medium">{(user?.name?.[0] || brandName[0] || "?").toUpperCase()}</span>
+        <div className="mobile-more-open fixed inset-0 z-[36]" onClick={closeSheet}>
+          <div className={`absolute inset-0 bg-slate-950/45 transition-opacity duration-200 ${closing ? "opacity-0" : "fade-in-fast"}`} />
+          <div role="dialog" aria-label={sheet === "create" ? "Create" : "More"} onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => { if (e.key === "Escape") closeSheet(); }}
+            className={`${closing ? "translate-y-full" : "sheet-up"} mobile-more-sheet transition-transform duration-200 absolute left-0 right-0 flex flex-col overflow-hidden rounded-t-[28px] bg-background text-foreground shadow-2xl`}>
+            <div className="flex justify-center pt-2.5 pb-1"><span className="h-1.5 w-10 rounded-full bg-border" /></div>
+            <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5 space-y-5">
+              <div className="flex items-center gap-3 pt-1">
+                <h2 className="text-xl font-bold mr-auto">{sheet === "create" ? "Create" : curApp.short}</h2>
+                {sheet === "more" && <BellButton unread={notifs.unread} onClick={() => { closeSheet(); setBellOpen(true); }} className="p-2" />}
+                <button type="button" onClick={closeSheet} className="grid size-9 place-items-center rounded-full bg-muted text-muted-foreground" aria-label="Close"><X className="w-4 h-4" /></button>
               </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-sm font-medium truncate">{user?.name ?? "…"}</div>
-                <div className="text-xs text-muted-foreground capitalize">{user?.role ?? ""}</div>
-              </div>
-              <BellButton unread={notifs.unread} onClick={() => { closeSheet(); setBellOpen(true); }} className="p-2" />
-              <button type="button" onClick={closeSheet} className="grid size-11 place-items-center rounded-full hover:bg-muted" aria-label="Close More menu"><X className="w-4 h-4" /></button>
-            </div>
-            <div className="min-h-0 overflow-y-auto overscroll-contain p-4 space-y-1">
-              {myApps.length > 1 && (
-                <div className="pb-2 mb-1 border-b">
-                  <div className="text-[11px] uppercase tracking-wide text-muted-foreground px-3 py-1">Apps</div>
-                  {myApps.map((a) => (
-                    <Link key={a.id} href={a.home} onClick={() => { tap(); closeSheet(); }} className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm hover:bg-accent ${a.id === app ? "bg-accent/60 font-medium" : ""}`}>
-                      <LayoutGrid className="w-4 h-4" /> {a.name}
+
+              {sheet === "create" && (
+                <div className="grid grid-cols-4 gap-2">
+                  {creates.map((c) => (
+                    <Link key={c.href} href={c.href} onClick={() => tap()} className="m-press flex flex-col items-center justify-center gap-1.5 rounded-2xl bg-card border border-border/60 h-[88px] px-1 text-center text-xs font-semibold">
+                      <span className={`grid size-10 place-items-center rounded-[13px] ${c.tone}`}><c.icon className="w-5 h-5" /></span>
+                      <span className="leading-tight">{c.label}</span>
                     </Link>
                   ))}
                 </div>
               )}
-              {moreItems.map(({ icon: Icon, label, href }) => (
-                <Link key={href} href={href} onClick={() => tap()} className="flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent active:bg-accent">
-                  <Icon className="w-4 h-4" /> {label}
-                  {href === "/team-chat" && (notifs.badges["team-chat"] ?? 0) > 0 && <span className="ml-auto rounded-full bg-indigo-600 px-1.5 text-xs text-white">{notifs.badges["team-chat"]}</span>}
-                </Link>
-              ))}
-              <Link href="/account" onClick={closeSheet} className="flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent">
-                <KeyRound className="w-4 h-4" /> Change password
-              </Link>
-              <Link href="/account" className="flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent">
-                <Mail className="w-4 h-4" /> Email alerts
-              </Link>
-              {notifState !== "unsupported" && notifState !== "granted" && (
-                <button onClick={enableNotifications} disabled={notifState === "denied"}
-                  className="w-full flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent disabled:opacity-40">
-                  <Bell className="w-4 h-4" /> {notifState === "denied" ? "Notifications blocked" : "Enable notifications"}
-                </button>
-              )}
-              {notifState === "granted" && (
-                <div className="flex items-center gap-3 px-3 py-3 text-sm text-green-600 dark:text-green-400"><Bell className="w-4 h-4" /> Notifications on</div>
-              )}
-              <UpdateNotice className="my-1" />
-              <div className="px-3 py-2">
-                <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1.5">Theme</div>
-                <ThemeToggle />
-              </div>
-              <button onClick={logout} className="w-full flex items-center gap-3 px-3 py-3 rounded-lg text-sm hover:bg-accent text-red-600 dark:text-red-400">
-                <LogOut className="w-4 h-4" /> Sign out
-              </button>
+
+              {sheet === "more" && <>
+                {grouped.map(({ g, items }) => (
+                  <section key={g}>
+                    <h3 className="m-group-label">{g}</h3>
+                    <div className="m-list">{items.map((n) => richRow(n, GROUP_TONE[g]))}</div>
+                  </section>
+                ))}
+                {myApps.length > 1 && (
+                  <section>
+                    <h3 className="m-group-label">Switch app</h3>
+                    <div className="grid grid-cols-4 gap-y-3 gap-x-2">
+                      <Link href="/apps" onClick={() => tap()} className="m-press flex flex-col items-center gap-1.5 text-xs font-medium"><span className={`grid size-14 place-items-center rounded-[18px] bg-[#0b1b3a] text-white ${pathname === "/apps" ? "ring-2 ring-offset-2 ring-offset-background ring-indigo-600" : ""}`}><House className="w-6 h-6" /></span>Home</Link>
+                      {myApps.map((a) => { const t = APP_TILE[a.id]; return (
+                        <Link key={a.id} href={a.home} onClick={() => tap()} aria-current={a.id === app ? "true" : undefined} className="m-press flex flex-col items-center gap-1.5 text-xs font-medium text-center">
+                          <span className={`grid size-14 place-items-center rounded-[18px] ${t.tone} ${a.id === app && inApp ? "ring-2 ring-offset-2 ring-offset-background ring-indigo-600" : ""}`}><t.icon className="w-6 h-6" /></span>
+                          {a.short}
+                        </Link>
+                      ); })}
+                    </div>
+                  </section>
+                )}
+                <section>
+                  <h3 className="m-group-label">You</h3>
+                  <div className="m-list">
+                    <Link href="/account" onClick={() => tap()} className="m-row">
+                      <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#0b1b3a] text-white text-sm font-bold">{(user?.name?.[0] || brandName[0] || "?").toUpperCase()}</span>
+                      <span className="flex-1 min-w-0"><span className="block truncate">{user?.name ?? "…"}</span><span className="block text-xs text-muted-foreground">My account, password, calendar</span></span>
+                      <ChevronRight className="w-4 h-4 text-muted-foreground/60" />
+                    </Link>
+                    {chatItem && row("/team-chat", "Team Chat", MessagesSquare, chatBadge > 0 ? <span className="rounded-full bg-indigo-600 px-1.5 text-xs font-semibold text-white">{chatBadge}</span> : null)}
+                    {contactsItem && app !== "crm" && row("/contacts", "Contacts", BookUser)}
+                    {settingsItem && row(settingsHref(app, pathname), "Settings", Settings, <span className="text-xs text-muted-foreground">Best on a computer</span>)}
+                    {notifState !== "unsupported" && notifState !== "granted" && (
+                      <button onClick={enableNotifications} disabled={notifState === "denied"} className="m-row w-full text-left disabled:opacity-50"><Bell className="w-[18px] h-[18px] text-muted-foreground" /><span className="flex-1">{notifState === "denied" ? "Notifications blocked in the browser" : "Turn on notifications"}</span></button>
+                    )}
+                    <div className="m-row"><span className="flex-1">Appearance</span><ThemeToggle /></div>
+                  </div>
+                </section>
+                <UpdateNotice />
+                <button onClick={logout} className="m-press w-full h-12 rounded-2xl bg-card border border-border/60 text-sm font-semibold text-red-600 dark:text-red-400 flex items-center justify-center gap-2"><LogOut className="w-4 h-4" /> Sign out</button>
+              </>}
             </div>
           </div>
         </div>
       )}
 
-      <nav
-        aria-label="Main"
-        className="fixed bottom-0 inset-x-0 z-[35] border-t bg-background/95 backdrop-blur flex"
-        style={{ height: "var(--mobile-nav-h)", paddingBottom: "var(--mobile-nav-inset)" }}
-      >
-        {/* Sliding indicator: glides to whichever tab is current */}
-        {activeIdx >= 0 && (
-          <span
-            aria-hidden
-            className="absolute top-0 h-0.5 rounded-b-full bg-indigo-600 dark:bg-indigo-400 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
-            style={{ width: `${100 / (tabs.length + 1)}%`, transform: `translateX(${activeIdx * 100}%)` }}
-          />
-        )}
-        {tabs.map(({ icon: Icon, label, href }, idx) => {
-          const on = activeIdx === idx;
+      {/* The page's own main action (Book in, New lead…) floats above the bar; on the app's main pages without one, Create */}
+      {phoneAction && !sheet ? (
+        phoneAction.href ? (
+          <Link href={phoneAction.href} onClick={() => tap()} aria-label={phoneAction.label}
+            className={`m-fab fixed right-4 z-[35] flex h-14 items-center gap-2 rounded-2xl bg-indigo-600 pl-4 pr-5 text-[15px] font-semibold text-white shadow-[0_10px_24px_-8px_rgba(37,99,235,.7)] transition-all duration-200 active:scale-95 ${fabHidden ? "!pr-4" : ""}`}>
+            {phoneAction.icon ? <phoneAction.icon className="w-[22px] h-[22px]" strokeWidth={2.2} /> : <Plus className="w-[22px] h-[22px]" strokeWidth={2.4} />}
+            <span className={`overflow-hidden whitespace-nowrap transition-[max-width] duration-200 ${fabHidden ? "max-w-0" : "max-w-48"}`}>{phoneAction.label}</span>
+          </Link>
+        ) : (
+          <button type="button" onClick={() => { tap(); phoneAction.onClick?.(); }} aria-label={phoneAction.label}
+            className={`m-fab fixed right-4 z-[35] flex h-14 items-center gap-2 rounded-2xl bg-indigo-600 pl-4 pr-5 text-[15px] font-semibold text-white shadow-[0_10px_24px_-8px_rgba(37,99,235,.7)] transition-all duration-200 active:scale-95 ${fabHidden ? "!pr-4" : ""}`}>
+            {phoneAction.icon ? <phoneAction.icon className="w-[22px] h-[22px]" strokeWidth={2.2} /> : <Plus className="w-[22px] h-[22px]" strokeWidth={2.4} />}
+            <span className={`overflow-hidden whitespace-nowrap transition-[max-width] duration-200 ${fabHidden ? "max-w-0" : "max-w-48"}`}>{phoneAction.label}</span>
+          </button>
+        )
+      ) : creates.length > 0 && !tech && (inApp || pathname === "/apps") && !pathname.startsWith("/crm/inbox") && !pathname.startsWith("/crm/social") && (onTab || pathname === "/apps" || APPS.some((a) => a.home === pathname)) && (
+        <button type="button" onClick={() => toggle("create")} aria-label="Create" aria-expanded={sheet === "create"}
+          className={`m-fab fixed right-4 z-[35] grid size-14 place-items-center rounded-2xl bg-indigo-600 text-white shadow-[0_10px_24px_-8px_rgba(37,99,235,.7)] transition-[transform,opacity] duration-200 active:scale-90 ${fabHidden && !sheet ? "translate-y-24 opacity-0 pointer-events-none" : ""}`}>
+          <Plus className={`w-6 h-6 transition-transform duration-300 ${sheet === "create" && !closing ? "rotate-45" : ""}`} strokeWidth={2.4} />
+        </button>
+      )}
+
+      <nav aria-label={`${curApp.short} menu`} className="m-bar fixed bottom-0 inset-x-0 z-[35] flex items-stretch"
+        style={{ height: "var(--mobile-nav-h)", paddingBottom: "var(--mobile-nav-inset)" }}>
+        {/* The highlight slides to the current page as you tap or swipe */}
+        {activeIdx >= 0 && <span aria-hidden className="m-indicator" style={{ width: `${100 / (tabs.length + 1)}%`, transform: `translateX(${activeIdx * 100}%)` }} />}
+        {tabs.map((t, i) => {
+          const on = activeIdx === i, b = badgeFor(t.href);
           return (
-            <Link key={href} href={href} onClick={() => tap(href)} aria-current={on ? "page" : undefined}
-              className={`group flex-1 flex flex-col items-center justify-center gap-0.5 text-[11px] transition-all active:scale-90 ${on ? "text-indigo-600 dark:text-indigo-400 font-medium" : "text-muted-foreground"}`}>
-              <span className={`relative px-4 py-1 rounded-full transition-all duration-300 ${on ? "bg-indigo-100 dark:bg-indigo-950 -translate-y-0.5" : "group-active:bg-muted"} ${pending === href ? "animate-pulse" : ""}`}>
-                <Icon className={`w-5 h-5 transition-transform duration-300 ${on ? "scale-110" : ""}`} />
-                {href === "/crm/inbox" && (notifs.badges["message"] ?? 0) > 0 && (
-                  <span aria-label={`${notifs.badges["message"]} chats with new messages`} className="absolute -top-0.5 right-1.5 min-w-4 h-4 px-1 rounded-full bg-green-500 text-white text-[10px] font-semibold flex items-center justify-center ring-2 ring-background">{notifs.badges["message"] > 9 ? "9+" : notifs.badges["message"]}</span>
-                )}
+            <Link key={t.href} href={t.href} onClick={() => tap(t.href)} aria-current={on ? "page" : undefined} className={`m-tab flex-1 ${on ? "m-tab-on" : ""} ${pending === t.href ? "animate-pulse" : ""}`}>
+              <span className="relative"><t.icon className="w-[22px] h-[22px]" strokeWidth={on ? 2.4 : 1.9} />
+                {b > 0 && <span className="m-badge bg-green-500">{b > 9 ? "9+" : b}</span>}
               </span>
-              {label}
+              <span className="truncate max-w-full px-1">{PHONE_LABEL[t.href] ?? t.label}</span>
             </Link>
           );
         })}
-        <button onClick={() => { tap(); open && !closing ? closeSheet() : setOpen(true); }} aria-expanded={open}
-          className={`group flex-1 flex flex-col items-center justify-center gap-0.5 text-[11px] transition-all active:scale-90 ${activeIdx === tabs.length ? "text-indigo-600 dark:text-indigo-400 font-medium" : "text-muted-foreground"}`}>
-          <span className={`relative px-4 py-1 rounded-full transition-all duration-300 ${activeIdx === tabs.length ? "bg-indigo-100 dark:bg-indigo-950 -translate-y-0.5" : "group-active:bg-muted"}`}>
-            <Menu className={`w-5 h-5 transition-all duration-300 ${open && !closing ? "opacity-0 rotate-90 scale-50" : ""}`} />
-            <X className={`w-5 h-5 absolute left-1/2 top-1 -ml-2.5 transition-all duration-300 ${open && !closing ? "" : "opacity-0 -rotate-90 scale-50"}`} />
-            {notifs.unread > 0 && <span aria-label={`${notifs.unread} unread notifications`} className="absolute top-0.5 right-3 w-2.5 h-2.5 rounded-full bg-red-500 ring-2 ring-background" />}
+        <button type="button" onClick={() => toggle("more")} aria-expanded={sheet === "more"} className={`m-tab flex-1 ${moreOn ? "m-tab-on" : ""}`}>
+          <span className="relative"><LayoutGrid className="w-[22px] h-[22px]" strokeWidth={moreOn ? 2.4 : 1.9} />
+            {(notifs.unread > 0 || chatBadge > 0) && <span className="absolute -top-0.5 -right-1 size-2.5 rounded-full bg-red-500 ring-2 ring-background" />}
           </span>
           More
         </button>
       </nav>
     </div>, portal,
   );
+}
+
+/** What the + button can create here: the current app's things first, then the rest. Only what this person may do. */
+function createActions(modules: string[], user: { role: string; appRoles?: Record<string, string | undefined>; apps?: string[] | null } | null | undefined, app: AppId) {
+  if (!user) return [];
+  const isAdmin = user.role === "admin";
+  const has = (m: string) => moduleOn(modules, m) && userHasApp(user, m);
+  const invoiceRole = isAdmin ? "accountant" : user.appRoles?.invoice ?? "sales";
+  const accountsRole = isAdmin ? "accountant" : user.appRoles?.accounts ?? "staff";
+  const invRole = baseInvRole(user.appRoles?.inventory, isAdmin);
+  const blue = "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300", teal = APP_TILE.invoice.tone, amber = APP_TILE.projects.tone, violet = APP_TILE.accounts.tone, purple = APP_TILE.inventory.tone;
+  const green = "bg-green-100 text-green-700 dark:bg-green-500/15 dark:text-green-300", orange = "bg-orange-100 text-orange-700 dark:bg-orange-500/15 dark:text-orange-300";
+  const all: { app: AppId; label: string; href: string; icon: typeof Mail; tone: string; show: boolean }[] = [
+    { app: "crm", label: "Lead", href: "/crm/leads/new", icon: UserRound, tone: blue, show: has("crm") },
+    { app: "crm", label: "Repair job", href: "/crm/repair?new=1", icon: Wrench, tone: green, show: has("crm") && moduleOn(modules, "repair") },
+    { app: "crm", label: "Follow-up", href: "/crm/tasks", icon: ListChecks, tone: blue, show: has("crm") },
+    { app: "invoice", label: "Invoice", href: "/invoicing/invoices/new", icon: FileText, tone: teal, show: has("invoice") && invoiceRole !== "viewer" },
+    { app: "invoice", label: "Quote", href: "/invoicing/invoices/new?type=quote", icon: FileText, tone: teal, show: has("invoice") && invoiceRole !== "viewer" },
+    { app: "accounts", label: "Expense", href: "/accounts/expenses/new", icon: ReceiptText, tone: violet, show: has("accounts") && accountsRole !== "viewer" },
+    { app: "accounts", label: "Bill", href: "/accounts/expenses/new?kind=bill", icon: Banknote, tone: violet, show: has("accounts") && accountsRole === "accountant" },
+    { app: "projects", label: "Project task", href: "/projects/tasks?new=1", icon: ListChecks, tone: amber, show: has("projects") },
+    { app: "inventory", label: "Stock in/out", href: "/inventory/stock", icon: ArrowLeftRight, tone: purple, show: has("inventory") && invRole !== "viewer" },
+    { app: "inventory", label: "Purchase order", href: "/inventory/purchases/new", icon: ShoppingCart, tone: purple, show: has("inventory") && invRole === "manager" },
+    { app: "hr", label: "Staff member", href: "/hr/staff/new", icon: UsersRound, tone: "bg-pink-100 text-pink-700 dark:bg-pink-500/15 dark:text-pink-300", show: has("hr") && (user.role === "admin" || user.appRoles?.hr === "manager") },
+    { app: "inventory", label: "Production", href: "/inventory/plant/production?new=1", icon: Factory, tone: orange, show: has("inventory") && moduleOn(modules, "bottling") },
+    { app: "crm", label: "Contact", href: "/contacts?new=1", icon: BookUser, tone: "bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200", show: true },
+  ];
+  const shown = all.filter((a) => a.show);
+  return [...shown.filter((a) => a.app === app && a.label !== "Contact"), ...shown.filter((a) => a.app !== app || a.label === "Contact")];
 }

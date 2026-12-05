@@ -7,6 +7,7 @@ import { THEME_INIT_SCRIPT } from "@/components/theme/init-script";
 import { KeyboardShortcuts } from "@/components/layout/shortcuts";
 import { ThemeSync } from "@/components/theme/theme-sync";
 import { BrandIcon } from "@/components/theme/brand-icon";
+import { ConnectionBanner } from "@/components/system/connection-banner";
 
 const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || "DBS Easy Business Suite";
 
@@ -23,7 +24,8 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: process.env.NEXT_PUBLIC_BRAND_COLOR || "#2563eb",
+  // System bars take the app's own surface colour (kept in step with light/dark by the theme scripts)
+  themeColor: "#f7f8fb",
   viewportFit: "cover",
 };
 
@@ -51,6 +53,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <ThemeSync />
         <React.Suspense fallback={null}><KeyboardShortcuts /></React.Suspense>
         <BrandIcon />
+        <ConnectionBanner />
       </body>
     </html>
   );

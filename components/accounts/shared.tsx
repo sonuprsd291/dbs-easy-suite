@@ -113,7 +113,7 @@ export const isMoney = (a: AccLite) => a.sub === "bank" || a.sub === "cash" || a
 export function PageHead({ title, sub, children }: { title: string; sub?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-end gap-3">
-      <div className="mr-auto min-w-0"><h1 className="text-2xl font-bold">{title}</h1>{sub && <p className="text-sm text-muted-foreground">{sub}</p>}</div>
+      <div className="mr-auto min-w-0"><h1 className="text-2xl font-bold max-md:font-heading max-md:text-[28px] max-md:font-extrabold max-md:tracking-tight">{title}</h1>{sub && <p className="text-sm text-muted-foreground">{sub}</p>}</div>
       {children && <div className="flex flex-wrap gap-2">{children}</div>}
     </div>
   );
@@ -133,7 +133,7 @@ export function downloadCsv(name: string, rows: (string | number | null | undefi
 }
 export const csvMoney = (p: number) => (p / 100).toFixed(2);
 export function CsvButton({ onClick }: { onClick: () => void }) {
-  return <button type="button" className={btnGhost} onClick={onClick}><Download className="w-4 h-4" /> CSV</button>;
+  return <button type="button" data-phone-hide className={btnGhost} onClick={onClick}><Download className="w-4 h-4" /> CSV</button>;
 }
 
 export const KIND_LABEL: Record<string, string> = {

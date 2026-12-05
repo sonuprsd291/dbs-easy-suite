@@ -1,7 +1,35 @@
-// Service worker: shows push notifications and opens the right page when one is tapped.
+// Service worker: shows push notifications and opens the right page when one is tapped,
+// and shows a friendly "You're offline" page instead of the browser's error when a page can't load.
 
-self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+const OFFLINE_CACHE = "offline-v1";
+const OFFLINE_URL = "/offline.html";
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(caches.open(OFFLINE_CACHE).then((c) => c.add(new Request(OFFLINE_URL, { cache: "reload" }))).catch(() => {}).then(() => self.skipWaiting()));
+});
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith("offline-") && k !== OFFLINE_CACHE).map((k) => caches.delete(k))))
+      .then(() => self.registration.navigationPreload?.enable().catch(() => {}))
+      .then(() => self.clients.claim())
+  );
+});
+
+// Page loads only: always go to the network (nothing is served stale); fall back to the offline page if it fails
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.mode !== "navigate" || req.method !== "GET") return;
+  event.respondWith((async () => {
+    try {
+      const res = (await event.preloadResponse) || (await fetch(req));
+      // The server is down or restarting (proxy answers 502/503/504): same friendly page, which retries by itself
+      if ([502, 503, 504].includes(res.status)) return (await caches.match(OFFLINE_URL)) || res;
+      return res;
+    } catch {
+      return (await caches.match(OFFLINE_URL)) || Response.error();
+    }
+  })());
+});
 
 self.addEventListener("push", (event) => {
   let data = {};

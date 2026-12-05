@@ -83,9 +83,10 @@ export function InvoiceSettings({ part }: { part?: "business" | "numbering" } = 
       </section>
 
       <section className="rounded-xl border bg-card p-6 space-y-4">
-        <div><h2 className="text-base font-semibold">Payment details</h2><p className="text-sm text-muted-foreground">Shown on the invoice. A UPI ID adds a scan-to-pay QR code.</p></div>
+        <div><h2 className="text-base font-semibold">Payment details</h2><p className="text-sm text-muted-foreground">Shown on the invoice. A UPI ID or your bank&apos;s QR code adds scan-to-pay and the customer&apos;s “Pay with UPI” button.</p></div>
+        <UpiQrPick image={s("upiQr")} link={s("upiQrLink")} onChange={(image, link) => setF((x) => ({ ...(x as Form), upiQr: image, upiQrLink: link }))} />
         <div className="grid sm:grid-cols-2 gap-3">
-          <L label="UPI ID"><input className={field} value={s("upi")} placeholder="name@bank" onChange={(e) => set("upi", e.target.value.trim())} /></L>
+          <L label="UPI ID" hint={s("upiQrLink") ? "Payments use the QR code's UPI details above." : undefined}><input className={field} value={s("upi")} placeholder="name@bank" onChange={(e) => set("upi", e.target.value.trim())} /></L>
           <L label="Bank name"><input className={field} value={s("bankName")} onChange={(e) => set("bankName", e.target.value)} /></L>
           <L label="Account holder"><input className={field} value={s("accountName")} onChange={(e) => set("accountName", e.target.value)} /></L>
           <L label="Account number"><input className={field} value={s("accountNo")} onChange={(e) => set("accountNo", e.target.value)} /></L>
@@ -110,6 +111,7 @@ export function InvoiceSettings({ part }: { part?: "business" | "numbering" } = 
           <L label="Default customer notes" wide><textarea className={field + " resize-y"} rows={2} value={s("notes")} onChange={(e) => set("notes", e.target.value)} /></L>
         </div>
       </section>
+      <WaTemplates invoice={s("waTemplate")} quote={s("waTemplateQuote")} onChange={(k, v) => set(k, v)} />
       </>}
 
       <div className="save-bar flex items-center gap-3">
@@ -148,6 +150,125 @@ function ImagePick({ label, value, onChange }: { label: string; value: string; o
         {value && <button type="button" className="text-sm text-muted-foreground hover:text-red-500" onClick={() => onChange("")}>Remove</button>}
       </div>
       {err && <p role="alert" className="text-xs text-red-500">{err}</p>}
+    </div>
+  );
+}
+
+type Tpl = { name: string; language: string; status: string; body: string; headerFormat: string };
+const READY = ["invoice_available", "quote_available"];
+
+/**
+ * The WhatsApp templates sent when the customer hasn't messaged in 24 hours (WhatsApp won't deliver a typed
+ * message then). One click submits the ready-made "Invoice ready" and "Quote ready" templates to Meta.
+ */
+function WaTemplates({ invoice, quote, onChange }: { invoice: string; quote: string; onChange: (key: "waTemplate" | "waTemplateQuote", v: string) => void }) {
+  const [list, setList] = useState<Tpl[] | null>(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const load = () => api<Tpl[]>("/api/whatsapp/templates").then((r) => {
+    if (r.ok && Array.isArray(r.data)) { setList(r.data); setErr(""); } else setErr(r.data.error ?? "Could not load WhatsApp templates");
+  });
+  useEffect(() => { void load(); }, []);
+
+  async function setup() {
+    setBusy(true); setNote("");
+    const r = await api<{ results: { name: string; status: string; error?: string }[] }>("/api/whatsapp/templates/presets", { method: "POST", body: JSON.stringify({ names: READY }) });
+    setBusy(false);
+    if (!r.ok) { setNote(r.data.error ?? "Could not set up the templates"); return; }
+    onChange("waTemplate", "invoice_available|en"); onChange("waTemplateQuote", "quote_available|en");
+    setNote(r.data.results.map((x) => `${x.name}: ${x.error ?? x.status.toLowerCase()}`).join(" · ") + ". Meta usually approves within minutes to a day. Save to keep the choice.");
+    void load();
+  }
+
+  const missing = list && READY.some((n) => !list.some((t) => t.name === n && t.language === "en"));
+  const pick = (key: "waTemplate" | "waTemplateQuote", value: string, label: string) => {
+    const [name, lang = "en"] = value.split("|");
+    const t = list?.find((x) => x.name === name && x.language === lang);
+    const state = !name || name === "-" ? "" : !list ? "" : !t ? "not set up in WhatsApp yet" : t.status === "APPROVED" ? "approved" : `${t.status.toLowerCase()} at Meta`;
+    return (
+      <div className="space-y-1.5">
+        <L label={label}>
+          <SelectField className={field} value={value || "-"} onChange={(e) => onChange(key, e.target.value)}>
+            <option value="-">None: offer “Open in WhatsApp”</option>
+            {name && name !== "-" && !t && <option value={value}>{name} ({lang})</option>}
+            {(list ?? []).map((x) => <option key={`${x.name}|${x.language}`} value={`${x.name}|${x.language}`}>{x.name} ({x.language}){x.status === "APPROVED" ? "" : ` · ${x.status.toLowerCase()}`}</option>)}
+          </SelectField>
+        </L>
+        {state && <p className={`text-xs ${state === "approved" ? "text-green-600" : "text-amber-600"}`}>{state === "approved" ? "Approved: used automatically." : `Not usable yet: ${state}.`}</p>}
+        {t && <p className="whitespace-pre-wrap rounded-lg bg-muted/40 p-2.5 text-xs">{t.headerFormat === "DOCUMENT" ? "[Invoice PDF]\n" : ""}{t.body}</p>}
+      </div>
+    );
+  };
+  return (
+    <section className="rounded-xl border bg-card p-6 space-y-4">
+      <div><h2 className="text-base font-semibold">WhatsApp</h2>
+        <p className="text-sm text-muted-foreground">WhatsApp only delivers a typed message if the customer messaged you in the last 24 hours. After that, invoices and quotes go out with these approved templates; with none, the Send dialog offers “Open in WhatsApp”.</p></div>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className={btnPrimary} disabled={busy || !!err} onClick={setup}>{busy && <Loader2 className="w-4 h-4 animate-spin" />} Set up ready-made templates</button>
+        <span className="text-xs text-muted-foreground">{missing === false ? "“Invoice ready” and “Quote ready” are in your WhatsApp account." : "Submits “Invoice ready” and “Quote ready” to Meta for approval."}</span>
+      </div>
+      {note && <p role="status" className="text-sm">{note}</p>}
+      {err && <p className="text-xs text-muted-foreground">{err}</p>}
+      <div className="grid sm:grid-cols-2 gap-4">
+        {pick("waTemplate", invoice, "Invoices")}
+        {pick("waTemplateQuote", quote, "Quotes")}
+      </div>
+      <p className="text-xs text-muted-foreground">Your own template? Its variables are filled in order: {"{{1}}"} customer name, {"{{2}}"} number, {"{{3}}"} amount due, {"{{4}}"} link, {"{{5}}"} your business name. A document header gets the PDF.</p>
+    </section>
+  );
+}
+
+/**
+ * Upload the business's UPI QR code (e.g. the merchant QR from the bank's business app). It is read here, so
+ * "Pay with UPI" pays exactly that merchant ID with the amount filled in; the image itself prints if it can't be read.
+ */
+function UpiQrPick({ image, link, onChange }: { image: string; link: string; onChange: (image: string, link: string) => void }) {
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function pick(f: File | undefined) {
+    setErr("");
+    if (!f) return;
+    if (!/^image\/(png|jpeg)$/.test(f.type)) { setErr("PNG or JPG only (a screenshot of the QR works)"); return; }
+    setBusy(true);
+    try {
+      const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(f); });
+      const read = (max: number) => {
+        const k = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        const ctx = c.getContext("2d")!; ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(img, 0, 0, c.width, c.height);
+        return c;
+      };
+      const jsQR = (await import("jsqr")).default;
+      let text = "";
+      for (const size of [1600, 1000, 600]) {
+        const c = read(size);
+        const code = jsQR(c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+        if (code?.data) { text = code.data.trim(); break; }
+      }
+      let url = read(700).toDataURL("image/jpeg", 0.9);
+      if (url.length > 590_000) url = read(500).toDataURL("image/jpeg", 0.85);
+      URL.revokeObjectURL(img.src);
+      const upi = /^upi:\/\/pay\?/i.test(text) && /[?&]pa=[^&]+/i.test(text);
+      onChange(url, upi ? text : "");
+      if (!upi) setErr(text ? "This QR code isn't a UPI payment code. It will print as it is, but “Pay with UPI” can't use it." : "Couldn't read the QR code. It will print as it is; for the “Pay with UPI” button, upload a sharper image or a screenshot of just the QR.");
+    } catch { setErr("Couldn't read that image"); }
+    setBusy(false);
+  }
+  const q = link ? new URLSearchParams(link.replace(/^upi:\/\/pay\?/i, "")) : null;
+  return (
+    <div className="flex flex-wrap items-start gap-4">
+      <div className="h-28 w-28 rounded-lg border bg-white grid place-items-center overflow-hidden shrink-0">{image ? <img src={image} alt="UPI QR code" className="max-h-full max-w-full object-contain" /> : <span className="text-xs text-slate-400 text-center px-2">No QR code</span>}</div>
+      <div className="space-y-1.5 min-w-0 text-sm">
+        <span className="text-xs font-medium text-muted-foreground block">UPI QR code</span>
+        <div className="flex items-center gap-3">
+          <label className="text-indigo-600 hover:underline cursor-pointer">{busy ? "Reading…" : image ? "Change" : "Upload"}<input type="file" accept="image/png,image/jpeg" className="hidden" disabled={busy} onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} /></label>
+          {image && <button type="button" className="text-muted-foreground hover:underline" onClick={() => { onChange("", ""); setErr(""); }}>Remove</button>}
+        </div>
+        {q && <p className="text-green-700 dark:text-green-400 break-all">Pays {q.get("pn") ? `${q.get("pn")} · ` : ""}{q.get("pa")}{q.get("mc") && q.get("mc") !== "0000" ? " · business (merchant) ID" : ""}</p>}
+        {!image && <p className="text-xs text-muted-foreground">Use the QR from your bank&apos;s business app (e.g. HDFC SmartHub Vyapar, PhonePe or Google Pay for Business). Customers&apos; apps accept payments to business QR codes.</p>}
+        {err && <p role="alert" className="text-xs text-amber-600">{err}</p>}
+      </div>
     </div>
   );
 }

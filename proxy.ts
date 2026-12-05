@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/lib/session";
 
 // Reachable without signing in
-const PUBLIC_PAGES = ["/login", "/setup", "/form", "/crm-track.js", "/i", "/r", "/p", "/.well-known"];
+const PUBLIC_PAGES = ["/login", "/setup", "/form", "/crm-track.js", "/i", "/r", "/p", "/s", "/.well-known"];
 const PUBLIC_API = [
   "/api/auth/login",
   "/api/auth/logout",
@@ -23,6 +23,7 @@ const PUBLIC_API = [
   "/api/oauth/register", // OAuth dynamic client registration
   "/api/marketing/leads", // Marketing Hub lead feed: checks its own bearer token
   "/api/pub-plant", // client portal of the Bottling Plant pack (the secret link is the credential; read-only)
+  "/api/pub-staff", // a staff member's punch-in link from HR (the secret link is the credential)
 ];
 // Signed in, admin role only
 const ADMIN_PAGES = ["/settings", "/users", "/crm/automations", "/crm/settings", "/crm/team-performance", "/invoicing/settings", "/invoicing/automations", "/projects/settings"];
@@ -83,5 +84,5 @@ export function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|sw.js|manifest.json|icon-(?:192|512)\\.png$|(?:file|globe|next|vercel|window)\\.svg$).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|sw.js|offline.html|manifest.json|icon-(?:192|512)\\.png$|(?:file|globe|next|vercel|window)\\.svg$).*)"],
 };

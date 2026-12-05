@@ -7,6 +7,7 @@ import Link from "next/link";
 import {
   AlertTriangle, ArrowLeftRight, ArrowRight, BookOpenCheck, Boxes, BookUser, CheckCircle2, CircleAlert, Clock, Cloud, FileText, FolderKanban, HardDrive,
   Kanban, KeyRound, MessagesSquare, Plus, ReceiptText, RefreshCw, Settings, ShieldCheck, Users, Wallet, type LucideIcon,
+  UsersRound,
 } from "lucide-react";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { useCurrentUser } from "@/components/auth/use-current-user";
@@ -15,7 +16,7 @@ import { APPS, appsForUser, type AppId } from "@/lib/apps";
 import type { HomeData } from "@/lib/home";
 import { usePacks } from "@/components/packs/registry";
 
-const APP_ICON: Record<AppId, LucideIcon> = { crm: Kanban, invoice: FileText, projects: FolderKanban, accounts: BookOpenCheck, inventory: Boxes };
+const APP_ICON: Record<AppId, LucideIcon> = { crm: Kanban, invoice: FileText, projects: FolderKanban, accounts: BookOpenCheck, inventory: Boxes, hr: UsersRound };
 
 /** ₹ in Indian short form: ₹4.2L, ₹1.3Cr, ₹950. `paise` for invoice/accounts amounts. */
 function inr(value: number | null | undefined, paise = false) {
@@ -128,7 +129,7 @@ export function HomeDashboard() {
           </div>
           <div className="flex items-center gap-2 max-w-full min-w-0">
             {actions.some((a) => a.show) && (
-              <nav aria-label="Quick actions" className="flex gap-2 overflow-x-auto min-w-0 [scrollbar-width:none]">
+              <nav aria-label="Quick actions" className="flex gap-2 overflow-x-auto min-w-0 [scrollbar-width:none] max-md:hidden">
                 {actions.filter((a) => a.show).map((a, i) => (
                   <Link key={a.label} href={a.href} className={`shrink-0 inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-sm font-medium ${i === 0 ? "bg-indigo-600 text-white hover:bg-indigo-700" : "border bg-card hover:bg-muted"}`}>
                     <a.icon className={`w-4 h-4 ${i === 0 ? "" : "text-indigo-600"}`} /> {a.label}
@@ -158,6 +159,31 @@ export function HomeDashboard() {
         {!data && !error && apps.length > 0 && (
           <div className="grid gap-4 md:grid-cols-2">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-40 rounded-xl" />)}</div>
         )}
+
+        {/* Phones: what needs you today, across apps, in one card */}
+        {data && (() => {
+          const tiles = [
+            crm && { n: crm.followUpsOverdue + crm.followUpsToday, label: "Follow-ups", href: "/crm/today", red: crm.followUpsOverdue > 0 },
+            inv && { n: inv.overdueCount, label: "Overdue bills", href: "/invoicing/invoices", red: inv.overdueCount > 0 },
+            prj && { n: prj.myOverdue + prj.myToday, label: "Project tasks", href: "/projects/tasks", red: prj.myOverdue > 0 },
+            stk && { n: stk.lowCount + stk.outOfStock, label: "Low stock", href: "/inventory/items?low=1", red: stk.outOfStock > 0 },
+          ].filter(Boolean).slice(0, 3) as { n: number; label: string; href: string; red: boolean }[];
+          if (!tiles.length) return null;
+          const total = tiles.reduce((t, x) => t + x.n, 0);
+          return (
+            <section aria-label="Needs you today" className="md:hidden rounded-3xl bg-[#0b1b3a] p-4 text-white shadow-[0_10px_30px_-12px_rgba(11,27,58,.6)]">
+              <div className="flex items-center justify-between text-[13px]"><span className="text-[#b6c3df]">Needs you today</span><span className="font-semibold text-[#93bbfd]">{total ? `${total} open` : "All clear"}</span></div>
+              <div className={`mt-3 grid gap-2 ${tiles.length === 3 ? "grid-cols-3" : tiles.length === 2 ? "grid-cols-2" : "grid-cols-1"}`}>
+                {tiles.map((t) => (
+                  <Link key={t.label} href={t.href} className="m-press rounded-2xl bg-white/[.07] p-3">
+                    <span className={`block font-heading text-2xl font-extrabold tabular-nums ${t.red ? "text-red-300" : ""}`}>{t.n}</span>
+                    <span className="block text-xs text-[#b6c3df]">{t.label}</span>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          );
+        })()}
 
         {data && (
           <div className="grid gap-4 lg:grid-cols-3 items-start">

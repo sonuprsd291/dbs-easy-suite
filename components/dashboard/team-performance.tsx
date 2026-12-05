@@ -175,7 +175,7 @@ export function TeamPerformance() {
         <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-8">
           <header className="flex flex-wrap items-start justify-between gap-4">
             <div className="space-y-1">
-              <h1 className="text-2xl font-bold">Team performance</h1>
+              <h1 className="text-2xl font-bold max-md:font-heading max-md:text-[28px] max-md:font-extrabold max-md:tracking-tight">Team performance</h1>
               <p className="text-sm text-muted-foreground">Manual CRM work and the team’s current follow-up backlog.</p>
             </div>
             <div className="inline-flex rounded-lg border bg-card p-0.5 text-sm" role="group" aria-label="Reporting period">

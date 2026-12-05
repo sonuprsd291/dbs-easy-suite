@@ -30,7 +30,7 @@ export function OrdersPage() {
     <Page wide>
       <PageHead title="Sales orders" sub="What clients ordered, whether the material is there, and how far it's got">
         {meta.can.order && <button className={btnGhost} onClick={() => setLinks((x) => !x)}><Link2 className="w-4 h-4" /> Client links</button>}
-        {meta.can.order && <button className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "New order"}</button>}
+        {meta.can.order && <button data-phone-action="New order" className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "New order"}</button>}
       </PageHead>
       {links && <PortalLinks onMsg={setMsg} />}
       {adding && <OrderForm meta={meta} onDone={(id, t) => { setMsg({ ok: true, text: t }); router.push(`/inventory/plant/orders/${id}`); }} onCancel={() => setAdding(false)} />}
@@ -137,7 +137,7 @@ export function OrderPage({ id }: { id: string }) {
     <Page>
       <Link href="/inventory/plant/orders" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Sales orders</Link>
       <div className="flex flex-wrap items-start gap-3">
-        <div className="mr-auto"><h1 className="text-2xl font-bold flex items-center gap-2">{o.ref} <Chip s={o.status} /></h1>
+        <div className="mr-auto"><h1 className="text-2xl font-bold max-md:font-heading max-md:text-[24px] max-md:font-extrabold max-md:tracking-tight flex items-center gap-2">{o.ref} <Chip s={o.status} /></h1>
           <p className="text-sm text-muted-foreground">{o.party} · {p?.name} · {fmtDate(o.date)}{o.deliverTo ? ` · to ${o.deliverTo}` : ""}</p></div>
         {meta.prices && o.rate > 0 && <p className="text-right"><span className="block text-xl font-bold">{inr(o.rate * o.bottles)}</span><span className="text-xs text-muted-foreground">{inr(o.rate, true)} a {T.unit}</span></p>}
       </div>

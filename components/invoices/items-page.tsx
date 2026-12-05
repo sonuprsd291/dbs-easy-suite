@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Package, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { GST_RATES, formatINR, parseRupees } from "@/lib/gst";
+import { usePhoneAction } from "@/components/mobile/phone-action";
 import { api, btnGhost, btnPrimary, field, useConfirm, useInvoiceRole, Toast } from "./shared";
 import { UNITS } from "@/lib/units";
 import { SelectField } from "@/components/ui/select-field";
@@ -20,6 +21,7 @@ export function ItemsPage() {
   const [rows, setRows] = useState<SavedItem[] | null>(null);
   const [q, setQ] = useState("");
   const [form, setForm] = useState<Form | null>(null);
+  usePhoneAction(canEdit ? { label: "New item", icon: Plus, onClick: () => { setForm({ ...blank }); document.querySelector(".page")?.scrollTo({ top: 0, behavior: "smooth" }); } } : null);
   const sp = useSearchParams();
   useEffect(() => { if (sp.get("new") === "1") setForm({ ...blank }); }, [sp]);
   useShortcutActions({ new: () => setForm({ ...blank }) });
@@ -58,10 +60,10 @@ export function ItemsPage() {
       <div className="max-w-4xl mx-auto w-full p-4 md:p-8 space-y-5">
         <div className="flex flex-wrap items-center gap-3">
           <div className="mr-auto">
-            <h1 className="text-2xl font-bold">Items</h1>
+            <h1 className="text-2xl font-bold max-md:font-heading max-md:text-[28px] max-md:font-extrabold max-md:tracking-tight">Items</h1>
             <p className="text-sm text-muted-foreground">Products and services you bill often. Pick them while writing a quote or invoice.</p>
           </div>
-          {canEdit && <button className={btnPrimary} onClick={() => setForm({ ...blank })}><Plus className="w-4 h-4" /> New item</button>}
+          {canEdit && <button className={`${btnPrimary} max-md:hidden`} onClick={() => setForm({ ...blank })}><Plus className="w-4 h-4" /> New item</button>}
         </div>
 
         {form && (

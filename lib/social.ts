@@ -232,7 +232,7 @@ async function onMessage(ch: Exclude<Channel, "whatsapp">, ownIds: string[], e: 
   if (echo) return;
   const lead = linkKnownLead(conv, ch, userId);
   const name = lead?.name ?? who.name ?? CHANNEL_LABEL[ch];
-  notify(lead ? leadAudience(lead) : team(), { kind: "message", title: `${name} · ${CHANNEL_LABEL[ch]}`, body: text.slice(0, 140), url: "/crm/social", group: `chat:${conv.id}` });
+  notify(lead ? leadAudience(lead) : team(), { kind: "social", title: `${name} · ${CHANNEL_LABEL[ch]}`, body: text.slice(0, 140), url: "/crm/social", group: `chat:${conv.id}` });
 }
 
 /** Reply in a DM (24 hours after their last message; Meta's rule) */
@@ -290,7 +290,7 @@ async function onComment(platform: Platform, ownIds: string[], v: Record<string,
     text: String(v.message ?? v.text ?? "").slice(0, 4000), direction: mine ? "outbound" : "inbound", sentBy: null,
     createdAt: typeof v.created_time === "number" ? new Date(v.created_time * 1000).toISOString() : new Date().toISOString(),
   });
-  if (id && !mine) notify(team(), { kind: "message", title: `New ${platform === "instagram" ? "Instagram" : "Facebook"} comment`, body: `${from.name ?? (from.username ? `@${from.username}` : "Someone")}: ${String(v.message ?? v.text ?? "")}`.slice(0, 140), url: "/crm/social?tab=comments", group: "social-comments" });
+  if (id && !mine) notify(team(), { kind: "social", title: `New ${platform === "instagram" ? "Instagram" : "Facebook"} comment`, body: `${from.name ?? (from.username ? `@${from.username}` : "Someone")}: ${String(v.message ?? v.text ?? "")}`.slice(0, 140), url: "/crm/social?tab=comments", group: "social-comments" });
 }
 
 export function listComments(f: { status?: "open" | "done" | "all"; platform?: Platform } = {}) {

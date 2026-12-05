@@ -3,7 +3,10 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Loader2, Plus, Search, Wrench, X } from "lucide-react";
+import { AlertTriangle, Loader2, Phone, Plus, Search, Wrench, X } from "lucide-react";
+import { usePhone } from "@/components/mobile/use-phone";
+import { usePhoneAction } from "@/components/mobile/phone-action";
+import { ChipRow, PhoneHeader, PhoneSearch } from "@/components/mobile/ui";
 import { Sidebar } from "@/components/layout/sidebar";
 import { deviceName, isOpen } from "@/lib/packs/repair/shared";
 import { aOr, useRepairConfig, DeviceFields, IntakeFields, EMPTY_DRAFT, StatusChip, api, bodyOf, btn, btnPrimary, inp, lbl, rupees, shortDate, useJobs, type JobDraft, type JobView, type Tech } from "./common";
@@ -14,12 +17,15 @@ type Filter = string;
 /** Repair jobs: every device in the workshop, by status, with search and "Book in". */
 export function RepairJobsPage() {
   const { itemLabel: L, statuses } = useRepairConfig(), lc = L.toLowerCase();
-  const [filter, setFilter] = useState<Filter>("open");
-  const [techFilter, setTechFilter] = useState("");
+  // Opened from Today's workshop numbers: ?status=ready|today|late|waiting, ?tech=none
+  const [filter, setFilter] = useState<Filter>(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("status")) || "open");
+  const [techFilter, setTechFilter] = useState(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tech")) || "");
+  const phone = usePhone();
   const [q, setQ] = useState("");
   const dq = useDeferredValue(q);
   const { data, error, reload } = useJobs(`status=all`);
-  const [booking, setBooking] = useState(false);
+  // Opened from the phone's + button (?new=1): start with the booking form open
+  const [booking, setBooking] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("new"));
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { open: 0, all: 0 };
@@ -29,11 +35,72 @@ export function RepairJobsPage() {
   const now = Date.now();
   const shown = useMemo(() => {
     const s = dq.trim().toLowerCase();
-    return (data?.jobs ?? []).filter((j) => (filter === "all" ? true : filter === "open" ? isOpen(j.status, statuses) : j.status === filter))
+    const day = new Date().toDateString();
+    const isLate = (j: JobView) => !!j.promisedAt && isOpen(j.status, statuses) && j.status !== "ready" && j.status !== "paid" && Date.parse(j.promisedAt) < Date.now();
+    return (data?.jobs ?? []).filter((j) => (filter === "all" ? true : filter === "open" ? isOpen(j.status, statuses)
+      : filter === "late" ? isLate(j)
+      : filter === "today" ? isOpen(j.status, statuses) && !!j.promisedAt && new Date(j.promisedAt).toDateString() === day
+      : filter === "waiting" ? j.status === "approval" || j.status === "parts"
+      : filter === "unbilled" ? !j.invoiceId && (j.status === "ready" || j.status === "out" || j.status === "delivered")
+      : j.status === filter))
       .filter((j) => !techFilter || (techFilter === "none" ? !j.technicianId : j.technicianId === techFilter))
       .filter((j) => !s || [j.code, deviceName(j), j.serial, j.issue, j.customer?.name, j.customer?.phone, j.customer?.company].some((x) => x?.toLowerCase().includes(s)));
   }, [data, filter, techFilter, dq, statuses]);
   const tech = data?.role === "technician";
+  usePhoneAction(phone && !tech ? { label: "Book in", icon: Plus, onClick: () => setBooking(true) } : null);
+  const special: Record<string, string> = { late: "Late", today: "Due today", waiting: "Approval or parts", unbilled: "Not billed" };
+
+  if (phone) return (
+    <div className="app-shell bg-background">
+      <Sidebar />
+      <main className="flex-1 min-w-0 overflow-y-auto pb-24">
+        <PhoneHeader title={tech ? "My jobs" : "Repairs"}>
+          <PhoneSearch value={q} onChange={setQ} placeholder={`Job no., ${lc}, serial or phone`} label="Search jobs" />
+          <ChipRow label="Status" value={filter} onChange={setFilter} items={[
+            ...(special[filter] ? [{ id: filter, label: special[filter], count: shown.length }] : []),
+            { id: "open", label: "Open", count: counts.open ?? 0 },
+            ...statuses.filter((x) => x.on || counts[x.id]).filter((x) => isOpen(x.id, statuses)).map((x) => ({ id: x.id, label: x.label, count: counts[x.id] ?? 0, color: x.color })),
+            { id: "all", label: "Everything", count: counts.all ?? 0 },
+          ]} />
+          {!tech && data && data.technicians.length > 0 && (
+            <ChipRow label="Technician" value={techFilter} onChange={setTechFilter} items={[
+              { id: "", label: "Everyone" }, { id: "none", label: "No technician" },
+              ...data.technicians.map((t) => ({ id: t.id, label: t.name.split(" ")[0] })),
+            ]} />
+          )}
+        </PhoneHeader>
+        <div className="px-4 space-y-2.5">
+          {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+          {!data ? [0, 1, 2, 3].map((i) => <div key={i} className="phone-card h-28 animate-pulse" />)
+            : shown.length === 0 ? (
+              <div className="phone-card px-6 py-10 text-center">
+                <Wrench className="w-8 h-8 mx-auto text-muted-foreground" />
+                <p className="mt-2 font-semibold">{data.jobs.length ? "Nothing here" : tech ? "No jobs given to you yet" : `No ${lc}s booked in yet`}</p>
+                {!data.jobs.length && !tech && <p className="mt-1 text-sm text-muted-foreground">Tap Book in to add the first one.</p>}
+              </div>
+            ) : shown.map((j) => {
+              const late = j.promisedAt && isOpen(j.status, statuses) && j.status !== "ready" && j.status !== "paid" && Date.parse(j.promisedAt) < now;
+              return (
+                <div key={j.id} className="phone-card relative">
+                  <Link href={`/crm/repair/${j.id}`} className="m-press block p-3.5 pr-16">
+                    <div className="flex items-center gap-2"><StatusChip status={j.status} />{j.urgent && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-red-600 text-white">URGENT</span>}</div>
+                    <p className="mt-1.5 truncate text-[16px] font-semibold">{deviceName(j)}</p>
+                    <p className="truncate text-[13px] text-muted-foreground">{j.customer?.name ?? "–"}{j.issue ? ` · ${j.issue}` : ""}</p>
+                    <p className="mt-2 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                      <span className="font-mono">{j.code}</span><span>·</span>
+                      <span className={j.technicianName ? "" : "text-amber-600 dark:text-amber-400"}>{j.technicianName ?? "No technician"}</span><span>·</span>
+                      <span className={late ? "inline-flex items-center gap-1 font-semibold text-red-600 dark:text-red-400" : ""}>{late && <AlertTriangle className="w-3 h-3" />}{j.promisedAt ? `Promised ${shortDate(j.promisedAt)}` : `In ${shortDate(j.receivedAt)}`}</span>
+                    </p>
+                  </Link>
+                  {j.customer?.phone && <a href={`tel:${j.customer.phone}`} aria-label={`Call ${j.customer.name}`} className="m-press absolute right-3.5 top-3.5 grid size-10 place-items-center rounded-full bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300"><Phone className="w-[18px] h-[18px]" /></a>}
+                </div>
+              );
+            })}
+        </div>
+      </main>
+      {booking && data && <BookInDialog techs={data.technicians} onClose={() => setBooking(false)} onDone={() => { setBooking(false); void reload(); }} />}
+    </div>
+  );
 
   return (
     <div className="app-shell bg-background">

@@ -252,7 +252,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
   /** POST/DELETE to a document sub-route; refreshes the page state. Returns the response even when it failed. */
   async function act(path: string, init: RequestInit, okText?: string) {
     setBusy(true); setMsg(null);
-    const r = await api<Doc & { invoice?: Doc; link?: string; waLink?: string; sentRecipients?: string[]; failedRecipients?: string[] }>(`/api/invoices/${id}${path}`, init);
+    const r = await api<Doc & { invoice?: Doc; link?: string; waLink?: string; sentRecipients?: string[]; failedRecipients?: string[]; delivery?: "delivered" | "pending"; viaTemplate?: boolean }>(`/api/invoices/${id}${path}`, init);
     setBusy(false);
     if (!r.ok) { flash({ ok: false, text: r.data.error ?? "Something went wrong", link: r.data.waLink }); return r; }
     const next = (r.data.invoice ?? r.data) as Doc;
@@ -296,6 +296,9 @@ export function InvoiceEditor({ id }: { id?: string }) {
     changeType: () => { if (!doc && role !== "sales") setType((t) => (t === "invoice" ? "quote" : "invoice")); },
     pick: () => { if (doc?.type === "quote" && !doc.convertedToId && (role === "accountant" || role === "branch")) void convert(); else router.push("/invoicing/invoices?type=quote&status=accepted"); },
   });
+  // Opened from "Remind" on the Billing overview: go straight to sending
+  const autoSend = useRef(false);
+  useEffect(() => { if (doc && !autoSend.current && sp.get("send") === "1") { autoSend.current = true; setSendOpen(true); } }, [doc, sp]);
   /** Save a dirty draft first, then open the Send dialog. */
   async function openSend() {
     if (dirty && !locked) { const d = await save(); if (!d) return; }
@@ -327,6 +330,27 @@ export function InvoiceEditor({ id }: { id?: string }) {
           {doc?.convertedFromId && <p className="basis-full text-sm text-muted-foreground">Made from a quote. <Link className="text-indigo-600 hover:underline" href={`/invoicing/invoices/${doc.convertedFromId}`}>Open the quote</Link></p>}
         </header>
 
+        {/* Phones, issued documents: who, how much, and the next step before the printed copy */}
+        {doc && locked && (
+          <section className="md:hidden rounded-3xl bg-[#0b1b3a] p-4 text-white dark:border dark:border-white/10 dark:bg-[#0f2147]">
+            <p className="truncate text-[15px] font-semibold">{doc.customerName}</p>
+            <p className="text-[13px] text-[#b6c3df]">{fmtShortDate(doc.issueDate)}{doc.dueDate && !isQuote ? ` · due ${fmtShortDate(doc.dueDate)}` : ""}</p>
+            <div className="mt-3 flex items-end justify-between gap-3">
+              <div>
+                <p className="text-[13px] text-[#b6c3df]">{doc.status === "paid" ? "Paid in full" : showBalance ? "Balance due" : isQuote ? "Quote total" : "Total"}</p>
+                <p className={`font-heading text-[32px] font-extrabold leading-tight tabular-nums ${doc.displayStatus === "overdue" ? "text-red-300" : doc.status === "paid" ? "text-emerald-300" : ""}`}>{formatINR(showBalance && doc.status !== "paid" ? due : doc.total)}</p>
+              </div>
+              {showBalance && <p className="pb-1 text-right text-xs text-[#b6c3df]">of {formatINR(doc.total)}<br />{formatINR(doc.paid)} received</p>}
+            </div>
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              {!viewer && doc.status !== "cancelled" && <button type="button" onClick={() => void openSend()} className="m-press flex h-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-white/[.08] text-xs font-semibold"><Send className="w-4 h-4" />{doc.displayStatus === "overdue" ? "Remind" : "Send"}</button>}
+              <a href={`/api/invoices/${doc.id}/pdf`} target="_blank" rel="noreferrer" className="m-press flex h-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-white/[.08] text-xs font-semibold"><Download className="w-4 h-4" />PDF</a>
+              {!viewer && !isQuote && due > 0 && doc.status !== "cancelled" && <button type="button" onClick={() => payRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })} className="m-press flex h-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-white text-[#0b1b3a] text-xs font-bold"><Receipt className="w-4 h-4" />Record payment</button>}
+              {isQuote && !doc.convertedToId && (role === "accountant" || role === "branch") && doc.status !== "rejected" && <button type="button" onClick={() => void convert()} className="m-press flex h-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-white text-[#0b1b3a] text-xs font-bold"><Receipt className="w-4 h-4" />Make invoice</button>}
+            </div>
+          </section>
+        )}
+
         {!seller?.name && !viewer && (
           <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
             Your business name and GSTIN aren&apos;t set yet, so documents print without them. <Link href="/invoicing/settings" className="font-medium text-indigo-600 hover:underline">Add them in Invoicing settings</Link>.
@@ -351,7 +375,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
               </div>
             )}
             {!(locked && doc) && view === "preview" && <InvoiceDocument doc={previewDoc} assets={assets} />}
-            {!(locked && doc) && view === "edit" && <fieldset disabled={!canEdit} className="space-y-5 min-w-0">
+            {!(locked && doc) && view === "edit" && <fieldset disabled={!canEdit} className="flex flex-col gap-5 min-w-0">
               <Card title="Customer">
                 {canEdit && (
                   <div role="tablist" aria-label="Bill to" className="inline-flex rounded-lg border p-0.5">
@@ -386,7 +410,8 @@ export function InvoiceEditor({ id }: { id?: string }) {
                 </div>
               </Card>
 
-              <Card title={`${label} details`}>
+              {/* Phones: customer, then items, then the paperwork details */}
+              <div className="max-md:order-last"><Card title={`${label} details`}>
                 {!doc && role !== "sales" && (
                   <div role="tablist" aria-label="Document type" className="inline-flex rounded-lg border p-0.5">
                     {([["invoice", "Tax invoice"], ["quote", "Quote"]] as const).map(([t, l]) => (
@@ -424,7 +449,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
                       <input type="checkbox" checked={reverseCharge} onChange={(e) => setReverseCharge(e.target.checked)} /> Reverse charge (buyer pays the GST)</label>}
                   </div>
                 )}
-              </Card>
+              </Card></div>
 
               <Card title="Items">
                 <ul className="space-y-3">
@@ -600,6 +625,8 @@ const L = ({ label, children, wide, required, hint }: { label: string; children:
   </label>
 );
 const Row = ({ k, v }: { k: string; v: string }) => <div className="flex justify-between text-muted-foreground"><span>{k}</span><span className="tabular-nums text-foreground">{v}</span></div>;
+
+const fmtShortDate = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
 // ── Actions ──────────────────────────────────────────────────────────────────
 
@@ -784,7 +811,7 @@ export function CustomerPicker({ kind, onPick }: { kind: "person" | "business"; 
 
 // ── Send dialog ──────────────────────────────────────────────────────────────
 
-type Act = (path: string, init: RequestInit, okText?: string) => Promise<{ ok: boolean; data: Doc & { link?: string; waLink?: string; error?: string; sentRecipients?: string[]; failedRecipients?: string[] } }>;
+type Act = (path: string, init: RequestInit, okText?: string) => Promise<{ ok: boolean; data: Doc & { link?: string; waLink?: string; error?: string; sentRecipients?: string[]; failedRecipients?: string[]; delivery?: "delivered" | "pending"; viaTemplate?: boolean } }>;
 
 function SendDialog({ doc, onClose, act }: { doc: Doc; onClose: () => void; act: Act }) {
   const [email, setEmail] = useState({ to: doc.customerEmail ?? "", cc: "", bcc: "" });
@@ -793,6 +820,14 @@ function SendDialog({ doc, onClose, act }: { doc: Doc; onClose: () => void; act:
   const [busy, setBusy] = useState<"" | "email" | "whatsapp" | "link">("");
   const [out, setOut] = useState<{ ok: boolean; text: string; link?: string; waLink?: string; email?: boolean } | null>(null);
   const label = doc.type === "quote" ? "quote" : "invoice";
+  const [preview, setPreview] = useState<Messages | null>(null);
+
+  // The exact text the customer gets (refreshed after a send: the amount due can change)
+  useEffect(() => {
+    let live = true;
+    api<Messages>(`/api/invoices/${doc.id}/send`).then((r) => { if (live && r.ok) setPreview(r.data); });
+    return () => { live = false; };
+  }, [doc.id, doc.paid, doc.status]);
 
   useEffect(() => {
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -822,7 +857,10 @@ function SendDialog({ doc, onClose, act }: { doc: Doc; onClose: () => void; act:
       setOut({ ok: failed.length === 0, email: true, text: failed.length ? `${summary} The mail server rejected ${failed.join(", ")}. Only those addresses are left in the fields for retry.` : summary });
       return;
     }
-    let text = channel === "whatsapp" ? `Sent on WhatsApp to ${phone}` : `Link ready${doc.status === "draft" ? "; marked as sent" : ""}`;
+    const how = r.data.viaTemplate ? " using your WhatsApp template (no reply from them in 24 hours)" : "";
+    let text = channel === "whatsapp"
+      ? r.data.delivery === "delivered" ? `Delivered on WhatsApp to ${phone}${how}.` : `Sent to ${phone}${how}. WhatsApp hasn't confirmed delivery yet; you'll get a notification if it isn't delivered.`
+      : `Link ready${doc.status === "draft" ? "; marked as sent" : ""}`;
     if (channel === "link" && r.data.link) {
       try { await navigator.clipboard.writeText(r.data.link); text = `Link copied${doc.status === "draft" ? "; marked as sent" : ""}`; } catch { /* the link is shown to copy by hand */ }
     }
@@ -833,8 +871,8 @@ function SendDialog({ doc, onClose, act }: { doc: Doc; onClose: () => void; act:
     <Portal><div className="fixed inset-0 z-50 grid place-items-end sm:place-items-center" onClick={onClose}>
       <div className="absolute inset-0 bg-black/40" />
       <div role="dialog" aria-modal="true" aria-labelledby="send-title" onClick={(e) => e.stopPropagation()}
-        className="relative w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl border bg-background p-5 space-y-4 max-h-[90vh] overflow-y-auto">
-        <div className="flex items-start gap-3">
+        className="relative w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl border bg-background p-5 flex flex-col gap-4 max-h-[90vh] overflow-y-auto">
+        <div className="flex items-start gap-3 max-md:-order-2">
           <div className="mr-auto"><h2 id="send-title" className="text-lg font-semibold">Send {doc.number}</h2>
             <p className="text-sm text-muted-foreground">{formatINR(doc.type === "invoice" ? Math.max(0, doc.total - doc.paid) : doc.total)} · {doc.customerName}{doc.status === "draft" ? `. Sending issues the ${label} and locks its items.` : ""}</p></div>
           <button type="button" aria-label="Close" className="p-1.5 rounded-lg hover:bg-muted" onClick={onClose}><X className="w-4 h-4" /></button>
@@ -866,16 +904,19 @@ function SendDialog({ doc, onClose, act }: { doc: Doc; onClose: () => void; act:
           </p>
           <button type="button" className={btnPrimary} disabled={!!busy || !Object.values(email).some(value => value.trim())}
             onClick={() => send("email")}>{busy === "email" && <Loader2 className="w-4 h-4 animate-spin" />} Send email</button>
+          <MessagePreview title="Preview email" subject={preview?.email.subject} text={preview?.email.text} link={preview?.link} />
           {out?.email && <p role={out.ok ? "status" : "alert"} className={`break-words rounded-lg p-2.5 text-sm ${out.ok ? "bg-green-500/10 text-green-700 dark:text-green-300" : "bg-red-500/10 text-red-700 dark:text-red-300"}`}>{out.text}</p>}
         </section>
 
-        <section className="space-y-2">
+        {/* Phones: WhatsApp first, it's how most customers get paid reminders */}
+        <section className="space-y-2 max-md:-order-1">
           <p className="text-sm font-medium flex items-center gap-1.5"><MessageCircle className="w-4 h-4" /> WhatsApp the link</p>
           <div className="flex gap-2">
             <input className={field} type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91 98765 43210" aria-label="Customer WhatsApp number" />
             <button type="button" className={btnPrimary + " shrink-0"} disabled={!!busy || !phone} onClick={() => send("whatsapp")}>{busy === "whatsapp" ? <Loader2 className="w-4 h-4 animate-spin" /> : null} Send</button>
           </div>
-          <p className="text-xs text-muted-foreground">Sends from your WhatsApp Business number. WhatsApp only delivers a typed message within 24 hours of the customer&apos;s last message; otherwise use “Open in WhatsApp”.</p>
+          <p className="text-xs text-muted-foreground">Sends from your WhatsApp Business number. WhatsApp only delivers a typed message within 24 hours of the customer&apos;s last message; after that it sends your approved template (Billing settings → WhatsApp), or offers “Open in WhatsApp”.</p>
+          <MessagePreview title="Preview WhatsApp message" text={preview?.whatsapp.text} link={preview?.link} />
         </section>
 
         <section className="space-y-2">
@@ -892,6 +933,24 @@ function SendDialog({ doc, onClose, act }: { doc: Doc; onClose: () => void; act:
         )}
       </div>
     </div></Portal>
+  );
+}
+
+type Messages = { link: string; email: { subject: string; text: string }; whatsapp: { text: string } };
+
+/** The message as the customer will read it, with the customer link clickable to check it. */
+function MessagePreview({ title, subject, text, link }: { title: string; subject?: string; text?: string; link?: string }) {
+  if (!text) return null;
+  const parts = link ? text.split(link) : [text];
+  return (
+    <details className="rounded-lg border bg-muted/30 text-sm">
+      <summary className="cursor-pointer select-none px-3 py-2 font-medium">{title}</summary>
+      <div className="space-y-1.5 border-t px-3 py-2">
+        {subject && <p><span className="text-muted-foreground">Subject:</span> {subject}</p>}
+        <p className="whitespace-pre-wrap break-words">{parts.map((p, i) => <span key={i}>{p}{i < parts.length - 1 && <a className="text-indigo-700 dark:text-indigo-300 underline" href={link} target="_blank" rel="noreferrer">{link}</a>}</span>)}</p>
+        {subject && <p className="text-xs text-muted-foreground">The PDF is attached.</p>}
+      </div>
+    </details>
   );
 }
 

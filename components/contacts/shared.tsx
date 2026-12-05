@@ -178,10 +178,10 @@ export function ContactsShell({ children, action, wide = true }: { children: Rea
         <div className={`${wide ? "max-w-6xl" : "max-w-5xl"} mx-auto p-4 md:p-8 space-y-4`}>
           <div className="flex flex-wrap items-center gap-3">
             <div className="mr-auto">
-              <h1 className="text-2xl font-bold">Contacts</h1>
+              <h1 className="text-2xl font-bold max-md:font-heading max-md:text-[28px] max-md:font-extrabold max-md:tracking-tight">Contacts</h1>
               <p className="text-sm text-muted-foreground">The people and businesses you work with, shared by every app.</p>
             </div>
-            {action}
+            <div className="max-md:hidden">{action}</div>
           </div>
           <nav aria-label="Contacts" className="flex gap-1 border-b">
             {([["/contacts", "People", Users, !onCompanies], ["/contacts/companies", "Companies", Building2, onCompanies]] as const).map(([href, l, Icon, on]) => (

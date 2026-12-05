@@ -43,6 +43,8 @@ export async function GET(req: NextRequest) {
     due: due / 100, dueInvoices: dueJobs, techLoad,
     overdue: open.filter((j) => j.status !== "ready" && j.status !== "paid" && j.promisedAt && Date.parse(j.promisedAt) < now).length,
     unassigned: open.filter((j) => !j.technicianId).length,
+    // Repaired or handed back, but no invoice made yet
+    unbilled: role === "technician" ? 0 : all.filter((j) => !j.invoiceId && (j.status === "ready" || j.status === "out" || j.status === "delivered")).length,
     mine: open.filter((j) => j.technicianId === u.id).length,
   });
 }

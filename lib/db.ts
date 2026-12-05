@@ -275,6 +275,8 @@ CREATE INDEX IF NOT EXISTS idx_contact_email ON Contact(emailKey);
 function migrate(d: Database.Database) {
   d.exec(SCHEMA);
   d.exec(CONTACT_SCHEMA);
+  // Instagram / Messenger alerts used to share the WhatsApp badge: they have their own kind now
+  d.prepare("UPDATE Notification SET kind = 'social' WHERE kind = 'message' AND url LIKE '/crm/social%'").run();
   d.prepare("INSERT OR IGNORE INTO Settings (key, value) VALUES ('performance.startedAt', ?)").run(new Date().toISOString());
   if (!(d.prepare("PRAGMA table_info(Contact)").all() as { name: string }[]).some((c) => c.name === "companyId")) d.exec("ALTER TABLE Contact ADD COLUMN companyId TEXT");
   // Billing details, the same set on people and businesses, so either can be invoiced (Invoicing)
@@ -1456,7 +1458,7 @@ export interface User {
   updatedAt: string;
 }
 
-export type AppRoles = { crm?: "manager" | "branch" | "sales" | "technician"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member"; accounts?: "accountant" | "staff" | "viewer"; inventory?: "manager" | "staff" | "viewer" | "head" | "supervisor" | "qc" | "store" | "dispatch" | "sales" | "procurement" | "accounts" | "auditor" };
+export type AppRoles = { crm?: "manager" | "branch" | "sales" | "technician"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member"; accounts?: "accountant" | "staff" | "viewer"; hr?: "manager" | "member"; inventory?: "manager" | "staff" | "viewer" | "head" | "supervisor" | "qc" | "store" | "dispatch" | "sales" | "procurement" | "accounts" | "auditor" };
 export type PublicUser = Omit<User, "passwordHash" | "sessionVersion" | "active" | "totpSecret" | "totpEnabled" | "apps" | "appRoles" | "isOwner"> & {
   active: boolean; totpEnabled: boolean; apps: string[] | null; appRoles: AppRoles; owner: boolean;
 };
@@ -1464,6 +1466,7 @@ export type PublicUser = Omit<User, "passwordHash" | "sessionVersion" | "active"
 export const CRM_ROLES = ["manager", "branch", "sales", "technician"] as const;
 export const INVOICE_ROLES = ["accountant", "sales", "viewer"] as const;
 export const PROJECT_ROLES = ["manager", "member"] as const;
+export const HR_ROLES = ["manager", "member"] as const;
 export const INVENTORY_ROLES = ["manager", "staff", "viewer", "head", "supervisor", "qc", "store", "dispatch", "sales", "procurement", "accounts", "auditor"] as const;
 export const ACCOUNTS_ROLES = ["accountant", "staff", "viewer"] as const;
 
@@ -1484,6 +1487,7 @@ export function parseAppRoles(raw: string | null | undefined): AppRoles {
     projects: (PROJECT_ROLES as readonly string[]).includes(o.projects as string) ? (o.projects as AppRoles["projects"]) : "member",
     accounts: (ACCOUNTS_ROLES as readonly string[]).includes(o.accounts as string) ? (o.accounts as AppRoles["accounts"]) : "staff",
     inventory: (INVENTORY_ROLES as readonly string[]).includes(o.inventory as string) ? (o.inventory as AppRoles["inventory"]) : "staff",
+    hr: (HR_ROLES as readonly string[]).includes(o.hr as string) ? (o.hr as AppRoles["hr"]) : "member",
   };
 }
 

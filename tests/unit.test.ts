@@ -202,3 +202,64 @@ test("Marketing Hub key: shown once, stored hashed, replaced by a new one", asyn
   assert.equal(marketingKeyInfo().exists, false);
   assert.equal(marketingKeyMatches(k2), false);
 });
+
+// ── HR salary maths ──────────────────────────────────────────────────────────
+import { computePay, professionalTax, judgeDay, leaveDays, metres, DEFAULT_STATUTORY, type DayKind } from "../lib/hr-pay";
+
+const fullMonth = (n: number, k: DayKind = "present") => Array.from({ length: n }, () => k);
+const basePay = { gender: "male" as const, month: 11, otMinutes: 0, otEligible: false, otRate: 0, otMultiplier: 1, shiftHours: 9,
+  pfOn: true, esiOn: true, ptOn: true, tds: 0, recoveries: [], extras: [], otherDeductions: [], rules: { ...DEFAULT_STATUTORY, ptState: "MH" } };
+
+test("hr: full month pays the full salary with PF on capped basic and no ESI above the limit", () => {
+  const r = computePay({ ...basePay, salary: { basic: 20000_00, hra: 8000_00, allowances: [{ name: "Special", amount: 2000_00 }] }, days: fullMonth(30) });
+  assert.equal(r.gross, 30000_00);
+  assert.equal(r.deductions.find((d) => d.name === "PF")?.amount, 1800_00); // 12% of ₹15,000 cap
+  assert.equal(r.employer.find((d) => d.name === "Employer PF")?.amount, 1800_00);
+  assert.ok(!r.deductions.some((d) => d.name === "ESI"));
+  assert.equal(r.deductions.find((d) => d.name === "Professional tax")?.amount, 200_00);
+  assert.equal(r.net, 30000_00 - 1800_00 - 200_00);
+});
+
+test("hr: absent days cut pay; ESI applies under ₹21,000; advances never take pay below zero", () => {
+  const days = fullMonth(30); days[3] = "absent"; days[4] = "half"; days[5] = "weekoff"; days[6] = "leave";
+  const r = computePay({ ...basePay, salary: { basic: 9000_00, hra: 3000_00, allowances: [] }, days, recoveries: [{ id: "a1", label: "Advance recovery", amount: 50000_00 }] });
+  assert.equal(r.lopDays, 1.5);
+  assert.equal(r.paidDays, 28.5);
+  assert.equal(r.gross, 11400_00); // 12,000 × 28.5 / 30
+  assert.equal(r.deductions.find((d) => d.name === "ESI")?.amount, 8600); // 0.75% rounded up to the rupee
+  assert.equal(r.net, 0);
+  assert.equal(r.deductions.find((d) => d.name === "PF")?.amount, 1026_00); // 12% of basic earned (₹8,550)
+  assert.equal(r.deductions.find((d) => d.ref === "a1")?.amount, 11400_00 - 8600 - 1026_00 - 200_00);
+});
+
+test("hr: professional tax slabs, February and women's exemption", () => {
+  assert.equal(professionalTax("MH", 9000_00, 5, "male"), 175_00);
+  assert.equal(professionalTax("MH", 30000_00, 2, "male"), 300_00);
+  assert.equal(professionalTax("MH", 20000_00, 5, "female"), 0);
+  assert.equal(professionalTax("KA", 24000_00, 5, "male"), 0);
+  assert.equal(professionalTax("KA", 25000_00, 5, "male"), 200_00);
+  assert.equal(professionalTax("none", 90000_00, 5, "male"), 0);
+});
+
+test("hr: punches → late, overtime and half days; leave skips days off; distance", () => {
+  const sh = { start: "09:30", end: "18:30", grace: 10, halfDayHours: 4 };
+  assert.deepEqual(judgeDay(sh, 9 * 60 + 35, null), { late: 0, work: 0, ot: 0, half: false });
+  assert.equal(judgeDay(sh, 10 * 60, 19 * 60).late, 20);
+  assert.equal(judgeDay(sh, 9 * 60 + 30, 20 * 60 + 30).ot, 120);
+  assert.equal(judgeDay(sh, 9 * 60 + 30, 18 * 60 + 50).ot, 0);
+  assert.equal(judgeDay(sh, 9 * 60 + 30, 12 * 60).half, true);
+  assert.equal(leaveDays("2026-11-27", "2026-12-02", false, (d) => new Date(d + "T00:00:00Z").getUTCDay() === 0), 5);
+  assert.equal(leaveDays("2026-11-27", "2026-11-27", true, () => false), 0.5);
+  assert.ok(Math.abs(metres({ lat: 19.076, lng: 72.8777 }, { lat: 19.0769, lng: 72.8777 }) - 100) < 3);
+});
+
+test("hr: office Wi-Fi addresses compare IPv4 exactly and IPv6 by /64", async () => {
+  const { netKey } = await import("../lib/hr-db");
+  assert.equal(netKey("49.36.12.7"), "49.36.12.7");
+  assert.equal(netKey("::ffff:49.36.12.7"), "49.36.12.7");
+  assert.equal(netKey("2401:4900:1c3a:5d10:a1b2:c3d4:e5f6:7788"), "2401:4900:1c3a:5d10::/64");
+  assert.equal(netKey("2401:4900:1c3a:5d10::1"), "2401:4900:1c3a:5d10::/64");
+  assert.equal(netKey("2401:4900::5"), "2401:4900:0:0::/64");
+  assert.equal(netKey("999.1.1.1"), null);
+  assert.equal(netKey("local"), null);
+});

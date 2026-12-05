@@ -101,7 +101,7 @@ export function EmailSetupCard({ s, reload }: { s: ConnectStatus; reload: () => 
             <input className={inp} type="email" autoComplete="off" value={email} placeholder="info@yourcompany.com"
               onChange={(e) => { setEmail(e.target.value); setDet(null); }} onBlur={detect} /></label>
           <label className="block space-y-1"><span className="text-xs font-medium">{det?.appPassword ? "App Password" : "Email password"}</span>
-            <input className={inp} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+            <input className={inp} type="password" autoComplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore value={password} onChange={(e) => setPassword(e.target.value)} /></label>
         </div>
         {busy === "detect" && <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Finding your email provider…</p>}
         {det && <div className="rounded-lg bg-muted/60 px-3 py-2.5 text-sm space-y-1.5">

@@ -21,7 +21,7 @@ export function SuppliersPage() {
   return (
     <Page>
       <PageHead title="Suppliers" sub="Who you buy stock from. The same list as Vendors in Accounts.">
-        {manager && <button className={btnPrimary} onClick={() => { setAdding((a) => !a); setEdit(null); }}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "New supplier"}</button>}
+        {manager && <button data-phone-action="New supplier" className={btnPrimary} onClick={() => { setAdding((a) => !a); setEdit(null); }}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "New supplier"}</button>}
       </PageHead>
       {adding && <section className={`${card} p-4 md:p-5`}><SupplierForm onSaved={(s) => { setAdding(false); setMsg({ ok: true, text: `${s.name} added` }); void reload(); }} onCancel={() => setAdding(false)} /></section>}
       <input aria-label="Search suppliers" className={`${field} !py-2`} placeholder="Search name, GSTIN or phone" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -32,13 +32,15 @@ export function SuppliersPage() {
           {shown.map((s) => (
             <li key={s.id} className="px-4 py-3">
               {edit === s.id ? <SupplierForm initial={s} onSaved={() => { setEdit(null); setMsg({ ok: true, text: "Saved" }); void reload(); }} onCancel={() => setEdit(null)} /> : (
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                   <span className="tile-icon tone-slate"><Truck className="w-4 h-4" /></span>
-                  <span className="min-w-0 mr-auto"><span className="block font-medium truncate">{s.name}</span>
+                  <span className="min-w-0 flex-1 md:mr-auto md:flex-none"><span className="block font-medium truncate">{s.name}</span>
                     <span className="block text-xs text-muted-foreground truncate">{[s.gstin, s.phone, s.email].filter(Boolean).join(" · ") || "No details yet"}</span></span>
+                  <span className="flex items-center gap-4 max-md:basis-full max-md:pl-12">
                   <Link href={`/inventory/purchases?vendorId=${s.id}`} className="text-sm text-muted-foreground hover:text-foreground">{s.openOrders ? `${s.openOrders} open order${s.openOrders === 1 ? "" : "s"}` : "Orders"}</Link>
                   {manager && <Link href={`/inventory/purchases/new?supplier=${s.id}`} className="text-sm text-indigo-600 hover:underline">New PO</Link>}
                   {manager && <button className="text-sm text-muted-foreground hover:text-foreground" onClick={() => { setEdit(s.id); setAdding(false); }}>Edit</button>}
+                  </span>
                 </div>
               )}
             </li>

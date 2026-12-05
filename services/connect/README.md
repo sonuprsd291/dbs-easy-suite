@@ -7,11 +7,11 @@ Customers never create an app, a client ID, a token or a webhook.
 |---|---|---|---|
 | Continue with Facebook | Core settings → Instagram & Facebook, Meta | Meta (Login for Business) | Page token (Social inbox, Instant Form leads), Pixel + token (Conversions API) |
 | Connect with Facebook | Core settings → WhatsApp | Meta (Embedded Signup) | WhatsApp number, business token |
-| Continue with Google | Core settings → Google Ads | Google | Refresh token for the Data Manager API (conversions) |
+| Continue with Google | Settings → Marketing → Google | Google | One refresh token for the products the person ticks: Ads conversions, Ads reports, Analytics, Search Console, Merchant Center, Business Profile |
 | Let the team sign in with Google | Core settings → Google sign-in | Google | The person's verified email, per sign-in |
 | Continue with Microsoft | Core settings → Email & push | Microsoft | Refresh token to send mail as that Outlook / Microsoft 365 mailbox |
 | Continue with Zoho | Core settings → Email & push | Zoho | Refresh token, data centre and account id to send mail as that Zoho Mail mailbox |
-| Continue with LinkedIn | Core settings → LinkedIn | LinkedIn | Access token and profile (connect only for now) |
+| Continue with LinkedIn | Core settings → LinkedIn | LinkedIn | Access token (incl. posting to the person's own profile) and profile |
 
 A provider left empty in `.env` is off: its button doesn't show on any install (installs read `/health`).
 
@@ -67,7 +67,8 @@ environment variable or the `meta.connectUrl` setting.
    instagram_basic, instagram_manage_messages, instagram_manage_comments, leads_retrieval, ads_management, business_management`.
    Copy the configuration id into `FB_CONFIG_ID`.
 4. **WhatsApp → Embedded Signup → Create configuration** with `whatsapp_business_management, whatsapp_business_messaging`.
-   Copy its id into `WA_CONFIG_ID`.
+   Copy its id into `WA_CONFIG_ID`. Meta fixes its token at 60 days; installs renew it every 30 days through this
+   service (`POST /meta/refresh`), so it never runs out while the install is running.
 5. **Valid OAuth redirect URI**: `https://connect.marketingwithdbs.com/cb`. **Allowed domains for the JavaScript SDK**:
    `connect.marketingwithdbs.com`.
 6. **Webhooks**: callback `https://connect.marketingwithdbs.com/webhook`, verify token = `META_VERIFY_TOKEN`.
@@ -81,15 +82,36 @@ Until App Review is approved, only people with a role on the app (admins, develo
 
 ## Google app (once, by DBS) — free
 
-1. console.cloud.google.com → new project **DBS Connect** → enable the **Data Manager API**.
+1. console.cloud.google.com → new project **DBS Connect** → **APIs & Services → Library**, enable:
+   **Data Manager API**, **Google Ads API**, **Google Analytics Data API**, **Google Analytics Admin API**,
+   **Google Search Console API**, **Web Search Indexing API**, **Merchant API**, and the Business Profile APIs
+   (**My Business Account Management**, **My Business Business Information**, **Business Profile Performance**,
+   **My Business Notifications**, **My Business Verifications**, **My Business Place Actions**; **Google My Business**
+   (v4, reviews and posts) can only be enabled after Business Profile API access is approved). In Cloud Shell:
+   `gcloud services enable datamanager.googleapis.com googleads.googleapis.com analyticsdata.googleapis.com
+   analyticsadmin.googleapis.com searchconsole.googleapis.com indexing.googleapis.com merchantapi.googleapis.com
+   mybusinessaccountmanagement.googleapis.com mybusinessbusinessinformation.googleapis.com
+   businessprofileperformance.googleapis.com mybusinessnotifications.googleapis.com mybusinessverifications.googleapis.com
+   mybusinessplaceactions.googleapis.com --project <project-id>`
 2. **Google Auth Platform → Branding**: app name, support email, logo, home page and privacy policy on marketingwithdbs.com;
    authorised domain `marketingwithdbs.com`.
-3. **Audience**: External. **Data access**: add `openid`, `email` and `https://www.googleapis.com/auth/datamanager`.
+3. **Audience**: External. **Data access**: add `openid`, `email` and these scopes (all *sensitive*, none *restricted*):
+   `.../auth/datamanager` (Ads conversions), `.../auth/adwords` (Ads), `.../auth/analytics.readonly`,
+   `.../auth/webmasters` (Search Console, incl. sitemaps), `.../auth/indexing` (URL indexing; Google allows it for job
+   posting and livestream pages only), `.../auth/content` (Merchant Center), `.../auth/business.manage` (Business Profile).
 4. **Clients → Create client → Web application**. Authorised redirect URI: `https://connect.marketingwithdbs.com/cb/google`.
    Copy the ID and secret into `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.
-5. **Publish app**, then **verification**: the Data Manager scope is *sensitive* (not restricted), so Google checks the
-   branding and a short demo video; there is no paid security assessment. Until verified, add testers under Audience
-   (sign-in for the team works for anyone, as it only asks for `email`).
+5. **Publish app**, then **verification**: all these scopes are *sensitive* (not restricted), so Google checks the
+   branding and a short demo video per scope; there is no paid security assessment. Until verified, add testers under
+   Audience (team sign-in works for anyone, as it only asks for `email`).
+6. Extra access some products need (free):
+   - **Google Ads**: reports and management need a **developer token** (Google Ads → Tools → API Center, apply for
+     Basic access). Conversions through the Data Manager API don't.
+   - **Business Profile**: request API access with Google's **Business Profile API access form** (1–3 weeks). Until it
+     is approved, set `GOOGLE_PRODUCTS=conversions,ads,analytics,searchconsole,merchant` so the sign-in doesn't ask for it.
+
+`GOOGLE_PRODUCTS` (optional, comma list of conversions, ads, analytics, searchconsole, indexing, merchant, business)
+limits which products the sign-in asks for. Empty = all seven.
 
 Gmail sending is deliberately not offered: it needs a *restricted* scope and a paid yearly assessment. Gmail users keep
 SMTP with an App Password.
@@ -128,7 +150,9 @@ are still there.
 ## LinkedIn app (once, by DBS) — free
 
 1. linkedin.com/developers → **Create app**, linked to the DBS company page; verify it from the page.
-2. **Products**: add **Sign In with LinkedIn using OpenID Connect**.
+2. **Products**: add **Sign In with LinkedIn using OpenID Connect** and **Share on LinkedIn** (both instant). The sign-in asks
+   for `openid profile email w_member_social`. Posting to company pages needs the **Community Management API**, which
+   LinkedIn only grants to a separate app with no other products.
 3. **Auth**: redirect URL `https://connect.marketingwithdbs.com/cb/linkedin`. Copy the client ID and secret into
    `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`.
 

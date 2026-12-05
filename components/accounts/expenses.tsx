@@ -70,7 +70,7 @@ export function ExpensesList({ kind }: { kind: "expense" | "bill" }) {
     <Page wide>
       <PageHead title={staff ? "My expenses" : isBill ? "Bills" : "Expenses"} sub={staff ? "What you spent for the business, with receipts." : isBill ? "Vendor bills to pay later, with GST and TDS." : "Spending already paid: rent, travel, software, salaries…"}>
         {!staff && <CsvButton onClick={csv} />}
-        {canAdd && <Link href={newHref} className={btnPrimary}><Plus className="w-4 h-4" /> New {isBill ? "bill" : "expense"}</Link>}
+        {canAdd && <Link href={newHref} data-phone-action={isBill ? "New bill" : "New expense"} className={btnPrimary}><Plus className="w-4 h-4" /> New {isBill ? "bill" : "expense"}</Link>}
       </PageHead>
 
       <div className="flex flex-wrap gap-2">

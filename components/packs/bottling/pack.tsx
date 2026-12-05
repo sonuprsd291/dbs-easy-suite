@@ -47,5 +47,5 @@ export const bottlingPack: PackClient = {
     { icon: Settings2, label: "Plant setup", href: "/inventory/plant/setup", group: "Setup", visible: (u: Who) => can(plantRole(u), "setup") },
   ],
   homeCards: [PlantHomeCard],
-  mobileMenu: { inventory: ["/inventory/plant", "/inventory/plant/inward", "/inventory/plant/production", "/inventory/plant/dispatch"] },
+  mobileMenu: { inventory: ["/inventory/plant", "/inventory/plant/production", "/inventory/plant/dispatch", "/inventory/plant/inward"] },
 };

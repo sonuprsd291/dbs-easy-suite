@@ -2,9 +2,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireInvoiceUser, canSeeInvoice, publicBase, logOnLead } from "@/lib/invoice-api";
 import { audit } from "@/lib/audit";
 import { getInvoice, issueBlock, setStatus } from "@/lib/invoice-db";
-import { emailDocument, whatsappDocument } from "@/lib/invoice-send";
+import { documentMessages, emailDocument, whatsappDocument } from "@/lib/invoice-send";
 
 type Ctx = { params: Promise<{ id: string }> };
+
+/** Preview: the exact email and WhatsApp text the customer will get, with the link. Sends nothing. */
+export async function GET(req: NextRequest, { params }: Ctx) {
+  const auth = requireInvoiceUser(req);
+  if ("error" in auth) return auth.error;
+  const inv = getInvoice((await params).id);
+  if (!inv || !canSeeInvoice(auth.user, inv)) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  return NextResponse.json(documentMessages(inv, publicBase(req)), { headers: { "Cache-Control": "private, no-store" } });
+}
 
 /** { channel: "email" | "whatsapp" | "link", to?: string } — sends the PDF (email) or the public link (WhatsApp), and marks a draft as sent. */
 export async function POST(req: NextRequest, { params }: Ctx) {
@@ -26,9 +35,9 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     result = { ...result, sentTo: r.to, sentRecipients: r.sentRecipients, failedRecipients: r.failedRecipients };
   } else if (channel === "whatsapp") {
-    const r = await whatsappDocument(inv, typeof body.to === "string" ? body.to : null, publicBase(req));
-    if (!r.ok) return NextResponse.json({ error: r.error, ...result, waLink: r.waLink }, { status: /country code|isn.t connected/.test(r.error) ? 400 : 502 });
-    result = { ...result, sentTo: r.to };
+    const r = await whatsappDocument(inv, typeof body.to === "string" ? body.to : null, publicBase(req), { userId: auth.user.id });
+    if (!r.ok) return NextResponse.json({ error: r.error, ...result, waLink: r.waLink }, { status: /country code|isn.t connected|24 hours/.test(r.error) ? 400 : 502 });
+    result = { ...result, sentTo: r.to, delivery: r.delivery, viaTemplate: r.viaTemplate };
   } else if (channel !== "link") {
     return NextResponse.json({ error: "channel must be email, whatsapp or link" }, { status: 400 });
   }

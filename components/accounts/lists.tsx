@@ -30,6 +30,19 @@ function Filters({ q, setQ, period, setPeriod, placeholder, onCsv }: { q: string
     </div>
   );
 }
+/** Phones: the table becomes simple rows (who, what, amount) */
+function PhoneRows<T>({ rows, keyOf, href, title, sub, amount, amountClass }: { rows: T[]; keyOf: (r: T) => string; href: (r: T) => string; title: (r: T) => string; sub: (r: T) => string; amount: (r: T) => string; amountClass?: (r: T) => string }) {
+  return (
+    <ul className="md:hidden phone-card divide-y divide-border/60 overflow-hidden">
+      {rows.map((r) => (
+        <li key={keyOf(r)}><Link href={href(r)} className="flex items-center gap-3 px-3.5 py-3 active:bg-muted">
+          <span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-semibold">{title(r)}</span><span className="block truncate text-[13px] text-muted-foreground">{sub(r)}</span></span>
+          <span className={`shrink-0 text-[15px] font-semibold tabular-nums ${amountClass?.(r) ?? ""}`}>{amount(r)}</span>
+        </Link></li>
+      ))}
+    </ul>
+  );
+}
 const match = (q: string, ...xs: (string | null | undefined)[]) => !q.trim() || xs.some((x) => (x ?? "").toLowerCase().includes(q.trim().toLowerCase()));
 
 type Made = { id: string; date: string; amount: number; tds: number; reference: string | null; billId: string; kind: string; number: string; billNo: string | null; vendorName: string; paidThrough: string | null };
@@ -42,13 +55,14 @@ export function PaymentsMade() {
   return (
     <Page wide>
       <PageHead title="Payments made" sub="Money paid to vendors against bills and expenses, with any TDS held back.">
-        <Link href="/accounts/bills?status=unpaid" className={btnPrimary}><Plus className="w-4 h-4" /> Pay a bill</Link>
+        <Link href="/accounts/bills?status=unpaid" data-phone-action="Pay a bill" className={btnPrimary}><Plus className="w-4 h-4" /> Pay a bill</Link>
       </PageHead>
       <Filters q={q} setQ={setQ} period={period} setPeriod={setPeriod} placeholder="Search vendor, bill# or reference" onCsv={csv} />
       {rows === null ? <div className="skeleton h-64 rounded-2xl" /> : !shown.length ? <div className={card}><EmptyState icon={Banknote} title="No payments yet" text="Payments appear here when you pay a bill or save an expense." /></div> : (
         <>
           <p className="text-sm text-muted-foreground">{shown.length} payment{shown.length === 1 ? "" : "s"} · {inr(shown.reduce((s, r) => s + r.amount, 0))} paid{shown.some((r) => r.tds) ? ` · ${inr(shown.reduce((s, r) => s + r.tds, 0))} TDS` : ""}</p>
-          <div className={`${card} overflow-x-auto`}>
+          <PhoneRows rows={shown} keyOf={(r) => r.id} href={(r) => `/accounts/expenses/${r.billId}`} title={(r) => r.vendorName} sub={(r) => `${fmtDate(r.date)} · ${r.billNo || r.number}${r.paidThrough ? ` · ${r.paidThrough}` : ""}`} amount={(r) => inr(r.amount)} />
+          <div className={`${card} overflow-x-auto max-md:hidden`}>
             <table className="w-full text-sm min-w-[720px]">
               <thead className="bg-muted/40 text-xs text-muted-foreground uppercase tracking-wide"><tr className="text-left">
                 <th className={`${th} pl-4`}>Date</th><th className={th}>Reference#</th><th className={th}>Vendor name</th><th className={th}>Bill#</th><th className={th}>Paid through</th><th className={`${th} text-right`}>TDS</th><th className={`${th} text-right pr-4`}>Amount</th></tr></thead>
@@ -78,13 +92,14 @@ export function PaymentsReceived() {
   return (
     <Page wide>
       <PageHead title="Payments received" sub="Every payment recorded on an invoice, and the account it went into.">
-        <Link href="/invoicing/invoices?status=unpaid" className={btnPrimary}><Plus className="w-4 h-4" /> Record a payment</Link>
+        <Link href="/invoicing/invoices?status=unpaid" data-phone-action="Record payment" className={btnPrimary}><Plus className="w-4 h-4" /> Record a payment</Link>
       </PageHead>
       <Filters q={q} setQ={setQ} period={period} setPeriod={setPeriod} placeholder="Search customer, invoice# or reference" onCsv={csv} />
       {rows === null ? <div className="skeleton h-64 rounded-2xl" /> : !shown.length ? <div className={card}><EmptyState icon={HandCoins} title="No payments yet" text="Record payments on invoices in Invoicing; they show here and in the books." /></div> : (
         <>
           <p className="text-sm text-muted-foreground">{shown.length} payment{shown.length === 1 ? "" : "s"} · {inr(shown.reduce((s, r) => s + r.amount, 0))} received</p>
-          <div className={`${card} overflow-x-auto`}>
+          <PhoneRows rows={shown} keyOf={(r) => r.id} href={(r) => `/invoicing/invoices/${r.invoiceId}`} title={(r) => r.customerName} sub={(r) => `${fmtDate(r.date)} · ${r.number}${r.method ? ` · ${r.method}` : ""}`} amount={(r) => inr(r.amount)} amountClass={() => "text-emerald-600 dark:text-emerald-400"} />
+          <div className={`${card} overflow-x-auto max-md:hidden`}>
             <table className="w-full text-sm min-w-[760px]">
               <thead className="bg-muted/40 text-xs text-muted-foreground uppercase tracking-wide"><tr className="text-left">
                 <th className={`${th} pl-4`}>Date</th><th className={th}>Reference#</th><th className={th}>Customer name</th><th className={th}>Invoice#</th><th className={th}>Mode</th><th className={th}>Deposit to</th><th className={`${th} text-right pr-4`}>Amount</th></tr></thead>
@@ -113,13 +128,14 @@ export function CustomersList() {
   return (
     <Page wide>
       <PageHead title="Customers" sub="Everyone you've invoiced, with what they owe. Their details live in Contacts.">
-        <Link href="/contacts/new" className={btnPrimary}><Plus className="w-4 h-4" /> New customer</Link>
+        <Link href="/contacts/new" data-phone-action="New customer" className={btnPrimary}><Plus className="w-4 h-4" /> New customer</Link>
       </PageHead>
       <Filters q={q} setQ={setQ} placeholder="Search name, GSTIN, email or phone" onCsv={csv} />
       {rows === null ? <div className="skeleton h-64 rounded-2xl" /> : !shown.length ? <div className={card}><EmptyState icon={Users} title="No customers yet" text="Customers appear here once you issue an invoice to them." /></div> : (
         <>
           <p className="text-sm text-muted-foreground">{shown.length} customer{shown.length === 1 ? "" : "s"} · <span className="text-foreground font-medium">{inr(shown.reduce((s, r) => s + r.receivable, 0))}</span> receivable</p>
-          <div className={`${card} overflow-x-auto`}>
+          <PhoneRows rows={shown} keyOf={(r) => r.name} href={(r) => `/invoicing/invoices?q=${encodeURIComponent(r.name)}`} title={(r) => r.name} sub={(r) => r.overdue ? `${inr(r.overdue)} overdue · ${r.invoices} invoices` : `${r.invoices} invoice${r.invoices === 1 ? "" : "s"}${r.phone ? ` · ${r.phone}` : ""}`} amount={(r) => (r.receivable ? inr(r.receivable) : "–")} amountClass={(r) => (r.overdue ? "text-red-600 dark:text-red-400" : "")} />
+          <div className={`${card} overflow-x-auto max-md:hidden`}>
             <table className="w-full text-sm min-w-[720px]">
               <thead className="bg-muted/40 text-xs text-muted-foreground uppercase tracking-wide"><tr className="text-left">
                 <th className={`${th} pl-4`}>Name</th><th className={th}>GSTIN</th><th className={th}>Email / phone</th><th className={`${th} text-right`}>Invoices</th><th className={`${th} text-right`}>Receivables</th><th className={`${th} text-right pr-4`}>Overdue</th></tr></thead>

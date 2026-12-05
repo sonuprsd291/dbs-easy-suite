@@ -68,7 +68,7 @@ export function SocialInboxCard() {
           <label className="block space-y-1"><span className="text-xs font-medium">Facebook Page ID</span>
             <input className={inp} value={pageId} onChange={(e) => setPageId(e.target.value.replace(/\D/g, ""))} placeholder="e.g. 104523456789012" inputMode="numeric" /></label>
           <label className="block space-y-1"><span className="text-xs font-medium">Page access token {s.ownToken && <span className="text-muted-foreground font-normal">(saved {s.tokenHint})</span>}</span>
-            <input className={inp} type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={s.hasToken ? "Leave blank to keep the saved token" : "System user or Page token"} autoComplete="off" /></label>
+            <input className={inp} type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={s.hasToken ? "Leave blank to keep the saved token" : "System user or Page token"} autoComplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore /></label>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" onClick={connect} disabled={busy || !pageId || (!token && !s.hasToken)} className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium disabled:opacity-60">

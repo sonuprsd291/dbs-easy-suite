@@ -34,6 +34,9 @@ import { LostReasonPrompt } from "@/components/pipeline/lost-reason";
 import { WhatsAppMenu } from "@/components/leads/whatsapp-menu";
 import { DateTimeField, formatDue } from "@/components/ui/datetime-field";
 import { SelectField } from "@/components/ui/select-field";
+import { PhoneSheet } from "@/components/mobile/ui";
+import { usePhone } from "@/components/mobile/use-phone";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 
 type FullLead = Record<string, unknown> & {
   id: string; name: string; company: string | null; phone: string | null; email: string | null;
@@ -52,6 +55,8 @@ export function LeadPage({ id }: { id: string }) {
   const [stages, setStages] = useState<StageRow[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "missing">("loading");
   const [tab, setTab] = useState<Tab>("activity");
+  const [stageSheet, setStageSheet] = useState(false);
+  const phone = usePhone();
   const [counts, setCounts] = useState({ tasks: 0, files: 0 });
   const [convId, setConvId] = useState<string | null>(null);
   const [activityKey, setActivityKey] = useState(0);
@@ -113,6 +118,9 @@ export function LeadPage({ id }: { id: string }) {
 
   const team = useTeam();
   const packs = usePacks();
+  // A pack's tab (Repair → Devices) is what matters most on its customers, so it opens first
+  const firstPackTab = packs.flatMap((p) => (p.leadTabs ?? []).map((t) => `pack:${p.id}:${t.key}` as Tab))[0];
+  useEffect(() => { if (firstPackTab) setTab((t) => (t === "activity" ? firstPackTab : t)); }, [firstPackTab]);
   // Quote / Invoice: a draft right here, previewed in a popup (lines from a pack, e.g. unbilled repairs, when it has some)
   const [quick, setQuick] = useState<"invoice" | "quote" | null>(null);
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
@@ -228,7 +236,7 @@ export function LeadPage({ id }: { id: string }) {
     // Industry packs' tabs (e.g. Repair → Devices) sit right after Activity
   ];
   const packTabs = packs.flatMap((p) => (p.leadTabs ?? []).map((t) => ({ ...t, key: `pack:${p.id}:${t.key}` as Tab })));
-  tabs.splice(1, 0, ...packTabs.map((t) => ({ key: t.key, label: t.label, icon: t.icon })));
+  tabs.splice(0, 0, ...packTabs.map((t) => ({ key: t.key, label: t.label, icon: t.icon })));
   const slotLead = { id: lead.id, name: lead.name, phone: lead.phone, email: lead.email, company: lead.company, assignedTo: lead.assignedTo };
   const openStages = stages.filter((s) => s.type !== "won" && s.type !== "lost");
   const wonStage = stages.find((s) => s.type === "won");
@@ -242,60 +250,151 @@ export function LeadPage({ id }: { id: string }) {
   const days = Math.max(0, Math.floor((Date.now() - Date.parse(lead.createdAt)) / 864e5));
   const accent = stage?.color ?? "#6366f1";
   const btn = "inline-flex items-center gap-1.5 h-9 rounded-lg border bg-card px-3 text-sm font-medium hover:bg-muted transition-colors";
+  // Header actions: buttons on a computer, labelled tiles on a phone
+  const tile = `${btn} max-sm:h-16 max-sm:flex-col max-sm:justify-center max-sm:gap-1 max-sm:rounded-2xl max-sm:px-1 max-sm:text-xs`;
 
   return shell(
     <div className="max-w-6xl mx-auto p-4 md:p-6 space-y-5">
       {askLost && <LostReasonPrompt leadId={id} leadName={lead.name} onDone={() => { setAskLost(false); fetch(`/api/leads/${id}`, { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((l) => l && setLead(l)); setActivityKey((k) => k + 1); }} />}
-      <Link href="/crm/pipeline" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+      <Link href="/crm/pipeline" className="max-md:hidden inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="w-4 h-4" /> Pipeline
       </Link>
 
+      {/* Phone: who, where they are, and one-tap actions. The details below stay the same. */}
+      <section className="md:hidden -mx-4 -mt-4 px-4 pt-[max(.5rem,env(safe-area-inset-top))] pb-1 space-y-4" aria-label={lead.name}>
+        <div className="flex items-center justify-between">
+          <button type="button" onClick={() => (history.length > 1 ? router.back() : router.push("/crm/pipeline"))} className="m-press -ml-2 inline-flex h-10 items-center gap-0.5 pr-2 text-[15px] font-medium text-indigo-600 dark:text-indigo-400"><ChevronLeft className="w-5 h-5" /> Back</button>
+          <div className="flex items-center gap-1"><ShareInChat kind="lead" id={lead.id} />
+            {isAdmin && <button type="button" onClick={remove} disabled={deleting} aria-label={w("Delete lead")} className="m-press grid size-10 place-items-center rounded-full text-muted-foreground">{deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-[18px] h-[18px]" />}</button>}
+          </div>
+        </div>
+        <div className="flex flex-col items-center text-center">
+          <div className="grid size-[72px] place-items-center rounded-full text-[28px] font-bold text-white shadow-[0_8px_20px_-8px_rgba(15,23,42,.45)]" style={{ backgroundColor: accent }} aria-hidden>{lead.name.charAt(0).toUpperCase()}</div>
+          <h1 className="mt-3 font-heading text-[26px] font-extrabold leading-tight tracking-tight break-words">{lead.name}</h1>
+          <p className="mt-0.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
+            {lead.company && <span>{lead.company}</span>}
+            <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded-full ${SOURCE_COLORS[lead.source] ?? SOURCE_COLORS.manual}`}>{SOURCE_LABELS[lead.source] ?? lead.source}</span>
+            {packs.map((p) => p.leadHeader && <p.leadHeader key={p.id} lead={slotLead} />)}
+          </p>
+          <button type="button" onClick={() => setStageSheet(true)} className="m-press mt-3 inline-flex h-9 items-center gap-2 rounded-full border border-border/60 bg-card px-3.5 text-sm font-semibold">
+            <span className="size-2.5 rounded-full" style={{ backgroundColor: stage?.type === "won" ? "#16a34a" : accent }} />{stage?.name ?? "No stage"}<ChevronRight className="w-4 h-4 text-muted-foreground" />
+          </button>
+        </div>
+        <div className="grid grid-cols-4 gap-2">
+          {[
+            lead.phone ? { label: "Call", icon: Phone, tone: "bg-indigo-600 text-white", href: `tel:${lead.phone}` } : null,
+            convId ? { label: "WhatsApp", icon: MessageCircle, tone: "bg-green-600 text-white", onClick: () => { setTab("whatsapp"); setTimeout(() => document.getElementById("lead-tabs")?.scrollIntoView({ behavior: "smooth" }), 50); } }
+              : digits ? { label: "WhatsApp", icon: MessageCircle, tone: "bg-green-600 text-white", href: `https://wa.me/${digits}` } : null,
+            { label: "Follow-up", icon: CalendarClock, tone: overdue ? "bg-red-600 text-white" : "bg-card text-foreground border border-border/60", onClick: () => document.getElementById("follow-up")?.scrollIntoView({ behavior: "smooth", block: "start" }) },
+            next ? { label: "Next stage", icon: ArrowRight, tone: "bg-card text-foreground border border-border/60", onClick: () => changeStage(next.id) }
+              : { label: "Stage", icon: ArrowRight, tone: "bg-card text-foreground border border-border/60", onClick: () => setStageSheet(true) },
+          ].filter((x): x is NonNullable<typeof x> => !!x).map((a) => {
+            const inner = <><span className={`grid size-12 place-items-center rounded-full ${a.tone}`}><a.icon className="w-5 h-5" /></span><span className="text-xs font-semibold">{a.label}</span></>;
+            return "href" in a && a.href
+              ? <a key={a.label} href={a.href} target={a.href.startsWith("http") ? "_blank" : undefined} rel="noreferrer" className="m-press flex flex-col items-center gap-1.5">{inner}</a>
+              : <button key={a.label} type="button" onClick={"onClick" in a ? a.onClick : undefined} className="m-press flex flex-col items-center gap-1.5">{inner}</button>;
+          })}
+        </div>
+        <div className="phone-card grid grid-cols-3 divide-x divide-border/60 text-center">
+          <div className="px-2 py-3 min-w-0">
+            <p className="text-[11px] text-muted-foreground">Value</p>
+            {editValue !== null ? (
+              <input autoFocus inputMode="decimal" aria-label="Deal value" value={editValue} onChange={(e) => setEditValue(e.target.value.replace(/[^\d.]/g, ""))}
+                onKeyDown={(e) => { if (e.key === "Enter") saveValue(); if (e.key === "Escape") setEditValue(null); }} onBlur={saveValue}
+                className="mt-0.5 h-7 w-full rounded-md border bg-background px-1 text-center text-sm font-bold tabular-nums outline-none" />
+            ) : <button type="button" onClick={() => setEditValue(String(lead.value || ""))} className="mt-0.5 block w-full truncate text-[15px] font-bold tabular-nums">{lead.value ? `₹${lead.value.toLocaleString("en-IN")}` : <span className="text-indigo-600 dark:text-indigo-400">Add</span>}</button>}
+          </div>
+          <div className="px-2 py-3 min-w-0">
+            <p className="text-[11px] text-muted-foreground">Owner</p>
+            <Dropdown size="sm" aria-label="Owner" value={lead.assignedTo ?? ""} onChange={changeOwner} placeholder="Unassigned" menuWidth="content" className="!h-7 !border-0 !bg-transparent !px-0 !justify-center !text-[15px] !font-bold"
+              options={[{ value: "", label: "Unassigned" }, ...team.map((t) => ({ value: t.id, label: t.name.split(" ")[0] }))]} />
+          </div>
+          <a href="#follow-up" className="px-2 py-3 min-w-0">
+            <p className="text-[11px] text-muted-foreground">Follow-up</p>
+            <p className={`mt-0.5 truncate text-[15px] font-bold ${overdue ? "text-red-600 dark:text-red-400" : follow ? "" : "text-indigo-600 dark:text-indigo-400"}`}>{follow ? formatDue(follow, { withDate: true }) : "Set"}</p>
+          </a>
+        </div>
+        {moduleOn(modules, "invoice") && (
+          <div className="grid grid-cols-2 gap-2">
+            {(["quote", "invoice"] as const).map((k) => features?.quickInvoice
+              ? <button key={k} type="button" onClick={() => setQuick(k)} className="m-press flex h-11 items-center justify-center gap-2 rounded-2xl border border-border/60 bg-card text-sm font-semibold">{k === "quote" ? <FileText className="w-4 h-4 text-muted-foreground" /> : <ReceiptText className="w-4 h-4 text-muted-foreground" />}{k === "quote" ? "Quote" : "Invoice"}</button>
+              : <Link key={k} href={`/invoicing/invoices/new?type=${k}&leadId=${lead.id}`} className="m-press flex h-11 items-center justify-center gap-2 rounded-2xl border border-border/60 bg-card text-sm font-semibold">{k === "quote" ? <FileText className="w-4 h-4 text-muted-foreground" /> : <ReceiptText className="w-4 h-4 text-muted-foreground" />}{k === "quote" ? "Quote" : "Invoice"}</Link>)}
+          </div>
+        )}
+      </section>
+      {stageSheet && (
+        <PhoneSheet title="Move to stage" onClose={() => setStageSheet(false)}>
+          <div className="space-y-3 pb-2">
+            <div className="m-list">
+              {openStages.map((st) => (
+                <button key={st.id} type="button" className="m-row w-full text-left" onClick={() => { setStageSheet(false); void changeStage(st.id); }}>
+                  <span className="size-2.5 rounded-full" style={{ backgroundColor: st.color }} /><span className="flex-1">{st.name}</span>{st.id === lead.stageId && <Check className="w-4 h-4 text-indigo-600" />}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {wonStage && <button type="button" onClick={() => { setStageSheet(false); void changeStage(wonStage.id); }} className="m-press flex h-12 items-center justify-center gap-2 rounded-2xl bg-green-600 font-semibold text-white"><Trophy className="w-4 h-4" /> Won</button>}
+              {lostStage && <button type="button" onClick={() => { setStageSheet(false); void changeStage(lostStage.id); }} className="m-press flex h-12 items-center justify-center gap-2 rounded-2xl border border-border/60 bg-card font-semibold text-red-600 dark:text-red-400"><XCircle className="w-4 h-4" /> Lost</button>}
+            </div>
+          </div>
+        </PhoneSheet>
+      )}
+      {quick && phone && (
+        <div>
+          <QuickInvoice type={quick} lead={{ id: lead.id, name: lead.name, company: lead.company, phone: lead.phone, email: lead.email, branchId: (lead.branchId as string | null | undefined) ?? null, contactId: (lead as { contactId?: string | null }).contactId ?? null }}
+            onClose={() => setQuick(null)} onChanged={() => { setActivityKey((k) => k + 1); window.dispatchEvent(new Event("repair:changed")); }}
+            prefill={async () => { for (const p of packs) { const b = await p.billing?.(lead.id); if (b?.lines.length) return b; } return null; }} />
+        </div>
+      )}
+
       {/* Who, where in the pipeline, and the numbers that matter */}
-      <header className="rounded-2xl border bg-card overflow-hidden">
+      <header className="max-md:hidden rounded-2xl border bg-card overflow-hidden">
         <div className="h-1" style={{ backgroundColor: accent }} />
         <div className="p-4 md:p-5 space-y-5">
-          <div className="flex flex-wrap items-start gap-4">
-            <div className="w-14 h-14 rounded-2xl grid place-items-center shrink-0 text-white text-xl font-bold" style={{ backgroundColor: accent }} aria-hidden>
+          <div className="flex flex-wrap items-start gap-4 max-sm:flex-col max-sm:items-center max-sm:text-center">
+            <div className="w-14 h-14 rounded-2xl grid place-items-center shrink-0 text-white text-xl font-bold max-sm:w-16 max-sm:h-16 max-sm:rounded-full max-sm:text-2xl" style={{ backgroundColor: accent }} aria-hidden>
               {lead.name.charAt(0).toUpperCase()}
             </div>
-            <div className="min-w-0 flex-1 basis-60">
-              <h1 className="text-xl md:text-2xl font-bold leading-tight break-words">{lead.name}</h1>
-              <div className="mt-1 flex items-center gap-x-2 gap-y-1 text-sm text-muted-foreground flex-wrap">
+            <div className="min-w-0 flex-1 basis-60 max-sm:basis-auto max-sm:w-full">
+              <h1 className="text-xl md:text-2xl font-bold leading-tight break-words max-sm:text-[26px] max-sm:font-extrabold">{lead.name}</h1>
+              <div className="mt-1 flex items-center gap-x-2 gap-y-1 text-sm text-muted-foreground flex-wrap max-sm:justify-center">
                 {lead.company && <span className="inline-flex items-center gap-1"><Building2 className="w-3.5 h-3.5" />{lead.company}</span>}
                 <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded-full ${SOURCE_COLORS[lead.source] ?? SOURCE_COLORS.manual}`}>{SOURCE_LABELS[lead.source] ?? lead.source}</span>
                 <span>Added {new Date(lead.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</span>
                 {packs.map((p) => p.leadHeader && <p.leadHeader key={p.id} lead={slotLead} />)}
               </div>
               {tags.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-1.5">{tags.map((t) => <span key={t} className="rounded-md bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-xs font-medium px-2 py-0.5">{t}</span>)}</div>
+                <div className="mt-2 flex flex-wrap gap-1.5 max-sm:justify-center">{tags.map((t) => <span key={t} className="rounded-md bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-xs font-medium px-2 py-0.5">{t}</span>)}</div>
               )}
             </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              {lead.phone && <a href={`tel:${lead.phone}`} className={btn}><Phone className="w-4 h-4 text-indigo-600" /> <span className="sr-only sm:not-sr-only">Call</span></a>}
-              {convId && <button type="button" onClick={() => setTab("whatsapp")} className={btn}><MessageCircle className="w-4 h-4 text-green-600" /> <span className="sr-only sm:not-sr-only">WhatsApp</span></button>}
-              {lead.email && <button type="button" onClick={() => { setMailTo(null); setTab("email"); }} className={btn}><Mail className="w-4 h-4 text-indigo-600" /> <span className="sr-only sm:not-sr-only">Email</span></button>}
+            <div className="flex items-center gap-2 flex-wrap max-sm:grid max-sm:w-full max-sm:grid-cols-4">
+              {lead.phone && <a href={`tel:${lead.phone}`} className={tile}><Phone className="w-4 h-4 text-indigo-600" /> <span>Call</span></a>}
+              {convId && <button type="button" onClick={() => setTab("whatsapp")} className={tile}><MessageCircle className="w-4 h-4 text-green-600" /> <span>WhatsApp</span></button>}
+              {lead.email && <button type="button" onClick={() => { setMailTo(null); setTab("email"); }} className={tile}><Mail className="w-4 h-4 text-indigo-600" /> <span>Email</span></button>}
               {moduleOn(modules, "invoice") && (
                 <>
                   {features?.quickInvoice ? <>
-                    <button type="button" onClick={() => setQuick("quote")} className={btn}><FileText className="w-4 h-4 text-muted-foreground" /> <span className="sr-only sm:not-sr-only">Quote</span></button>
-                    <button type="button" onClick={() => setQuick("invoice")} className={btn}><ReceiptText className="w-4 h-4 text-muted-foreground" /> <span className="sr-only sm:not-sr-only">Invoice</span></button>
+                    <button type="button" onClick={() => setQuick("quote")} className={tile}><FileText className="w-4 h-4 text-muted-foreground" /> <span>Quote</span></button>
+                    <button type="button" onClick={() => setQuick("invoice")} className={tile}><ReceiptText className="w-4 h-4 text-muted-foreground" /> <span>Invoice</span></button>
                   </> : <>
-                    <Link href={`/invoicing/invoices/new?type=quote&leadId=${lead.id}`} className={btn}><FileText className="w-4 h-4 text-muted-foreground" /> <span className="sr-only sm:not-sr-only">Quote</span></Link>
-                    <Link href={`/invoicing/invoices/new?type=invoice&leadId=${lead.id}`} className={btn}><ReceiptText className="w-4 h-4 text-muted-foreground" /> <span className="sr-only sm:not-sr-only">Invoice</span></Link>
+                    <Link href={`/invoicing/invoices/new?type=quote&leadId=${lead.id}`} className={tile}><FileText className="w-4 h-4 text-muted-foreground" /> <span>Quote</span></Link>
+                    <Link href={`/invoicing/invoices/new?type=invoice&leadId=${lead.id}`} className={tile}><ReceiptText className="w-4 h-4 text-muted-foreground" /> <span>Invoice</span></Link>
                   </>}
                 </>
               )}
-              {quick && (
+              {quick && !phone && (
                 <QuickInvoice type={quick} lead={{ id: lead.id, name: lead.name, company: lead.company, phone: lead.phone, email: lead.email, branchId: (lead.branchId as string | null | undefined) ?? null, contactId: (lead as { contactId?: string | null }).contactId ?? null }}
                   onClose={() => setQuick(null)} onChanged={() => { setActivityKey((k) => k + 1); window.dispatchEvent(new Event("repair:changed")); }}
                   prefill={async () => { for (const p of packs) { const b = await p.billing?.(lead.id); if (b?.lines.length) return b; } return null; }} />
               )}
+              <div className="flex items-center gap-2 max-sm:col-span-4 max-sm:justify-center">
               <ShareInChat kind="lead" id={lead.id} />
               {isAdmin && (
                 <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-red-500" onClick={remove} disabled={deleting} aria-label={w("Delete lead")} title={w("Delete lead")}>
                   {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
                 </Button>
               )}
+              </div>
             </div>
           </div>
 
@@ -499,12 +598,12 @@ export function LeadPage({ id }: { id: string }) {
           <LeadTracking card lead={lead} />
         </div>
 
-        {/* Right: work on the lead */}
-        <section className="rounded-2xl border bg-card min-w-0 overflow-hidden">
-          <div role="tablist" className="flex overflow-x-auto border-b px-2 [scrollbar-width:none]">
+        {/* Right: work on the lead (on a phone it comes first: what you do next matters more than the address) */}
+        <section className="rounded-2xl border bg-card min-w-0 overflow-hidden max-lg:order-first">
+          <div role="tablist" id="lead-tabs" className="scroll-mt-4 flex overflow-x-auto border-b px-2 [scrollbar-width:none] max-sm:m-2 max-sm:mb-0 max-sm:gap-1 max-sm:rounded-xl max-sm:border-0 max-sm:bg-muted max-sm:p-1">
             {tabs.map((t) => (
               <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}
-                className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-3 text-sm font-medium border-b-2 -mb-px transition-colors ${tab === t.key ? "border-indigo-600 text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+                className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-3 text-sm font-medium border-b-2 -mb-px transition-colors max-sm:mb-0 max-sm:rounded-lg max-sm:border-b-0 max-sm:px-3 max-sm:py-2 ${tab === t.key ? "border-indigo-600 text-foreground max-sm:bg-background max-sm:shadow-sm" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
                 <t.icon className="w-4 h-4" />{t.label}
                 {!!t.count && <span className="text-[11px] bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 px-1.5 rounded-full tabular-nums">{t.count}</span>}
               </button>

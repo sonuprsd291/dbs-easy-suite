@@ -84,7 +84,7 @@ export const card = "rounded-2xl border bg-card";
 export function PageHead({ title, sub, children }: { title: string; sub?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-end gap-3">
-      <div className="mr-auto min-w-0"><h1 className="text-2xl font-bold">{title}</h1>{sub && <p className="text-sm text-muted-foreground">{sub}</p>}</div>
+      <div className="mr-auto min-w-0"><h1 className="text-2xl font-bold max-md:font-heading max-md:text-[28px] max-md:font-extrabold max-md:tracking-tight">{title}</h1>{sub && <p className="text-sm text-muted-foreground">{sub}</p>}</div>
       {children && <div className="flex flex-wrap gap-2">{children}</div>}
     </div>
   );

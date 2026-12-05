@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2563eb">
+<title>You're offline</title>
+<style>
+  :root { --bg:#f7f8fb; --fg:#0f172a; --muted:#5f6b85; --card:#fff; --line:#e8ebf2; --tint:#eff5ff; --accent:#2563eb; --accent-h:#1d4ed8; color-scheme: light; }
+  @media (prefers-color-scheme: dark) { :root:not(.light) { --bg:#0a0f1c; --fg:#e8edf7; --muted:#8d99b2; --card:#111827; --line:rgb(255 255 255 / .08); --tint:rgb(59 130 246 / .1); --accent:#3b82f6; --accent-h:#2563eb; color-scheme: dark; } }
+  :root.dark { --bg:#0a0f1c; --fg:#e8edf7; --muted:#8d99b2; --card:#111827; --line:rgb(255 255 255 / .08); --tint:rgb(59 130 246 / .1); --accent:#3b82f6; --accent-h:#2563eb; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--fg); font: 400 14px/1.5 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex; align-items: center; justify-content: center; padding: 40px 16px calc(40px + env(safe-area-inset-bottom, 0px)); }
+  main { width: 100%; max-width: 380px; text-align: center; }
+  .art { display: block; margin: 0 auto; color: var(--accent); }
+  .plug { animation: plug 2.4s ease-in-out infinite; } .socket { animation: socket 2.4s ease-in-out infinite; } .gap { animation: blink 2.4s ease-in-out infinite; }
+  @keyframes plug { 50% { transform: translateX(8px); } } @keyframes socket { 50% { transform: translateX(-8px); } } @keyframes blink { 50% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) { .plug, .socket, .gap { animation: none; } }
+  h1 { margin: 32px 0 0; font: 700 26px/1.2 "Plus Jakarta Sans", Inter, ui-sans-serif, system-ui, sans-serif; letter-spacing: -.01em; text-wrap: balance; }
+  p.text { margin: 10px 0 0; color: var(--muted); text-wrap: balance; }
+  button { margin-top: 32px; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 20px; border: 0; border-radius: 999px; background: var(--accent); color: #fff; font: 500 14px Inter, ui-sans-serif, system-ui, sans-serif; cursor: pointer; }
+  button:hover { background: var(--accent-h); }
+  button:disabled { opacity: .7; cursor: default; }
+  .status { margin-top: 14px; font-size: 12px; color: var(--muted); min-height: 18px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #f43f5e; }
+  .dot.on { background: #10b981; }
+  .spin { animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+<script>try { var t = localStorage.getItem("crm-theme"); if (t === "dark" || t === "light") document.documentElement.classList.add(t); } catch (e) {}</script>
+</head>
+<body>
+<main>
+  <svg class="art" viewBox="0 0 200 90" width="220" height="99" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M4 45h36" opacity=".35"/>
+    <g class="plug"><path d="M40 30h22a8 8 0 0 1 8 8v14a8 8 0 0 1-8 8H40z"/><path d="M70 38h12M70 52h12"/></g>
+    <g class="socket"><path d="M138 30h-22a8 8 0 0 0-8 8v14a8 8 0 0 0 8 8h22z"/><path d="M116 40v0M116 50v0" stroke-width="5"/></g>
+    <path d="M138 45h58" opacity=".35"/>
+    <path class="gap" d="M95 26v8M95 56v8" stroke="#f43f5e" stroke-width="3"/>
+  </svg>
+  <h1>You're offline</h1>
+  <p class="text">Check your Wi-Fi or mobile data. We'll pick up right where you left off.</p>
+  <button id="retry" type="button">
+    <svg id="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+    <span id="label">Try again</span>
+  </button>
+  <div class="status" id="status" role="status" aria-live="polite"><span class="dot" id="dot"></span><span id="msg">Waiting for a connection…</span></div>
+</main>
+<script>
+  var btn = document.getElementById("retry"), label = document.getElementById("label"), ico = document.getElementById("ico");
+  var dot = document.getElementById("dot"), msg = document.getElementById("msg");
+  function check() {
+    btn.disabled = true; label.textContent = "Checking…"; ico.classList.add("spin");
+    fetch("/api/public-config", { cache: "no-store" }).then(function (r) {
+      if (r.ok || r.status < 500) { dot.className = "dot on"; msg.textContent = "Connected. Reloading…"; location.reload(); return; }
+      throw new Error("server");
+    }).catch(function () {
+      btn.disabled = false; label.textContent = "Try again"; ico.classList.remove("spin");
+      msg.textContent = navigator.onLine ? "Online, but the server isn't answering yet. Retrying…" : "Still offline. Waiting for a connection…";
+    });
+  }
+  btn.addEventListener("click", check);
+  window.addEventListener("online", check);
+  setInterval(function () { if (navigator.onLine) check(); }, 15000);
+</script>
+</body>
+</html>

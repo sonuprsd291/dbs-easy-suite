@@ -49,8 +49,8 @@ export function ProductionPage() {
   return (
     <Page wide>
       <PageHead title="Production" sub={`One entry per run or shift. Stock moves when the Plant Head approves it${meta.settings.qc ? ", after the quality check" : ""}.`}>
-        <button className={btnGhost} onClick={exportCsv} disabled={!rows?.length}>CSV</button>
-        {meta.can.run && <button className={btnPrimary} onClick={() => setForm(form ? null : "new")}>{form ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {form ? "Close" : "Production entry"}</button>}
+        <button data-phone-hide className={btnGhost} onClick={exportCsv} disabled={!rows?.length}>CSV</button>
+        {meta.can.run && <button data-phone-action="Production entry" className={btnPrimary} onClick={() => setForm(form ? null : "new")}>{form ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {form ? "Close" : "Production entry"}</button>}
       </PageHead>
       {form && <RunForm meta={meta} initial={form === "new" ? null : form} onDone={(t) => { setForm(null); setMsg({ ok: true, text: t }); router.replace("/inventory/plant/production"); void load(); }} onCancel={() => setForm(null)} />}
       <div role="tablist" className="flex flex-wrap gap-1.5">

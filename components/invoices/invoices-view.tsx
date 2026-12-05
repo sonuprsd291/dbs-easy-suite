@@ -9,20 +9,28 @@ import { useCurrentUser } from "@/components/auth/use-current-user";
 import { formatINR } from "@/lib/gst";
 import { StatusBadge, fmtDate, api, btnGhost, btnPrimary, field, useInvoiceRole, useConfirm, Toast, type ListItem } from "./shared";
 import { SelectField } from "@/components/ui/select-field";
+import { ChipRow, PhoneHeader, PhoneSearch } from "@/components/mobile/ui";
+import { usePhone } from "@/components/mobile/use-phone";
+import { usePhoneAction } from "@/components/mobile/phone-action";
+import { Plus } from "lucide-react";
 
 type Summary = { outstanding: number; overdue: number; billed: number; collected: number };
 const INVOICE_FILTERS = ["all", "unpaid", "draft", "sent", "partial", "overdue", "paid", "cancelled", "archived"];
 const LABEL: Record<string, string> = { all: "All (not archived)", unpaid: "Unpaid (owed to you)", partial: "Part paid", rejected: "Declined", archived: "Archived" };
 const QUOTE_FILTERS = ["all", "draft", "sent", "accepted", "rejected", "expired", "archived"];
 
-export function InvoicesView() {
+export function InvoicesView({ fixed }: { fixed?: "quote" } = {}) {
   const role = useInvoiceRole();
   const router = useRouter();
   const sp = useSearchParams();
   // Links from the dashboard open the list already filtered (?type=quote&status=sent)
-  const [type, setType] = useState<"invoice" | "quote">(sp.get("type") === "quote" ? "quote" : "invoice");
+  const phone = usePhone();
+  // Phones have a Quotes tab of their own, so the Invoices tab shows invoices only
+  const pickType = (): "invoice" | "quote" => (fixed === "quote" || sp.get("type") === "quote" ? "quote" : "invoice");
+  const [type, setType] = useState<"invoice" | "quote">(pickType);
   const [status, setStatus] = useState(sp.get("status") || "all");
-  useEffect(() => { setType(sp.get("type") === "quote" ? "quote" : "invoice"); setStatus(sp.get("status") || "all"); }, [sp]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { setType(pickType()); setStatus(sp.get("status") || "all"); }, [sp, fixed]);
   // Sales only work with quotes
   useEffect(() => { if (role === "sales") setType("quote"); }, [role]);
   const [q, setQ] = useState("");
@@ -71,6 +79,67 @@ export function InvoicesView() {
   useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [load, q]);
 
   const filters = type === "invoice" ? INVOICE_FILTERS : QUOTE_FILTERS;
+  usePhoneAction(canChange ? { label: type === "quote" ? "New quote" : "New invoice", icon: Plus, href: `/invoicing/invoices/new?type=${type}` } : null);
+
+  if (phone) {
+    const chips = type === "invoice"
+      ? [["all", "All"], ["unpaid", "Unpaid"], ["overdue", "Overdue"], ["draft", "Draft"], ["partial", "Part paid"], ["paid", "Paid"], ["cancelled", "Cancelled"], ["archived", "Archived"]]
+      : [["all", "All"], ["sent", "Waiting"], ["accepted", "Accepted"], ["draft", "Draft"], ["expired", "Expired"], ["rejected", "Declined"], ["archived", "Archived"]];
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const lateDays = (r: ListItem) => r.type === "invoice" && r.dueDate && r.total > r.paid && r.status !== "draft" && r.status !== "cancelled" ? Math.floor((today.getTime() - new Date(r.dueDate).setHours(0, 0, 0, 0)) / 864e5) : 0;
+    return (
+      <div className="page flex-1 overflow-y-auto pb-28">
+        <PhoneHeader title={type === "quote" ? "Quotes" : "Invoices"}>
+          <PhoneSearch value={q} onChange={setQ} label="Search customer or number" placeholder="Search customer or number" />
+          <ChipRow label="Status" value={status} onChange={setStatus} items={chips.map(([id, label]) => ({ id, label }))} />
+        </PhoneHeader>
+        <div className="space-y-3 px-4">
+          {sum && type === "invoice" && (
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setStatus("unpaid")} className="m-press phone-card p-3 text-left"><span className="block text-xs text-muted-foreground">To collect</span><span className="block font-heading text-lg font-extrabold tabular-nums">{formatINR(sum.outstanding, { decimals: false })}</span></button>
+              <button type="button" onClick={() => setStatus("overdue")} className="m-press phone-card p-3 text-left"><span className="block text-xs text-muted-foreground">Overdue</span><span className={`block font-heading text-lg font-extrabold tabular-nums ${sum.overdue ? "text-red-600 dark:text-red-400" : ""}`}>{formatINR(sum.overdue, { decimals: false })}</span></button>
+            </div>
+          )}
+          {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
+          {rows === null ? <div className="phone-card h-60 animate-pulse" /> : rows.length === 0 ? (
+            <div className="phone-card px-6 py-10 text-center">
+              <FileText className="mx-auto w-8 h-8 text-muted-foreground" />
+              <p className="mt-2 font-semibold">{q || status !== "all" ? "Nothing matches" : `No ${type === "invoice" ? "invoices" : "quotes"} yet`}</p>
+              {(q || status !== "all") ? <button type="button" className="mt-1 text-sm font-semibold text-indigo-600" onClick={() => { setQ(""); setStatus("all"); }}>Show all</button>
+                : canChange && <p className="mt-1 text-sm text-muted-foreground">Tap New {type} to make one.</p>}
+            </div>
+          ) : (
+            <ul className="phone-card divide-y divide-border/60 overflow-hidden">
+              {rows.map((r) => {
+                const late = lateDays(r);
+                const owed = r.status === "draft" || r.status === "cancelled" ? r.total : r.type === "invoice" ? r.total - r.paid : r.total;
+                return (
+                  <li key={r.id}>
+                    <Link href={`/invoicing/invoices/${r.id}`} className="flex items-center gap-3 px-3.5 py-3 active:bg-muted">
+                      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-teal-100 text-sm font-bold text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">{(r.customerName || "?").trim().split(/\s+/).slice(0, 2).map((x) => x[0]?.toUpperCase()).join("")}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[15px] font-semibold">{r.customerName}</span>
+                        <span className="block truncate text-[13px] text-muted-foreground">
+                          {r.number} · {late > 0 ? <span className="font-semibold text-red-600 dark:text-red-400">{late} day{late > 1 ? "s" : ""} late</span>
+                            : r.dueDate && r.type === "invoice" && r.total > r.paid && r.status !== "draft" && r.status !== "cancelled" ? `due ${fmtDate(r.dueDate)}` : fmtDate(r.issueDate)}
+                        </span>
+                      </span>
+                      <span className="flex shrink-0 flex-col items-end gap-1">
+                        <span className="text-[15px] font-semibold tabular-nums">{formatINR(owed, { decimals: false })}</span>
+                        <StatusBadge status={r.displayStatus} />
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+        {dialog}
+        <Toast msg={msg} onClose={() => setMsg(null)} />
+      </div>
+    );
+  }
 
   return (
     <div className="page flex-1 overflow-y-auto">
@@ -84,7 +153,7 @@ export function InvoicesView() {
         </div>
 
         {sum && type === "invoice" && (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 max-sm:hidden">
             {[["Outstanding", sum.outstanding, ""], ["Overdue", sum.overdue, sum.overdue ? "text-red-500" : ""], ["Billed", sum.billed, ""], ["Collected", sum.collected, "text-green-600"]].map(([l, v, c]) => (
               <div key={l as string} className="rounded-xl border bg-card p-3">
                 <p className="text-xs text-muted-foreground">{l as string}</p>
@@ -94,7 +163,21 @@ export function InvoicesView() {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Phones: invoices or quotes, search, and status chips */}
+        <div className="sm:hidden space-y-3">
+          {role !== "sales" && (
+            <div role="tablist" className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+              {(["invoice", "quote"] as const).map((t) => (
+                <button key={t} role="tab" aria-selected={type === t} onClick={() => { setType(t); setStatus("all"); }}
+                  className={`h-9 rounded-lg text-sm font-semibold ${type === t ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"}`}>{t === "invoice" ? "Invoices" : "Quotes"}</button>
+              ))}
+            </div>
+          )}
+          <PhoneSearch value={q} onChange={setQ} label="Search customer or number" placeholder="Search customer or number" />
+          <ChipRow label="Status" value={status} onChange={setStatus} items={filters.map((f) => ({ id: f, label: LABEL[f] ?? f[0].toUpperCase() + f.slice(1) }))} />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 max-sm:hidden">
           <div role="tablist" className="inline-flex rounded-lg border p-0.5">
             {(role === "sales" ? (["quote"] as const) : (["invoice", "quote"] as const)).map((t) => (
               <button key={t} role="tab" aria-selected={type === t} onClick={() => { setType(t); setStatus("all"); }}
@@ -138,16 +221,19 @@ export function InvoicesView() {
           </div>
         ) : (
           <>
-          <ul className="sm:hidden space-y-2">
+          <ul className="sm:hidden phone-card divide-y divide-border/60 overflow-hidden">
             {rows.map((r) => (
-              <li key={r.id} className="flex items-stretch gap-2">
-                {canChange && <label className="grid place-items-center px-1"><input type="checkbox" className="w-5 h-5" checked={sel.has(r.id)} onChange={() => toggle(r.id)} aria-label={`Select ${r.number}`} /></label>}
-                <Link href={`/invoicing/invoices/${r.id}`} className="block flex-1 min-w-0 rounded-xl border bg-card p-3 active:bg-muted">
-                  <div className="flex items-center gap-2"><span className="font-medium truncate mr-auto">{r.customerName}</span><StatusBadge status={r.displayStatus} /></div>
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground mt-1">
-                    <span className="mr-auto">{r.number} · {fmtDate(r.issueDate)}</span>
-                    <span className="font-medium text-foreground tabular-nums">{r.status === "partial" ? <>{formatINR(r.total - r.paid)} <span className="text-xs font-normal text-muted-foreground">due</span></> : formatINR(r.total)}</span>
-                  </div>
+              <li key={r.id}>
+                <Link href={`/invoicing/invoices/${r.id}`} className="flex items-center gap-3 px-3.5 py-3 active:bg-muted">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-full bg-teal-100 text-sm font-bold text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">{(r.customerName || "?").trim().split(/\s+/).slice(0, 2).map((x) => x[0]?.toUpperCase()).join("")}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[15px] font-semibold">{r.customerName}</span>
+                    <span className="block truncate text-[13px] text-muted-foreground">{r.number} · {fmtDate(r.issueDate)}</span>
+                  </span>
+                  <span className="flex shrink-0 flex-col items-end gap-1">
+                    <span className="text-[15px] font-semibold tabular-nums">{r.status === "partial" ? formatINR(r.total - r.paid) : formatINR(r.total)}</span>
+                    <StatusBadge status={r.displayStatus} />
+                  </span>
                 </Link>
               </li>
             ))}

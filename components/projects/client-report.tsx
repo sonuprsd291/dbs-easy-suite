@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, EyeOff, Printer } from "lucide-react";
-import { api, btnGhost, btnPrimary, field, fmtDate, hours, Toast } from "./shared";
+import { api, btnGhost, btnPrimary, field, fmtDate, hours, Toast, todayISO } from "./shared";
 import { SelectField } from "@/components/ui/select-field";
 
 type DoneItem = { title: string; count: number; dates: string[]; checklist: string[] };
@@ -137,7 +137,7 @@ export function ReportDoc({ data, showHours }: { data: ReportData; showHours: bo
           )}
         </section>
       ))}
-      <p className="pt-4 text-xs text-slate-400">Prepared{b.name ? ` by ${b.name}` : ""} on {fmtDate(new Date().toISOString().slice(0, 10))}</p>
+      <p className="pt-4 text-xs text-slate-400">Prepared{b.name ? ` by ${b.name}` : ""} on {fmtDate(todayISO())}</p>
     </div>
   );
 }
@@ -164,7 +164,7 @@ export function ClientReports() {
     <div className="page flex-1 overflow-y-auto">
       <div className="max-w-[1100px] mx-auto w-full p-4 md:p-8 space-y-4">
         <Link href="/projects" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Projects</Link>
-        <div><h1 className="text-2xl font-bold">Client reports</h1><p className="text-sm text-muted-foreground">What you did for a client in a month, across all their projects. Print it or save it as a PDF to send.</p></div>
+        <div><h1 className="text-2xl font-bold max-md:font-heading max-md:text-[28px] max-md:font-extrabold max-md:tracking-tight">Client reports</h1><p className="text-sm text-muted-foreground">What you did for a client in a month, across all their projects. Print it or save it as a PDF to send.</p></div>
         {clients === null ? <p className="text-sm text-muted-foreground">Loading…</p> : !clients.length ? (
           <p className="text-sm text-muted-foreground">No client projects yet. Projects linked to a client from Contacts show up here.</p>
         ) : (

@@ -1,5 +1,6 @@
 "use client";
 
+import { PhoneHero } from "@/components/mobile/ui";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -40,8 +41,8 @@ export function InventoryOverview() {
   return (
     <Page wide>
       <PageHead title="Inventory" sub="What you have, where it is, and what's running low">
-        {manager && <Link href="/inventory/items?new=1" className={btnGhost}><Plus className="w-4 h-4" /> New item</Link>}
-        {canRecord && <Link href="/inventory/stock" className={btnPrimary}><ArrowLeftRight className="w-4 h-4" /> Record stock</Link>}
+        {manager && <Link href="/inventory/items?new=1" data-phone-hide className={btnGhost}><Plus className="w-4 h-4" /> New item</Link>}
+        {canRecord && <Link href="/inventory/stock" data-phone-hide className={btnPrimary}><ArrowLeftRight className="w-4 h-4" /> Record stock</Link>}
       </PageHead>
       {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
       {!d ? <div className="skeleton h-96 rounded-2xl" /> : d.tracked === 0 ? (
@@ -58,7 +59,9 @@ export function InventoryOverview() {
         </section>
       ) : (
         <>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <PhoneHero label={cost ? "Stock value, at cost" : "Items tracked"} value={cost ? inr(d.value) : d.tracked.toLocaleString("en-IN")} note={`${d.tracked - d.outOfStock} in stock`}
+            tiles={[{ label: "Running low", value: d.lowCount, tone: d.lowCount ? "amber" : undefined, href: "/inventory/items?low=1" }, { label: "Out of stock", value: d.outOfStock, tone: d.outOfStock ? "red" : undefined, href: "/inventory/items?out=1" }, { label: "Locations", value: d.locations.length, href: "/inventory/items" }]} />
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 max-md:hidden">
             <Tile label="Items tracked" value={d.tracked.toLocaleString("en-IN")} sub={`${d.tracked - d.outOfStock} in stock`} href="/inventory/items" />
             <Tile label="Low stock" value={String(d.lowCount)} sub="at or below reorder level" tone={d.lowCount ? "amber" : undefined} href="/inventory/items?low=1" />
             <Tile label="Out of stock" value={String(d.outOfStock)} sub="nothing left" tone={d.outOfStock ? "red" : undefined} href="/inventory/items?out=1" />

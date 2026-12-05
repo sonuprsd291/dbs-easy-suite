@@ -39,7 +39,7 @@ const SORTS: { key: SortKey; label: string }[] = [
   { key: "name", label: "Name A–Z" },
 ];
 
-function sortLeads(leads: Lead[], key: SortKey): Lead[] {
+export function sortLeads(leads: Lead[], key: SortKey): Lead[] {
   const out = [...leads];
   switch (key) {
     case "newest": return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt));

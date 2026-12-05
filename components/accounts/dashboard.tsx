@@ -1,5 +1,6 @@
 "use client";
 
+import { PhoneHero } from "@/components/mobile/ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -37,13 +38,15 @@ export function AccountsDashboard() {
       <PageHead title="Dashboard" sub={d ? `${fyLabel(d.fy[0])} · books kept from Invoicing, Banking, Expenses and Bills` : "Your books at a glance"}>
         {canWrite && <>
           <Link href="/accounts/journals/new" className={btnGhost}><Plus className="w-4 h-4" /> Journal</Link>
-          <Link href="/accounts/expenses/new?kind=bill" className={btnGhost}><Plus className="w-4 h-4" /> Bill</Link>
-          <Link href="/accounts/expenses/new" className={btnPrimary}><Plus className="w-4 h-4" /> Expense</Link>
+          <Link href="/accounts/expenses/new?kind=bill" data-phone-hide className={btnGhost}><Plus className="w-4 h-4" /> Bill</Link>
+          <Link href="/accounts/expenses/new" data-phone-hide className={btnPrimary}><Plus className="w-4 h-4" /> Expense</Link>
         </>}
       </PageHead>
       {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
       {!d ? <div className="skeleton h-96 rounded-2xl" /> : (
         <>
+          <PhoneHero label="Cash and bank today" value={short(d.cashflow.closing)} note={`${fyLabel(d.fy[0])}`}
+            tiles={[{ label: "To receive", value: short(d.receivables.total), href: "/accounts/reports?tab=ar" }, { label: "To pay", value: short(d.payables.total), tone: "amber", href: "/accounts/reports?tab=aging" }, { label: "In this FY", value: `+${short(d.cashflow.incoming)}`, tone: "green" }]} />
           <div className="grid lg:grid-cols-2 gap-5">
             <AgingCard title="Total receivables" sub="Unpaid invoices" a={d.receivables} href="/accounts/reports?tab=ar" newHref="/invoicing/invoices/new?type=invoice" newLabel="New invoice" canWrite={canWrite} />
             <AgingCard title="Total payables" sub="Unpaid bills" a={d.payables} href="/accounts/reports?tab=aging" newHref="/accounts/expenses/new?kind=bill" newLabel="New bill" canWrite={canWrite} />

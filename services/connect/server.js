@@ -4,7 +4,8 @@
  *
  *  - facebook:     Facebook Login for Business → Pages (+ linked Instagram), Page tokens, Pixels for the Conversions API
  *  - whatsapp:     WhatsApp Embedded Signup → WhatsApp Business Account, phone number, business token
- *  - google:       Google Ads conversions (Data Manager API) → refresh token
+ *  - google:       Google Ads (conversions, reports), Analytics, Search Console, URL indexing, Merchant Center, Business Profile
+ *                  → one refresh token and the list of products the person allowed
  *  - google-login: "Sign in with Google" for the install's team → a verified email address
  *  - microsoft:    Outlook / Microsoft 365 email (Mail.Send) → refresh token
  *  - zoho:         Zoho Mail (any data centre) → refresh token, mail account id and from address
@@ -69,13 +70,30 @@ const zohoServer = (s) => {
   return /^https:\/\/accounts\.(zoho\.(com|eu|in|com\.au|jp|com\.cn|sa|uk)|zohocloud\.ca)$/.test(v) || (!!env("ZOHO_ACCOUNTS_TEST") && v === env("ZOHO_ACCOUNTS_TEST")) ? v : null;
 };
 const zohoMailApi = (server) => env("ZOHO_MAIL_API") || server.replace("://accounts.", "://mail.");
+// Google products behind one "Continue with Google". GOOGLE_PRODUCTS (comma list of the keys) limits what is asked
+// for, e.g. while Google hasn't approved Business Profile API access yet. Empty = all.
+const GOOGLE_SCOPES = {
+  conversions: "https://www.googleapis.com/auth/datamanager",
+  ads: "https://www.googleapis.com/auth/adwords",
+  analytics: "https://www.googleapis.com/auth/analytics.readonly",
+  // Full Search Console: also submit sitemaps and manage sites, not only read
+  searchconsole: "https://www.googleapis.com/auth/webmasters",
+  // Ask Google to (re)index a URL. Google allows the Indexing API for job posting and livestream pages only
+  indexing: "https://www.googleapis.com/auth/indexing",
+  merchant: "https://www.googleapis.com/auth/content",
+  business: "https://www.googleapis.com/auth/business.manage",
+};
+const GOOGLE_ON = (() => {
+  const want = env("GOOGLE_PRODUCTS").split(",").map((x) => x.trim()).filter((x) => GOOGLE_SCOPES[x]);
+  return want.length ? want : Object.keys(GOOGLE_SCOPES);
+})();
 // What each sign-in asks for, and which provider app it uses
 const KINDS = {
-  google: { provider: "google", scope: "openid email https://www.googleapis.com/auth/datamanager", extra: { access_type: "offline", prompt: "consent", include_granted_scopes: "false" } },
+  google: { provider: "google", scope: `openid email ${GOOGLE_ON.map((k) => GOOGLE_SCOPES[k]).join(" ")}`, extra: { access_type: "offline", prompt: "consent", include_granted_scopes: "false" } },
   "google-login": { provider: "google", scope: "openid email", extra: { prompt: "select_account" } },
   microsoft: { provider: "microsoft", scope: "openid email profile offline_access https://graph.microsoft.com/User.Read https://graph.microsoft.com/Mail.Send", extra: { prompt: "select_account" } },
   zoho: { provider: "zoho", scope: "ZohoMail.accounts.READ,ZohoMail.messages.CREATE", extra: { access_type: "offline", prompt: "consent" } },
-  linkedin: { provider: "linkedin", scope: "openid profile email", extra: {} },
+  linkedin: { provider: "linkedin", scope: "openid profile email w_member_social", extra: {} },
 };
 const oauthOn = (provider) => !!(OAUTH[provider]?.id && OAUTH[provider]?.secret);
 const metaOn = () => !!(APP_ID && APP_SECRET);
@@ -175,7 +193,7 @@ async function handle(req, res) {
 
   if (p === "/health") {
     const kinds = ["facebook", "whatsapp", ...Object.keys(KINDS)].filter(kindOn);
-    return send(res, 200, { ok: true, configured: metaOn(), facebook: kindOn("facebook"), whatsapp: kindOn("whatsapp"), kinds, installs: new Set(Object.values(routes).map((r) => r.install)).size }, { "Access-Control-Allow-Origin": "*" });
+    return send(res, 200, { ok: true, configured: metaOn(), facebook: kindOn("facebook"), whatsapp: kindOn("whatsapp"), kinds, googleProducts: kindOn("google") ? GOOGLE_ON : [], installs: new Set(Object.values(routes).map((r) => r.install)).size }, { "Access-Control-Allow-Origin": "*" });
   }
 
   // 1. The install sends the admin here: /start?kind=facebook|whatsapp&install=https://crm.example.com&nh=<sha256 of a secret only the install knows>
@@ -218,15 +236,7 @@ async function handle(req, res) {
       const acc = await graph("me/accounts", { token, query: { fields: "id,name,access_token,instagram_business_account{id,username}", limit: "100" } });
       const pages = (acc.data || []).filter((x) => x.access_token).map((x) => ({ id: x.id, name: x.name, token: x.access_token, igId: x.instagram_business_account?.id || null, igUsername: x.instagram_business_account?.username || null }));
       // Pixels (datasets) the person shared, for the Conversions API. Optional: needs the Pixel asset in the configuration.
-      const pixels = new Map();
-      try {
-        const ad = await graph("me/adaccounts", { token, query: { fields: "adspixels{id,name}", limit: "100" } });
-        for (const a of ad.data || []) for (const x of a.adspixels?.data || []) pixels.set(x.id, { id: x.id, name: x.name || x.id });
-      } catch { /* no ad accounts shared */ }
-      try {
-        const bz = await graph("me/businesses", { token, query: { fields: "owned_pixels{id,name}", limit: "50" } });
-        for (const b of bz.data || []) for (const x of b.owned_pixels?.data || []) pixels.set(x.id, { id: x.id, name: x.name || x.id });
-      } catch { /* not a business admin */ }
+      const pixels = await findPixels(token);
       if (!pages.length && !pixels.size) return redirect(res, back(st.install, "facebook", { error: "No Facebook Pages were shared. Sign in again and tick your Page (and its Instagram account)." }));
       const h = rand();
       handoffs.set(h, { ...st, at: Date.now(), result: { kind: "facebook", pages, pixels: [...pixels.values()], userToken: token }, ids: pages.flatMap((x) => [x.id, x.igId].filter(Boolean)) });
@@ -260,8 +270,11 @@ async function handle(req, res) {
         if (st.kind === "google-login") result = { kind: "google-login", email: c.email.toLowerCase() };
         else {
           if (!t.refresh_token) throw new Error("Google didn't give offline access. Remove DBS from your Google account's third-party access and try again");
-          if (!String(t.scope || "").includes("datamanager")) throw new Error("Tick the Google Ads permission on Google's screen and try again");
-          result = { kind: "google", email: c.email.toLowerCase(), refreshToken: t.refresh_token };
+          // Google lets the person untick products on its screen: keep the list of what they allowed
+          const granted = new Set(String(t.scope || "").split(/\s+/));
+          const products = Object.keys(GOOGLE_SCOPES).filter((k) => granted.has(GOOGLE_SCOPES[k]));
+          if (!products.length) throw new Error("Tick at least one Google product on Google's screen and try again");
+          result = { kind: "google", email: c.email.toLowerCase(), refreshToken: t.refresh_token, products };
         }
       } else if (provider === "microsoft") {
         if (!t.refresh_token) throw new Error("Microsoft didn't give offline access");
@@ -299,6 +312,7 @@ async function handle(req, res) {
     try {
       const t = await graph("oauth/access_token", { query: { client_id: APP_ID, client_secret: APP_SECRET, code: String(b.code || "") } });
       const token = t.access_token;
+      const expiresIn = Number(t.expires_in) || null;
       // Events for this account come to this app, and the number is registered for the Cloud API
       await graph(`${b.wabaId}/subscribed_apps`, { token, method: "POST" });
       const pin = String(crypto.randomInt(100000, 999999));
@@ -307,7 +321,7 @@ async function handle(req, res) {
       let display = null;
       try { display = (await graph(`${b.phoneNumberId}`, { token, query: { fields: "display_phone_number,verified_name" } })); } catch { /* optional */ }
       const h = rand();
-      handoffs.set(h, { ...st, at: Date.now(), result: { kind: "whatsapp", wabaId: String(b.wabaId), phoneNumberId: String(b.phoneNumberId), token, pin: registered ? pin : null, displayPhone: display?.display_phone_number || null, verifiedName: display?.verified_name || null }, ids: [String(b.wabaId)] });
+      handoffs.set(h, { ...st, at: Date.now(), result: { kind: "whatsapp", wabaId: String(b.wabaId), phoneNumberId: String(b.phoneNumberId), token, pin: registered ? pin : null, displayPhone: display?.display_phone_number || null, verifiedName: display?.verified_name || null, expiresIn }, ids: [String(b.wabaId)] });
       return send(res, 200, { redirect: back(st.install, "whatsapp", { handoff: h }) });
     } catch (e) {
       return send(res, 502, { error: e.message, redirect: back(st.install, "whatsapp", { error: `WhatsApp: ${e.message}` }) });
@@ -364,6 +378,23 @@ async function handle(req, res) {
     }
   }
 
+  // 6. A WhatsApp business token lasts 60 days: the install swaps it for a new one before then: { token }
+  //    The current token is the credential; renewing needs the app secret, which stays here.
+  if (p === "/meta/refresh" && req.method === "POST") {
+    if (limited(req)) return send(res, 429, { error: "Too many requests" });
+    let b; try { b = JSON.parse(await readBody(req, 10_000)); } catch { return send(res, 400, { error: "Bad request" }); }
+    const token = String(b.token || "");
+    if (!token || token.length > 4000) return send(res, 400, { error: "Bad request" });
+    if (!metaOn()) return send(res, 503, { error: "Meta isn't set up on the connect service" });
+    try {
+      const t = await graph("oauth/access_token", { query: { grant_type: "fb_exchange_token", client_id: APP_ID, client_secret: APP_SECRET, fb_exchange_token: token, set_token_expires_in_60_days: "true" } });
+      if (!t.access_token) return send(res, 502, { error: "Meta didn't return a token" });
+      return send(res, 200, { token: t.access_token, expiresIn: Number(t.expires_in) || null });
+    } catch (e) {
+      return send(res, e.code === 190 ? 401 : 502, { error: e.code === 190 ? "The WhatsApp connection has expired or was removed. Connect again." : e.message, code: e.code });
+    }
+  }
+
   // Meta webhooks: verification, then events routed to their install
   if (p === "/webhook" && req.method === "GET") {
     if (u.searchParams.get("hub.mode") === "subscribe" && VERIFY_TOKEN && u.searchParams.get("hub.verify_token") === VERIFY_TOKEN) { res.writeHead(200, { "Content-Type": "text/plain" }); return res.end(u.searchParams.get("hub.challenge") || ""); }
@@ -391,6 +422,52 @@ async function handle(req, res) {
   return send(res, 404, { error: "Not found" });
 }
 
+/**
+ * The Pixels (datasets) a Facebook Login for Business token can use. A system-user token often lists no ad accounts
+ * under "me", so this also reads the exact assets the person ticked (debug_token → granular_scopes) and asks each one
+ * what it is: a Pixel is used directly, an ad account or business contributes its Pixels.
+ */
+async function findPixels(token) {
+  const pixels = new Map();
+  const add = (x) => { if (x?.id) pixels.set(String(x.id), { id: String(x.id), name: x.name || String(x.id) }); };
+  const tryRead = async (what, fn) => { try { await fn(); } catch (e) { console.warn(`[connect] pixels: ${what} failed: ${e.message}`); } };
+  await tryRead("me/adaccounts", async () => {
+    const ad = await graph("me/adaccounts", { token, query: { fields: "adspixels{id,name}", limit: "100" } });
+    for (const a of ad.data || []) for (const x of a.adspixels?.data || []) add(x);
+  });
+  // A system-user token's ad accounts are "assigned" to it rather than listed under adaccounts
+  await tryRead("me/assigned_ad_accounts", async () => {
+    const ad = await graph("me/assigned_ad_accounts", { token, query: { fields: "id,adspixels{id,name}", limit: "100" } });
+    for (const a of ad.data || []) for (const x of a.adspixels?.data || []) add(x);
+  });
+  const ids = new Set();
+  await tryRead("debug_token", async () => {
+    const d = await graph("debug_token", { query: { input_token: token, access_token: `${APP_ID}|${APP_SECRET}` } });
+    const scopes = d.data?.granular_scopes || [];
+    console.log(`[connect] pixels: granted ${scopes.map((g) => `${g.scope}(${(g.target_ids || []).length})`).join(", ") || "no granular scopes"}`);
+    for (const g of scopes) for (const t of g.target_ids || []) ids.add(String(t));
+  });
+  for (const id of [...ids].slice(0, 30)) {
+    await tryRead(`asset ${id}`, async () => {
+      const m = await graph(id, { token, query: { metadata: "1", fields: "id,name" } });
+      const type = m.metadata?.type || "";
+      console.log(`[connect] pixels: asset ${id} is ${type || "unknown"}`);
+      if (type === "adspixel" || type === "dataset") add(m);
+      else if (type === "adaccount") {
+        const px = await graph(`act_${id.replace(/^act_/, "")}/adspixels`, { token, query: { fields: "id,name", limit: "50" } });
+        for (const x of px.data || []) add(x);
+      } else if (type === "business") {
+        for (const edge of ["owned_pixels", "client_pixels", "adspixels"]) {
+          const px = await graph(`${id}/${edge}`, { token, query: { fields: "id,name", limit: "50" } }).catch(() => ({}));
+          for (const x of px.data || []) add(x);
+        }
+      }
+    });
+  }
+  console.log(`[connect] facebook sign-in: ${pixels.size} pixel(s) found`);
+  return pixels;
+}
+
 /** Signed POST to the install, retried a few times */
 async function forward(r, payload) {
   const body = JSON.stringify(payload);
@@ -399,7 +476,7 @@ async function forward(r, payload) {
   for (let i = 0; i < 4; i++) {
     try {
       const res = await fetch(r.callback, { method: "POST", headers: { "Content-Type": "application/json", "x-dbs-relay-timestamp": ts, "x-dbs-relay-signature": sig }, body, signal: AbortSignal.timeout(15000) });
-      if (res.ok) return;
+      if (res.ok) { console.log(`[connect] ${payload.object} x${payload.entry.length} → ${new URL(r.install).host}${i ? ` (try ${i + 1})` : ""}`); return; }
       if (res.status === 401 || res.status === 404) { console.warn(`[connect] ${r.install} refused (${res.status})`); return; }
     } catch { /* retry */ }
     await new Promise((s) => setTimeout(s, [2000, 10000, 60000][i] ?? 60000));

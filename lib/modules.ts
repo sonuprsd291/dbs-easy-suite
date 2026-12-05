@@ -9,7 +9,7 @@
  * To add a product: register it here, give its nav items `module: "<id>"`, and keep its
  * code under its own folders (see docs/ARCHITECTURE.md).
  */
-export type ModuleId = "core" | "crm" | "invoice" | "projects" | "accounts" | "inventory" | "repair" | "bottling";
+export type ModuleId = "core" | "crm" | "invoice" | "projects" | "accounts" | "inventory" | "hr" | "repair" | "bottling";
 
 export type ModuleDef = {
   id: ModuleId;
@@ -36,6 +36,7 @@ export const MODULES: ModuleDef[] = [
   { id: "projects", name: "DBS Easy Projects", tagline: "Clients, projects, tasks, time and retainers", available: true },
   { id: "accounts", name: "DBS Easy Accounts", tagline: "Double-entry books, expenses, banking, GST and TDS", available: true },
   { id: "inventory", name: "DBS Easy Inventory", tagline: "Items, stock in every location, transfers and low-stock alerts", available: true, defaultOff: true },
+  { id: "hr", name: "DBS Easy HR", tagline: "Staff, attendance with selfie punch-in, leave and payroll with PF, ESI and payslips", available: true, defaultOff: true },
   { id: "repair", name: "Repair Service pack", tagline: "Devices, repair jobs, technicians and job sheets, inside the CRM", available: true,
     pack: { requires: "crm", business: "Repair & service centres", unused: ["projects"] } },
   { id: "bottling", name: "Private Label Plant pack", tagline: "For private-label, white-label and contract packing plants (water, beverages, oil, cosmetics, food): client orders, goods inward, production with wastage and QC, dispatch, live stock and a client portal, inside Inventory", available: true,

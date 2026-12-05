@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Loader2 } from "lucide-react";
 import { refreshPublicConfig, usePublicConfig } from "@/components/auth/use-public-config";
-import { navFor } from "@/components/layout/sidebar";
+import { navFor, PHONE_BAR } from "@/components/layout/sidebar";
 import { packMobileBar } from "@/components/packs/registry";
 import { enabledApps, type AppId } from "@/lib/apps";
 import { moduleOn } from "@/lib/modules";
@@ -29,8 +29,9 @@ export function MobileMenuCard() {
   const current = useMemo<Row[]>(() => {
     const items = navFor(app).filter((n) => moduleOn(cfg.modules, n.module));
     const packBar = packMobileBar(cfg.modules, app);
-    const m = cfg.mobileMenu?.[app] ?? (packBar ? { bar: packBar, more: [], hidden: [] } : undefined);
-    const { bar, more } = arrange(items, m, cfg.mobileMenu?.[app] || !packBar ? (n) => !n.admin && !n.more : () => false);
+    const builtIn = PHONE_BAR[app]?.filter((h) => items.some((n) => n.href === h));
+    const m = cfg.mobileMenu?.[app] ?? (packBar ? { bar: packBar, more: [], hidden: [] } : builtIn?.length ? { bar: builtIn, more: [], hidden: [] } : undefined);
+    const { bar, more } = arrange(items, m, () => false);
     const hidden = items.filter((n) => m?.hidden.includes(n.href) && !n.admin);
     const row = (n: (typeof items)[number], place: Place): Row => ({ href: n.href, label: n.label, admin: n.admin, place });
     return [...bar.map((n) => row(n, "bar")), ...more.map((n) => row(n, "more")), ...hidden.map((n) => row(n, "hidden"))];
@@ -56,7 +57,7 @@ export function MobileMenuCard() {
   return (
     <div className="rounded-xl border bg-card p-6 space-y-4">
       <div><h2 className="text-base font-semibold">Mobile menu</h2>
-        <p className="text-sm text-muted-foreground mt-0.5">What your team sees at the bottom of their phone, per app: up to {MAX_BAR} pages in the bar, in your order; the rest under More, or hidden on phones. People still only see the pages their role allows. Admin pages can&apos;t be hidden, so settings stay reachable. The sidebar on a computer doesn&apos;t change.</p></div>
+        <p className="text-sm text-muted-foreground mt-0.5">The bottom bar of each app on a phone: up to {MAX_BAR} pages, in your order (swipe left and right moves between them); the rest go under More, or hide them on phones. People still only see the pages their role allows. Admin pages can&apos;t be hidden, so settings stay reachable. The sidebar on a computer doesn&apos;t change.</p></div>
 
       {apps.length > 1 && (
         <div className="flex flex-wrap gap-2" role="tablist" aria-label="App">
@@ -69,7 +70,7 @@ export function MobileMenuCard() {
 
       {/* What the phone's bar will look like */}
       <div className="rounded-xl border bg-muted/40 p-2 flex gap-1 max-w-md" aria-label="Preview of the bottom bar">
-        {rows.filter((r) => r.place === "bar").map((r) => <span key={r.href} className="flex-1 min-w-0 truncate text-center text-[10px] rounded-lg bg-background px-0.5 py-2">{r.label}</span>)}
+        {rows.filter((r) => r.place === "bar").slice(0, MAX_BAR).map((r) => <span key={r.href} className="flex-1 min-w-0 truncate text-center text-[10px] rounded-lg bg-background px-0.5 py-2">{r.label}</span>)}
         <span className="flex-1 text-center text-[11px] rounded-lg bg-background px-1 py-2 text-muted-foreground">More</span>
       </div>
 

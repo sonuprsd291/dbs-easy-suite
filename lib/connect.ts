@@ -51,9 +51,20 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 
 export type FbPage = { id: string; name: string; token: string; igId: string | null; igUsername: string | null };
 export type FbResult = { kind: "facebook"; pages: FbPage[]; pixels?: { id: string; name: string }[]; userToken?: string };
-export type WaResult = { kind: "whatsapp"; wabaId: string; phoneNumberId: string; token: string; pin: string | null; displayPhone: string | null; verifiedName: string | null };
+export type WaResult = { kind: "whatsapp"; wabaId: string; phoneNumberId: string; token: string; pin: string | null; displayPhone: string | null; verifiedName: string | null; expiresIn?: number | null };
 
-export type GoogleResult = { kind: "google"; email: string; refreshToken: string };
+/** Google products one "Continue with Google" can cover (keys as the connect service sends them) */
+export const GOOGLE_PRODUCTS = {
+  conversions: "Google Ads conversions",
+  ads: "Google Ads reports",
+  analytics: "Google Analytics",
+  searchconsole: "Search Console",
+  indexing: "URL indexing",
+  merchant: "Merchant Center",
+  business: "Business Profile",
+} as const;
+export type GoogleProduct = keyof typeof GOOGLE_PRODUCTS;
+export type GoogleResult = { kind: "google"; email: string; refreshToken: string; products?: GoogleProduct[] };
 export type MicrosoftResult = { kind: "microsoft"; email: string; name: string; refreshToken: string };
 export type ZohoResult = { kind: "zoho"; email: string; name: string; accountId: string; accountsServer: string; mailApi: string; refreshToken: string };
 export type LinkedInResult = { kind: "linkedin"; id: string; name: string; email: string; picture: string; accessToken: string; expiresAt: number; refreshToken: string | null };
@@ -85,21 +96,36 @@ export async function collectLogin(handoff: string, nonce: string): Promise<stri
   return r?.kind === "google-login" && typeof r.email === "string" ? r.email.toLowerCase() : null;
 }
 
-/** Which sign-ins the connect service has set up (its /health), cached for 10 minutes */
-let kindsCache: { at: number; url: string; kinds: string[] } | null = null;
-export async function availableKinds(): Promise<string[]> {
+/** Which sign-ins the connect service has set up, and which Google products it asks for (its /health), cached 10 minutes */
+type Available = { kinds: string[]; googleProducts: string[] };
+let availCache: { at: number; url: string; v: Available } | null = null;
+export async function availableConnect(): Promise<Available> {
   const url = connectUrl();
-  if (kindsCache && kindsCache.url === url && Date.now() - kindsCache.at < 10 * 60 * 1000) return kindsCache.kinds;
+  if (availCache && availCache.url === url && Date.now() - availCache.at < 10 * 60 * 1000) return availCache.v;
   try {
     const r = await fetch(`${url}/health`, { signal: AbortSignal.timeout(5000) });
-    const d = (await r.json()) as { kinds?: string[]; facebook?: boolean; whatsapp?: boolean };
-    // Older services only report facebook / whatsapp
+    const d = (await r.json()) as { kinds?: string[]; facebook?: boolean; whatsapp?: boolean; googleProducts?: string[] };
+    // Older services only report facebook / whatsapp, and only ask Google for Ads conversions
     const kinds = Array.isArray(d.kinds) ? d.kinds : [d.facebook && "facebook", d.whatsapp && "whatsapp"].filter((x): x is string => !!x);
-    kindsCache = { at: Date.now(), url, kinds };
+    const googleProducts = Array.isArray(d.googleProducts) ? d.googleProducts : kinds.includes("google") ? ["conversions"] : [];
+    availCache = { at: Date.now(), url, v: { kinds, googleProducts } };
   } catch {
-    kindsCache = { at: Date.now() - 9 * 60 * 1000, url, kinds: kindsCache?.kinds ?? [] }; // try again in a minute
+    availCache = { at: Date.now() - 9 * 60 * 1000, url, v: availCache?.v ?? { kinds: [], googleProducts: [] } }; // try again in a minute
   }
-  return kindsCache.kinds;
+  return availCache.v;
+}
+
+/**
+ * The Google connection made with "Continue with Google", if any. Its refresh token is kept apart from the manual
+ * Google Ads fields (google.refreshToken) so connecting never overwrites a manual setup. Connections made before the
+ * products list existed kept the token in google.refreshToken and covered Ads conversions only.
+ */
+export function googleConnection(): { refreshToken: string; email: string; products: string[] } | null {
+  const get = (k: string) => db.settings.get(k) || "";
+  if (get("google.via") !== "connect") return null;
+  const refreshToken = get("connect.googleRefreshToken") || get("google.refreshToken");
+  if (!refreshToken) return null;
+  return { refreshToken, email: get("google.connectEmail"), products: (get("google.connectProducts") || "conversions").split(",").filter(Boolean) };
 }
 
 /**
@@ -136,4 +162,21 @@ export function verifyRelay(raw: string, ts: string | null, sig: string | null):
   const want = Buffer.from("sha256=" + crypto.createHmac("sha256", secret).update(`${ts}.${raw}`).digest("hex"));
   const got = Buffer.from(sig);
   return want.length === got.length && crypto.timingSafeEqual(want, got);
+}
+
+/**
+ * WhatsApp connected through the service: its business token lasts 60 days, so renew it every 30 days (and once after an
+ * update, for numbers connected before renewal existed). Tokens entered by hand (a permanent System User token) are left alone.
+ */
+const WA_RENEW_MS = 30 * 24 * 3_600_000;
+export async function renewWhatsAppToken(): Promise<"renewed" | "skipped"> {
+  const get = (k: string) => db.settings.get(k) || "";
+  const token = get("wa.accessToken");
+  if (get("wa.via") !== "connect" || !token) return "skipped";
+  const at = Number(get("wa.tokenRenewedAt")) || 0;
+  if (Date.now() - at < WA_RENEW_MS) return "skipped";
+  const r = await post<{ token: string; expiresIn: number | null }>("/meta/refresh", { token });
+  if (!r.token) throw new Error("The connect service didn't return a token");
+  db.settings.setMany({ "wa.accessToken": r.token, "wa.tokenRenewedAt": String(Date.now()) });
+  return "renewed";
 }

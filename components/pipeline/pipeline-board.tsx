@@ -51,6 +51,8 @@ import { FilterBar, DEFAULT_FILTERS, matchesFilters, type Filters } from "./filt
 import { customDateBounds, pipelineDateBounds } from "@/lib/pipeline-date-range";
 import { StageDialog } from "./stage-dialog";
 import { LostReasonPrompt } from "./lost-reason";
+import { PhonePipeline } from "./phone-pipeline";
+import { usePhone } from "@/components/mobile/use-phone";
 
 export type Lead = {
   id: string;
@@ -91,6 +93,7 @@ export function PipelineBoard() {
   const { isAdmin, user: me } = useCurrentUser();
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [view, setView] = useState<"board" | "list">("board");
+  const phone = usePhone();
   // undefined = closed, null = adding a new stage, Stage = editing it
   const [stageDialog, setStageDialog] = useState<Stage | null | undefined>(undefined);
   /** Where a new stage will go (index); undefined = at the end */
@@ -296,6 +299,16 @@ export function PipelineBoard() {
         <span className="hidden md:inline">{w("Add Lead")}</span>
       </Button>
     </>
+  );
+
+  if (phone) return (
+    <div className="flex w-full h-full">
+      <Sidebar />
+      <main className="flex-1 min-w-0 overflow-hidden">
+        <PhonePipeline stages={visibleStages} loading={loading} search={search} onSearch={setSearch} filters={filters} onFilters={changeFilters} onOpen={openDetail} onMove={moveLead} />
+      </main>
+      {lostFor && <LostReasonPrompt leadId={lostFor.id} leadName={lostFor.name} onDone={() => setLostFor(null)} />}
+    </div>
   );
 
   return (

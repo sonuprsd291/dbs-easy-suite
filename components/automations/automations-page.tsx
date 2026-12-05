@@ -4,6 +4,8 @@ import { useCloseGuard } from "@/components/ui/close-guard";
 
 import { WaTemplateFields } from "@/components/leads/wa-template-fields";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { usePhoneAction } from "@/components/mobile/phone-action";
+
 import { AlertCircle, CheckCircle2, MinusCircle, Pencil, Plus, Trash2, X, Zap } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Dropdown } from "@/components/ui/dropdown";
@@ -89,6 +91,7 @@ export function AutomationsPage() {
   const [retrying, setRetrying] = useState<string | null>(null);
   const [retryError, setRetryError] = useState("");
   const [stages, setStages] = useState<StageLite[]>([]);
+  usePhoneAction({ label: "New automation", icon: Plus, onClick: () => setDraft({ name: "", trigger: "new_lead", config: { source: "" }, actions: [blank("create_task", stages)] }) });
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState("");
   const team = useTeam();
@@ -180,11 +183,11 @@ export function AutomationsPage() {
         <div className="max-w-5xl mx-auto p-4 md:p-6 space-y-6">
           <header className="flex flex-wrap items-center gap-3">
             <div className="mr-auto">
-              <h1 className="text-xl font-semibold">Automations</h1>
+              <h1 className="text-xl font-semibold max-md:font-heading max-md:text-[28px] max-md:font-extrabold max-md:tracking-tight">Automations</h1>
               <p className="text-sm text-muted-foreground">Let the CRM do the routine work: assign leads, create tasks, send messages and send reminders.</p>
             </div>
             <button onClick={() => setDraft({ name: "", trigger: "new_lead", config: { source: "" }, actions: [blank("create_task", stages)] })}
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium">
+              className="max-md:hidden inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium">
               <Plus className="w-4 h-4" /> New automation
             </button>
           </header>

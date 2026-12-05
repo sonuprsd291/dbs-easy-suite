@@ -34,8 +34,8 @@ export function InwardPage() {
   return (
     <Page wide>
       <PageHead title="Goods inward" sub={`${plural(T.sleeve)}, ${plural(T.cap).toLowerCase()}, ${plural(T.box).toLowerCase()} and other material arriving from suppliers (GRN). Received by is whoever enters it.`}>
-        <button className={btnGhost} disabled={!rows?.length} onClick={() => downloadCsv("grn-register.csv", [["GRN", "Date", "Supplier", "Invoice", "Material", "Received", "Rejected", "Lot", "By", "Status"], ...(rows ?? []).flatMap((g) => g.lines.map((l) => [g.ref, g.date, g.vendorName, g.invoiceNo, l.name, l.received, l.rejected, l.lot, g.by, g.status]))])}>CSV</button>
-        {meta.can.grn && <button className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "Goods receipt"}</button>}
+        <button data-phone-hide className={btnGhost} disabled={!rows?.length} onClick={() => downloadCsv("grn-register.csv", [["GRN", "Date", "Supplier", "Invoice", "Material", "Received", "Rejected", "Lot", "By", "Status"], ...(rows ?? []).flatMap((g) => g.lines.map((l) => [g.ref, g.date, g.vendorName, g.invoiceNo, l.name, l.received, l.rejected, l.lot, g.by, g.status]))])}>CSV</button>
+        {meta.can.grn && <button data-phone-action="Goods receipt" className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "Goods receipt"}</button>}
       </PageHead>
       {adding && <GrnForm meta={meta} onDone={(t) => { setAdding(false); setMsg({ ok: true, text: t }); void load(); }} onCancel={() => setAdding(false)} />}
       {rows === null ? <div className="skeleton h-64 rounded-2xl" /> : rows.length === 0 ? <div className={card}><EmptyState icon={PackageCheck} title="No receipts yet" text="Every truck of material gets a goods receipt: supplier (or the client, for their own material), their invoice or challan number, and what came in. The same number can't be entered twice." /></div> : (
@@ -161,8 +161,8 @@ export function DispatchPage() {
   return (
     <Page wide>
       <PageHead title="Dispatch" sub={`${up(T.packs)} going out against an order. Never more than finished stock; oldest batches first.`}>
-        <button className={btnGhost} disabled={!rows?.length} onClick={() => downloadCsv("dispatch-register.csv", [["Challan", "Date", "Order", "Party", "Product", up(T.packs), up(T.units), `Replacement ${T.packs}`, "Vehicle", "Driver", "Deliver to", "Invoice", "Status"], ...(rows ?? []).map((x) => [x.challan, x.date, x.order, x.party, x.product, x.boxes, x.boxes * x.perBox, x.damaged, x.vehicle, x.driver, x.deliverTo, x.invoiceNo, x.status])])}>CSV</button>
-        {meta.can.dispatch && <button className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Truck className="w-4 h-4" />} {adding ? "Close" : "New dispatch"}</button>}
+        <button data-phone-hide className={btnGhost} disabled={!rows?.length} onClick={() => downloadCsv("dispatch-register.csv", [["Challan", "Date", "Order", "Party", "Product", up(T.packs), up(T.units), `Replacement ${T.packs}`, "Vehicle", "Driver", "Deliver to", "Invoice", "Status"], ...(rows ?? []).map((x) => [x.challan, x.date, x.order, x.party, x.product, x.boxes, x.boxes * x.perBox, x.damaged, x.vehicle, x.driver, x.deliverTo, x.invoiceNo, x.status])])}>CSV</button>
+        {meta.can.dispatch && <button data-phone-action="New dispatch" className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Truck className="w-4 h-4" />} {adding ? "Close" : "New dispatch"}</button>}
       </PageHead>
       {adding && <DispatchForm meta={meta} orderId={sp.get("order") ?? ""} onDone={(t) => { setAdding(false); setMsg({ ok: true, text: t }); router.replace("/inventory/plant/dispatch"); void load(); }} onCancel={() => setAdding(false)} />}
       {rows === null ? <div className="skeleton h-64 rounded-2xl" /> : rows.length === 0 ? <div className={card}><EmptyState icon={Truck} title="No dispatches yet" text="Each truck gets a delivery challan number automatically." /></div> : (

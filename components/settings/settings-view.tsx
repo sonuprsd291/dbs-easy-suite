@@ -37,6 +37,9 @@ import { SocialInboxCard } from "./social-card";
 import { TeamList } from "@/components/team/team-list";
 import { ProjectsSettings } from "@/components/projects/projects-settings";
 import { InventorySettings } from "@/components/inventory/settings";
+import { GeneralSettings as AccountsBooks } from "@/components/accounts/settings";
+import { ImportBooks } from "@/components/accounts/migrate";
+import { HrSettings } from "@/components/hr/settings";
 import { ConnectCards, WhatsAppConnectCard, linkedInTabOn, useConnectStatus } from "./easy-connect";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -50,7 +53,7 @@ interface FieldDef {
   hint?: string;
 }
 
-type TabId = `pack:${string}` | "overview" | "mobilemenu" | "team" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "automations" | "gst" | "signin" | "social" | "projects" | "inventory" | "linkedin";
+type TabId = `pack:${string}` | "overview" | "mobilemenu" | "team" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "automations" | "gst" | "signin" | "social" | "projects" | "inventory" | "accounts" | "hr" | "linkedin";
 
 type Item = { id: TabId; label: string; keywords?: string; module?: string };
 type Group = { id: string; label: string; blurb: string; module?: string; items: Item[] };
@@ -83,9 +86,11 @@ const HUB: Group[] = [
   ] },
   { id: "projects", label: "Projects", blurb: "Boards and templates", module: "projects", items: [{ id: "projects", label: "Projects", keywords: "board columns templates" }] },
   { id: "inventory", label: "Inventory", blurb: "Stock rules and connected apps", module: "inventory", items: [{ id: "inventory", label: "Inventory", keywords: "stock locations warehouse low stock negative purchase order approval manufacturing" }] },
+  { id: "hr", label: "HR", blurb: "Shifts, leave, holidays, punch-in and PF/ESI", module: "hr", items: [{ id: "hr", label: "HR", keywords: "attendance shift leave holiday weekly off selfie punch location workplace payroll pf esi professional tax overtime" }] },
+  { id: "accounts", label: "Accounts", blurb: "Books, locking and importing", module: "accounts", items: [{ id: "accounts", label: "Accounts", keywords: "books start lock locking period opening balance deposit bank import tally zoho busy quickbooks migrate" }] },
   { id: "marketing", label: "Marketing", blurb: "Ads, lead forms and tracking", items: [
     { id: "meta", label: "Meta", keywords: "facebook instagram pixel conversions api capi instant forms lead ads mapping sync" },
-    { id: "google", label: "Google Ads", keywords: "conversions gclid" },
+    { id: "google", label: "Google", keywords: "google ads conversions gclid analytics search console seo merchant center shopping business profile reviews" },
     { id: "tracking", label: "Website & tracking", module: "crm", keywords: "website form wordpress plugin utm marketing hub key" },
   ] },
   { id: "automations", label: "Automations", blurb: "Rules that work across your apps", items: [{ id: "automations", label: "Automations", keywords: "rules triggers workflow" }] },
@@ -103,6 +108,7 @@ const SUBTABS: Partial<Record<TabId, { id: string; label: string }[]>> = {
   whatsapp: [{ id: "connection", label: "Connection" }, { id: "replies", label: "Auto-replies" }, { id: "flow", label: "Question flow" }, { id: "hours", label: "Office hours" }, { id: "templates", label: "Templates" }, { id: "history", label: "History" }],
   meta: [{ id: "ads", label: "Pixel & lead ads" }, { id: "forms", label: "Lead form mapping" }],
   notifications: [{ id: "email", label: "Email" }, { id: "push", label: "Push & sound" }],
+  accounts: [{ id: "books", label: "Books & locking" }, { id: "import", label: "Import from other software" }],
   data: [{ id: "backups", label: "Backups" }, { id: "import", label: "Import & export" }, { id: "replies", label: "Saved replies" }, { id: "audit", label: "Activity log" }, { id: "demo", label: "Sample data" }],
 };
 /** The sub-tab each key/value form section sits on */
@@ -251,10 +257,11 @@ export function SettingsView() {
   // Open the tab named in the link (#whatsapp), also when the hash changes on an already-open page.
   // Runs again once the apps and packs are known, so a link to a pack's tab (#pack:branches) lands there.
   const tabKey = TABS.map((t) => t.id).join(",");
+  const [wantSearch, setWantSearch] = useState(false); // opened with Ctrl+, : focus the search box once loaded
   useEffect(() => {
     const fromHash = () => {
       const raw = decodeURIComponent(window.location.hash.slice(1));
-      if (raw === "search") { wantSearch.current = true; searchRef.current?.focus(); return; }
+      if (raw === "search") { setWantSearch(true); searchRef.current?.focus(); return; }
       // Back to /settings with no tab: the list on phones, Overview on desktop
       if (!raw) { setMview("menu"); setTab("overview"); setSub(""); return; }
       const [t, sb = ""] = raw.split("/");
@@ -289,8 +296,7 @@ export function SettingsView() {
   // Ctrl+K is left alone: it belongs to the accounting shortcuts.
   const searchRef = useRef<HTMLInputElement>(null);
   // Opened with Ctrl+, from another page: focus the box once it has rendered
-  const wantSearch = useRef(false);
-  useEffect(() => { if (!loading && wantSearch.current && searchRef.current) { wantSearch.current = false; searchRef.current.focus(); } }, [loading]);
+  useEffect(() => { if (!loading && wantSearch && searchRef.current) { setWantSearch(false); searchRef.current.focus(); } }, [loading, wantSearch]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName));
@@ -302,7 +308,7 @@ export function SettingsView() {
   // Search: by name, group or everyday words ("logo", "STOP", "PIN")
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const hit = (g: Group, i: Item) => words.every((w) => `${i.label} ${g.label} ${i.keywords ?? ""}`.toLowerCase().includes(w));
-  const status: Partial<Record<string, boolean>> = loading ? {} : connectionStatus(values);
+  const status: Partial<Record<string, boolean>> = loading ? {} : connectionStatus(values, connect);
   const subs = (SUBTABS[tab] ?? []).filter((x) => !(tab === "general" && x.id === "documents" && !modules.includes("invoice")) && !(tab === "meta" && x.id === "forms" && !modules.includes("crm")));
   const sub = subs.some((x) => x.id === subPick) ? subPick : subs[0]?.id ?? "";
   const NAV = words.length ? GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => hit(g, i)) })).filter((g) => g.items.length) : GROUPS;
@@ -367,7 +373,7 @@ export function SettingsView() {
       <nav aria-label="Settings" className={`${mview === "page" ? "hidden md:block" : ""} md:sticky md:top-0 md:self-start mb-5 md:mb-0 md:max-h-[calc(100dvh-4rem)] md:overflow-y-auto md:pb-6`}>
         <label className="relative block mb-3">
           <Search aria-hidden className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-          <input ref={searchRef} type="text" enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search settings" aria-label="Search settings"
+          <input ref={searchRef} type="text" name="settings-search" autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search settings" aria-label="Search settings"
             onKeyDown={(e) => { if (e.key === "Enter" && NAV[0]) pickTab(NAV[0].items[0].id); if (e.key === "Escape") setQ(""); }}
             className="w-full rounded-xl md:rounded-lg border bg-card pl-9 pr-8 py-2.5 md:py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           {!q && <kbd className="hidden md:block absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground border rounded px-1 py-0.5 pointer-events-none" title="Press / to search">/</kbd>}
@@ -415,6 +421,8 @@ export function SettingsView() {
         {tab === "team" && <div className="settings-embed"><TeamList /></div>}
         {tab === "projects" && <div className="settings-embed"><ProjectsSettings /></div>}
         {tab === "inventory" && <div className="settings-embed"><InventorySettings /></div>}
+        {tab === "hr" && <div className="settings-embed"><HrSettings /></div>}
+        {tab === "accounts" && <div className="settings-embed">{sub === "import" ? <ImportBooks /> : <AccountsBooks />}</div>}
         {tab === "mobilemenu" && <MobileMenuCard />}
         {tab === "social" && <SocialInboxCard />}
         <ConnectCards tab={tab} sub={sub} />
@@ -565,6 +573,9 @@ function LogoUpload({ url, onChange }: { url: string; onChange: (url: string) =>
 
 // ── Field ─────────────────────────────────────────────────────────────────────
 
+// Secret keys are not login passwords: stop browsers/password managers filling the saved login (and the email into the field before it).
+const noAutofill = { autoComplete: "new-password", "data-1p-ignore": true, "data-lpignore": "true", "data-bwignore": true, "data-form-type": "other" } as const;
+
 function Field({
   def,
   value,
@@ -601,6 +612,7 @@ function Field({
         ) : (
           <input
             type={inputType}
+            {...(def.sensitive ? noAutofill : {})}
             value={isMasked ? "" : value}
             placeholder={isMasked ? "••••••••  (saved)" : def.placeholder}
             onChange={(e) => onChange(e.target.value)}
