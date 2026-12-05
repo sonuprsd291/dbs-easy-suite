@@ -49,7 +49,12 @@ export async function PUT(req: NextRequest) {
     if (body[k] === undefined || body[k] === "") continue;
     const n = Number(body[k]);
     if (!Number.isInteger(n) || n < 1 || n > 9_999_999) return NextResponse.json({ error: "Next number must be a whole number" }, { status: 400 });
-    if (n !== peekNextNumber(type).n) setNextNumber(type, n);
+    if (n !== peekNextNumber(type).n) {
+      setNextNumber(type, n);
+      // Numbers already used can't be given out again
+      const now = peekNextNumber(type);
+      if (now.n !== n) return NextResponse.json({ error: `${type === "invoice" ? "Invoices" : "Quotes"} up to ${now.n - 1} already exist, so the next number can't be lower than ${now.n}.` }, { status: 400 });
+    }
   }
   audit(auth.user.id, "invoice.settings");
   return NextResponse.json({ seller: getSeller(), defaults: { ...getInvoiceDefaults(), nextInvoiceNumber: peekNextNumber("invoice").n, nextQuoteNumber: peekNextNumber("quote").n, nextInvoicePreview: peekNextNumber("invoice").number, nextQuotePreview: peekNextNumber("quote").number }, assets: getInvoiceAssets() });
