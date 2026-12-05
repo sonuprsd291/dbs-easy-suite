@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { items } from "@/lib/inventory-db";
-import { brands, materials, packs, plants, plantSettings, products } from "@/lib/packs/bottling/db";
+import { brands, materials, packs, plants, plantSettings, products, type PlantRule } from "@/lib/packs/bottling/db";
 import { bad, requirePlant } from "@/lib/packs/bottling/access";
 import { PRESETS, TERM_KEYS } from "@/lib/packs/bottling/terms";
 
@@ -42,6 +42,8 @@ export async function POST(req: NextRequest) {
       if (typeof b.qc === "boolean") set["bottling.qc"] = b.qc ? "1" : "0";
       if (typeof b.simple === "boolean") set["bottling.simple"] = b.simple ? "1" : "0";
       n("bottling.perBox", b.perBox, 1, 1000);
+      const boxSizes = (v: unknown) => (Array.isArray(v) ? [...new Set(v.map(Number).filter((x) => Number.isInteger(x) && x > 0 && x <= 1000))] : []);
+      if (Array.isArray(b.perBoxes) && boxSizes(b.perBoxes).length) { set["bottling.perBoxes"] = JSON.stringify(boxSizes(b.perBoxes)); set["bottling.perBox"] = String(boxSizes(b.perBoxes)[0]); }
       // Kind of business: its words, sizes and closure types (existing lists are kept, the preset's are added)
       const pr = typeof b.preset === "string" ? PRESETS.find((x) => x.id === b.preset) : null;
       if (pr && pr.id !== cur.preset) {
@@ -57,6 +59,24 @@ export async function POST(req: NextRequest) {
       }
       db.settings.setMany(set);
       return done(plantSettings(), Object.keys(set).join(", "));
+    }
+    case "plantRules": {
+      // One plant's own sizes, cap types, bottles per box and wastage alert; a blank field = same as all plants
+      if (a.role !== "owner") return bad("Only the owner changes the plant rules", 403);
+      const loc = s(b.locationId, 40);
+      if (!plants.list().some((p) => p.id === loc)) return bad("Choose the plant");
+      const r: PlantRule = {};
+      if (Array.isArray(b.sizes)) { const v = [...new Set(b.sizes.map(Number).filter((x) => Number.isInteger(x) && x > 0 && x < 100000))].sort((x, y) => x - y); if (v.length) r.sizes = v; }
+      if (Array.isArray(b.capTypes)) { const v = [...new Set(b.capTypes.map((x) => s(x, 60)).filter(Boolean))]; if (v.length) r.capTypes = v; }
+      const n = (v: unknown, lo: number, hi: number) => { if (v === "" || v === null || v === undefined) return undefined; const x = Number(v); return Number.isFinite(x) && x >= lo && x <= hi ? x : NaN; };
+      const wa = n(b.wasteAlertPct, 0, 100);
+      if (Number.isNaN(wa)) return bad("Wastage alert must be between 0 and 100");
+      if (Array.isArray(b.perBoxes)) { const v = [...new Set(b.perBoxes.map(Number).filter((x) => Number.isInteger(x) && x > 0 && x <= 1000))]; if (v.length) r.perBoxes = v; }
+      if (wa !== undefined) r.wasteAlertPct = wa;
+      const all = { ...plantSettings().plantRules };
+      if (Object.keys(r).length) all[loc] = r; else delete all[loc];
+      db.settings.set("bottling.plantRules", JSON.stringify(all));
+      return done(plantSettings(), `plant rules ${loc}`);
     }
     case "generate": {
       // Quick start: a sleeve SKU for every brand × size, and a cap SKU for every cap type, that don't exist yet

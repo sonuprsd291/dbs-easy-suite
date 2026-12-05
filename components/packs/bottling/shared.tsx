@@ -18,11 +18,18 @@ export type Material = { itemId: string; kind: "sleeve" | "cap" | "box" | "other
 export type Pack = { id: string; name: string; perBox: number; boxItemId: string; boxName: string };
 export type Product = { id: string; itemId: string; name: string; brandId: string; brandName: string; sizeMl: number; sleeveItemId: string | null; capItemId: string | null; packId: string; perBox: number; boxItemId: string; mrp: number; wastePct: number | null; extras: { itemId: string; qty: number; per: "unit" | "pack" }[] };
 export type Plant = { id: string; name: string; code: string };
+export type PlantRule = { sizes?: number[]; capTypes?: string[]; perBoxes?: number[]; wasteAlertPct?: number };
+/** The rules one plant works to: its own where set, else the all-plants ones */
+export function rulesFor(meta: Meta, plantId: string | null | undefined) {
+  const s = meta.settings, o = (plantId && s.plantRules?.[plantId]) || {};
+  const perBoxes = o.perBoxes?.length ? o.perBoxes : s.perBoxes?.length ? s.perBoxes : [s.perBox];
+  return { sizes: o.sizes?.length ? o.sizes : s.sizes, capTypes: o.capTypes?.length ? o.capTypes : s.capTypes, perBoxes, perBox: perBoxes[0], wasteAlertPct: o.wasteAlertPct ?? s.wasteAlertPct };
+}
 export type Meta = {
   role: Role; prices: boolean; me: { id: string; name: string };
   can: { setup: boolean; order: boolean; grn: boolean; run: boolean; approve: boolean; qc: boolean; dispatch: boolean; invoice: boolean; purchase: boolean };
   sees: { orders: boolean; runs: boolean; dispatch: boolean; grn: boolean };
-  settings: { preset: string; terms: Terms; qc: boolean; sizes: number[]; capTypes: string[]; wasteAlertPct: number; wasteAllowPct: number; backdateDays: number; editHours: number; batchPrefix: string; lots: boolean; simple: boolean; perBox: number };
+  settings: { preset: string; terms: Terms; qc: boolean; sizes: number[]; capTypes: string[]; wasteAlertPct: number; wasteAllowPct: number; backdateDays: number; editHours: number; batchPrefix: string; lots: boolean; simple: boolean; perBox: number; perBoxes: number[]; plantRules: Record<string, PlantRule> };
   plants: Plant[]; allPlants?: Plant[]; brands: Brand[]; materials: Material[]; packs: Pack[]; products: Product[]; suppliers: { id: string; name: string }[]; clients: string[];
   users?: { id: string; name: string; plants: string[] }[];
 };

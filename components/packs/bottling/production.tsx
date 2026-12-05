@@ -4,7 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Check, Factory, Plus, ShieldCheck, ShieldX, Undo2, X } from "lucide-react";
 import { EmptyState } from "@/components/ui/stat-card";
-import { Chip, NoAccess, NumField, Page, PageHead, PlantSelect, RUN_STATUS, Toast, api, btnGhost, btnPrimary, card, downloadCsv, field, fmtDate, termsOf, today, up, useConfirm, usePlant, usePlantMeta, type Meta } from "./shared";
+import { Chip, NoAccess, NumField, Page, PageHead, PlantSelect, RUN_STATUS, Toast, api, btnGhost, btnPrimary, card, downloadCsv, field, fmtDate, termsOf, today, up, useConfirm, usePlant, usePlantMeta, rulesFor, type Meta } from "./shared";
 import { SelectField } from "@/components/ui/select-field";
 import { PickFields, emptyPick, pickBody, pickDone, pickOf, productOf, type Pick } from "./simple-pick";
 
@@ -76,9 +76,9 @@ export function ProductionPage() {
                 <p className="text-xs text-muted-foreground mt-0.5">{fmtDate(r.date)}{r.shift ? ` · ${r.shift}` : ""} · {r.by ?? ""}{r.approver ? ` · approved by ${r.approver}` : ""}</p>
                 <dl className="mt-2 grid grid-cols-3 sm:grid-cols-6 gap-2 text-sm">
                   <F l={up(t.filled)} v={r.filled} /><F l={up(t.packs)} v={r.boxes} /><F l="Loose left" v={r.looseLeft} />
-                  <F l={`${t.sleeve} waste`} v={`${r.sleeveWaste} · ${r.maths.sleevePct}%`} warn={r.maths.sleevePct > meta.settings.wasteAlertPct} />
-                  <F l={`${t.cap} waste`} v={`${r.capWaste} · ${r.maths.capPct}%`} warn={r.maths.capPct > meta.settings.wasteAlertPct} />
-                  <F l={`${t.box} waste`} v={`${r.boxWaste} · ${r.maths.boxPct}%`} warn={r.maths.boxPct > meta.settings.wasteAlertPct} />
+                  <F l={`${t.sleeve} waste`} v={`${r.sleeveWaste} · ${r.maths.sleevePct}%`} warn={r.maths.sleevePct > rulesFor(meta, r.locationId).wasteAlertPct} />
+                  <F l={`${t.cap} waste`} v={`${r.capWaste} · ${r.maths.capPct}%`} warn={r.maths.capPct > rulesFor(meta, r.locationId).wasteAlertPct} />
+                  <F l={`${t.box} waste`} v={`${r.boxWaste} · ${r.maths.boxPct}%`} warn={r.maths.boxPct > rulesFor(meta, r.locationId).wasteAlertPct} />
                 </dl>
                 {r.extraWaste && <p className="text-xs text-muted-foreground mt-1">Also wasted: {Object.entries(JSON.parse(r.extraWaste) as Record<string, number>).map(([id, q]) => `${q} ${mat(id)}`).join(" · ")}</p>}
                 {r.qc === "fail" && r.qcNote && <p className="text-xs text-red-600 mt-1">QC: {r.qcNote}</p>}
@@ -124,13 +124,13 @@ function RunForm({ meta, initial, onDone, onCancel }: { meta: Meta; initial: Run
   const [err, setErr] = useState("");
   useEffect(() => { if (initial) setPlant(initial.locationId); }, [initial]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { void api<{ orders: OrderLite[] }>("/api/bottling/orders?status=open").then((r) => r.ok && setOrders(r.data.orders.filter((o) => o.status !== "draft"))); }, []);
-  const picked = simple && !f.orderId ? productOf(meta, pick) : undefined;
+  const picked = simple && !f.orderId ? productOf(meta, pick, plant) : undefined;
   const productId = f.orderId ? orders.find((o) => o.id === f.orderId)?.productId ?? f.productId : simple ? picked?.id ?? "" : f.productId;
   const product = meta.products.find((p) => p.id === productId);
   useEffect(() => { if (!initial && productId && plant) void api<{ loosePrev: number }>(`/api/bottling/runs?prefill=1&productId=${productId}&locationId=${plant}`).then((r) => r.ok && setLoosePrev(r.data.loosePrev)); }, [productId, plant, initial]);
   const loosePrev = simple && !productId ? 0 : loosePrevGot;
   const n = (v: string) => Number(v || 0);
-  const per = product?.perBox ?? (simple ? meta.settings.perBox : 1);
+  const per = product?.perBox ?? (simple ? rulesFor(meta, plant).perBox : 1);
   const good = loosePrev + n(f.filled) - n(f.rejected) - n(f.test);
   const maxBoxes = Math.max(0, Math.floor(good / per));
   const boxes = boxesTouched && f.boxes !== "" ? n(f.boxes) : maxBoxes;
@@ -155,7 +155,7 @@ function RunForm({ meta, initial, onDone, onCancel }: { meta: Meta; initial: Run
     if (!r.ok) { setErr(r.data.error ?? "Couldn't save"); return; }
     onDone(r.data.error ? `Saved as #${r.data.run.number}, but not approved: ${r.data.error}` : initial ? "Saved" : `Saved as #${r.data.run.number} · batch ${r.data.run.batchNo}${r.data.run.status === "approved" ? " · approved" : " · sent for approval"}`);
   }
-  const warn = (p: number) => (p > meta.settings.wasteAlertPct ? "text-red-600 font-medium" : "text-muted-foreground");
+  const warn = (p: number) => (p > rulesFor(meta, plant).wasteAlertPct ? "text-red-600 font-medium" : "text-muted-foreground");
   return (
     <section className={`${card} p-4 md:p-5 space-y-4`}>
       <h2 className="font-semibold">{initial ? `Edit run #${initial.number}` : "Production entry"}</h2>
@@ -166,7 +166,7 @@ function RunForm({ meta, initial, onDone, onCancel }: { meta: Meta; initial: Run
           <SelectField className={`${field} h-11`} value={f.shift} onChange={(e) => set("shift")(e.target.value)}><option value="">–</option><option>Day</option><option>Night</option><option>General</option></SelectField></label>
         <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Order</span>
           <SelectField className={`${field} h-11`} value={f.orderId} onChange={(e) => set("orderId")(e.target.value)}><option value="">Stock production (no order)</option>{plantOrders.map((o) => <option key={o.id} value={o.id}>{o.ref} · {o.party} · {meta.products.find((p) => p.id === o.productId)?.name}</option>)}</SelectField></label>
-        {!f.orderId && simple && <PickFields meta={meta} value={pick} onChange={setPick} />}
+        {!f.orderId && simple && <PickFields meta={meta} plant={plant} value={pick} onChange={setPick} />}
         {!f.orderId && !simple && <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Product</span>
           <SelectField className={`${field} h-11`} value={f.productId} onChange={(e) => set("productId")(e.target.value)}><option value="">Choose…</option>{meta.products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</SelectField></label>}
       </div>

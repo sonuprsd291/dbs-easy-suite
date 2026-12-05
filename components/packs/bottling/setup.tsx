@@ -75,16 +75,29 @@ function SimpleBrands({ meta, post }: P) {
 
 function SimpleLists({ meta, post }: P) {
   const s = meta.settings, T = termsOf(meta);
-  const [f, setF] = useState({ sizes: s.sizes.join(", "), capTypes: s.capTypes.join(", "), perBox: String(s.perBox), wasteAlertPct: String(s.wasteAlertPct) });
+  const plants = meta.allPlants ?? meta.plants;
+  const [plant, setPlant] = useState("");
+  const of = (id: string) => { const o = id ? s.plantRules?.[id] ?? {} : null; return o
+    ? { sizes: o.sizes?.join(", ") ?? "", capTypes: o.capTypes?.join(", ") ?? "", perBox: o.perBoxes?.join(", ") ?? "", wasteAlertPct: o.wasteAlertPct !== undefined ? String(o.wasteAlertPct) : "" }
+    : { sizes: s.sizes.join(", "), capTypes: s.capTypes.join(", "), perBox: (s.perBoxes ?? [s.perBox]).join(", "), wasteAlertPct: String(s.wasteAlertPct) }; };
+  const [f, setF] = useState(() => of(""));
+  const ph = plant ? { sizes: s.sizes.join(", "), capTypes: s.capTypes.join(", "), perBox: (s.perBoxes ?? [s.perBox]).join(", "), wasteAlertPct: String(s.wasteAlertPct) } : null;
+  const nums = (x: string) => x.split(/[,\s]+/).map(Number).filter(Boolean), words = (x: string) => x.split(",").map((y) => y.trim()).filter(Boolean);
+  const save = () => plant
+    ? post({ action: "plantRules", locationId: plant, sizes: nums(f.sizes), capTypes: words(f.capTypes), perBoxes: nums(f.perBox), wasteAlertPct: f.wasteAlertPct }, `Saved for ${plants.find((p) => p.id === plant)?.name}`)
+    : post({ action: "settings", perBoxes: nums(f.perBox), wasteAlertPct: Number(f.wasteAlertPct), sizes: nums(f.sizes), capTypes: words(f.capTypes) }, "Saved for all plants");
   return (
-    <Sec id="lists" title="Sizes, caps and boxes" sub="The choices every entry picks from.">
+    <Sec id="lists" title="Sizes, caps and boxes" sub={plant ? "This plant's own rules. Leave a box empty to use the all-plants rule (shown in grey)." : "The choices every entry picks from. If a plant works differently, pick it and set its own."}>
+      {plants.length > 1 && <div role="tablist" aria-label="Rules for" className="flex flex-wrap gap-1.5">
+        {[{ id: "", name: "All plants" }, ...plants].map((p) => <button key={p.id} role="tab" aria-selected={plant === p.id} onClick={() => { setPlant(p.id); setF(of(p.id)); }} className={`h-8 px-3 rounded-full border text-sm ${plant === p.id ? "bg-foreground text-background border-foreground" : "bg-card hover:bg-muted"}`}>{p.name}{p.id && s.plantRules?.[p.id] ? " •" : ""}</button>)}
+      </div>}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <L label={`Sizes (${T.sizeUnit})`} className="col-span-2"><input className={field} value={f.sizes} onChange={(e) => setF({ ...f, sizes: e.target.value })} /></L>
-        <L label={`${T.capType}s`} className="col-span-2"><input className={field} value={f.capTypes} onChange={(e) => setF({ ...f, capTypes: e.target.value })} /></L>
-        <L label={`${up(T.units)} per ${T.pack}`}><input className={field} inputMode="numeric" value={f.perBox} onChange={(e) => setF({ ...f, perBox: e.target.value.replace(/\D/g, "") })} /></L>
-        <L label="Wastage alert above %"><input className={field} inputMode="decimal" value={f.wasteAlertPct} onChange={(e) => setF({ ...f, wasteAlertPct: e.target.value })} /></L>
+        <L label={`Sizes (${T.sizeUnit})`} className="col-span-2"><input className={field} value={f.sizes} placeholder={ph?.sizes} onChange={(e) => setF({ ...f, sizes: e.target.value })} /></L>
+        <L label={`${T.capType}s`} className="col-span-2"><input className={field} value={f.capTypes} placeholder={ph?.capTypes} onChange={(e) => setF({ ...f, capTypes: e.target.value })} /></L>
+        <L label={`${up(T.units)} per ${T.pack} (usual first)`}><input className={field} value={f.perBox} placeholder={ph?.perBox ?? "24, 12"} onChange={(e) => setF({ ...f, perBox: e.target.value.replace(/[^\d,\s]/g, "") })} /></L>
+        <L label="Wastage alert above %"><input className={field} inputMode="decimal" value={f.wasteAlertPct} placeholder={ph?.wasteAlertPct} onChange={(e) => setF({ ...f, wasteAlertPct: e.target.value })} /></L>
       </div>
-      <button className={btnPrimary} onClick={() => post({ action: "settings", perBox: Number(f.perBox), wasteAlertPct: Number(f.wasteAlertPct), sizes: f.sizes.split(/[,\s]+/).map(Number).filter(Boolean), capTypes: f.capTypes.split(",").map((x) => x.trim()).filter(Boolean) }, "Saved")}>Save</button>
+      <button className={btnPrimary} onClick={save}>{plant ? `Save for ${plants.find((p) => p.id === plant)?.name}` : "Save"}</button>
     </Sec>
   );
 }

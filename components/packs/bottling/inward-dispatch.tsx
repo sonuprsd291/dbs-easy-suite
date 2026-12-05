@@ -6,12 +6,12 @@ import { useEffect, useMemo, useState } from "react";
 import { FileText, PackageCheck, Plus, Trash2, Truck, Undo2, X } from "lucide-react";
 import { EmptyState } from "@/components/ui/stat-card";
 import { PhotoPicker, PhotoStrip, uploadPhoto, type Photo } from "./photos";
-import { NoAccess, NumField, Page, PageHead, PlantSelect, Toast, api, btnGhost, btnPrimary, card, downloadCsv, field, fmtDate, today, useConfirm, usePlant, usePlantMeta, type Meta, termsOf, up, plural } from "./shared";
+import { NoAccess, NumField, Page, PageHead, PlantSelect, Toast, api, btnGhost, btnPrimary, card, downloadCsv, field, fmtDate, today, useConfirm, usePlant, usePlantMeta, type Meta, termsOf, up, plural, rulesFor } from "./shared";
 import { SelectField } from "@/components/ui/select-field";
 
 type Msg = { ok: boolean; text: string } | null;
-type Line = { itemId: string; received: string; rejected: string; lot: string; poLineId?: string; type: "" | "sleeve" | "cap" | "box"; brandId: string; sizeMl: string; capType: string; houseBox: boolean };
-const NEW_LINE: Line = { itemId: "", received: "", rejected: "", lot: "", type: "", brandId: "", sizeMl: "", capType: "", houseBox: false };
+type Line = { itemId: string; received: string; rejected: string; lot: string; poLineId?: string; type: "" | "sleeve" | "cap" | "box"; brandId: string; sizeMl: string; capType: string; houseBox: boolean; perBox: string };
+const NEW_LINE: Line = { itemId: "", received: "", rejected: "", lot: "", type: "", brandId: "", sizeMl: "", capType: "", houseBox: false, perBox: "" };
 type Grn = { id: string; ref: string; date: string; locationId: string; vendorName: string; invoiceNo: string; poId: string | null; status: string; by: string | null; fromClient: boolean; photos: Photo[]; lines: { itemId: string; name: string; received: number; rejected: number; lot: string | null }[] };
 type PO = { id: string; ref: string; vendorId: string; status: string; locationId: string; lines: { id: string; itemId: string; name: string; qty: number; received: number }[] };
 
@@ -88,7 +88,7 @@ function GrnForm({ meta, onDone, onCancel }: { meta: Meta; onDone: (t: string) =
   async function save() {
     setBusy(true); setErr("");
     const r = await api<{ grn: { id: string; ref: string } }>("/api/bottling/grn", { method: "POST", body: JSON.stringify({ date, locationId: plant, ...(client !== null ? { client } : { vendorId }), invoiceNo, poId: client !== null ? null : poId || null,
-      lines: lines.filter((l) => (l.itemId || l.type) && Number(l.received) > 0).map((l) => ({ ...(l.itemId ? { itemId: l.itemId } : { type: l.type, brandId: l.brandId, sizeMl: Number(l.sizeMl), capType: l.capType, houseBox: l.houseBox }), received: Number(l.received), rejected: Number(l.rejected || 0), lot: l.lot || null, poLineId: l.poLineId ?? null })) }) });
+      lines: lines.filter((l) => (l.itemId || l.type) && Number(l.received) > 0).map((l) => ({ ...(l.itemId ? { itemId: l.itemId } : { type: l.type, brandId: l.brandId, sizeMl: Number(l.sizeMl), capType: l.capType, houseBox: l.houseBox, perBox: Number(l.perBox) || undefined }), received: Number(l.received), rejected: Number(l.rejected || 0), lot: l.lot || null, poLineId: l.poLineId ?? null })) }) });
     if (!r.ok) { setBusy(false); setErr(r.data.error ?? "Couldn't save"); return; }
     let failed = 0;
     for (const p of photos) if (await uploadPhoto("grn", r.data.grn.id, p.kind, p.file)) failed++;
@@ -119,7 +119,7 @@ function GrnForm({ meta, onDone, onCancel }: { meta: Meta; onDone: (t: string) =
       <ul className="space-y-2">
         {lines.map((l, i) => (
           <li key={i} className={`rounded-xl border p-3 grid grid-cols-2 gap-2 items-end ${simple ? "sm:grid-cols-[1fr_1.5fr_1fr_1fr_1fr_auto]" : "sm:grid-cols-[2fr_1fr_1fr_1fr_auto]"}`}>
-            {simple && !l.itemId ? <SimpleLine meta={meta} l={l} set={(x) => setLines((ls) => ls.map((y, j) => (j === i ? { ...y, ...x } : y)))} /> : <label className="block text-sm col-span-2 sm:col-span-1"><span className="block text-xs font-medium text-muted-foreground mb-1">Material</span>
+            {simple && !l.itemId ? <SimpleLine meta={meta} plant={plant} l={l} set={(x) => setLines((ls) => ls.map((y, j) => (j === i ? { ...y, ...x } : y)))} /> : <label className="block text-sm col-span-2 sm:col-span-1"><span className="block text-xs font-medium text-muted-foreground mb-1">Material</span>
               <SelectField className={`${field} h-11`} value={l.itemId} disabled={!!poId} onChange={(e) => upd(i, "itemId", e.target.value)}><option value="">Choose…</option>
                 {(["sleeve", "cap", "box", "other"] as const).map((k) => <optgroup key={k} label={{ sleeve: plural(termsOf(meta).sleeve), cap: plural(termsOf(meta).cap), box: plural(termsOf(meta).box), other: "Other" }[k]}>{mats.filter((m) => m.kind === k).map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</optgroup>)}</SelectField></label>}
             <NumField label="Received" value={l.received} onChange={(v) => upd(i, "received", v)} />
@@ -139,15 +139,16 @@ function GrnForm({ meta, onDone, onCancel }: { meta: Meta; onDone: (t: string) =
 
 /** Simple mode: say what came in the way the sheet does: sleeve (brand + size), cap (cap type) or box (whose + size) */
 const L = ({ label, children }: { label: string; children: React.ReactNode }) => <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">{label}</span>{children}</label>;
-function SimpleLine({ meta, l, set }: { meta: Meta; l: Line; set: (x: Partial<Line>) => void }) {
-  const T = termsOf(meta);
+function SimpleLine({ meta, plant, l, set }: { meta: Meta; plant: string; l: Line; set: (x: Partial<Line>) => void }) {
+  const T = termsOf(meta), R = rulesFor(meta, plant);
   const brandSel = (label: string, house: boolean) => <L label={label}><SelectField className={`${field} h-11`} value={house && l.houseBox ? "house" : l.brandId} onChange={(e) => set({ houseBox: house && e.target.value === "house", brandId: e.target.value === "house" ? "" : e.target.value })}>
     <option value="">Choose…</option>{house && <option value="house">House {T.box.toLowerCase()}</option>}{meta.brands.filter((b) => b.active).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</SelectField></L>;
-  const size = <L label="Size"><SelectField className={`${field} h-11`} value={l.sizeMl} onChange={(e) => set({ sizeMl: e.target.value })}><option value="">Choose…</option>{meta.settings.sizes.map((s) => <option key={s} value={s}>{s} {T.sizeUnit}</option>)}</SelectField></L>;
+  const size = <L label="Size"><SelectField className={`${field} h-11`} value={l.sizeMl} onChange={(e) => set({ sizeMl: e.target.value })}><option value="">Choose…</option>{R.sizes.map((s) => <option key={s} value={s}>{s} {T.sizeUnit}</option>)}</SelectField></L>;
   return <>
     <L label="Material"><SelectField className={`${field} h-11`} value={l.type} onChange={(e) => set({ type: e.target.value as Line["type"] })}><option value="">Choose…</option><option value="sleeve">{T.sleeve}</option><option value="cap">{T.cap}</option><option value="box">{T.box}</option></SelectField></L>
-    {l.type === "cap" ? <L label={T.capType}><SelectField className={`${field} h-11`} value={l.capType} onChange={(e) => set({ capType: e.target.value })}><option value="">Choose…</option>{meta.settings.capTypes.map((c) => <option key={c}>{c}</option>)}</SelectField></L>
-      : l.type ? <div className="grid grid-cols-2 gap-2">{brandSel(l.type === "box" ? `Whose ${T.box.toLowerCase()}` : "Brand", l.type === "box")}{size}</div> : <span />}
+    {l.type === "cap" ? <L label={T.capType}><SelectField className={`${field} h-11`} value={l.capType} onChange={(e) => set({ capType: e.target.value })}><option value="">Choose…</option>{R.capTypes.map((c) => <option key={c}>{c}</option>)}</SelectField></L>
+      : l.type ? <div className={`grid gap-2 ${l.type === "box" && R.perBoxes.length > 1 ? "grid-cols-3" : "grid-cols-2"}`}>{brandSel(l.type === "box" ? `Whose ${T.box.toLowerCase()}` : "Brand", l.type === "box")}{size}
+        {l.type === "box" && R.perBoxes.length > 1 && <L label={`Per ${T.pack}`}><SelectField className={`${field} h-11`} value={l.perBox || String(R.perBox)} onChange={(e) => set({ perBox: e.target.value })}>{R.perBoxes.map((n) => <option key={n} value={n}>{n}</option>)}</SelectField></L>}</div> : <span />}
   </>;
 }
 

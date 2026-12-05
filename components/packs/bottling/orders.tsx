@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, ClipboardList, Link2, Plus, ShoppingCart, Truck, X } from "lucide-react";
 import { EmptyState } from "@/components/ui/stat-card";
 import { PortalLinks } from "./portal-admin";
-import { Chip, NoAccess, NumField, Page, PageHead, PlantSelect, RUN_STATUS, Toast, api, btnGhost, btnPrimary, card, field, fmtDate, inr, qtyText, rupeesIn, today, useConfirm, usePlant, usePlantMeta, type Meta, termsOf, plural } from "./shared";
+import { Chip, NoAccess, NumField, Page, PageHead, PlantSelect, RUN_STATUS, Toast, api, btnGhost, btnPrimary, card, field, fmtDate, inr, qtyText, rupeesIn, today, useConfirm, usePlant, usePlantMeta, rulesFor, type Meta, termsOf, plural } from "./shared";
 import { SelectField } from "@/components/ui/select-field";
 import { PickFields, emptyPick, pickBody, pickDone, pickOf, productOf, type Pick } from "./simple-pick";
 
@@ -71,8 +71,8 @@ function OrderForm({ meta, initial, onDone, onCancel }: { meta: Meta; initial?: 
   const [err, setErr] = useState("");
   const simple = meta.settings.simple;
   const [pick, setPick] = useState<Pick>(() => (initial ? pickOf(meta, initial.productId) : emptyPick));
-  const p = simple ? productOf(meta, pick) : meta.products.find((x) => x.id === f.productId);
-  const per = p?.perBox ?? (simple ? meta.settings.perBox : 0);
+  const p = simple ? productOf(meta, pick, plant) : meta.products.find((x) => x.id === f.productId);
+  const per = p?.perBox ?? (simple ? rulesFor(meta, plant).perBox : 0);
   const b = Number(f.bottles || 0);
   const parties = [...new Set(meta.brands.map((x) => x.party).filter(Boolean))] as string[];
   const set = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
@@ -95,7 +95,7 @@ function OrderForm({ meta, initial, onDone, onCancel }: { meta: Meta; initial?: 
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Order date</span><input type="date" className={`${field} h-11`} value={f.date} onChange={(e) => set("date")(e.target.value)} /></label>
         <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Party</span><input className={`${field} h-11`} list="btl-parties" value={f.party} onChange={(e) => set("party")(e.target.value)} />
           <datalist id="btl-parties">{parties.map((x) => <option key={x} value={x} />)}</datalist></label>
-        {simple ? <PickFields meta={meta} value={pick} onChange={(x) => { setPick(x); const party = meta.brands.find((y) => y.id === x.brandId)?.party; if (!f.party.trim() && party) set("party")(party); }} /> : <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Product</span>
+        {simple ? <PickFields meta={meta} plant={plant} value={pick} onChange={(x) => { setPick(x); const party = meta.brands.find((y) => y.id === x.brandId)?.party; if (!f.party.trim() && party) set("party")(party); }} /> : <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Product</span>
           <SelectField className={`${field} h-11`} value={f.productId} onChange={(e) => set("productId")(e.target.value)}><option value="">Choose brand, size and pack…</option>{meta.products.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</SelectField></label>}
         <NumField label={`Quantity (${T.units})`} value={f.bottles} onChange={set("bottles")} hint={per && b ? `${Math.floor(b / per)} ${T.packs}${b % per ? ` + ${b % per} loose: not a whole number of ${T.packs}` : ""}` : undefined} />
         {meta.prices && <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">{simple ? "MRP" : "Rate"} per {T.unit} ₹</span><input inputMode="decimal" className={`${field} h-11`} value={f.rate} onChange={(e) => set("rate")(e.target.value)} /></label>}

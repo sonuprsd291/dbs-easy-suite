@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { audit } from "@/lib/audit";
 import { alertLow } from "@/lib/inventory-api";
-import { plantSettings, runs } from "@/lib/packs/bottling/db";
+import { plantSettings, rulesFor, runs } from "@/lib/packs/bottling/db";
 import db, { toPublicUser } from "@/lib/db";
 import { notify } from "@/lib/notifications";
 import { userHasApp } from "@/lib/apps";
@@ -48,7 +48,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
       const x = runs.approve(r.id, a.user.id);
       if ("error" in x) return bad(x.error);
       audit(a.user.id, "bottling.run.approve", `#${r.number} · ${r.batchNo}`);
-      alertLow(x.low); checkWastage(r.id, plantSettings().wasteAlertPct);
+      alertLow(x.low); checkWastage(r.id, rulesFor(r.locationId).wasteAlertPct);
       return NextResponse.json({ run: x.run });
     }
     case "reverse": {

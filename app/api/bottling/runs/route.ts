@@ -8,7 +8,7 @@ import { loosePrevFor, products, runMaths, runs } from "@/lib/packs/bottling/db"
 import { backdateError, bad, can, inPlant, isDate, plantRole, requirePlant } from "@/lib/packs/bottling/access";
 import { checkWastage } from "@/lib/packs/bottling/alerts";
 import { cleanRun } from "@/lib/packs/bottling/runs-api";
-import { plantSettings } from "@/lib/packs/bottling/db";
+import { plantSettings, rulesFor } from "@/lib/packs/bottling/db";
 
 export async function GET(req: NextRequest) {
   await connection();
@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
   if (b.approve && can(a.role, "approve")) {
     const x = runs.approve(r.id, a.user.id);
     if ("error" in x) return NextResponse.json({ run: r, error: x.error }, { status: 201 });
-    alertLow(x.low); checkWastage(r.id, plantSettings().wasteAlertPct);
+    alertLow(x.low); checkWastage(r.id, rulesFor(r.locationId).wasteAlertPct);
     return NextResponse.json({ run: x.run }, { status: 201 });
   }
   const st = plantSettings(), t = st.terms;

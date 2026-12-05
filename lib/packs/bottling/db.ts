@@ -77,9 +77,20 @@ export function plantSettings() {
     /** Simple mode (the production-sheet way): masters are made on first use; advanced options hidden */
     simple: db.settings.get("bottling.simple") !== "0",
     perBox: ((n) => (Number.isInteger(n) && n > 0 && n <= 1000 ? n : 24))(Number(db.settings.get("bottling.perBox"))),
+    /** Box sizes the plant packs (first = the usual one), e.g. 24 and 12 */
+    perBoxes: ((l) => (l.length ? l : [((n) => (Number.isInteger(n) && n > 0 && n <= 1000 ? n : 24))(Number(db.settings.get("bottling.perBox")))]))(json<number[]>("bottling.perBoxes", [])),
+    /** A plant's own rules, where they differ from the ones above (blank = same as all plants) */
+    plantRules: json<Record<string, PlantRule>>("bottling.plantRules", {}),
   };
 }
 export type PlantSettings = ReturnType<typeof plantSettings>;
+export type PlantRule = { sizes?: number[]; capTypes?: string[]; perBoxes?: number[]; wasteAlertPct?: number };
+/** The rules one plant works to: its own where set, else the all-plants ones */
+export function rulesFor(locationId: string | null | undefined, s = plantSettings()) {
+  const o = (locationId && s.plantRules[locationId]) || {};
+  const perBoxes = o.perBoxes?.length ? o.perBoxes : s.perBoxes;
+  return { sizes: o.sizes?.length ? o.sizes : s.sizes, capTypes: o.capTypes?.length ? o.capTypes : s.capTypes, perBoxes, perBox: perBoxes[0], wasteAlertPct: o.wasteAlertPct ?? s.wasteAlertPct };
+}
 
 // ── Masters ──────────────────────────────────────────────────────────────────
 

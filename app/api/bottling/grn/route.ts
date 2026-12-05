@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
   const back = backdateError(a.role, date); if (back) return bad(back);
   const raw = (Array.isArray(b.lines) ? b.lines : []).slice(0, 100) as Record<string, unknown>[];
   const ids: string[] = [];
-  for (const l of raw) { const m = materialIdFrom(l ?? {}); if (m && typeof m === "object") return bad(m.error); ids.push(m ?? String(l?.itemId ?? "")); }
+  for (const l of raw) { const m = materialIdFrom({ ...(l ?? {}), locationId: loc }); if (m && typeof m === "object") return bad(m.error); ids.push(m ?? String(l?.itemId ?? "")); }
   const lines = raw.map((l, i) => ({
     itemId: ids[i], received: Number(l?.received ?? 0), rejected: Number(l?.rejected ?? 0), lot: typeof l?.lot === "string" ? l.lot : null, poLineId: typeof l?.poLineId === "string" ? l.poLineId : null }));
   if (lines.some((l) => !Number.isInteger(l.received) || !Number.isInteger(l.rejected) || l.received < 0 || l.rejected < 0)) return bad("Quantities must be whole numbers");
