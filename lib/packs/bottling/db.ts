@@ -74,6 +74,9 @@ export function plantSettings() {
     editHours: num("bottling.editHours", 24),
     batchPrefix: db.settings.get("bottling.batchPrefix") || "B",
     lots: db.settings.get("bottling.lots") === "1",
+    /** Simple mode (the production-sheet way): masters are made on first use; advanced options hidden */
+    simple: db.settings.get("bottling.simple") !== "0",
+    perBox: ((n) => (Number.isInteger(n) && n > 0 && n <= 1000 ? n : 24))(Number(db.settings.get("bottling.perBox"))),
   };
 }
 export type PlantSettings = ReturnType<typeof plantSettings>;

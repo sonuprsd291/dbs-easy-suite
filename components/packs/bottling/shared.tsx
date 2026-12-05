@@ -22,7 +22,7 @@ export type Meta = {
   role: Role; prices: boolean; me: { id: string; name: string };
   can: { setup: boolean; order: boolean; grn: boolean; run: boolean; approve: boolean; qc: boolean; dispatch: boolean; invoice: boolean; purchase: boolean };
   sees: { orders: boolean; runs: boolean; dispatch: boolean; grn: boolean };
-  settings: { preset: string; terms: Terms; qc: boolean; sizes: number[]; capTypes: string[]; wasteAlertPct: number; wasteAllowPct: number; backdateDays: number; editHours: number; batchPrefix: string; lots: boolean };
+  settings: { preset: string; terms: Terms; qc: boolean; sizes: number[]; capTypes: string[]; wasteAlertPct: number; wasteAllowPct: number; backdateDays: number; editHours: number; batchPrefix: string; lots: boolean; simple: boolean; perBox: number };
   plants: Plant[]; allPlants?: Plant[]; brands: Brand[]; materials: Material[]; packs: Pack[]; products: Product[]; suppliers: { id: string; name: string }[]; clients: string[];
   users?: { id: string; name: string; plants: string[] }[];
 };

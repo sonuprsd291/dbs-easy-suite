@@ -2,9 +2,13 @@
 import { loosePrevFor, orders, plantSettings, products, r3, runMaths } from "./db";
 import { int, isDate } from "./access";
 import { up } from "./terms";
+import { productIdFrom } from "./simple";
 
 /** Whole numbers only (text in a number field is refused), whole packs, 0 ≤ loose < units per pack. Extra-material wastage may be decimal (litres, kg). */
 export function cleanRun(b: Record<string, unknown>, locationId: string, exceptId?: string) {
+  const made = b.orderId ? null : productIdFrom(b);
+  if (made && typeof made === "object") return { error: made.error };
+  if (made) b = { ...b, productId: made };
   const t = plantSettings().terms;
   const LABEL: Record<string, string> = { filled: `${up(t.units)} ${t.filled}`, rejected: `Rejected ${t.units}`, test: `${up(t.units)} for testing`, boxes: `${up(t.packs)} packed`,
     sleeveWaste: `${t.sleeve} wastage`, capWaste: `${t.cap} wastage`, boxWaste: `${t.box} wastage` };

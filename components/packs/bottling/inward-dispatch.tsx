@@ -10,6 +10,8 @@ import { NoAccess, NumField, Page, PageHead, PlantSelect, Toast, api, btnGhost, 
 import { SelectField } from "@/components/ui/select-field";
 
 type Msg = { ok: boolean; text: string } | null;
+type Line = { itemId: string; received: string; rejected: string; lot: string; poLineId?: string; type: "" | "sleeve" | "cap" | "box"; brandId: string; sizeMl: string; capType: string; houseBox: boolean };
+const NEW_LINE: Line = { itemId: "", received: "", rejected: "", lot: "", type: "", brandId: "", sizeMl: "", capType: "", houseBox: false };
 type Grn = { id: string; ref: string; date: string; locationId: string; vendorName: string; invoiceNo: string; poId: string | null; status: string; by: string | null; fromClient: boolean; photos: Photo[]; lines: { itemId: string; name: string; received: number; rejected: number; lot: string | null }[] };
 type PO = { id: string; ref: string; vendorId: string; status: string; locationId: string; lines: { id: string; itemId: string; name: string; qty: number; received: number }[] };
 
@@ -67,7 +69,8 @@ function GrnForm({ meta, onDone, onCancel }: { meta: Meta; onDone: (t: string) =
   const [dup, setDup] = useState(false);
   const [pos, setPos] = useState<PO[]>([]);
   const [poId, setPoId] = useState("");
-  const [lines, setLines] = useState<{ itemId: string; received: string; rejected: string; lot: string; poLineId?: string }[]>([{ itemId: "", received: "", rejected: "", lot: "" }]);
+  const [lines, setLines] = useState<Line[]>([{ ...NEW_LINE }]);
+  const simple = meta.settings.simple && client === null;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   useEffect(() => { void api<{ orders: PO[] }>("/api/inventory/purchases?status=open").then((r) => r.ok && setPos(r.data.orders.filter((p) => p.status === "ordered" || p.status === "partial"))); }, []);
@@ -79,13 +82,13 @@ function GrnForm({ meta, onDone, onCancel }: { meta: Meta; onDone: (t: string) =
   function pickPo(id: string) {
     setPoId(id);
     const po = pos.find((p) => p.id === id);
-    if (po) setLines(po.lines.filter((l) => l.qty > l.received).map((l) => ({ itemId: l.itemId, received: String(Math.max(0, l.qty - l.received)), rejected: "", lot: "", poLineId: l.id })));
+    if (po) setLines(po.lines.filter((l) => l.qty > l.received).map((l) => ({ ...NEW_LINE, itemId: l.itemId, received: String(Math.max(0, l.qty - l.received)), poLineId: l.id })));
   }
-  const upd = (i: number, k: string, v: string) => setLines(lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
+  const upd = (i: number, k: string, v: string | boolean) => setLines(lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
   async function save() {
     setBusy(true); setErr("");
     const r = await api<{ grn: { id: string; ref: string } }>("/api/bottling/grn", { method: "POST", body: JSON.stringify({ date, locationId: plant, ...(client !== null ? { client } : { vendorId }), invoiceNo, poId: client !== null ? null : poId || null,
-      lines: lines.filter((l) => l.itemId && Number(l.received) > 0).map((l) => ({ itemId: l.itemId, received: Number(l.received), rejected: Number(l.rejected || 0), lot: l.lot || null, poLineId: l.poLineId ?? null })) }) });
+      lines: lines.filter((l) => (l.itemId || l.type) && Number(l.received) > 0).map((l) => ({ ...(l.itemId ? { itemId: l.itemId } : { type: l.type, brandId: l.brandId, sizeMl: Number(l.sizeMl), capType: l.capType, houseBox: l.houseBox }), received: Number(l.received), rejected: Number(l.rejected || 0), lot: l.lot || null, poLineId: l.poLineId ?? null })) }) });
     if (!r.ok) { setBusy(false); setErr(r.data.error ?? "Couldn't save"); return; }
     let failed = 0;
     for (const p of photos) if (await uploadPhoto("grn", r.data.grn.id, p.kind, p.file)) failed++;
@@ -96,7 +99,7 @@ function GrnForm({ meta, onDone, onCancel }: { meta: Meta; onDone: (t: string) =
     <section className={`${card} p-4 md:p-5 space-y-4`}>
       <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold mr-auto">Goods receipt</h2>
         {meta.materials.some((m) => m.clientSupplied) && <div role="radiogroup" aria-label="From" className="inline-flex rounded-lg border p-0.5 text-sm">
-          {([["Supplier", null], ["Client's material", ""]] as const).map(([l, v]) => <button key={l} role="radio" aria-checked={(client === null) === (v === null)} className={`px-3 h-8 rounded-md ${(client === null) === (v === null) ? "bg-foreground text-background" : ""}`} onClick={() => { setClient(v); setPoId(""); setLines([{ itemId: "", received: "", rejected: "", lot: "" }]); }}>{l}</button>)}
+          {([["Supplier", null], ["Client's material", ""]] as const).map(([l, v]) => <button key={l} role="radio" aria-checked={(client === null) === (v === null)} className={`px-3 h-8 rounded-md ${(client === null) === (v === null) ? "bg-foreground text-background" : ""}`} onClick={() => { setClient(v); setPoId(""); setLines([{ ...NEW_LINE }]); }}>{l}</button>)}
         </div>}</div>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {meta.plants.length > 1 && <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Plant</span><PlantSelect meta={meta} value={plant} onChange={setPlant} /></label>}
@@ -106,7 +109,7 @@ function GrnForm({ meta, onDone, onCancel }: { meta: Meta; onDone: (t: string) =
             <SelectField className={`${field} h-11`} value={vendorId} onChange={(e) => { setVendorId(e.target.value); setPoId(""); }}><option value="">Choose…</option>{meta.suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</SelectField></label>
         ) : (
           <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Client (their own material)</span>
-            <SelectField className={`${field} h-11`} value={client} onChange={(e) => { setClient(e.target.value); setLines([{ itemId: "", received: "", rejected: "", lot: "" }]); }}><option value="">Choose…</option>{meta.clients.map((c) => <option key={c} value={c}>{c}</option>)}</SelectField></label>
+            <SelectField className={`${field} h-11`} value={client} onChange={(e) => { setClient(e.target.value); setLines([{ ...NEW_LINE }]); }}><option value="">Choose…</option>{meta.clients.map((c) => <option key={c} value={c}>{c}</option>)}</SelectField></label>
         )}
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">{client === null ? "Supplier invoice no." : "Client's challan no."}</span><input className={`${field} h-11 ${dup ? "border-red-500" : ""}`} value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} />
           {dup && <span className="text-[11px] text-red-600">Already received</span>}</label>
@@ -115,23 +118,37 @@ function GrnForm({ meta, onDone, onCancel }: { meta: Meta; onDone: (t: string) =
       </div>
       <ul className="space-y-2">
         {lines.map((l, i) => (
-          <li key={i} className="rounded-xl border p-3 grid grid-cols-2 sm:grid-cols-[2fr_1fr_1fr_1fr_auto] gap-2 items-end">
-            <label className="block text-sm col-span-2 sm:col-span-1"><span className="block text-xs font-medium text-muted-foreground mb-1">Material</span>
+          <li key={i} className={`rounded-xl border p-3 grid grid-cols-2 gap-2 items-end ${simple ? "sm:grid-cols-[1fr_1.5fr_1fr_1fr_1fr_auto]" : "sm:grid-cols-[2fr_1fr_1fr_1fr_auto]"}`}>
+            {simple && !l.itemId ? <SimpleLine meta={meta} l={l} set={(x) => setLines((ls) => ls.map((y, j) => (j === i ? { ...y, ...x } : y)))} /> : <label className="block text-sm col-span-2 sm:col-span-1"><span className="block text-xs font-medium text-muted-foreground mb-1">Material</span>
               <SelectField className={`${field} h-11`} value={l.itemId} disabled={!!poId} onChange={(e) => upd(i, "itemId", e.target.value)}><option value="">Choose…</option>
-                {(["sleeve", "cap", "box", "other"] as const).map((k) => <optgroup key={k} label={{ sleeve: plural(termsOf(meta).sleeve), cap: plural(termsOf(meta).cap), box: plural(termsOf(meta).box), other: "Other" }[k]}>{mats.filter((m) => m.kind === k).map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</optgroup>)}</SelectField></label>
+                {(["sleeve", "cap", "box", "other"] as const).map((k) => <optgroup key={k} label={{ sleeve: plural(termsOf(meta).sleeve), cap: plural(termsOf(meta).cap), box: plural(termsOf(meta).box), other: "Other" }[k]}>{mats.filter((m) => m.kind === k).map((m) => <option key={m.itemId} value={m.itemId}>{m.name}</option>)}</optgroup>)}</SelectField></label>}
             <NumField label="Received" value={l.received} onChange={(v) => upd(i, "received", v)} />
             <NumField label="Rejected" value={l.rejected} onChange={(v) => upd(i, "rejected", v)} />
-            <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Lot no.{meta.settings.lots ? "" : " (optional)"}</span><input className={`${field} h-11`} value={l.lot} onChange={(e) => upd(i, "lot", e.target.value)} /></label>
+            {!simple && <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Lot no.{meta.settings.lots ? "" : " (optional)"}</span><input className={`${field} h-11`} value={l.lot} onChange={(e) => upd(i, "lot", e.target.value)} /></label>}
             {!poId && lines.length > 1 ? <button aria-label="Remove line" className="p-2 text-muted-foreground" onClick={() => setLines(lines.filter((_, j) => j !== i))}><Trash2 className="w-4 h-4" /></button> : <span />}
           </li>
         ))}
       </ul>
-      {!poId && <button className="inline-flex items-center gap-1 text-sm text-indigo-600" onClick={() => setLines([...lines, { itemId: "", received: "", rejected: "", lot: "" }])}><Plus className="w-4 h-4" /> Another material</button>}
+      {!poId && <button className="inline-flex items-center gap-1 text-sm text-indigo-600" onClick={() => setLines([...lines, { ...NEW_LINE }])}><Plus className="w-4 h-4" /> Another material</button>}
       <div><p className="text-xs font-medium text-muted-foreground mb-1.5">Photos (optional)</p><PhotoPicker refType="grn" value={photos} onChange={setPhotos} /></div>
       {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
       <div className="flex gap-2"><button className={btnPrimary} disabled={busy || dup || !vid || !invoiceNo.trim()} onClick={save}>{busy ? "Saving…" : "Save receipt"}</button><button className={btnGhost} onClick={onCancel}>Cancel</button></div>
     </section>
   );
+}
+
+/** Simple mode: say what came in the way the sheet does: sleeve (brand + size), cap (cap type) or box (whose + size) */
+const L = ({ label, children }: { label: string; children: React.ReactNode }) => <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">{label}</span>{children}</label>;
+function SimpleLine({ meta, l, set }: { meta: Meta; l: Line; set: (x: Partial<Line>) => void }) {
+  const T = termsOf(meta);
+  const brandSel = (label: string, house: boolean) => <L label={label}><SelectField className={`${field} h-11`} value={house && l.houseBox ? "house" : l.brandId} onChange={(e) => set({ houseBox: house && e.target.value === "house", brandId: e.target.value === "house" ? "" : e.target.value })}>
+    <option value="">Choose…</option>{house && <option value="house">House {T.box.toLowerCase()}</option>}{meta.brands.filter((b) => b.active).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</SelectField></L>;
+  const size = <L label="Size"><SelectField className={`${field} h-11`} value={l.sizeMl} onChange={(e) => set({ sizeMl: e.target.value })}><option value="">Choose…</option>{meta.settings.sizes.map((s) => <option key={s} value={s}>{s} {T.sizeUnit}</option>)}</SelectField></L>;
+  return <>
+    <L label="Material"><SelectField className={`${field} h-11`} value={l.type} onChange={(e) => set({ type: e.target.value as Line["type"] })}><option value="">Choose…</option><option value="sleeve">{T.sleeve}</option><option value="cap">{T.cap}</option><option value="box">{T.box}</option></SelectField></L>
+    {l.type === "cap" ? <L label={T.capType}><SelectField className={`${field} h-11`} value={l.capType} onChange={(e) => set({ capType: e.target.value })}><option value="">Choose…</option>{meta.settings.capTypes.map((c) => <option key={c}>{c}</option>)}</SelectField></L>
+      : l.type ? <div className="grid grid-cols-2 gap-2">{brandSel(l.type === "box" ? `Whose ${T.box.toLowerCase()}` : "Brand", l.type === "box")}{size}</div> : <span />}
+  </>;
 }
 
 // ── Dispatch ────────────────────────────────────────────────────────────────

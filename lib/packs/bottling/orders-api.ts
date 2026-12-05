@@ -6,6 +6,7 @@ import { vendors } from "@/lib/accounts-db";
 import { items } from "@/lib/inventory-db";
 import { purchases } from "@/lib/inventory-purchase";
 import { int, isDate, plantRole } from "./access";
+import { productIdFrom } from "./simple";
 import { istToday, materialCheck, orders, plantSettings, products, type Order } from "./db";
 
 /** Shortfall → draft purchase orders, one per supplier (the material's usual supplier); returns what couldn't be placed */
@@ -45,6 +46,9 @@ export function confirmOrder(id: string, userId: string) {
 }
 
 export function cleanOrder(b: Record<string, unknown>) {
+  const made = productIdFrom(b);
+  if (made && typeof made === "object") return { error: made.error };
+  if (made) b = { ...b, productId: made };
   const p = products.get(String(b.productId ?? ""));
   if (!p) return { error: "Choose the product (brand, size and pack)" };
   const bottles = int(b.bottles);

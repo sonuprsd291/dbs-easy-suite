@@ -40,6 +40,8 @@ export async function POST(req: NextRequest) {
       if (typeof b.batchPrefix === "string") set["bottling.batchPrefix"] = s(b.batchPrefix, 6).toUpperCase() || cur.batchPrefix;
       if (typeof b.lots === "boolean") set["bottling.lots"] = b.lots ? "1" : "0";
       if (typeof b.qc === "boolean") set["bottling.qc"] = b.qc ? "1" : "0";
+      if (typeof b.simple === "boolean") set["bottling.simple"] = b.simple ? "1" : "0";
+      n("bottling.perBox", b.perBox, 1, 1000);
       // Kind of business: its words, sizes and closure types (existing lists are kept, the preset's are added)
       const pr = typeof b.preset === "string" ? PRESETS.find((x) => x.id === b.preset) : null;
       if (pr && pr.id !== cur.preset) {

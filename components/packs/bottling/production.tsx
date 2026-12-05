@@ -6,6 +6,7 @@ import { Check, Factory, Plus, ShieldCheck, ShieldX, Undo2, X } from "lucide-rea
 import { EmptyState } from "@/components/ui/stat-card";
 import { Chip, NoAccess, NumField, Page, PageHead, PlantSelect, RUN_STATUS, Toast, api, btnGhost, btnPrimary, card, downloadCsv, field, fmtDate, termsOf, today, up, useConfirm, usePlant, usePlantMeta, type Meta } from "./shared";
 import { SelectField } from "@/components/ui/select-field";
+import { PickFields, emptyPick, pickBody, pickDone, pickOf, productOf, type Pick } from "./simple-pick";
 
 type Run = { id: string; number: number; date: string; shift: string | null; locationId: string; orderId: string | null; productId: string; product: string; perBox: number; filled: number; loosePrev: number; rejected: number; test: number;
   boxes: number; looseLeft: number; sleeveWaste: number; capWaste: number; boxWaste: number; extraWaste: string | null; qc: "pass" | "fail" | null; qcNote: string | null; qcBy: string | null; batchNo: string; status: string; notes: string | null; createdBy: string | null; by: string | null; approver: string | null; createdAt: string;
@@ -114,18 +115,22 @@ function RunForm({ meta, initial, onDone, onCancel }: { meta: Meta; initial: Run
   const [orders, setOrders] = useState<OrderLite[]>([]);
   const [f, setF] = useState({ date: initial?.date ?? today(), shift: initial?.shift ?? "", orderId: initial?.orderId ?? "", productId: initial?.productId ?? "", filled: s(initial?.filled), rejected: s(initial?.rejected), test: s(initial?.test),
     boxes: s(initial?.boxes), sleeveWaste: s(initial?.sleeveWaste), capWaste: s(initial?.capWaste), boxWaste: s(initial?.boxWaste), notes: initial?.notes ?? "" });
-  const [loosePrev, setLoosePrev] = useState(initial?.loosePrev ?? 0);
+  const simple = meta.settings.simple;
+  const [pick, setPick] = useState<Pick>(() => (initial ? pickOf(meta, initial.productId) : emptyPick));
+  const [loosePrevGot, setLoosePrev] = useState(initial?.loosePrev ?? 0);
   const [boxesTouched, setBoxesTouched] = useState(!!initial);
   const [approve, setApprove] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   useEffect(() => { if (initial) setPlant(initial.locationId); }, [initial]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { void api<{ orders: OrderLite[] }>("/api/bottling/orders?status=open").then((r) => r.ok && setOrders(r.data.orders.filter((o) => o.status !== "draft"))); }, []);
-  const productId = f.orderId ? orders.find((o) => o.id === f.orderId)?.productId ?? f.productId : f.productId;
+  const picked = simple && !f.orderId ? productOf(meta, pick) : undefined;
+  const productId = f.orderId ? orders.find((o) => o.id === f.orderId)?.productId ?? f.productId : simple ? picked?.id ?? "" : f.productId;
   const product = meta.products.find((p) => p.id === productId);
   useEffect(() => { if (!initial && productId && plant) void api<{ loosePrev: number }>(`/api/bottling/runs?prefill=1&productId=${productId}&locationId=${plant}`).then((r) => r.ok && setLoosePrev(r.data.loosePrev)); }, [productId, plant, initial]);
+  const loosePrev = simple && !productId ? 0 : loosePrevGot;
   const n = (v: string) => Number(v || 0);
-  const per = product?.perBox ?? 1;
+  const per = product?.perBox ?? (simple ? meta.settings.perBox : 1);
   const good = loosePrev + n(f.filled) - n(f.rejected) - n(f.test);
   const maxBoxes = Math.max(0, Math.floor(good / per));
   const boxes = boxesTouched && f.boxes !== "" ? n(f.boxes) : maxBoxes;
@@ -137,11 +142,14 @@ function RunForm({ meta, initial, onDone, onCancel }: { meta: Meta; initial: Run
 
   async function save() {
     setErr("");
-    if (!product) { setErr("Choose the order, or the product for stock production"); return; }
+    const viaPick = simple && !f.orderId && !product;
+    if (viaPick && !pickDone(pick)) { setErr(`Choose the brand, size and ${t.capType.toLowerCase()}`); return; }
+    if (!product && !viaPick) { setErr("Choose the order, or the product for stock production"); return; }
     if (!n(f.filled)) { setErr(`Enter the ${t.units} ${t.filled}`); return; }
     if (boxes > maxBoxes) { setErr(`${good} good ${t.units} make at most ${maxBoxes} ${t.packs}`); return; }
     setBusy(true);
-    const body = { ...f, productId, boxes: String(boxes), locationId: plant, approve: approve && !meta.settings.qc, extraWaste: Object.fromEntries(Object.entries(xw).filter(([id, v]) => v && product.extras.some((x) => x.itemId === id))) };
+    const body = { ...f, productId, ...(viaPick ? pickBody(pick) : {}), boxes: String(boxes), locationId: plant, approve: approve && !meta.settings.qc,
+      extraWaste: simple || !product ? {} : Object.fromEntries(Object.entries(xw).filter(([id, v]) => v && product.extras.some((x) => x.itemId === id))) };
     const r = await api<{ run: Run; error?: string }>(initial ? `/api/bottling/runs/${initial.id}` : "/api/bottling/runs", { method: initial ? "PATCH" : "POST", body: JSON.stringify(initial ? { action: "edit", ...body } : body) });
     setBusy(false);
     if (!r.ok) { setErr(r.data.error ?? "Couldn't save"); return; }
@@ -158,20 +166,21 @@ function RunForm({ meta, initial, onDone, onCancel }: { meta: Meta; initial: Run
           <SelectField className={`${field} h-11`} value={f.shift} onChange={(e) => set("shift")(e.target.value)}><option value="">–</option><option>Day</option><option>Night</option><option>General</option></SelectField></label>
         <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Order</span>
           <SelectField className={`${field} h-11`} value={f.orderId} onChange={(e) => set("orderId")(e.target.value)}><option value="">Stock production (no order)</option>{plantOrders.map((o) => <option key={o.id} value={o.id}>{o.ref} · {o.party} · {meta.products.find((p) => p.id === o.productId)?.name}</option>)}</SelectField></label>
-        {!f.orderId && <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Product</span>
+        {!f.orderId && simple && <PickFields meta={meta} value={pick} onChange={setPick} />}
+        {!f.orderId && !simple && <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Product</span>
           <SelectField className={`${field} h-11`} value={f.productId} onChange={(e) => set("productId")(e.target.value)}><option value="">Choose…</option>{meta.products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</SelectField></label>}
       </div>
-      {product && <p className="text-xs text-muted-foreground">{product.perBox} {t.units} per {t.pack} · uses {[product.sleeveItemId, product.capItemId, product.boxItemId, ...product.extras.map((x) => x.itemId)].map((id) => id && meta.materials.find((m) => m.itemId === id)?.name).filter(Boolean).join(", ")}</p>}
+      {product && !simple && <p className="text-xs text-muted-foreground">{product.perBox} {t.units} per {t.pack} · uses {[product.sleeveItemId, product.capItemId, product.boxItemId, ...product.extras.map((x) => x.itemId)].map((id) => id && meta.materials.find((m) => m.itemId === id)?.name).filter(Boolean).join(", ")}</p>}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <NumField label={`${up(t.units)} ${t.filled}`} value={f.filled} onChange={set("filled")} />
         <NumField label="Loose from last run" value={String(loosePrev)} onChange={() => {}} auto disabled hint="Carried forward automatically" />
-        <NumField label={`Rejected ${t.units}`} value={f.rejected} onChange={set("rejected")} />
+        {!simple && <NumField label={`Rejected ${t.units}`} value={f.rejected} onChange={set("rejected")} />}
         <NumField label={`${up(t.units)} for testing`} value={f.test} onChange={set("test")} />
         <NumField label={`${up(t.packs)} packed`} value={boxesTouched ? f.boxes : String(maxBoxes)} onChange={(v) => { setBoxesTouched(true); set("boxes")(v); }} hint={`Up to ${maxBoxes} from ${good} good ${t.units}`} />
         {(!product || product.sleeveItemId) && <NumField label={`${t.sleeve} wastage`} value={f.sleeveWaste} onChange={set("sleeveWaste")} hint={<span className={warn(sp)}>{sp}%</span>} />}
-        {(!product || product.capItemId) && <NumField label={`${t.cap} wastage`} value={f.capWaste} onChange={set("capWaste")} hint={<span className={warn(cp)}>{cp}%</span>} />}
+        {!simple && (!product || product.capItemId) && <NumField label={`${t.cap} wastage`} value={f.capWaste} onChange={set("capWaste")} hint={<span className={warn(cp)}>{cp}%</span>} />}
         <NumField label={`${t.box} wastage`} value={f.boxWaste} onChange={set("boxWaste")} hint={<span className={warn(bp)}>{bp}%</span>} />
-        {product?.extras.map((x) => { const m = meta.materials.find((y) => y.itemId === x.itemId); const used = x.qty * (x.per === "pack" ? boxes : n(f.filled)); const w = Number(xw[x.itemId] || 0); const p2 = pct(w, used); return (
+        {!simple && product?.extras.map((x) => { const m = meta.materials.find((y) => y.itemId === x.itemId); const used = x.qty * (x.per === "pack" ? boxes : n(f.filled)); const w = Number(xw[x.itemId] || 0); const p2 = pct(w, used); return (
           <label key={x.itemId} className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">{m?.name ?? "Material"} wastage{m?.unit ? ` (${m.unit})` : ""}</span>
             <input inputMode="decimal" aria-label={`${m?.name ?? "Material"} wastage`} className="w-full h-11 rounded-lg border bg-background px-3 text-base tabular-nums" value={xw[x.itemId] ?? ""} onChange={(e) => setXw({ ...xw, [x.itemId]: e.target.value.replace(/[^\d.]/g, "") })} />
             <span className="block text-[11px] text-muted-foreground mt-0.5">uses {Math.round(used * 1000) / 1000} · <span className={warn(p2)}>{p2}%</span></span></label>); })}

@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/ui/stat-card";
 import { PortalLinks } from "./portal-admin";
 import { Chip, NoAccess, NumField, Page, PageHead, PlantSelect, RUN_STATUS, Toast, api, btnGhost, btnPrimary, card, field, fmtDate, inr, qtyText, rupeesIn, today, useConfirm, usePlant, usePlantMeta, type Meta, termsOf, plural } from "./shared";
 import { SelectField } from "@/components/ui/select-field";
+import { PickFields, emptyPick, pickBody, pickDone, pickOf, productOf, type Pick } from "./simple-pick";
 
 type Track = { orderedBoxes: number; packed: number; dispatched: number; pendingBottles: number; late: boolean };
 type Order = { id: string; ref: string; date: string; locationId: string; party: string; productId: string; bottles: number; rate: number; deliverTo: string | null; materialBy: string | null; requiredDate: string | null; status: string; notes: string | null; track: Track; ready: boolean | null };
@@ -68,13 +69,17 @@ function OrderForm({ meta, initial, onDone, onCancel }: { meta: Meta; initial?: 
     deliverTo: initial?.deliverTo ?? "", materialBy: initial?.materialBy ?? "", requiredDate: initial?.requiredDate ?? "", notes: initial?.notes ?? "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const p = meta.products.find((x) => x.id === f.productId);
+  const simple = meta.settings.simple;
+  const [pick, setPick] = useState<Pick>(() => (initial ? pickOf(meta, initial.productId) : emptyPick));
+  const p = simple ? productOf(meta, pick) : meta.products.find((x) => x.id === f.productId);
+  const per = p?.perBox ?? (simple ? meta.settings.perBox : 0);
   const b = Number(f.bottles || 0);
   const parties = [...new Set(meta.brands.map((x) => x.party).filter(Boolean))] as string[];
   const set = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
   async function save(confirm: boolean) {
+    if (simple && !pickDone(pick)) { setErr(`Choose the brand, size and ${T.capType.toLowerCase()}`); return; }
     setBusy(true); setErr("");
-    const body = { ...f, locationId: plant, bottles: b, rate: f.rate ? rupeesIn(f.rate) : 0, confirm };
+    const body = { ...f, ...(simple ? (p ? { productId: p.id } : pickBody(pick)) : {}), locationId: plant, bottles: b, rate: f.rate ? rupeesIn(f.rate) : 0, confirm };
     const r = await api<{ order: { id: string; ref: string; status: string }; purchase: { made: string[]; noSupplier: string[] } | null; warning: string | null }>(initial ? `/api/bottling/orders/${initial.id}` : "/api/bottling/orders",
       { method: initial ? "PATCH" : "POST", body: JSON.stringify(initial ? { action: "edit", ...body } : body) });
     setBusy(false);
@@ -90,10 +95,10 @@ function OrderForm({ meta, initial, onDone, onCancel }: { meta: Meta; initial?: 
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Order date</span><input type="date" className={`${field} h-11`} value={f.date} onChange={(e) => set("date")(e.target.value)} /></label>
         <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Party</span><input className={`${field} h-11`} list="btl-parties" value={f.party} onChange={(e) => set("party")(e.target.value)} />
           <datalist id="btl-parties">{parties.map((x) => <option key={x} value={x} />)}</datalist></label>
-        <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Product</span>
-          <SelectField className={`${field} h-11`} value={f.productId} onChange={(e) => set("productId")(e.target.value)}><option value="">Choose brand, size and pack…</option>{meta.products.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</SelectField></label>
-        <NumField label={`Quantity (${T.units})`} value={f.bottles} onChange={set("bottles")} hint={p && b ? `${Math.floor(b / p.perBox)} ${T.packs}${b % p.perBox ? ` + ${b % p.perBox} loose: not a whole number of ${T.packs}` : ""}` : undefined} />
-        {meta.prices && <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Rate per {T.unit} ₹</span><input inputMode="decimal" className={`${field} h-11`} value={f.rate} onChange={(e) => set("rate")(e.target.value)} /></label>}
+        {simple ? <PickFields meta={meta} value={pick} onChange={(x) => { setPick(x); const party = meta.brands.find((y) => y.id === x.brandId)?.party; if (!f.party.trim() && party) set("party")(party); }} /> : <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Product</span>
+          <SelectField className={`${field} h-11`} value={f.productId} onChange={(e) => set("productId")(e.target.value)}><option value="">Choose brand, size and pack…</option>{meta.products.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</SelectField></label>}
+        <NumField label={`Quantity (${T.units})`} value={f.bottles} onChange={set("bottles")} hint={per && b ? `${Math.floor(b / per)} ${T.packs}${b % per ? ` + ${b % per} loose: not a whole number of ${T.packs}` : ""}` : undefined} />
+        {meta.prices && <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">{simple ? "MRP" : "Rate"} per {T.unit} ₹</span><input inputMode="decimal" className={`${field} h-11`} value={f.rate} onChange={(e) => set("rate")(e.target.value)} /></label>}
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Material needed by</span><input type="date" className={`${field} h-11`} value={f.materialBy} onChange={(e) => set("materialBy")(e.target.value)} /></label>
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Dispatch by</span><input type="date" className={`${field} h-11`} value={f.requiredDate} onChange={(e) => set("requiredDate")(e.target.value)} /></label>
         <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Deliver to</span><input className={`${field} h-11`} value={f.deliverTo} onChange={(e) => set("deliverTo")(e.target.value)} /></label>

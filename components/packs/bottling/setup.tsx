@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { FileSpreadsheet, Plus, Sparkles, Trash2 } from "lucide-react";
 import { PRESETS, TERM_KEYS, type Terms } from "@/lib/packs/bottling/terms";
-import { NoAccess, Page, PageHead, ROLE_LABEL, Toast, api, btnGhost, btnPrimary, card, field, inr, plural, rupeesIn, termsOf, toRupees, usePlantMeta, type Meta } from "./shared";
+import { NoAccess, Page, PageHead, ROLE_LABEL, Toast, api, btnGhost, btnPrimary, card, field, inr, plural, rupeesIn, termsOf, toRupees, up, usePlantMeta, type Meta } from "./shared";
 import { SelectField } from "@/components/ui/select-field";
 
 type Msg = { ok: boolean; text: string } | null;
@@ -21,8 +21,10 @@ export function PlantSetup() {
     if (r.ok) await refresh();
     return r.ok;
   };
+  if (meta.settings.simple) return <SimpleSetup meta={meta} post={post} msg={msg} setMsg={setMsg} />;
   return (
     <Page wide>
+      {meta.role === "owner" && <button className={`${btnGhost} self-start`} onClick={() => post({ action: "settings", simple: true }, "Simple setup")}>Back to simple setup</button>}
       <PageHead title="Plant setup" sub="Master data. Every entry picks from these lists, so names are never typed twice."><Link href="/inventory/plant/import" className={btnGhost}><FileSpreadsheet className="w-4 h-4" /> Import from Excel</Link></PageHead>
       <nav className="flex flex-wrap gap-2 text-sm">{[...(meta.role === "owner" ? ["Business"] : []), "Brands", "Materials", "Pack formats", "Products", ...(meta.role === "owner" ? ["Rules", "People"] : []), "Plants"].map((x) => <a key={x} href={`#${x.toLowerCase().replace(" ", "-")}`} className="rounded-full border px-3 py-1 hover:bg-muted">{x}</a>)}</nav>
       {meta.role === "owner" && <Business meta={meta} post={post} />}
@@ -38,6 +40,85 @@ export function PlantSetup() {
   );
 }
 type P = { meta: Meta; post: (b: Record<string, unknown>, ok: string) => Promise<boolean> };
+
+/** Simple setup (the production-sheet way): plants, the lists, brands, and the stock items the plant has used.
+ *  Sleeves, caps, boxes and products are made automatically the first time an entry uses them. */
+function SimpleSetup({ meta, post, msg, setMsg }: P & { msg: Msg; setMsg: (m: Msg) => void }) {
+  const T = termsOf(meta);
+  return (
+    <Page wide>
+      <PageHead title="Plant setup" sub={`Add your brands and lists once. ${plural(T.sleeve)}, ${plural(T.cap).toLowerCase()} and ${plural(T.box).toLowerCase()} are added to stock by themselves the first time you receive or use them.`}><Link href="/inventory/plant/import" className={btnGhost}><FileSpreadsheet className="w-4 h-4" /> Import from Excel</Link></PageHead>
+      <SimpleBrands meta={meta} post={post} />
+      {meta.role === "owner" && <SimpleLists meta={meta} post={post} />}
+      <Plants meta={meta} post={post} />
+      <StockItems meta={meta} post={post} />
+      {meta.role === "owner" && <p className="text-sm text-muted-foreground">Need pack formats, recipes, quality check or lot numbers? <button className="text-indigo-600 hover:underline" onClick={() => post({ action: "settings", simple: false }, "Advanced options shown")}>Show advanced options</button></p>}
+      <Toast msg={msg} onClose={() => setMsg(null)} />
+    </Page>
+  );
+}
+
+function SimpleBrands({ meta, post }: P) {
+  const [f, setF] = useState({ name: "", party: "" });
+  return (
+    <Sec id="brands" title="Brands" sub="Each brand you bottle for. The party (who you bill) is the brand itself unless you type another name, e.g. for a wedding or event.">
+      <div className="flex flex-wrap gap-2 items-end">
+        <L label="Brand"><input className={field} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></L>
+        <L label="Party (optional)"><input className={field} value={f.party} placeholder={f.name || "Same as brand"} onChange={(e) => setF({ ...f, party: e.target.value })} /></L>
+        <button className={btnPrimary} disabled={!f.name.trim()} onClick={async () => { if (await post({ action: "brand", name: f.name, party: f.party.trim() || f.name.trim(), kind: "client" }, `${f.name} added`)) setF({ name: "", party: "" }); }}>Add brand</button>
+      </div>
+      <ul className="flex flex-wrap gap-2 text-sm">{meta.brands.map((b) => <li key={b.id} className={`rounded-full border px-3 py-1 ${b.active ? "" : "opacity-50 line-through"}`}>{b.name}{b.party && b.party !== b.name ? <span className="text-muted-foreground"> · {b.party}</span> : null}
+        <button className="ml-2 text-xs text-muted-foreground hover:text-foreground" onClick={() => post({ action: "brand", id: b.id, name: b.name, party: b.party, kind: b.kind, active: !b.active }, b.active ? "Hidden" : "Shown")}>{b.active ? "hide" : "show"}</button></li>)}</ul>
+    </Sec>
+  );
+}
+
+function SimpleLists({ meta, post }: P) {
+  const s = meta.settings, T = termsOf(meta);
+  const [f, setF] = useState({ sizes: s.sizes.join(", "), capTypes: s.capTypes.join(", "), perBox: String(s.perBox), wasteAlertPct: String(s.wasteAlertPct) });
+  return (
+    <Sec id="lists" title="Sizes, caps and boxes" sub="The choices every entry picks from.">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <L label={`Sizes (${T.sizeUnit})`} className="col-span-2"><input className={field} value={f.sizes} onChange={(e) => setF({ ...f, sizes: e.target.value })} /></L>
+        <L label={`${T.capType}s`} className="col-span-2"><input className={field} value={f.capTypes} onChange={(e) => setF({ ...f, capTypes: e.target.value })} /></L>
+        <L label={`${up(T.units)} per ${T.pack}`}><input className={field} inputMode="numeric" value={f.perBox} onChange={(e) => setF({ ...f, perBox: e.target.value.replace(/\D/g, "") })} /></L>
+        <L label="Wastage alert above %"><input className={field} inputMode="decimal" value={f.wasteAlertPct} onChange={(e) => setF({ ...f, wasteAlertPct: e.target.value })} /></L>
+      </div>
+      <button className={btnPrimary} onClick={() => post({ action: "settings", perBox: Number(f.perBox), wasteAlertPct: Number(f.wasteAlertPct), sizes: f.sizes.split(/[,\s]+/).map(Number).filter(Boolean), capTypes: f.capTypes.split(",").map((x) => x.trim()).filter(Boolean) }, "Saved")}>Save</button>
+    </Sec>
+  );
+}
+
+/** The sleeves, caps and boxes in stock: set when to reorder and from whom */
+function StockItems({ meta, post }: P) {
+  const T = termsOf(meta);
+  const [edit, setEdit] = useState<Record<string, { reorderLevel: string; supplierId: string }>>({});
+  const groups = [["sleeve", plural(T.sleeve)], ["cap", plural(T.cap)], ["box", plural(T.box)]] as const;
+  const any = meta.materials.some((m) => m.kind !== "other");
+  return (
+    <Sec id="stock-items" title="Stock items" sub={`Added automatically the first time a ${T.sleeve.toLowerCase()}, ${T.cap.toLowerCase()} or ${T.box.toLowerCase()} is received or used. Set a reorder level and the usual supplier to get low-stock alerts and purchase orders.`}>
+      {!any && <p className="text-sm text-muted-foreground">Nothing yet. Enter a goods receipt or a production entry and they appear here.</p>}
+      {groups.map(([k, label]) => {
+        const ms = meta.materials.filter((m) => m.kind === k);
+        return ms.length ? (
+          <div key={k}><p className="text-xs font-medium text-muted-foreground mb-1">{label}</p>
+            <ul className="divide-y rounded-xl border text-sm">
+              {ms.map((m) => { const e = edit[m.itemId]; return (
+                <li key={m.itemId} className="flex flex-wrap items-center gap-2 px-3 py-2">
+                  <Link href={`/inventory/items/${m.itemId}`} className="mr-auto hover:underline">{m.name}</Link>
+                  {e ? <>
+                    <input className={`${field} !w-24`} aria-label={`Reorder level for ${m.name}`} placeholder="Reorder at" inputMode="numeric" value={e.reorderLevel} onChange={(x) => setEdit({ ...edit, [m.itemId]: { ...e, reorderLevel: x.target.value } })} />
+                    <SelectField className={`${field} !w-40`} aria-label={`Supplier for ${m.name}`} value={e.supplierId} onChange={(x) => setEdit({ ...edit, [m.itemId]: { ...e, supplierId: x.target.value } })}><option value="">Usual supplier…</option>{meta.suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</SelectField>
+                    <button className="text-indigo-600 text-sm" onClick={async () => { if (await post({ action: "reorder", itemId: m.itemId, reorderLevel: Number(e.reorderLevel) || 0, supplierId: e.supplierId }, "Saved")) setEdit((x) => { const n = { ...x }; delete n[m.itemId]; return n; }); }}>Save</button>
+                  </> : <button className="text-xs text-muted-foreground hover:text-foreground" onClick={() => setEdit({ ...edit, [m.itemId]: { reorderLevel: "", supplierId: "" } })}>Reorder level / supplier</button>}
+                </li>); })}
+            </ul></div>
+        ) : null;
+      })}
+      {!meta.suppliers.length && <p className="text-sm text-muted-foreground">Add your suppliers in <Link href="/inventory/suppliers" className="text-indigo-600 hover:underline">Inventory → Suppliers</Link>.</p>}
+    </Sec>
+  );
+}
 const Sec = ({ id, title, sub, children }: { id: string; title: string; sub: string; children: React.ReactNode }) => (
   <section id={id} className={`${card} p-4 md:p-5 space-y-3 scroll-mt-4`}><div><h2 className="font-semibold">{title}</h2><p className="text-sm text-muted-foreground">{sub}</p></div>{children}</section>
 );
