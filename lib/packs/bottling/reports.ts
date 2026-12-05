@@ -15,7 +15,7 @@ export function wastage(rs: Run[]) {
 
 export type Badge = "negative" | "out" | "deficit" | "low" | "ok";
 
-export function dashboard(scope: string[], plant: string | null, from: string, to: string) {
+export function dashboard(scope: string[], plant: string | null, from: string, to: string, showZero = false) {
   const ps = plants.list().filter((p) => inScope(scope, p.id) && (!plant || p.id === plant));
   const ids = ps.map((p) => p.id);
   const rs = runs.list({ status: "approved", from, to }).filter((r) => ids.includes(r.locationId));
@@ -29,13 +29,15 @@ export function dashboard(scope: string[], plant: string | null, from: string, t
   for (const r of getDb().prepare("SELECT itemId, locationId, -sum(qty) q FROM InvMove WHERE refType = 'btlrun' AND qty < 0 AND date >= ? GROUP BY itemId, locationId").all(since) as { itemId: string; locationId: string; q: number }[]) use.set(`${r.locationId}|${r.itemId}`, r.q / 30);
   const openNeedsItem = new Set([...res.keys()].map((k) => k.split("|")[1]));
   const mats = materials.list();
+  // The stock page also lists materials that ran out (they once had stock at that plant)
+  const everMoved = new Set(showZero ? (getDb().prepare("SELECT DISTINCT locationId || '|' || itemId k FROM InvMove").all() as { k: string }[]).map((r) => r.k) : []);
   const blocks: Record<string, { itemId: string; name: string; plantId: string; plant: string; balance: number; reserved: number; free: number; cover: number | null; badge: Badge; reorder: number; clientSupplied: boolean }[]> = { sleeve: [], cap: [], box: [], other: [] };
   for (const m of mats) {
     const it = items.get(m.itemId);
     if (!it) continue;
     for (const p of ps) {
       const bal = it.byLocation[p.id] ?? 0, rv = r3(res.get(`${p.id}|${m.itemId}`) ?? 0), free = r3(bal - rv);
-      if (!bal && !rv && !it.reorderLevel) continue;
+      if (!bal && !rv && !it.reorderLevel && !(showZero && everMoved.has(`${p.id}|${m.itemId}`))) continue;
       const perDay = use.get(`${p.id}|${m.itemId}`) ?? 0;
       const badge: Badge = bal < 0 ? "negative" : bal === 0 && openNeedsItem.has(m.itemId) ? "out" : free < 0 ? "deficit" : it.reorderLevel > 0 && free < it.reorderLevel ? "low" : "ok";
       blocks[m.kind].push({ itemId: m.itemId, name: m.name, plantId: p.id, plant: p.name, balance: bal, reserved: rv, free, cover: perDay > 0 ? Math.floor(Math.max(0, free) / perDay) : null, badge, reorder: it.reorderLevel, clientSupplied: m.clientSupplied });
@@ -122,4 +124,26 @@ export function clientStatement(scope: string[], plant: string | null, from: str
   const owner = new Map(materials.list().filter((m) => m.clientSupplied).map((m) => [m.itemId, materialOwner(m)]));
   return reconciliation(scope, plant, from, to, (m) => owner.has(m.itemId) && (!party || sameParty(owner.get(m.itemId), party)))
     .map((r) => ({ party: owner.get(r.itemId) ?? "", ...r })).sort((a, b) => a.party.localeCompare(b.party) || a.name.localeCompare(b.name));
+}
+
+const SOURCE: Record<string, string> = { btlgrn: "Goods inward", btlrun: "Production", btldisp: "Dispatch" };
+/** The Plant stock page: raw material, finished goods by batch, loose bottles and every stock movement */
+export function stockView(scope: string[], plant: string | null, from: string, to: string, itemId: string | null) {
+  const d = dashboard(scope, plant, from, to, true);
+  const ids = d.plants.map((p) => p.id);
+  const fgItems = new Map(products.list().map((p) => [p.itemId, p]));
+  const g = getDb();
+  const batches = (fgItems.size ? g.prepare(`SELECT b.itemId, b.batchNo, s.locationId, s.qty FROM InvBatchStock s JOIN InvBatch b ON b.id = s.batchId WHERE s.qty > 0 AND b.itemId IN (${[...fgItems.keys()].map(() => "?").join(",")})`).all(...fgItems.keys()) as { itemId: string; batchNo: string; locationId: string; qty: number }[] : [])
+    .filter((b) => ids.includes(b.locationId))
+    .map((b) => { const pr = fgItems.get(b.itemId)!; const run = g.prepare("SELECT date, number FROM BtlRun WHERE batchNo = ? LIMIT 1").get(b.batchNo) as { date: string; number: number } | undefined;
+      return { productId: pr.id, name: pr.name, plantId: b.locationId, plant: d.plants.find((p) => p.id === b.locationId)?.name ?? "", batchNo: b.batchNo, made: run?.date ?? null, run: run?.number ?? null, boxes: b.qty, bottles: b.qty * pr.perBox }; })
+    .sort((a, b) => a.name.localeCompare(b.name) || (a.made ?? "").localeCompare(b.made ?? ""));
+  const loose = d.fg.filter((x) => x.loose).map((x) => { const r = g.prepare("SELECT date, number FROM BtlRun WHERE productId = ? AND locationId = ? AND status = 'approved' ORDER BY date DESC, number DESC LIMIT 1").get(x.productId, x.plantId) as { date: string; number: number } | undefined;
+    return { productId: x.productId, name: x.name, plant: x.plant, loose: x.loose, perBox: x.perBox, lastRun: r?.number ?? null, lastDate: r?.date ?? null }; });
+  const packItems = new Set([...materials.list().map((m) => m.itemId), ...fgItems.keys()]);
+  const moves = listMoves({ itemId: itemId || undefined, locationId: plant || undefined, from, to, limit: 5000 })
+    .filter((m) => packItems.has(m.itemId) && ids.includes(m.locationId))
+    .map((m) => ({ id: m.id, date: m.date, plant: m.locationName, itemId: m.itemId, item: m.itemName, source: m.refType && SOURCE[m.refType] ? SOURCE[m.refType] : m.kind === "opening" ? "Opening stock" : "Adjustment", note: m.note, batchNo: m.batchNo, qty: m.qty, balance: m.balance, by: m.userName, reversed: !!m.reversedBy }));
+  const items = [...materials.list().map((m) => ({ id: m.itemId, name: m.name })), ...products.list().map((p) => ({ id: p.itemId, name: p.name }))];
+  return { plants: d.plants, terms: d.terms, blocks: d.blocks, fg: d.fg, batches, loose, moves, items };
 }

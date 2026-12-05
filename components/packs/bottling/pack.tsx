@@ -5,7 +5,7 @@ import { DEFAULT_TERMS, up, type Terms } from "@/lib/packs/bottling/terms";
 /** Private Label Plant pack: everything it adds to the base, slot by slot (inside Inventory). */
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { BarChart3, ClipboardList, Factory, Gauge, PackageCheck, Settings2, Truck } from "lucide-react";
+import { BarChart3, Boxes, ClipboardList, Factory, Gauge, PackageCheck, Settings2, Truck } from "lucide-react";
 import type { PackClient } from "@/components/packs/registry";
 import { SEES, can, plantRole } from "@/lib/packs/bottling/roles";
 
@@ -43,6 +43,7 @@ export const bottlingPack: PackClient = {
     { icon: PackageCheck, label: "Goods inward", href: "/inventory/plant/inward", group: "Plant", visible: sees("grn") },
     { icon: Factory, label: "Production entry", href: "/inventory/plant/production", group: "Plant", visible: sees("runs") },
     { icon: Truck, label: "Dispatch", href: "/inventory/plant/dispatch", group: "Plant", visible: sees("dispatch") },
+    { icon: Boxes, label: "Plant stock", href: "/inventory/plant/stock", group: "Plant" },
     { icon: BarChart3, label: "Plant reports", href: "/inventory/plant/reports", group: "Plant" },
     { icon: Settings2, label: "Plant setup", href: "/inventory/plant/setup", group: "Setup", visible: (u: Who) => can(plantRole(u), "setup") },
   ],
