@@ -157,7 +157,7 @@ function SimpleLine({ meta, plant, l, set }: { meta: Meta; plant: string; l: Lin
 
 type Disp = { id: string; challan: string; date: string; locationId: string; orderId: string | null; order: string | null; party: string | null; productId: string; product: string; perBox: number; boxes: number; damaged: number;
   vehicle: string | null; driver: string | null; deliverTo: string | null; invoiceNo: string | null; invoiceId: string | null; status: string; photos: Photo[] };
-type OrderLite = { id: string; ref: string; party: string; productId: string; status: string; locationId: string; deliverTo: string | null; track: { orderedBoxes: number; dispatched: number; packed: number } };
+type OrderLite = { id: string; ref: string; party: string; productId: string; status: string; locationId: string; deliverTo: string | null; bottles: number; track: { orderedBoxes: number; dispatched: number; packed: number } };
 
 export function DispatchPage() {
   const sp = useSearchParams();
@@ -219,17 +219,25 @@ function DispatchForm({ meta, orderId, onDone, onCancel }: { meta: Meta; orderId
   useEffect(() => { void api<{ orders: OrderLite[] }>("/api/bottling/orders?status=open").then((r) => r.ok && setOrders(r.data.orders.filter((o) => ["production", "packed", "part_dispatched", "ready", "confirmed"].includes(o.status)))); }, []);
   useEffect(() => { void api<{ items: { id: string; byLocation: Record<string, number> }[] }>("/api/inventory/items").then((r) => r.ok && setFg(Object.fromEntries(r.data.items.map((i) => [i.id, i.byLocation[plant] ?? 0])))); }, [plant]);
   const o = orders.find((x) => x.id === f.orderId);
-  useEffect(() => { if (o) { setPlant(o.locationId); setF((x) => ({ ...x, deliverTo: x.deliverTo || o.deliverTo || "", boxes: x.boxes || String(Math.max(0, o.track.orderedBoxes - o.track.dispatched)) })); } }, [o?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const simple = meta.settings.simple;
+  // Simple mode: dispatch is entered in pieces (bottles), the boxes are worked out from them
+  const [pcs, setPcs] = useState({ out: "", damaged: "" });
+  useEffect(() => { if (o) { const per = meta.products.find((p) => p.id === o.productId)?.perBox ?? 1; const left = Math.max(0, o.track.orderedBoxes - o.track.dispatched);
+    setPlant(o.locationId); setF((x) => ({ ...x, deliverTo: x.deliverTo || o.deliverTo || "", boxes: x.boxes || String(left) }));
+    setPcs((x) => ({ ...x, out: x.out || String(Math.min(left * per, Math.max(0, Math.floor((o.bottles - o.track.dispatched * per) / per) * per))) })); } }, [o?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [pick, setPick] = useState<Pick>(emptyPick);
   const product = o ? meta.products.find((p) => p.id === o.productId) : simple ? productOf(meta, pick, plant) : meta.products.find((p) => p.id === f.productId);
+  const per = product?.perBox ?? 0;
+  const outBoxes = simple ? (per ? Number(pcs.out || 0) / per : 0) : Number(f.boxes || 0);
+  const dmgBoxes = simple ? (per ? Number(pcs.damaged || 0) / per : 0) : Number(f.damaged || 0);
+  const whole = Number.isInteger(outBoxes) && Number.isInteger(dmgBoxes);
   const have = product ? fg[product.itemId] ?? 0 : 0;
-  const want = Number(f.boxes || 0) + Number(f.damaged || 0);
+  const want = outBoxes + dmgBoxes;
   const set = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
   const plantOrders = useMemo(() => orders.filter((x) => !plant || x.locationId === plant), [orders, plant]);
   async function save() {
     setBusy(true); setErr("");
-    const r = await api<{ dispatch: { id: string; challan: string } }>("/api/bottling/dispatch", { method: "POST", body: JSON.stringify({ ...f, locationId: plant, productId: product?.id, boxes: Number(f.boxes || 0), damaged: Number(f.damaged || 0) }) });
+    const r = await api<{ dispatch: { id: string; challan: string } }>("/api/bottling/dispatch", { method: "POST", body: JSON.stringify({ ...f, locationId: plant, productId: product?.id, boxes: outBoxes, damaged: dmgBoxes }) });
     if (!r.ok) { setBusy(false); setErr(r.data.error ?? "Couldn't save"); return; }
     let failed = 0;
     for (const p of photos) if (await uploadPhoto("disp", r.data.dispatch.id, p.kind, p.file)) failed++;
@@ -247,8 +255,12 @@ function DispatchForm({ meta, orderId, onDone, onCancel }: { meta: Meta; orderId
         {!f.orderId && simple && <PickFields meta={meta} plant={plant} value={pick} onChange={setPick} />}
         {!f.orderId && !simple && <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Product</span>
           <SelectField className={`${field} h-11`} value={f.productId} onChange={(e) => set("productId")(e.target.value)}><option value="">Choose…</option>{meta.products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</SelectField></label>}
+        {simple ? <>
+          <NumField label={`${up(T.units)} dispatched`} value={pcs.out} onChange={(v) => setPcs({ ...pcs, out: v })} hint={product ? <span className={Number.isInteger(outBoxes) ? "" : "text-red-600"}>{Number.isInteger(outBoxes) ? `= ${outBoxes} ${T.packs}` : `Not whole ${T.packs} of ${per}: ${Math.floor(outBoxes) * per} or ${Math.ceil(outBoxes) * per}`} · {have} {T.packs} ({have * per} {T.units}) in stock</span> : undefined} />
+          <NumField label={`Damaged / replacement ${T.units}`} value={pcs.damaged} onChange={(v) => setPcs({ ...pcs, damaged: v })} hint={product && Number(pcs.damaged || 0) ? `= ${Number.isInteger(dmgBoxes) ? dmgBoxes : dmgBoxes.toFixed(2)} ${T.packs}` : undefined} />
+        </> : <>
         <NumField label={`${up(T.packs)} dispatched`} value={f.boxes} onChange={set("boxes")} hint={product ? `${have} ${T.packs} in stock · ${Number(f.boxes || 0) * product.perBox} ${T.units}` : undefined} />
-        <NumField label={`Damaged / replacement ${T.packs}`} value={f.damaged} onChange={set("damaged")} />
+        <NumField label={`Damaged / replacement ${T.packs}`} value={f.damaged} onChange={set("damaged")} /></>}
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Vehicle no.</span><input className={`${field} h-11 uppercase`} value={f.vehicle} onChange={(e) => set("vehicle")(e.target.value)} /></label>
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Driver</span><input className={`${field} h-11`} value={f.driver} onChange={(e) => set("driver")(e.target.value)} /></label>
         <label className="block text-sm col-span-2"><span className="block text-xs font-medium text-muted-foreground mb-1">Deliver to</span><input className={`${field} h-11`} value={f.deliverTo} onChange={(e) => set("deliverTo")(e.target.value)} /></label>
@@ -258,7 +270,7 @@ function DispatchForm({ meta, orderId, onDone, onCancel }: { meta: Meta; orderId
       {simple && !f.orderId && pickDone(pick) && !product && <p className="text-sm text-red-600">Nothing like this has been made yet, so there&apos;s nothing to dispatch.</p>}
       {product && want > have && <p className="text-sm text-red-600">Only {have} {T.packs} of {product.name} in finished stock here. Dispatch can&apos;t be more than that.</p>}
       {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
-      <div className="flex gap-2"><button className={btnPrimary} disabled={busy || !product || !want || want > have} onClick={save}>{busy ? "Saving…" : "Save dispatch"}</button><button className={btnGhost} onClick={onCancel}>Cancel</button></div>
+      <div className="flex gap-2"><button className={btnPrimary} disabled={busy || !product || !want || !whole || want > have} onClick={save}>{busy ? "Saving…" : "Save dispatch"}</button><button className={btnGhost} onClick={onCancel}>Cancel</button></div>
     </section>
   );
 }
