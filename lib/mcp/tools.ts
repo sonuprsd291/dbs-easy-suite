@@ -5,6 +5,7 @@
  */
 import type { PublicUser } from "@/lib/db";
 import { errorOf, type Call, type CallResult } from "./call";
+import { APP_TOOLS } from "./tools-apps";
 
 import * as pipelineRoute from "@/app/api/pipeline/route";
 import * as leadsRoute from "@/app/api/leads/route";
@@ -29,8 +30,8 @@ export type Tool = {
   run: (ctx: Ctx, a: Record<string, unknown>) => Promise<unknown>;
 };
 
-/** A tool's failure: shown to the assistant as an error result */
-export class ToolError extends Error {}
+import { ToolError } from "./tool-error";
+export { ToolError };
 const must = (r: CallResult) => { if (!r.ok) throw new ToolError(errorOf(r)); return r.data; };
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : v === undefined || v === null ? "" : String(v));
 const num = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : Number(v));
@@ -74,7 +75,7 @@ const invOut = (ctx: Ctx, d: Record<string, unknown>) => ({
   due_rupees: rupees(Math.max(0, (Number(d.total) || 0) - (Number(d.paid) || 0))), url: `${ctx.origin}/invoicing/invoices/${d.id}`,
 });
 
-export const TOOLS: Tool[] = [
+const CORE_TOOLS: Tool[] = [
   // ── General ───────────────────────────────────────────────────────────
   {
     name: "whoami", title: "Who am I", app: null, readOnly: true,
@@ -356,3 +357,5 @@ export const TOOLS: Tool[] = [
   },
 ];
 
+/** Core (contacts), CRM and Billing above; Projects, Accounts, Inventory, HR and the packs in ./tools-apps */
+export const TOOLS: Tool[] = [...CORE_TOOLS, ...APP_TOOLS];

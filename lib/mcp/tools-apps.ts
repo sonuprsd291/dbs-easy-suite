@@ -1,0 +1,489 @@
+/**
+ * MCP tools for Projects, Accounts, Inventory, HR and the industry packs (Repair Service, Private Label Plant).
+ * Same rules as ./tools: every tool calls the suite's own route as the signed-in person, and is listed
+ * only when its app (or pack) is on for this workspace and this person.
+ */
+import { errorOf, type CallResult } from "./call";
+import type { Ctx, Tool } from "./tools";
+import { ToolError } from "./tool-error";
+
+import * as projectsRoute from "@/app/api/projects/route";
+import * as projectRoute from "@/app/api/projects/[id]/route";
+import * as projectTasksRoute from "@/app/api/projects/tasks/route";
+import * as projectTaskRoute from "@/app/api/projects/tasks/[taskId]/route";
+import * as projectTimeRoute from "@/app/api/projects/[id]/time/route";
+import * as projectsOverviewRoute from "@/app/api/projects/overview/route";
+import * as projectsMetaRoute from "@/app/api/projects/meta/route";
+import * as acDashboardRoute from "@/app/api/accounts/dashboard/route";
+import * as acReportsRoute from "@/app/api/accounts/reports/route";
+import * as acBillsRoute from "@/app/api/accounts/bills/route";
+import * as acVendorsRoute from "@/app/api/accounts/vendors/route";
+import * as invItemsRoute from "@/app/api/inventory/items/route";
+import * as invItemRoute from "@/app/api/inventory/items/[id]/route";
+import * as invReorderRoute from "@/app/api/inventory/reorder/route";
+import * as invPurchasesRoute from "@/app/api/inventory/purchases/route";
+import * as invLocationsRoute from "@/app/api/inventory/locations/route";
+import * as hrTodayRoute from "@/app/api/hr/today/route";
+import * as hrStaffRoute from "@/app/api/hr/staff/route";
+import * as hrLeaveRoute from "@/app/api/hr/leave/route";
+import * as hrLeaveOneRoute from "@/app/api/hr/leave/[id]/route";
+import * as hrPayrollRoute from "@/app/api/hr/payroll/route";
+import * as hrMeRoute from "@/app/api/hr/me/route";
+import * as repairJobsRoute from "@/app/api/repair/jobs/route";
+import * as repairJobRoute from "@/app/api/repair/jobs/[id]/route";
+import * as repairSummaryRoute from "@/app/api/repair/summary/route";
+import * as plantDashboardRoute from "@/app/api/bottling/dashboard/route";
+import * as plantStockRoute from "@/app/api/bottling/stock/route";
+import * as plantOrdersRoute from "@/app/api/bottling/orders/route";
+import * as plantOrderRoute from "@/app/api/bottling/orders/[id]/route";
+import * as plantRunsRoute from "@/app/api/bottling/runs/route";
+import * as plantDispatchRoute from "@/app/api/bottling/dispatch/route";
+import * as plantReportsRoute from "@/app/api/bottling/reports/route";
+
+type Row = Record<string, unknown>;
+const must = (r: CallResult) => { if (!r.ok) throw new ToolError(errorOf(r)); return r.data; };
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : v === undefined || v === null ? "" : String(v));
+const num = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : Number(v));
+const lim = (v: unknown, def: number, max = 100) => Math.min(max, Math.max(1, num(v) ?? def));
+const pick = (o: Row, keys: string[]) => Object.fromEntries(keys.filter((k) => o[k] !== undefined && o[k] !== null && o[k] !== "").map((k) => [k, o[k]]));
+const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
+const day = (v: unknown, what: string) => { const s = str(v); if (s && !isDay(s)) throw new ToolError(`${what} must be YYYY-MM-DD`); return s || undefined; };
+
+/** Paise → rupees for every number in a report, except counts, days, rates and quantities. */
+const NOT_MONEY = new Set(["late", "count", "days", "rate", "gstRate", "tdsRate", "qty", "level", "year", "pct", "number"]);
+function rupeesDeep(v: unknown, key = ""): unknown {
+  if (typeof v === "number") return NOT_MONEY.has(key) || /count|pct|days|qty/i.test(key) ? v : Math.round(v) / 100;
+  if (Array.isArray(v)) return v.map((x) => rupeesDeep(x, key));
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, rupeesDeep(x, k)]));
+  return v;
+}
+const rupees = (paise: unknown) => Math.round(Number(paise) || 0) / 100;
+
+const S = {
+  str: (description: string, extra: Row = {}) => ({ type: "string", description, ...extra }),
+  num: (description: string, extra: Row = {}) => ({ type: "number", description, ...extra }),
+  int: (description: string, extra: Row = {}) => ({ type: "integer", description, ...extra }),
+  bool: (description: string) => ({ type: "boolean", description }),
+  obj: (properties: Row, required: string[] = []) => ({ type: "object" as const, properties, ...(required.length ? { required } : {}), additionalProperties: false }),
+};
+const DATE = (what: string) => S.str(`${what}, YYYY-MM-DD`);
+
+// ── Projects helpers ────────────────────────────────────────────────────
+type PStage = { id: string; name: string; done: boolean };
+async function projectsMeta(ctx: Ctx) { return must(await ctx.call(projectsMetaRoute.GET, "/api/projects/meta")) as { stages: PStage[]; team: { id: string; name: string }[] }; }
+function projectPerson(ctx: Ctx, team: { id: string; name: string }[], v: string): string | null {
+  if (!v || v === "none" || v === "unassigned") return null;
+  if (v === "me") return ctx.user.id;
+  const t = team.find((x) => x.id === v) ?? team.find((x) => x.name.toLowerCase() === v.toLowerCase()) ?? team.find((x) => x.name.toLowerCase().includes(v.toLowerCase()));
+  if (!t) throw new ToolError(`No one in Projects called "${v}"`);
+  return t.id;
+}
+const taskOut = (ctx: Ctx, t: Row) => ({
+  ...pick(t, ["id", "title", "stage", "priority", "dueDate", "projectId", "projectName", "assigneeName", "completedAt"]),
+  url: t.projectId ? `${ctx.origin}/projects/p/${t.projectId}?task=${t.id}` : `${ctx.origin}/projects/tasks?task=${t.id}`,
+});
+const projectOut = (ctx: Ctx, p: Row) => ({
+  ...pick(p, ["id", "name", "clientName", "status", "billingType", "startDate", "dueDate", "ownerName", "taskCount", "doneCount", "overdueCount"]),
+  hours: p.minutes !== undefined ? Math.round((Number(p.minutes) / 60) * 10) / 10 : undefined, url: `${ctx.origin}/projects/p/${p.id}`,
+});
+
+// ── Repair helpers ──────────────────────────────────────────────────────
+const jobOut = (ctx: Ctx, j: Row) => ({
+  ...pick(j, ["id", "code", "status", "deviceType", "brand", "model", "serial", "issue", "diagnosis", "technicianName", "estimate", "promisedAt", "urgent", "branch", "createdAt"]),
+  customer: j.customer ?? null, invoice: j.invoice ? pick(j.invoice as Row, ["id", "number", "status", "total", "paid"]) : null,
+  url: `${ctx.origin}/crm/repair/${j.id}`,
+});
+
+export const APP_TOOLS: Tool[] = [
+  // ── Projects ──────────────────────────────────────────────────────────
+  {
+    name: "projects_overview", title: "Projects overview", app: "projects", readOnly: true,
+    description: "My work in Projects: my overdue, today's and upcoming tasks, team overdue count, hours logged this week and open projects.",
+    input: S.obj({}),
+    run: async (ctx) => {
+      const o = must(await ctx.call(projectsOverviewRoute.GET, "/api/projects/overview")) as Row;
+      const tasks = (k: string) => ((o[k] as Row[]) ?? []).map((t) => taskOut(ctx, t));
+      return { activeProjects: o.activeProjects, retainers: o.retainers, teamOverdue: o.teamOverdue, hoursThisWeek: Math.round((Number(o.minutesWeek) || 0) / 6) / 10,
+        myOverdue: tasks("myOverdue"), myToday: tasks("myToday"), myUpcoming: tasks("myUpcoming"), projects: ((o.projects as Row[]) ?? []).map((p) => projectOut(ctx, p)) };
+    },
+  },
+  {
+    name: "search_projects", title: "Search projects", app: "projects", readOnly: true,
+    description: "Projects the person can see, with task progress and hours. Filter by status or text (name or client).",
+    input: S.obj({
+      status: S.str("open (default: planning, active, on hold), all, planning, active, on_hold, completed or cancelled"),
+      query: S.str("Text to match in the project or client name"),
+      limit: S.int("Max results (default 25, max 100)", { minimum: 1, maximum: 100 }),
+    }),
+    run: async (ctx, a) => {
+      const r = must(await ctx.call(projectsRoute.GET, "/api/projects", { query: { status: str(a.status) || "open", q: str(a.query) || undefined } })) as { projects: Row[] };
+      return { total: r.projects.length, projects: r.projects.slice(0, lim(a.limit, 25)).map((p) => projectOut(ctx, p)) };
+    },
+  },
+  {
+    name: "get_project", title: "Get a project", app: "projects", readOnly: true,
+    description: "One project: details, client, its tasks by stage, time logged and recent activity.",
+    input: S.obj({ project_id: S.str("The project's id") }, ["project_id"]),
+    run: async (ctx, a) => {
+      const id = str(a.project_id);
+      const r = must(await ctx.call(projectRoute.GET, `/api/projects/${id}`, { params: { id } })) as Row;
+      const p = r.project as Row, time = (r.time as Row[]) ?? [];
+      return {
+        ...projectOut(ctx, p), ...pick(p, ["description", "members", "lastInvoicedOn", "completedAt"]),
+        client: r.client ? pick(r.client as Row, ["name", "company", "phone", "email"]) : null,
+        stages: ((r.stages as PStage[]) ?? []).map((s) => s.name),
+        tasks: ((r.tasks as Row[]) ?? []).slice(0, 200).map((t) => taskOut(ctx, t)),
+        hoursLogged: Math.round(time.reduce((s, t) => s + (Number(t.minutes) || 0), 0) / 6) / 10,
+        recentActivity: ((r.activity as Row[]) ?? []).slice(0, 15).map((x) => pick(x, ["at", "createdAt", "userName", "text", "kind"])),
+      };
+    },
+  },
+  {
+    name: "list_project_tasks", title: "List project tasks", app: "projects", readOnly: true,
+    description: "Open Projects tasks: mine by default, or every open task the person can see.",
+    input: S.obj({ mine_only: S.bool("Only tasks assigned to me (default true)"), limit: S.int("Max results (default 50, max 200)", { minimum: 1, maximum: 200 }) }),
+    run: async (ctx, a) => {
+      const r = must(await ctx.call(projectTasksRoute.GET, "/api/projects/tasks", { query: { mine: a.mine_only === false ? undefined : "1" } })) as { tasks: Row[] };
+      return { total: r.tasks.length, tasks: r.tasks.slice(0, lim(a.limit, 50, 200)).map((t) => taskOut(ctx, t)) };
+    },
+  },
+  {
+    name: "create_project_task", title: "Create a project task", app: "projects", readOnly: false,
+    description: "Add a task in a project (or on its own). The assignee is notified.",
+    input: S.obj({
+      title: S.str("What to do"), project_id: S.str("The project it belongs to (leave out for a task on its own)"),
+      assignee: S.str("\"me\", or a teammate's name or id (default: me when not in a project)"),
+      due_date: DATE("Due date"), priority: S.str("low, normal, high or urgent", { enum: ["low", "normal", "high", "urgent"] }),
+      description: S.str("Details"),
+    }, ["title"]),
+    run: async (ctx, a) => {
+      const body: Row = { title: str(a.title), projectId: str(a.project_id) || undefined, dueDate: day(a.due_date, "due_date"), priority: str(a.priority) || undefined, description: str(a.description) || undefined };
+      if (str(a.assignee)) body.assigneeId = projectPerson(ctx, (await projectsMeta(ctx)).team, str(a.assignee));
+      const t = must(await ctx.call(projectTasksRoute.POST, "/api/projects/tasks", { method: "POST", body })) as Row;
+      return { created: true, ...taskOut(ctx, t) };
+    },
+  },
+  {
+    name: "update_project_task", title: "Update a project task", app: "projects", readOnly: false,
+    description: "Change a Projects task: move it to a stage (e.g. Done), reassign, set due date or priority. Only the fields given change.",
+    input: S.obj({
+      task_id: S.str("The task's id"), stage: S.str("Stage name or id (e.g. \"Done\")"), done: S.bool("true moves it to the done stage"),
+      assignee: S.str("\"me\", \"unassigned\", or a teammate's name or id"), due_date: S.str("Due date YYYY-MM-DD, or \"\" to clear"),
+      priority: S.str("low, normal, high or urgent", { enum: ["low", "normal", "high", "urgent"] }), title: S.str("New title"),
+    }, ["task_id"]),
+    run: async (ctx, a) => {
+      const id = str(a.task_id), body: Row = {};
+      const needMeta = str(a.stage) || a.done !== undefined || a.assignee !== undefined;
+      const meta = needMeta ? await projectsMeta(ctx) : null;
+      if (str(a.stage)) {
+        const s = meta!.stages.find((x) => x.id === str(a.stage) || x.name.toLowerCase() === str(a.stage).toLowerCase());
+        if (!s) throw new ToolError(`Unknown stage "${str(a.stage)}". Stages: ${meta!.stages.map((x) => x.name).join(", ")}`);
+        body.stage = s.id;
+      } else if (a.done !== undefined) body.stage = (a.done ? meta!.stages.find((s) => s.done) : meta!.stages.find((s) => !s.done))?.id;
+      if (a.assignee !== undefined) body.assigneeId = projectPerson(ctx, meta!.team, str(a.assignee));
+      if (a.due_date !== undefined) body.dueDate = day(a.due_date, "due_date") ?? null;
+      if (str(a.priority)) body.priority = str(a.priority);
+      if (str(a.title)) body.title = str(a.title);
+      if (!Object.keys(body).length) throw new ToolError("Nothing to change");
+      const r = must(await ctx.call(projectTaskRoute.PATCH, `/api/projects/tasks/${id}`, { method: "PATCH", params: { taskId: id }, body })) as { task: Row };
+      return { updated: true, changed: Object.keys(body), ...taskOut(ctx, r.task) };
+    },
+  },
+  {
+    name: "log_time", title: "Log time on a project", app: "projects", readOnly: false,
+    description: "Record time I spent on a project (optionally on one of its tasks).",
+    input: S.obj({
+      project_id: S.str("The project's id"), minutes: S.int("Minutes worked (1 to 1440)", { minimum: 1, maximum: 1440 }),
+      date: DATE("Day worked (default today)"), task_id: S.str("The task in that project"), note: S.str("What was done"),
+    }, ["project_id", "minutes"]),
+    run: async (ctx, a) => {
+      const id = str(a.project_id);
+      const log = must(await ctx.call(projectTimeRoute.POST, `/api/projects/${id}/time`, { method: "POST", params: { id },
+        body: { minutes: num(a.minutes), date: day(a.date, "date"), taskId: str(a.task_id) || undefined, note: str(a.note) || undefined } })) as Row;
+      return { logged: true, ...pick(log, ["id", "minutes", "date", "taskId", "note"]), url: `${ctx.origin}/projects/p/${id}` };
+    },
+  },
+
+  // ── Accounts ──────────────────────────────────────────────────────────
+  {
+    name: "accounts_overview", title: "Accounts overview", app: "accounts", readOnly: true,
+    description: "Financial snapshot this financial year (rupees): bank and cash balances, receivables and payables by age, income, expenses, profit, top expenses, GST and TDS due, and month-by-month cash.",
+    input: S.obj({}),
+    run: async (ctx) => rupeesDeep(must(await ctx.call(acDashboardRoute.GET, "/api/accounts/dashboard"))),
+  },
+  {
+    name: "accounts_report", title: "Accounting report", app: "accounts", readOnly: true,
+    description: "A books report in rupees. pl = profit & loss, bs = balance sheet, tb = trial balance, cf = cash flow, ar = receivables ageing, aging = payables ageing, customers / vendors = who owes / is owed, purchases = purchases summary. Defaults to this financial year up to today.",
+    input: S.obj({
+      type: S.str("Report", { enum: ["pl", "bs", "tb", "cf", "ar", "aging", "customers", "vendors", "purchases"] }),
+      from: DATE("Start date"), to: DATE("End date"), as_of: DATE("Balance date (bs, tb, ageing, customers, vendors)"),
+    }, ["type"]),
+    run: async (ctx, a) => rupeesDeep(must(await ctx.call(acReportsRoute.GET, "/api/accounts/reports", { query: { type: str(a.type), from: day(a.from, "from"), to: day(a.to, "to"), asOf: day(a.as_of, "as_of") } }))),
+  },
+  {
+    name: "list_bills", title: "List bills and expenses", app: "accounts", readOnly: true,
+    description: "Vendor bills and expenses (rupees), newest first. Filter by kind, status, vendor, dates or text.",
+    input: S.obj({
+      kind: S.str("bill or expense", { enum: ["bill", "expense"] }), status: S.str("open, partial, paid or void"),
+      vendor_id: S.str("Only this vendor"), from: DATE("From"), to: DATE("To"), query: S.str("Bill number, vendor or note"),
+      limit: S.int("Max results (default 25, max 100)", { minimum: 1, maximum: 100 }),
+    }),
+    run: async (ctx, a) => {
+      const r = must(await ctx.call(acBillsRoute.GET, "/api/accounts/bills", { query: { kind: str(a.kind) || undefined, status: str(a.status) || undefined, vendorId: str(a.vendor_id) || undefined, from: day(a.from, "from"), to: day(a.to, "to"), q: str(a.query) || undefined } })) as { bills: Row[] };
+      return { total: r.bills.length, bills: r.bills.slice(0, lim(a.limit, 25)).map((b) => ({
+        ...pick(b, ["id", "kind", "number", "billNo", "vendorName", "date", "dueDate", "status", "overdue"]),
+        total_rupees: rupees(b.total), paid_rupees: rupees(b.paid), due_rupees: rupees((Number(b.total) || 0) - (Number(b.paid) || 0)), url: `${ctx.origin}/accounts/bills` })) };
+    },
+  },
+  {
+    name: "search_vendors", title: "Search vendors", app: "accounts", readOnly: true,
+    description: "Suppliers and vendors in Accounts.",
+    input: S.obj({ query: S.str("Text to match") }),
+    run: async (ctx, a) => {
+      const r = must(await ctx.call(acVendorsRoute.GET, "/api/accounts/vendors", { query: { q: str(a.query) || undefined } })) as { vendors: Row[] };
+      return r.vendors.slice(0, 100).map((v) => pick(v, ["id", "name", "gstin", "pan", "phone", "email", "state", "tdsSection"]));
+    },
+  },
+
+  // ── Inventory ─────────────────────────────────────────────────────────
+  {
+    name: "search_items", title: "Search stock items", app: "inventory", readOnly: true,
+    description: "Items with stock on hand (total and per location), reorder level and whether they're low. Prices in rupees (cost only for those allowed to see it).",
+    input: S.obj({ query: S.str("Name, SKU or barcode"), low_only: S.bool("Only items at or below their reorder level"), include_untracked: S.bool("Also items whose stock isn't tracked"), limit: S.int("Max results (default 50, max 200)", { minimum: 1, maximum: 200 }) }),
+    run: async (ctx, a) => {
+      const [r, l] = await Promise.all([
+        ctx.call(invItemsRoute.GET, "/api/inventory/items", { query: { q: str(a.query) || undefined, all: a.include_untracked ? "1" : undefined } }).then(must) as Promise<{ items: Row[]; onOrder: Record<string, number> }>,
+        ctx.call(invLocationsRoute.GET, "/api/inventory/locations").then(must) as Promise<{ locations: Row[] }>,
+      ]);
+      const loc = new Map(l.locations.map((x) => [String(x.id), String(x.name)]));
+      const list = a.low_only ? r.items.filter((i) => i.low) : r.items;
+      return { total: list.length, items: list.slice(0, lim(a.limit, 50, 200)).map((i) => ({
+        ...pick(i, ["id", "name", "sku", "unit", "category", "qty", "reorderLevel", "low"]),
+        byLocation: Object.fromEntries(Object.entries((i.byLocation as Record<string, number>) ?? {}).map(([k, q]) => [loc.get(k) ?? k, q])),
+        onOrder: r.onOrder?.[String(i.id)] || undefined, rate_rupees: rupees(i.rate), cost_rupees: rupees(i.costRate) || undefined, stockValue_rupees: rupees(i.value) || undefined,
+        url: `${ctx.origin}/inventory/items/${i.id}` })) };
+    },
+  },
+  {
+    name: "get_item", title: "Get a stock item", app: "inventory", readOnly: true,
+    description: "One item: stock per location, recent stock movements and open purchase orders.",
+    input: S.obj({ item_id: S.str("The item's id") }, ["item_id"]),
+    run: async (ctx, a) => {
+      const id = str(a.item_id);
+      const r = must(await ctx.call(invItemRoute.GET, `/api/inventory/items/${id}`, { params: { id } })) as Row;
+      const it = r.item as Row;
+      return { ...pick(it, ["id", "name", "description", "sku", "hsn", "unit", "category", "barcode", "gstRate", "qty", "reorderLevel", "low", "byLocation"]),
+        rate_rupees: rupees(it.rate), onOrder: r.onOrder,
+        recentMoves: ((r.moves as Row[]) ?? []).slice(0, 25).map((m) => pick(m, ["date", "kind", "qty", "balance", "locationName", "note", "refType", "batchNo", "userName"])),
+        openOrders: ((r.orders as Row[]) ?? []).map((o) => pick(o, ["id", "ref", "status", "vendorName", "date", "expectedDate"])),
+        url: `${ctx.origin}/inventory/items/${id}` };
+    },
+  },
+  {
+    name: "reorder_list", title: "What to reorder", app: "inventory", readOnly: true,
+    description: "Items at or below their reorder level with a suggested order quantity and supplier.",
+    input: S.obj({}),
+    run: async (ctx) => {
+      const r = must(await ctx.call(invReorderRoute.GET, "/api/inventory/reorder")) as { items: Row[] };
+      return r.items.map((x) => ({ ...pick(x, ["id", "name", "sku", "unit", "qty", "reorderLevel", "onOrder", "suggest", "supplierName"]), cost_rupees: rupees(x.costRate) || undefined }));
+    },
+  },
+  {
+    name: "list_purchase_orders", title: "List purchase orders", app: "inventory", readOnly: true,
+    description: "Purchase orders to suppliers, newest first. Filter by status or text.",
+    input: S.obj({ status: S.str("draft, pending, ordered, partial, received, closed or cancelled"), query: S.str("PO number or supplier"), limit: S.int("Max results (default 25, max 100)", { minimum: 1, maximum: 100 }) }),
+    run: async (ctx, a) => {
+      const r = must(await ctx.call(invPurchasesRoute.GET, "/api/inventory/purchases", { query: { status: str(a.status) || undefined, q: str(a.query) || undefined } })) as { orders: Row[]; counts: Row };
+      return { counts: r.counts, orders: r.orders.slice(0, lim(a.limit, 25)).map((o) => ({ ...pick(o, ["id", "ref", "status", "vendorName", "date", "expectedDate", "locationName", "overdue"]), total_rupees: o.total !== undefined ? rupees(o.total) : undefined, url: `${ctx.origin}/inventory/purchases/${o.id}` })) };
+    },
+  },
+
+  // ── HR ────────────────────────────────────────────────────────────────
+  {
+    name: "attendance_today", title: "Attendance board", app: "hr", readOnly: true,
+    description: "HR managers: who is in, late, on leave, absent or not in yet for a day (default today), plus leave requests waiting for a decision.",
+    input: S.obj({ date: DATE("Day (default today, India time)") }),
+    run: async (ctx, a) => {
+      const r = must(await ctx.call(hrTodayRoute.GET, "/api/hr/today", { query: { date: day(a.date, "date") } })) as Row;
+      return { date: r.date, counts: r.counts,
+        staff: ((r.rows as Row[]) ?? []).map((x) => pick(x, ["id", "name", "designation", "state", "inAt", "outAt", "lateMins", "workMins", "shift", "leaveName", "offName"])),
+        pendingLeave: ((r.pending as Row[]) ?? []).map((l) => pick(l, ["id", "name", "typeName", "fromDate", "toDate", "half", "days", "reason"])) };
+    },
+  },
+  {
+    name: "list_staff", title: "List staff", app: "hr", readOnly: true,
+    description: "HR managers: everyone on staff with designation, department, today's attendance state and monthly gross salary (rupees).",
+    input: S.obj({ query: S.str("Name, code, designation or department") }),
+    run: async (ctx, a) => {
+      const r = must(await ctx.call(hrStaffRoute.GET, "/api/hr/staff")) as { staff: Row[] };
+      const q = str(a.query).toLowerCase();
+      const list = q ? r.staff.filter((e) => ["name", "code", "designation", "department"].some((k) => String(e[k] ?? "").toLowerCase().includes(q))) : r.staff;
+      return list.map((e) => ({ ...pick(e, ["id", "code", "name", "designation", "department", "status", "joinedOn", "today"]), monthly_rupees: rupees(e.monthly) }));
+    },
+  },
+  {
+    name: "list_leave", title: "List leave", app: "hr", readOnly: true,
+    description: "Leave requests: everyone's for HR managers, my own otherwise.",
+    input: S.obj({ status: S.str("pending, approved, rejected or cancelled", { enum: ["pending", "approved", "rejected", "cancelled"] }) }),
+    run: async (ctx, a) => {
+      const r = must(await ctx.call(hrLeaveRoute.GET, "/api/hr/leave", { query: { status: str(a.status) || undefined } })) as { leaves: Row[] };
+      return r.leaves.slice(0, 200).map((l) => pick(l, ["id", "name", "typeName", "fromDate", "toDate", "half", "days", "status", "reason"]));
+    },
+  },
+  {
+    name: "decide_leave", title: "Approve or reject leave", app: "hr", readOnly: false,
+    description: "HR managers approve or reject a leave request; anyone can cancel their own pending request. The person is notified.",
+    input: S.obj({ leave_id: S.str("The leave request's id"), decision: S.str("approved, rejected or cancelled", { enum: ["approved", "rejected", "cancelled"] }) }, ["leave_id", "decision"]),
+    run: async (ctx, a) => {
+      const id = str(a.leave_id);
+      const r = must(await ctx.call(hrLeaveOneRoute.PATCH, `/api/hr/leave/${id}`, { method: "PATCH", params: { id }, body: { status: str(a.decision) } })) as { leave: Row };
+      return { done: true, ...pick(r.leave, ["id", "status", "fromDate", "toDate"]) };
+    },
+  },
+  {
+    name: "my_hr", title: "My attendance and leave", app: "hr", readOnly: true,
+    description: "My own HR: today's punch-in, this month's attendance, leave balance and payslips.",
+    input: S.obj({}),
+    run: async (ctx) => {
+      const r = must(await ctx.call(hrMeRoute.GET, "/api/hr/me")) as Row;
+      if (!r.linked) return { linked: false, note: "This login isn't linked to a staff record in HR" };
+      return rupeesDeep(Object.fromEntries(Object.entries(r).filter(([k]) => !/photo|selfie/i.test(k))));
+    },
+  },
+  {
+    name: "list_payroll", title: "Payroll runs", app: "hr", readOnly: true,
+    description: "HR managers: monthly payroll runs with status and totals (rupees).",
+    input: S.obj({}),
+    run: async (ctx) => {
+      const r = must(await ctx.call(hrPayrollRoute.GET, "/api/hr/payroll")) as { runs: Row[] };
+      return r.runs.map((x) => { const t = (x.totals ?? {}) as Record<string, number>; return { ...pick(x, ["id", "month", "status", "finalisedAt", "paidAt"]), staff: t.staff,
+        totals_rupees: Object.fromEntries(Object.entries(t).filter(([k]) => k !== "staff").map(([k, v]) => [k, rupees(v)])) }; });
+    },
+  },
+
+  // ── Repair Service pack ───────────────────────────────────────────────
+  {
+    name: "repair_summary", title: "Repair jobs summary", app: "repair", readOnly: true,
+    description: "Counts of repair jobs by status and what needs attention, limited to what the person can see.",
+    input: S.obj({}),
+    run: async (ctx) => must(await ctx.call(repairSummaryRoute.GET, "/api/repair/summary")),
+  },
+  {
+    name: "search_repair_jobs", title: "Search repair jobs", app: "repair", readOnly: true,
+    description: "Repair jobs (devices booked in), newest first. Filter by status, technician, lead or text (job code, device, serial, issue, customer). Amounts in rupees.",
+    input: S.obj({
+      status: S.str("open (default), all, or a status id such as received, diagnosing, approval, parts, repair, ready, paid, out, delivered, cancelled"),
+      technician: S.str("\"me\" or a technician's user id"), lead_id: S.str("Only this lead's devices"), query: S.str("Text to match"),
+      limit: S.int("Max results (default 25, max 100)", { minimum: 1, maximum: 100 }),
+    }),
+    run: async (ctx, a) => {
+      const r = must(await ctx.call(repairJobsRoute.GET, "/api/repair/jobs", { query: { status: str(a.status) || undefined, tech: str(a.technician) || undefined, leadId: str(a.lead_id) || undefined, q: str(a.query) || undefined } })) as { jobs: Row[]; technicians?: Row[] };
+      return { total: r.jobs.length, jobs: r.jobs.slice(0, lim(a.limit, 25)).map((j) => jobOut(ctx, j)), technicians: (r.technicians ?? []).map((t) => pick(t, ["id", "name"])) };
+    },
+  },
+  {
+    name: "get_repair_job", title: "Get a repair job", app: "repair", readOnly: true,
+    description: "One repair job: device, issue, diagnosis, parts, estimate, technician, customer and invoice.",
+    input: S.obj({ job_id: S.str("The job's id") }, ["job_id"]),
+    run: async (ctx, a) => {
+      const id = str(a.job_id);
+      const r = must(await ctx.call(repairJobRoute.GET, `/api/repair/jobs/${id}`, { params: { id } })) as { job: Row };
+      return { ...jobOut(ctx, r.job), ...pick(r.job, ["accessories", "condition", "warranty", "parts", "work", "serviceType", "slotDate", "slot", "diagCharge", "leadId", "deliveredAt"]) };
+    },
+  },
+  {
+    name: "update_repair_job", title: "Update a repair job", app: "repair", readOnly: false,
+    description: "Change a repair job: status, technician, diagnosis, work done, estimate (rupees) or promised date. Status changes can message the customer on WhatsApp, as in the app.",
+    input: S.obj({
+      job_id: S.str("The job's id"), status: S.str("New status id (e.g. diagnosing, approval, parts, repair, ready, delivered)"),
+      technician_id: S.str("Technician's user id, or \"\" to unassign"), diagnosis: S.str("What's wrong"), work: S.str("Work done"),
+      estimate_rupees: S.num("Estimate in rupees"), promised_at: S.str("Promised ready time, ISO date-time"),
+    }, ["job_id"]),
+    run: async (ctx, a) => {
+      const id = str(a.job_id), body: Row = {};
+      if (str(a.status)) body.status = str(a.status);
+      if (a.technician_id !== undefined) body.technicianId = str(a.technician_id) || null;
+      if (a.diagnosis !== undefined) body.diagnosis = str(a.diagnosis);
+      if (a.work !== undefined) body.work = str(a.work);
+      if (a.estimate_rupees !== undefined) body.estimate = num(a.estimate_rupees);
+      if (a.promised_at !== undefined) body.promisedAt = str(a.promised_at) || null;
+      if (!Object.keys(body).length) throw new ToolError("Nothing to change");
+      const j = must(await ctx.call(repairJobRoute.PATCH, `/api/repair/jobs/${id}`, { method: "PATCH", params: { id }, body })) as Row;
+      return { updated: true, changed: Object.keys(body), ...jobOut(ctx, j) };
+    },
+  },
+
+  // ── Private Label Plant pack ──────────────────────────────────────────
+  {
+    name: "plant_dashboard", title: "Plant dashboard", app: "bottling", readOnly: true,
+    description: "Private label plant for a period (default this month): bottles filled, boxes, wastage %, finished-goods boxes, dispatched, open orders with pending bottles, raw material balances with low/out badges, and production runs waiting for approval.",
+    input: S.obj({ plant: S.str("Plant (location) id; default all plants the person can see"), from: DATE("From"), to: DATE("To") }),
+    run: async (ctx, a) => {
+      const d = must(await ctx.call(plantDashboardRoute.GET, "/api/bottling/dashboard", { query: { plant: str(a.plant) || undefined, from: day(a.from, "from"), to: day(a.to, "to") } })) as Row;
+      const blocks = (d.blocks as Record<string, Row[]>) ?? {};
+      return { plants: ((d.plants as Row[]) ?? []).map((p) => pick(p, ["id", "name"])), from: d.from, to: d.to, kpi: d.kpi, pendingApproval: d.pending,
+        materialsNeedingAttention: Object.values(blocks).flat().filter((m) => m.badge !== "ok").map((m) => pick(m, ["name", "plant", "balance", "reserved", "free", "cover", "badge", "reorder"])),
+        finishedGoods: d.fg, openOrders: d.tracker };
+    },
+  },
+  {
+    name: "plant_stock", title: "Plant stock", app: "bottling", readOnly: true,
+    description: "Plant stock: raw materials (sleeves, caps, boxes, other) per plant, finished goods by batch, loose bottles, and stock movements for a period.",
+    input: S.obj({ plant: S.str("Plant (location) id"), item_id: S.str("Only this item's movements"), from: DATE("Movements from"), to: DATE("Movements to") }),
+    run: async (ctx, a) => {
+      const r = must(await ctx.call(plantStockRoute.GET, "/api/bottling/stock", { query: { plant: str(a.plant) || undefined, item: str(a.item_id) || undefined, from: day(a.from, "from"), to: day(a.to, "to") } })) as Row;
+      return { ...pick(r, ["blocks", "fg", "batches", "loose"]), moves: ((r.moves as Row[]) ?? []).slice(0, 100) };
+    },
+  },
+  {
+    name: "list_plant_orders", title: "List plant orders", app: "bottling", readOnly: true,
+    description: "Client orders at the plant with progress (ordered, packed, dispatched boxes, pending bottles, late) and whether material is ready.",
+    input: S.obj({ status: S.str("open (not closed or cancelled), draft, confirmed, ready, production, packed, part_dispatched, dispatched, closed or cancelled"), limit: S.int("Max results (default 50, max 200)", { minimum: 1, maximum: 200 }) }),
+    run: async (ctx, a) => {
+      const r = must(await ctx.call(plantOrdersRoute.GET, "/api/bottling/orders", { query: { status: str(a.status) || undefined } })) as { orders: Row[] };
+      return { total: r.orders.length, orders: r.orders.slice(0, lim(a.limit, 50, 200)).map((o) => ({ ...(o.track as Row), date: o.date, materialReady: o.ready, url: `${ctx.origin}/inventory/plant/orders/${o.id}` })) };
+    },
+  },
+  {
+    name: "get_plant_order", title: "Get a plant order", app: "bottling", readOnly: true,
+    description: "One client order: details, progress, material shortfalls, its production runs and dispatches.",
+    input: S.obj({ order_id: S.str("The order's id") }, ["order_id"]),
+    run: async (ctx, a) => {
+      const id = str(a.order_id);
+      const r = must(await ctx.call(plantOrderRoute.GET, `/api/bottling/orders/${id}`, { params: { id } })) as Row;
+      return { order: r.order, progress: r.track, materialCheck: r.check,
+        runs: ((r.runs as Row[]) ?? []).map((x) => pick(x, ["id", "number", "date", "status", "batchNo", "filled", "boxes", "qc"])),
+        dispatches: ((r.dispatches as Row[]) ?? []).map((x) => pick(x, ["id", "number", "challan", "date", "status", "boxes", "damaged", "vehicle", "invoiceNo"])) };
+    },
+  },
+  {
+    name: "list_production_runs", title: "List production runs", app: "bottling", readOnly: true,
+    description: "Production runs (filling) with bottles, boxes and wastage. Filter by status (pending approval, approved).",
+    input: S.obj({ status: S.str("pending, approved, reversed or discarded", { enum: ["pending", "approved", "reversed", "discarded"] }), from: DATE("From"), to: DATE("To"), limit: S.int("Max results (default 50, max 200)", { minimum: 1, maximum: 200 }) }),
+    run: async (ctx, a) => {
+      const r = must(await ctx.call(plantRunsRoute.GET, "/api/bottling/runs", { query: { status: str(a.status) || undefined, from: day(a.from, "from"), to: day(a.to, "to") } })) as { runs: Row[] };
+      return { total: r.runs.length, runs: r.runs.slice(0, lim(a.limit, 50, 200)).map((x) => ({ ...pick(x, ["id", "number", "date", "shift", "status", "product", "batchNo", "filled", "boxes", "qc", "by", "approver"]), maths: x.maths })) };
+    },
+  },
+  {
+    name: "list_dispatches", title: "List dispatches", app: "bottling", readOnly: true,
+    description: "Dispatches from the plant: product, boxes, damaged/replaced, order and client.",
+    input: S.obj({ from: DATE("From"), to: DATE("To"), limit: S.int("Max results (default 50, max 200)", { minimum: 1, maximum: 200 }) }),
+    run: async (ctx, a) => {
+      const r = must(await ctx.call(plantDispatchRoute.GET, "/api/bottling/dispatch", { query: { from: day(a.from, "from"), to: day(a.to, "to") } })) as { dispatches: Row[] };
+      return { total: r.dispatches.length, dispatches: r.dispatches.slice(0, lim(a.limit, 50, 200)).map((x) => pick(x, ["id", "number", "date", "status", "product", "boxes", "bottles", "damaged", "perBox", "order", "party", "vehicle", "challan", "invoiceNo"])) };
+    },
+  },
+  {
+    name: "plant_report", title: "Plant report", app: "bottling", readOnly: true,
+    description: "Plant reports for a period: production, wastage (by brand), reconciliation (opening + received − used − wasted = closing), client statement, orders, dispatch, grn (goods inward), or trace (one batch number end to end).",
+    input: S.obj({
+      type: S.str("Report", { enum: ["production", "wastage", "reconciliation", "client", "orders", "dispatch", "grn", "trace"] }),
+      plant: S.str("Plant (location) id"), from: DATE("From"), to: DATE("To"), party: S.str("Client (for the client statement)"), batch: S.str("Batch number (for trace)"),
+    }, ["type"]),
+    run: async (ctx, a) => {
+      const r = must(await ctx.call(plantReportsRoute.GET, "/api/bottling/reports", { query: { type: str(a.type), plant: str(a.plant) || undefined, from: day(a.from, "from"), to: day(a.to, "to"), party: str(a.party) || undefined, batch: str(a.batch) || undefined } })) as Row;
+      return Array.isArray(r.rows) ? { total: r.rows.length, rows: r.rows.slice(0, 300) } : r;
+    },
+  },
+];
