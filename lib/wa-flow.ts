@@ -98,7 +98,8 @@ export async function handleFlow(conv: { id: string; phone: string }, o: { text:
     const v1 = inviteValue(cfg.invite.value1, lead.name, (k) => leadValue(lead as unknown as Record<string, unknown>, k), cfg.invite.fallback);
     const r = await sendWhatsAppText(conv.phone, "", { name: cfg.invite.template, language: cfg.invite.lang || "en", params: await fitParams(cfg.invite.template, cfg.invite.lang || "en", [v1]) }, lead.id, "auto");
     if (!r.ok) { db.leadNote.add(lead.id, null, `Could not send the WhatsApp welcome: ${r.error}`, "system"); return true; }
-    put({ conversationId: conv.id, leadId: lead.id, step: 0, tries: 0, status: "invited", askedAt: now(), nudges: 0, startedAt: now() });
+    // step -1: their reply opens the window; then the questions start from the first one
+    put({ conversationId: conv.id, leadId: lead.id, step: -1, tries: 0, status: "invited", askedAt: now(), nudges: 0, startedAt: now() });
     db.leadNote.add(lead.id, null, "Sent the WhatsApp welcome template (their first message didn't come through)", "system");
     return true;
   }
@@ -121,7 +122,7 @@ export async function handleFlow(conv: { id: string; phone: string }, o: { text:
   if (row.status === "invited") {
     if (!cfg.on) return false;
     // The welcome asked a question itself (e.g. "what's the problem?"): their reply is that answer
-    const ans = cfg.invite.answers ? cfg.steps.findIndex((s) => s.id === cfg.invite.answers) : -1;
+    const ans = cfg.invite.answers && row.step !== -1 ? cfg.steps.findIndex((s) => s.id === cfg.invite.answers) : -1;
     if (ans >= 0 && o.text && !current(lead, cfg.steps[ans])) {
       row = { ...row, step: ans, tries: 0, status: "active" };
       put(row);
