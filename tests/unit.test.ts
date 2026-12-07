@@ -263,3 +263,14 @@ test("hr: office Wi-Fi addresses compare IPv4 exactly and IPv6 by /64", async ()
   assert.equal(netKey("999.1.1.1"), null);
   assert.equal(netKey("local"), null);
 });
+
+test("WhatsApp: messages WhatsApp holds back are explained, not shown as a bot answer", async () => {
+  const { parseContent } = await import("../lib/wa-sync");
+  const poll = parseContent({ id: "x", from: "91", timestamp: "1", type: "unsupported", unsupported: { type: "poll_creation" }, errors: [{ code: 131051, title: "Message type unknown" }] });
+  assert.equal(poll.type, "text");
+  assert.match(poll.text ?? "", /a poll/);
+  const moved = parseContent({ id: "y", from: "91", timestamp: "1", type: "unsupported", errors: [{ code: 131060, title: "This message is currently unavailable." }] });
+  assert.match(moved.text ?? "", /send it again/);
+  assert.match(parseContent({ id: "z", from: "91", timestamp: "1", type: "request_welcome" }).text ?? "", /Opened a chat/);
+  assert.match(parseContent({ id: "w", from: "91", timestamp: "1", type: "interactive", interactive: { call_permission_reply: { response: "accept" } } }).text ?? "", /Allowed WhatsApp calls/);
+});
