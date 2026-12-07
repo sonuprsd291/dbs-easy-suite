@@ -1,5 +1,6 @@
 #!/bin/bash
-# One-time setup of the public demo on a fresh Ubuntu 22.04/24.04 server (built for Oracle Cloud Always Free, ARM or x86).
+# One-time setup of the public demo. Works on a fresh server (e.g. Oracle Cloud) and on a server that already hosts
+# other sites or client installs: it never removes or changes what is already there.
 # Run from the cloned repo:   sudo bash deploy/demo/setup.sh
 # Safe to run again: it keeps the existing .env and only redoes what is missing.
 set -euo pipefail
@@ -7,6 +8,7 @@ set -euo pipefail
 APP="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$APP"
 ask() { local v; read -r -p "$1 [$2]: " v; echo "${v:-$2}"; }
+listening() { ss -ltnH "sport = :$1" 2>/dev/null | grep -q .; }
 
 echo "== Demo setup in $APP"
 if [ ! -f .env ]; then
@@ -14,12 +16,13 @@ if [ ! -f .env ]; then
   CERT_EMAIL="$(ask "Email for the HTTPS certificate notices" "")"
   ADMIN_EMAIL="$(ask "Private admin login email" "admin@${DOMAIN#*.}")"
   ADMIN_PASSWORD="Dbs$(openssl rand -hex 6)!A"
+  PORT=3100; while listening "$PORT"; do PORT=$((PORT + 1)); done # a port no other app on this server uses
   cat > .env <<ENV
 # Public demo settings (deploy/demo). Change and run:  sudo docker compose -p dbs-demo up -d
 DOMAIN=$DOMAIN
 CERT_EMAIL=$CERT_EMAIL
 APP_URL=https://$DOMAIN
-CRM_PORT=3100
+CRM_PORT=$PORT
 DEMO_MODE=1
 DEMO_USER_EMAIL=demo@${DOMAIN#*.}
 DEMO_USER_PASSWORD=Demo@12345
@@ -35,35 +38,51 @@ ENV
   echo "Saved .env. Private admin login: $ADMIN_EMAIL / $ADMIN_PASSWORD  (also in $APP/.env)"
 fi
 set -a; . ./.env; set +a
+PORT="${CRM_PORT:-3100}"
 
-echo "== India time, so the nightly reset runs at 3 am IST"
-timedatectl set-timezone Asia/Kolkata || true
+# What is already on this server decides what we add
+WEB=none
+if listening 80 || listening 443; then
+  if systemctl is-active --quiet nginx 2>/dev/null; then WEB=nginx; else WEB=other; fi
+fi
+echo "== Web server already on this server: $WEB"
 
 echo "== Docker"
 command -v docker >/dev/null || curl -fsSL https://get.docker.com | sh
-systemctl enable --now docker
+systemctl enable --now docker >/dev/null 2>&1 || true
 
-echo "== Nginx and Certbot"
-apt-get update -qq
-DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx certbot python3-certbot-nginx iptables-persistent >/dev/null
+FREE_MB=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)
+if [ "$FREE_MB" -lt 1800 ]; then
+  echo "Warning: only ${FREE_MB} MB of memory free. The build needs about 2 GB; if it fails, add swap or build when the server is quiet."
+fi
 
-echo "== Open ports 80 and 443 (Oracle's Ubuntu image blocks them in iptables)"
-for p in 80 443; do
-  iptables -C INPUT -p tcp --dport $p -m state --state NEW -j ACCEPT 2>/dev/null || iptables -I INPUT 1 -p tcp --dport $p -m state --state NEW -j ACCEPT
-done
-netfilter-persistent save >/dev/null
-
-echo "== Build and start the demo (first build takes 5-10 minutes)"
+echo "== Build and start the demo on 127.0.0.1:$PORT (first build takes 5-10 minutes)"
 docker compose -p dbs-demo up -d --build
 
-echo "== Nginx site for $DOMAIN"
-cat > /etc/nginx/sites-available/dbs-demo <<NGX
+if [ "$WEB" = none ]; then
+  echo "== Nginx (none installed yet)"
+  apt-get update -qq
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx >/dev/null
+  WEB=nginx
+  # Oracle's Ubuntu image blocks 80/443 in iptables; open them only on a server that had no web server before
+  if iptables -S INPUT 2>/dev/null | grep -q -- "-j REJECT"; then
+    for p in 80 443; do
+      iptables -C INPUT -p tcp --dport $p -m state --state NEW -j ACCEPT 2>/dev/null || iptables -I INPUT 1 -p tcp --dport $p -m state --state NEW -j ACCEPT
+    done
+    command -v netfilter-persistent >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq iptables-persistent >/dev/null
+    netfilter-persistent save >/dev/null
+  fi
+fi
+
+if [ "$WEB" = nginx ]; then
+  echo "== Nginx site for $DOMAIN (other sites are left alone)"
+  cat > /etc/nginx/sites-available/dbs-demo <<NGX
 server {
     listen 80;
     server_name $DOMAIN;
     client_max_body_size 25m;
     location / {
-        proxy_pass http://127.0.0.1:${CRM_PORT:-3100};
+        proxy_pass http://127.0.0.1:$PORT;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
@@ -75,20 +94,28 @@ server {
     }
 }
 NGX
-ln -sf /etc/nginx/sites-available/dbs-demo /etc/nginx/sites-enabled/dbs-demo
-rm -f /etc/nginx/sites-enabled/default
-nginx -t && systemctl reload nginx
+  ln -sf /etc/nginx/sites-available/dbs-demo /etc/nginx/sites-enabled/dbs-demo
+  nginx -t && systemctl reload nginx
 
-echo "== Nightly reset at 3 am"
-chmod +x "$APP/deploy/demo/reset.sh"
-echo "0 3 * * * root $APP/deploy/demo/reset.sh >> /var/log/dbs-demo-reset.log 2>&1" > /etc/cron.d/dbs-demo
-
-echo "== HTTPS certificate"
-if [ -n "${CERT_EMAIL:-}" ]; then MAIL=(-m "$CERT_EMAIL"); else MAIL=(--register-unsafely-without-email); fi
-if certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos --redirect "${MAIL[@]}"; then
-  echo "Done: https://$DOMAIN"
+  echo "== HTTPS certificate"
+  command -v certbot >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq certbot python3-certbot-nginx >/dev/null
+  if [ -n "${CERT_EMAIL:-}" ]; then MAIL=(-m "$CERT_EMAIL"); else MAIL=(--register-unsafely-without-email); fi
+  if certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos --redirect "${MAIL[@]}"; then
+    echo "HTTPS ready: https://$DOMAIN"
+  else
+    echo "Certificate not issued yet. Point the DNS A record for $DOMAIN at this server, then run:"
+    echo "  sudo certbot --nginx -d $DOMAIN --redirect"
+  fi
 else
-  echo "Certificate not issued yet. Check that the DNS A record for $DOMAIN points to this server, then run:"
-  echo "  sudo certbot --nginx -d $DOMAIN --redirect"
+  echo
+  echo "!! This server's web server is not Nginx (Apache, Caddy, Traefik, a control panel…), so it was left untouched."
+  echo "   Add a site for $DOMAIN in it that reverse-proxies to http://127.0.0.1:$PORT (with HTTPS)."
 fi
+
+echo "== Nightly reset at 3 am India time (written in this server's own time zone; its clock is not changed)"
+chmod +x "$APP/deploy/demo/reset.sh"
+read -r MIN HOUR < <(date -d 'TZ="Asia/Kolkata" 03:00' +'%-M %-H')
+echo "$MIN $HOUR * * * root $APP/deploy/demo/reset.sh >> /var/log/dbs-demo-reset.log 2>&1" > /etc/cron.d/dbs-demo
+
 [ -n "${DEMO_LICENCE_KEY:-}" ] || echo "Note: no DEMO_LICENCE_KEY in .env yet, so only the CRM is unlocked. Add it, then: sudo docker compose -p dbs-demo up -d"
+echo "Done."

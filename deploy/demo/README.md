@@ -18,29 +18,37 @@ Turned on by `DEMO_MODE=1` (see `lib/demo.ts`). Never set it on a client install
 - **Licence**: `DEMO_LICENCE_KEY` is written on every start, so a reset never loses it. Issue it from
   erp.marketingwithdbs.com for the demo's domain with every app.
 
-## Set up on a new server (Oracle Cloud Always Free)
+## Set up
 
-1. Create an Ubuntu 22.04 VM (shape VM.Standard.A1.Flex, 2 OCPU / 12 GB). In its subnet's security list, add ingress
-   rules for TCP 80 and 443 from 0.0.0.0/0.
-2. Point a DNS `A` record for the demo domain at the VM's public IP.
-3. On the VM, give it read access to this private repo and clone it:
+Works on a fresh server (e.g. Oracle Cloud Always Free) or on a VPS that already hosts sites and client installs:
+the script runs the demo as its own Docker project (`dbs-demo`) on a free local port, adds one Nginx site for the
+demo domain, and never removes or changes existing sites, the server clock or other containers. It needs about 2 GB
+of free memory while building.
+
+1. Point a DNS `A` record for the demo domain at the server's IP. (On Oracle Cloud, also allow TCP 80 and 443 in the
+   subnet's security list.)
+2. On the server, give this folder its own read-only key for the private repo and clone it:
    ```bash
-   ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519 -q && cat ~/.ssh/id_ed25519.pub
+   ssh-keygen -t ed25519 -N "" -f ~/.ssh/deploy_dbs-demo -q && cat ~/.ssh/deploy_dbs-demo.pub
    ```
    Add the printed key at GitHub → this repo → Settings → Deploy keys (read-only), then:
    ```bash
    ssh-keyscan github.com >> ~/.ssh/known_hosts
-   git clone git@github.com:sonuprsd291/dbs-easy-suite.git ~/dbs-demo
+   sudo mkdir -p /opt/dbs-demo && sudo chown "$USER" /opt/dbs-demo
+   GIT_SSH_COMMAND="ssh -i ~/.ssh/deploy_dbs-demo -o IdentitiesOnly=yes" git clone git@github.com:sonuprsd291/dbs-easy-suite.git /opt/dbs-demo
+   git -C /opt/dbs-demo config core.sshCommand "ssh -i $HOME/.ssh/deploy_dbs-demo -o IdentitiesOnly=yes"
    ```
-4. Run the setup (Docker, firewall, build, Nginx, HTTPS, nightly reset):
+3. Run the setup (Docker if missing, build, Nginx site, HTTPS, nightly reset):
    ```bash
-   sudo bash ~/dbs-demo/deploy/demo/setup.sh
+   sudo bash /opt/dbs-demo/deploy/demo/setup.sh
    ```
-5. Put the licence in `~/dbs-demo/.env` as `DEMO_LICENCE_KEY=…`, then `cd ~/dbs-demo && sudo docker compose -p dbs-demo up -d`.
+   If the server's web server isn't Nginx (Apache, Caddy, Traefik, a hosting panel), the script leaves it alone and
+   prints the local port to reverse-proxy the demo domain to.
+4. Put the licence in `/opt/dbs-demo/.env` as `DEMO_LICENCE_KEY=…`, then `cd /opt/dbs-demo && sudo docker compose -p dbs-demo up -d`.
 
 ## Day to day
 
-| Task | Command (from `~/dbs-demo`) |
+| Task | Command (from `/opt/dbs-demo`) |
 |---|---|
 | Reset now | `sudo bash deploy/demo/reset.sh` |
 | Update to the latest code | `sudo bash deploy/demo/update.sh` |
