@@ -96,7 +96,9 @@ export async function handleFlow(conv: { id: string; phone: string }, o: { text:
     if (!cfg.on || !cfg.steps.length || !(o.firstMessage || cfg.who === "unanswered")) return pinFix(cfg, conv, lead, o.text, row, send);
     const i = nextStep(cfg, lead, 0);
     if (i < 0) return pinFix(cfg, conv, lead, o.text, row, send);
-    const ask = fillFlow(askText(cfg.steps[i]), { name: lead.name, business: getBrand().name || "us" });
+    let ask = fillFlow(askText(cfg.steps[i]), { name: lead.name, business: getBrand().name || "us" });
+    // A returning customer whose first answers we already have: greet them before skipping ahead
+    if (i > 0 && !o.welcome) ask = `Welcome back${/^\+?\d[\d\s]+$/.test(lead.name) ? "" : `, ${lead.name.split(" ")[0]}`}! 👋\n\n${ask}`;
     put({ conversationId: conv.id, leadId: lead.id, step: i, tries: 0, status: "active", askedAt: now(), nudges: 0, startedAt: now() });
     db.leadNote.add(lead.id, null, "Started the WhatsApp questions", "system");
     await send(o.welcome ? `${o.welcome}\n\n${ask}` : ask);

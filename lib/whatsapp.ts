@@ -80,6 +80,16 @@ export interface Referral { source_url?: string; source_id?: string; headline?: 
  * messages lands in that lead's WhatsApp tab). If a lead with the same phone
  * number already exists, the chat is linked to it instead of creating a duplicate.
  */
+/** Details that stay true between visits. The device, the problem and the deal are new each time. */
+function carryOver(lead: FullLead, previous: FullLead): FullLead {
+  const keep: Record<string, string> = {};
+  for (const k of ["email", "zip", "company"] as const) {
+    const v = (previous as unknown as Record<string, unknown>)[k];
+    if (typeof v === "string" && v.trim() && !(lead as unknown as Record<string, unknown>)[k]) keep[k] = v;
+  }
+  return Object.keys(keep).length ? db.lead.update(lead.id, keep as never) ?? lead : lead;
+}
+
 export function ensureLeadForConversation(
   conv: Conversation,
   opts: { name?: string | null; referral?: Referral | null; text?: string | null } = {}
@@ -102,8 +112,8 @@ export function ensureLeadForConversation(
   const stage = db.stage.first();
   if (!stage) return null;
   const ref = opts.referral;
-  const lead = autoAssign(applyFieldRules(db.lead.create({
-    name: (opts.name ?? "").trim() || `+${conv.phone.replace(/\D/g, "")}`,
+  const created = db.lead.create({
+    name: (opts.name ?? "").trim() || previous?.name || `+${conv.phone.replace(/\D/g, "")}`,
     phone: `+${conv.phone.replace(/\D/g, "")}`,
     source: "whatsapp",
     stageId: stage.id,
@@ -115,7 +125,10 @@ export function ensureLeadForConversation(
       landingPage: ref.source_url ?? null,
       extra: JSON.stringify({ ctwa_clid: ref.ctwa_clid, ad_id: ref.source_id, ad_headline: ref.headline }),
     } : {}),
-  })));
+  });
+  // A returning customer: keep what they told us last time (PIN, email, company), so the bot only asks about the new job
+  const carried = previous ? carryOver(created, previous) : created;
+  const lead = autoAssign(applyFieldRules(carried));
   db.conversation.linkLead(conv.id, lead.id);
   db.leadNote.add(lead.id, null, ref?.headline ? `Started a WhatsApp chat from the ad “${ref.headline}”` : "Started a WhatsApp chat", "system");
   if (previous) db.leadNote.add(lead.id, null, `Returning customer. Previous lead: ${previous.name} (${db.stage.findById(previous.stageId)?.name ?? "closed"})`, "system");
