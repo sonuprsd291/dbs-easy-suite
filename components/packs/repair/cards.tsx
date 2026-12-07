@@ -7,7 +7,7 @@ import { REQUIRED_STATUSES, isOpen, type StatusDef } from "@/lib/packs/repair/sh
 import { WaTemplateSelect } from "@/components/settings/wa-template-select";
 import { refreshPublicConfig, usePublicConfig } from "@/components/auth/use-public-config";
 import { api, btn, btnPrimary, inp, lbl, reloadRepairConfig, useRepairConfig } from "./common";
-import { DEFAULT_DOC_VALUES, DEFAULT_VALUES, DOC_VALUES, MESSAGE_VALUES } from "@/lib/packs/repair/shared";
+import { DEFAULT_DOC_VALUES, DOC_TEXT, DEFAULT_VALUES, DOC_VALUES, MESSAGE_VALUES } from "@/lib/packs/repair/shared";
 import { SelectField } from "@/components/ui/select-field";
 
 type Summary = { role: string; open: number; byStatus: Record<string, number>; overdue: number; unassigned: number; mine: number;
@@ -109,7 +109,7 @@ export function RepairHomeCard() {
 }
 
 type Msg = { template: string; lang: string; params?: string[]; text?: string };
-type Doc = { template: string; lang: string; auto: boolean; params?: string[] };
+type Doc = { template: string; lang: string; auto: boolean; params?: string[]; text?: string };
 type RS = { statuses: StatusDef[]; prefix: string; terms: string; warrantyDays: number; messages: Record<string, Msg>; deliveredStage: string; requirePayment: boolean;
   review: { template: string; lang: string }; reviewUrl: string; docs: { receipt: Doc; invoice: Doc; paid: Doc };
   itemLabel: string; deviceTypes: string[] | string; brands: string[] | string; brandsOnly: boolean };
@@ -217,6 +217,8 @@ export function RepairSettingsCard() {
             <span className="text-sm pt-1.5 font-medium">{label}</span>
             <div className="space-y-1.5">
               <DocTemplate label={label} doc={v.docs[k]} set={(p) => setDoc(k, p)} />
+              <input aria-label={`Message with the ${label.toLowerCase()} PDF when there's no template`} value={v.docs[k].text ?? ""} onChange={(e) => setDoc(k, { text: e.target.value })} maxLength={1000}
+                placeholder={`Message with the PDF (no template, within 24 h): ${DOC_TEXT[k]}`} className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-sm" />
               {auto && <label className="flex items-center gap-2 text-xs"><input type="checkbox" role="switch" className="switch" checked={v.docs[k].auto} onChange={(e) => setDoc(k, { auto: e.target.checked })} /> {auto}</label>}
             </div>
           </div>

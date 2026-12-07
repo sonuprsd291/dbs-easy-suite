@@ -187,7 +187,7 @@ const SELLER_KEYS = ["name", "address", "gstin", "state", "phone", "email", "pan
 export const INVOICE_SETTING_KEYS = [
   ...SELLER_KEYS.map((k) => `inv.${k}`),
   "inv.prefixInvoice", "inv.prefixQuote", "inv.terms", "inv.notes", "inv.dueDays", "inv.quoteDays", "inv.logo", "inv.signature", "inv.numberStyle",
-  "inv.waTemplate", "inv.waTemplateQuote", "inv.upiQr", "inv.upiQrLink",
+  "inv.waTemplate", "inv.waTemplateQuote", "inv.upiQr", "inv.upiQrLink", "inv.waText", "inv.waTextQuote",
 ];
 /** Logo and signature images (data URLs), read when a document is shown, not copied into every document. */
 export function getInvoiceAssets(): { logo: string; signature: string; upiQr: string } {
@@ -216,6 +216,8 @@ export function getInvoiceDefaults() {
     dueDays: Math.max(0, Number(g("dueDays", "15")) || 0), quoteDays: Math.max(1, Number(g("quoteDays", "15")) || 15),
     /** WhatsApp template ("name|language") sent when the customer hasn't messaged in 24 hours; "-" = none. Default: the ready-made ones. */
     waTemplate: g("waTemplate") || "invoice_available|en", waTemplateQuote: g("waTemplateQuote") || "quote_available|en",
+    /** The WhatsApp message sent with the PDF inside the 24-hour window ("" = the built-in one). {{customer}} {{number}} {{amount}} {{due}} {{link}} {{business}} */
+    waText: g("waText"), waTextQuote: g("waTextQuote"),
   };
 }
 

@@ -16,7 +16,7 @@ import { replyWindowOpen, sendWhatsAppDocument, sendWhatsAppText } from "@/lib/w
 import { fitParams } from "@/lib/wa-templates";
 import { repairDb } from "./db";
 import { repairSettings } from "./settings";
-import { DEFAULT_DOC_VALUES, POWER, SERVICE_TYPES, deviceName, type RepairJob } from "./shared";
+import { DEFAULT_DOC_VALUES, DOC_TEXT, POWER, SERVICE_TYPES, deviceName, type RepairJob } from "./shared";
 
 export type DocKind = "receipt" | "invoice" | "paid";
 export const DOC_LABEL: Record<DocKind, string> = { receipt: "Device receipt", invoice: "Invoice", paid: "Paid invoice" };
@@ -136,8 +136,9 @@ async function attempt(r: DocRow) {
       const params = await fitParams(cfg.template, cfg.lang, order.map((k) => vals[k] ?? ""));
       res = await sendWhatsAppText(lead.phone, `${DOC_LABEL[r.kind]} ${ref}`, { name: cfg.template, language: cfg.lang, params, document: { buf: pdf, name: file } }, lead.id, "auto");
     } else {
-      const biz = getBrand().name || "us";
-      const caption = r.kind === "receipt" ? `Hi ${first}, here is your device receipt (${ref}) from ${biz}.` : r.kind === "paid" ? `Hi ${first}, thank you for your payment. Here is your paid invoice ${ref}.` : `Hi ${first}, here is your invoice ${ref}${amount ? ` for ${amount}` : ""}.`;
+      const biz = sellerFor(lead.branchId ?? null).name || getBrand().name || "us";
+      const fill: Record<string, string> = { name: first, ref, amount, business: biz };
+      const caption = (cfg.text?.trim() || DOC_TEXT[r.kind]).replace(/\{\{\s*(\w+)\s*\}\}/g, (_x, k: string) => fill[k] ?? "");
       res = await sendWhatsAppDocument(lead.phone, caption, { buf: pdf, name: file }, lead.id, "auto");
     }
     if (!res.ok) return fail(res.error);

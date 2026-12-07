@@ -22,7 +22,7 @@ export async function PUT(req: NextRequest) {
     const short = key.replace(/^inv\./, "");
     if (body[short] === undefined) continue;
     const img = key === "inv.logo" || key === "inv.signature" || key === "inv.upiQr";
-    const v = typeof body[short] === "boolean" ? (body[short] ? "1" : "0") : String(body[short]).trim().slice(0, img ? 600_000 : key === "inv.terms" || key === "inv.notes" || key === "inv.upiQrLink" ? 2000 : 300);
+    const v = typeof body[short] === "boolean" ? (body[short] ? "1" : "0") : String(body[short]).trim().slice(0, img ? 600_000 : key === "inv.terms" || key === "inv.notes" || key === "inv.upiQrLink" || key === "inv.waText" || key === "inv.waTextQuote" ? 2000 : 300);
     if (img && v && !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(v)) return NextResponse.json({ error: "Logo, signature and QR code must be a PNG or JPG image under 400 KB" }, { status: 400 });
     if (key === "inv.upiQrLink" && v && !/^upi:\/\/pay\?\S*\bpa=[^&\s]+/i.test(v)) return NextResponse.json({ error: "That QR code isn't a UPI payment code" }, { status: 400 });
     data[key] = v;

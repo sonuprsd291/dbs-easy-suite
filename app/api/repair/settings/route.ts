@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
   const tpl = (v: unknown) => { const o = (v ?? {}) as { template?: unknown; lang?: unknown; auto?: unknown }; return { template: typeof o.template === "string" ? o.template.slice(0, 120) : "", lang: typeof o.lang === "string" ? o.lang.slice(0, 10) : "en", auto: !!o.auto }; };
   if (b.review !== undefined) out["repair.review"] = JSON.stringify(tpl(b.review));
   if (typeof b.reviewUrl === "string") out["repair.reviewUrl"] = /^https:\/\//.test(b.reviewUrl.trim()) ? b.reviewUrl.trim().slice(0, 300) : "";
-  const docTpl = (v: unknown) => { const p = (v as { params?: unknown } | null)?.params; const ok = new Set<string>(DOC_VALUES.map((x) => x.id)); return { ...tpl(v), ...(Array.isArray(p) ? { params: p.filter((x): x is string => typeof x === "string" && ok.has(x)).slice(0, 8) } : {}) }; };
+  const docTpl = (v: unknown) => { const p = (v as { params?: unknown } | null)?.params; const ok = new Set<string>(DOC_VALUES.map((x) => x.id)); const tx = (v as { text?: unknown } | null)?.text; return { ...tpl(v), ...(typeof tx === "string" && tx.trim() ? { text: tx.trim().slice(0, 1000) } : {}), ...(Array.isArray(p) ? { params: p.filter((x): x is string => typeof x === "string" && ok.has(x)).slice(0, 8) } : {}) }; };
   if (b.docs && typeof b.docs === "object") { const dd = b.docs as Record<string, unknown>; out["repair.docs"] = JSON.stringify({ receipt: docTpl(dd.receipt), invoice: docTpl(dd.invoice), paid: docTpl(dd.paid) }); }
   db.settings.setMany(out);
   return NextResponse.json({ ok: true });

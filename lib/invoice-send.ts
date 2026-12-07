@@ -31,6 +31,17 @@ function lines(inv: InvoiceFull) {
   return { label, from, amountLine };
 }
 
+/** The business's own WhatsApp wording from Billing settings, filled in (null = use the built-in one) */
+function waText(inv: InvoiceFull, link: string): string | null {
+  const d = getInvoiceDefaults();
+  const raw = (inv.type === "quote" ? d.waTextQuote : d.waText).trim();
+  if (!raw) return null;
+  const due = Math.max(0, inv.total - inv.paid);
+  const fill: Record<string, string> = { customer: inv.customerName, name: inv.customerName.split(/\s+/)[0] ?? "", number: inv.number, amount: formatINR(inv.type === "quote" ? inv.total : due), total: formatINR(inv.total), due: inv.dueDate ? niceDate(inv.dueDate) : "", link, business: inv.seller.name || getBrand().name };
+  const out = raw.replace(/\{\{\s*(\w+)\s*\}\}/g, (_x, k: string) => fill[k] ?? "");
+  return raw.includes("{{link}}") ? out : `${out}\n${link}`;
+}
+
 /** The exact email and WhatsApp text a customer gets, for the Send dialog's preview. */
 export function documentMessages(inv: InvoiceFull, base?: string) {
   const { label, from, amountLine } = lines(inv);
@@ -38,7 +49,7 @@ export function documentMessages(inv: InvoiceFull, base?: string) {
   return {
     link,
     email: { subject: `${label} ${inv.number} from ${from}`, text: `Hello ${inv.customerName},\n\nPlease find ${label.toLowerCase()} ${inv.number} from ${from} attached.\n${amountLine}\n\nView online: ${link}\n\nThank you,\n${from}` },
-    whatsapp: { text: `Hello ${inv.customerName}, here is your ${label.toLowerCase()} ${inv.number} from ${from.replace(/\.$/, "")}.\n${amountLine}\n${link}` },
+    whatsapp: { text: waText(inv, link) ?? `Hello ${inv.customerName}, here is your ${label.toLowerCase()} ${inv.number} from ${from.replace(/\.$/, "")}.\n${amountLine}\n${link}` },
   };
 }
 
