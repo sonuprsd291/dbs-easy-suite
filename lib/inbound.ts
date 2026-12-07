@@ -97,6 +97,10 @@ export async function createLeadFromRaw(
     }
   }
   const lead = autoAssign(applyFieldRules(db.lead.create({ ...data, name: data.name.trim().slice(0, 200), stageId: db.stage.first()?.id ?? "new", createdAt: opts.createdAt })));
+  // Where it came from, at the top of the lead's activity
+  const page = (lead as { landingPage?: string | null }).landingPage;
+  const form = (lead as { formName?: string | null }).formName;
+  db.leadNote.add(lead.id, null, `New lead from ${form ? `the form “${form}”` : lead.source === "meta" ? "a Meta ad form" : `${lead.source || "the website"}`}${page ? ` on ${page.replace(/^https?:\/\//, "").replace(/\/$/, "").slice(0, 120)}` : ""}`, "system");
 
   if (!opts.skipLeadEvent) fireConversions(lead).catch((e) => console.warn("[conversions]", e));
   // Catching up on old leads shouldn't buzz everyone's phone or inbox for each one
