@@ -7,6 +7,7 @@
  *   auth.user // PublicUser
  */
 import { apiApp, userHasApp } from "@/lib/apps";
+import { rememberAppUrl } from "@/lib/app-url";
 import { enabledModules } from "@/lib/licence";
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
@@ -110,6 +111,7 @@ export function requireUser(req: NextRequest): Guard {
     if (!permitted.length) return { error: NextResponse.json({ error: "You don't have access to this app. Ask an admin." }, { status: 403 }) };
     if (!enabledModules().some(module => permitted.includes(module))) return { error: NextResponse.json({ error: "This app is unavailable on this workspace" }, { status: 404 }) };
   }
+  rememberAppUrl(req);
   return { user, raw: u };
 }
 

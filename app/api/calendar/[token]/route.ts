@@ -1,4 +1,5 @@
 import { enabledModules } from "@/lib/licence";
+import { baseFor } from "@/lib/app-url";
 import { NextRequest, NextResponse } from "next/server";
 import { buildFeed, userForCalendarToken } from "@/lib/calendar";
 import { getBrand } from "@/lib/config";
@@ -11,7 +12,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   const { token } = await params;
   const user = userForCalendarToken(token.replace(/\.ics$/, ""));
   if (!user) return new NextResponse("Not found", { status: 404 });
-  const base = (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin).replace(/\/$/, "");
+  const base = baseFor(req);
   return new NextResponse(buildFeed(user.id, getBrand().name, base), {
     headers: { "Content-Type": "text/calendar; charset=utf-8", "Cache-Control": "private, max-age=300", "Content-Disposition": 'inline; filename="tasks.ics"' },
   });
