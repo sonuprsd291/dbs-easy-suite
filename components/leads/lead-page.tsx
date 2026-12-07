@@ -166,6 +166,9 @@ export function LeadPage({ id }: { id: string }) {
     finally { setSaving(false); }
   }
 
+  // No single owner but in a branch: the branch team has it ("Delhi team"), not nobody
+  const branchName = branches.find((b) => b.id === lead?.branchId)?.name;
+  const noOwner = branchName ? `${branchName} team` : "Unassigned";
   async function changeBranch(branchId: string) {
     try { await patch({ branchId: branchId || null }); setActivityKey((k) => k + 1); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not change the branch"); }
@@ -304,8 +307,8 @@ export function LeadPage({ id }: { id: string }) {
           </div>
           <div className="px-2 py-3 min-w-0">
             <p className="text-[11px] text-muted-foreground">Owner</p>
-            <Dropdown size="sm" aria-label="Owner" value={lead.assignedTo ?? ""} onChange={changeOwner} placeholder="Unassigned" menuWidth="content" className="!h-7 !border-0 !bg-transparent !px-0 !justify-center !text-[15px] !font-bold"
-              options={[{ value: "", label: "Unassigned" }, ...team.map((t) => ({ value: t.id, label: t.name.split(" ")[0] }))]} />
+            <Dropdown size="sm" aria-label="Owner" value={lead.assignedTo ?? ""} onChange={changeOwner} placeholder={noOwner} menuWidth="content" className="!h-7 !border-0 !bg-transparent !px-0 !justify-center !text-[15px] !font-bold"
+              options={[{ value: "", label: noOwner }, ...team.map((t) => ({ value: t.id, label: t.name.split(" ")[0] }))]} />
           </div>
           <a href="#follow-up" className="px-2 py-3 min-w-0">
             <p className="text-[11px] text-muted-foreground">Follow-up</p>
@@ -461,8 +464,8 @@ export function LeadPage({ id }: { id: string }) {
             </div>
             <div className="rounded-xl bg-muted/50 px-3 py-2.5 min-w-0">
               <dt className="text-[11px] text-muted-foreground flex items-center gap-1"><UserRound className="w-3 h-3" /> Owner</dt>
-              <dd className="mt-0.5"><Dropdown size="sm" aria-label="Owner" value={lead.assignedTo ?? ""} onChange={changeOwner} placeholder="Unassigned" menuWidth="content"
-                options={[{ value: "", label: "Unassigned" }, ...team.map((t) => ({ value: t.id, label: t.name }))]} /></dd>
+              <dd className="mt-0.5"><Dropdown size="sm" aria-label="Owner" value={lead.assignedTo ?? ""} onChange={changeOwner} placeholder={noOwner} menuWidth="content"
+                options={[{ value: "", label: noOwner }, ...team.map((t) => ({ value: t.id, label: t.name }))]} /></dd>
               {multiOwner && lead.assignedTo && (
                 <dd className="mt-1.5 flex flex-wrap items-center gap-1">
                   {coOwners.map((uid) => {
