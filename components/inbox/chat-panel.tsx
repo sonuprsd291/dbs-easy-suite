@@ -775,7 +775,7 @@ function Bubble({ msg, first, onOpenImage, onMediaLoad, quoted, who, onReply, on
           {out && <Ticks status={msg.status} />}
         </div>
         <div className="clear-both" />
-        {out && msg.status === "failed" && <p className="text-[11px] text-red-600 dark:text-red-400 pb-0.5 px-1">Not delivered</p>}
+        {out && msg.status === "failed" && <p className="text-[11px] text-red-600 dark:text-red-400 pb-0.5 px-1">Not delivered{msg.error ? `: ${msg.error}` : ""}</p>}
         {(msg.reaction || msg.theirReaction) && (
           <div className={`absolute -bottom-3 ${out ? "right-2" : "left-2"} flex gap-0.5`}>
             {[...new Set([msg.theirReaction, msg.reaction].filter(Boolean))].map((e) => (

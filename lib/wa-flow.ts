@@ -33,6 +33,7 @@ export const flowConfig = (): FlowConfig => { const c = parseFlow(getSetting("wa
 const get = (convId: string) => (d().prepare("SELECT * FROM WaFlow WHERE conversationId = ?").get(convId) as FlowRow | undefined) ?? null;
 const put = (r: FlowRow) => d().prepare(`INSERT INTO WaFlow (conversationId, leadId, step, tries, status, askedAt, nudges, startedAt) VALUES (@conversationId, @leadId, @step, @tries, @status, @askedAt, @nudges, @startedAt)
   ON CONFLICT(conversationId) DO UPDATE SET leadId=@leadId, step=@step, tries=@tries, status=@status, askedAt=@askedAt, nudges=@nudges`).run(r);
+const del = (convId: string) => d().prepare("DELETE FROM WaFlow WHERE conversationId = ?").run(convId);
 
 /** The value a step would fill, if the lead already has it. */
 function current(lead: FullLead, s: FlowStep): string | null {
@@ -85,6 +86,8 @@ export async function handleFlow(conv: { id: string; phone: string }, o: { text:
   const send = (body: string) => sendWhatsAppText(conv.phone, body, undefined, lead!.id, "auto");
   const now = () => new Date().toISOString();
   let row = get(conv.id);
+  // The chat's earlier lead was deleted and they came back as a new lead: start fresh for this one
+  if (row && row.leadId !== lead.id) { del(conv.id); row = null; }
 
   if (row?.status === "active" && humanJoined(conv.id, row.startedAt)) { put({ ...row, status: "human" }); return false; }
 

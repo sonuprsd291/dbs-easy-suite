@@ -355,7 +355,7 @@ function migrate(d: Database.Database) {
     if (!convCols.includes(c)) d.exec(`ALTER TABLE Conversation ADD COLUMN ${c} ${t}`);
   }
   const msgCols2 = cols("Message");
-  for (const c of ["sentBy", "reaction", "theirReaction"]) if (!msgCols2.includes(c)) d.exec(`ALTER TABLE Message ADD COLUMN ${c} TEXT`);
+  for (const c of ["sentBy", "reaction", "theirReaction", "error"]) if (!msgCols2.includes(c)) d.exec(`ALTER TABLE Message ADD COLUMN ${c} TEXT`);
   d.exec(`CREATE INDEX IF NOT EXISTS idx_message_outbound_reply_date ON Message(createdAt, conversationId, sentBy)
     WHERE direction = 'outbound' AND sentBy IS NOT NULL AND status IN ('sent', 'delivered', 'read');`);
   d.exec(`CREATE TABLE IF NOT EXISTS Broadcast (
@@ -496,6 +496,8 @@ export interface Message {
   id: string;
   conversationId: string;
   waMessageId: string | null;
+  /** Why WhatsApp didn't deliver it (from Meta's failed status) */
+  error?: string | null;
   /** note = a private team note, never sent to the customer */
   direction: "inbound" | "outbound" | "note";
   type: string;
@@ -1225,8 +1227,9 @@ export const message = {
       .all(conversationId) as Message[];
   },
 
-  updateStatusByWaId(waMessageId: string, status: string) {
-    getDb().prepare("UPDATE Message SET status = ? WHERE waMessageId = ?").run(status, waMessageId);
+  updateStatusByWaId(waMessageId: string, status: string, error?: string | null) {
+    if (error) getDb().prepare("UPDATE Message SET status = ?, error = ? WHERE waMessageId = ?").run(status, error.slice(0, 300), waMessageId);
+    else getDb().prepare("UPDATE Message SET status = ? WHERE waMessageId = ?").run(status, waMessageId);
   },
 
   existsByWaId(waMessageId: string): boolean {
