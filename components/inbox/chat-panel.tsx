@@ -250,7 +250,7 @@ export function ChatPanel({
     try {
       const res = await fetch("/api/whatsapp/send", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conversationId: conv.id, template: { ...tpl, params: tpl.params.map((p) => fillTemplate(p, who)) } }),
+        body: JSON.stringify({ conversationId: conv.id, template: { ...tpl, params: tpl.params.map((p) => fillTemplate(p, who, me?.name ?? "")) } }),
       });
       if (!res.ok) setError((await res.json().catch(() => ({}))).error || "Template not delivered");
       else { setTplOpen(false); setTpl({ name: "", language: "en", params: [] }); }
@@ -402,7 +402,7 @@ export function ChatPanel({
         {tplOpen && mode === "reply" && (
           <div className="mb-2 rounded-xl border bg-card p-3 space-y-2">
             <p className="text-xs font-medium">Send an approved template <span className="text-muted-foreground font-normal">· works even after the 24-hour window</span></p>
-            <WaTemplateFields field="w-full rounded-md border bg-background px-2 py-1.5 text-sm" value={tpl} onChange={setTpl} />
+            <WaTemplateFields field="w-full rounded-md border bg-background px-2 py-1.5 text-sm" value={tpl} onChange={setTpl} quick="lead" />
             <div className="flex gap-2">
               <button onClick={sendTemplate} disabled={!tplReady(tpl) || sending} className="rounded-lg bg-green-600 text-white px-3 py-1.5 text-sm font-medium disabled:opacity-50">{sending ? "Sending…" : "Send template"}</button>
               <button onClick={() => setTplOpen(false)} className="rounded-lg border px-3 py-1.5 text-sm hover:bg-muted">Cancel</button>

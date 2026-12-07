@@ -199,7 +199,7 @@ function NewBroadcast({ onClose, onSent }: { onClose: () => void; onSent: () => 
           <section className="space-y-2">
             <h3 className="text-sm font-semibold">1. Message</h3>
             <p className="text-xs text-muted-foreground">Broadcasts must use a template WhatsApp has approved. Use {"{{first_name}}"}, {"{{name}}"} or {"{{company}}"} in a value to personalise it.</p>
-            <WaTemplateFields field={field} value={tpl} onChange={(v) => { g.setDirty(true); setTpl(v); }} />
+            <WaTemplateFields field={field} value={tpl} onChange={(v) => { g.setDirty(true); setTpl(v); }} quick="broadcast" />
           </section>
 
           <section className="space-y-3">
