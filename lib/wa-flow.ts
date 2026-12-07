@@ -78,7 +78,7 @@ const humanJoined = (convId: string, since: string) => !!db.query<{ x: number }>
  * Called by the auto-replies for every customer text. Returns true when the flow handled the message
  * (so no other auto-reply goes out).
  */
-export async function handleFlow(conv: { id: string; phone: string }, o: { text: string | null; leadId: string | null; firstMessage: boolean; welcome?: string | null }): Promise<boolean> {
+export async function handleFlow(conv: { id: string; phone: string }, o: { text: string | null; leadId: string | null; firstMessage: boolean; welcome?: string | null; heldBack?: boolean }): Promise<boolean> {
   const cfg = flowConfig();
   if (!o.leadId) return false;
   const lead = db.lead.findById(o.leadId);
@@ -91,6 +91,19 @@ export async function handleFlow(conv: { id: string; phone: string }, o: { text:
 
   if (row?.status === "active" && humanJoined(conv.id, row.startedAt)) { put({ ...row, status: "human" }); return false; }
 
+  // WhatsApp held their first message back (e.g. a type it doesn't pass on): that doesn't open the 24-hour
+  // window, so a typed question would fail. Greet them with the approved welcome template instead; their reply opens it.
+  if (!row && o.heldBack) {
+    if (!cfg.on || !cfg.invite.template || !(o.firstMessage || cfg.who === "unanswered")) return true;
+    const v1 = inviteValue(cfg.invite.value1, lead.name, (k) => leadValue(lead as unknown as Record<string, unknown>, k), cfg.invite.fallback);
+    const r = await sendWhatsAppText(conv.phone, "", { name: cfg.invite.template, language: cfg.invite.lang || "en", params: await fitParams(cfg.invite.template, cfg.invite.lang || "en", [v1]) }, lead.id, "auto");
+    if (!r.ok) { db.leadNote.add(lead.id, null, `Could not send the WhatsApp welcome: ${r.error}`, "system"); return true; }
+    // step -1: their reply opens the window; then the questions start from the first one
+    put({ conversationId: conv.id, leadId: lead.id, step: -1, tries: 0, status: "invited", askedAt: now(), nudges: 0, startedAt: now() });
+    db.leadNote.add(lead.id, null, "Sent the WhatsApp welcome template (their first message didn't come through)", "system");
+    return true;
+  }
+  if (o.heldBack && row?.status !== "active") return true;
   // Start: someone new (or, if set, a known lead with a question still unanswered)
   if (!row) {
     if (!cfg.on || !cfg.steps.length || !(o.firstMessage || cfg.who === "unanswered")) return pinFix(cfg, conv, lead, o.text, row, send);
@@ -109,7 +122,7 @@ export async function handleFlow(conv: { id: string; phone: string }, o: { text:
   if (row.status === "invited") {
     if (!cfg.on) return false;
     // The welcome asked a question itself (e.g. "what's the problem?"): their reply is that answer
-    const ans = cfg.invite.answers ? cfg.steps.findIndex((s) => s.id === cfg.invite.answers) : -1;
+    const ans = cfg.invite.answers && row.step !== -1 ? cfg.steps.findIndex((s) => s.id === cfg.invite.answers) : -1;
     if (ans >= 0 && o.text && !current(lead, cfg.steps[ans])) {
       row = { ...row, step: ans, tries: 0, status: "active" };
       put(row);

@@ -101,6 +101,19 @@ export const MESSAGE_VALUES = [
   { id: "branch", label: "Branch" }, { id: "review", label: "Google review link" },
 ] as const;
 export const DEFAULT_VALUES = ["name", "code", "device", "link"];
+/** Values a PDF template's {{n}} can carry */
+export const DOC_VALUES = [
+  { id: "name", label: "Customer's first name" }, { id: "ref", label: "Job or invoice number" }, { id: "amount", label: "Amount" },
+  { id: "code", label: "Job number" }, { id: "device", label: "Device" }, { id: "branch", label: "Branch" },
+] as const;
+export const DEFAULT_DOC_VALUES = ["ref", "name", "amount"];
+/** The message that goes with the PDF when there's no template (inside the 24-hour window). {{name}} {{ref}} {{amount}} {{business}} */
+export const DOC_TEXT: Record<"receipt" | "invoice" | "paid", string> = {
+  receipt: "Hi {{name}}, here is your device receipt ({{ref}}) from {{business}}. Please keep it for collection.",
+  invoice: "Hi {{name}}, your repair is complete. Here is your invoice {{ref}} for {{amount}}.",
+  paid: "Hi {{name}}, thank you for your payment. Here is your paid invoice {{ref}} for {{amount}}.",
+};
+
 
 /** Defaults only: each business sets its own lists in Settings → Repair jobs */
 export const DEVICE_TYPES = ["Laptop", "Desktop", "MacBook", "Printer", "Monitor", "Tablet", "Phone", "Other"] as const;

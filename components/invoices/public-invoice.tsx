@@ -48,7 +48,7 @@ export function PublicInvoice({ token }: { token: string }) {
         <InvoiceDocument doc={d} assets={d.assets} upi={d.upi} accent={brandColor || undefined} />
         {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
         <div className="flex flex-wrap gap-2 justify-end">
-          <a className={btnGhost} href={`/api/pub-invoice/${token}/pdf`}><Download className="w-4 h-4" /> Download PDF</a>
+          <a className={btnGhost} href={`/api/pub-invoice/${token}/pdf?download=1`} download><Download className="w-4 h-4" /> Download PDF</a>
           {isQuote && d.status === "sent" && <>
             <button className={btnGhost} disabled={busy} onClick={() => respond(false)}>Decline</button>
             <button className={btnPrimary} disabled={busy} onClick={() => respond(true)}>Accept quote</button>

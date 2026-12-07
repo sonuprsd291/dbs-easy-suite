@@ -42,7 +42,8 @@ export function repairSettings() {
   };
 }
 
-export type DocSetting = { template: string; lang: string; auto: boolean };
+/** params: what goes in each {{n}} of the template, from DOC_VALUES (default: number, first name, amount) */
+export type DocSetting = { template: string; lang: string; auto: boolean; params?: string[]; text?: string };
 export type RepairDocs = { receipt: DocSetting; invoice: DocSetting; paid: DocSetting };
 function parse<T>(raw: string | undefined, def: T): T {
   try { const v = JSON.parse(raw || ""); return v && typeof v === "object" ? { ...def, ...v } : def; } catch { return def; }

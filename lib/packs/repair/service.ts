@@ -181,7 +181,7 @@ export async function tellCustomer(jobs: RepairJob[], lead: ReturnType<typeof db
       if (!r.ok) db.leadNote.add(lead.id, null, `WhatsApp for ${codes} failed: ${r.error}`, "system");
     }
     // In with us: one receipt PDF for everything received together
-    if (job.status === "received" && cfg.docs.receipt.auto && cfg.docs.receipt.template) await (await import("./docs")).queueReceipt(jobs);
+    if (job.status === "received" && cfg.docs.receipt.auto) await (await import("./docs")).queueReceipt(jobs);
     // Delivered: ask for a review once everything is back with the customer
     const reviewUrl = messageValue("review", jobs, lead);
     if (job.status === "delivered" && cfg.review.template && reviewUrl && !repairDb.openForLeads([lead.id]).length && !reviewedRecently(lead.id)) {

@@ -7,7 +7,7 @@ import { REQUIRED_STATUSES, isOpen, type StatusDef } from "@/lib/packs/repair/sh
 import { WaTemplateSelect } from "@/components/settings/wa-template-select";
 import { refreshPublicConfig, usePublicConfig } from "@/components/auth/use-public-config";
 import { api, btn, btnPrimary, inp, lbl, reloadRepairConfig, useRepairConfig } from "./common";
-import { DEFAULT_VALUES, MESSAGE_VALUES } from "@/lib/packs/repair/shared";
+import { DEFAULT_DOC_VALUES, DOC_TEXT, DEFAULT_VALUES, DOC_VALUES, MESSAGE_VALUES } from "@/lib/packs/repair/shared";
 import { SelectField } from "@/components/ui/select-field";
 
 type Summary = { role: string; open: number; byStatus: Record<string, number>; overdue: number; unassigned: number; mine: number;
@@ -109,7 +109,7 @@ export function RepairHomeCard() {
 }
 
 type Msg = { template: string; lang: string; params?: string[]; text?: string };
-type Doc = { template: string; lang: string; auto: boolean };
+type Doc = { template: string; lang: string; auto: boolean; params?: string[]; text?: string };
 type RS = { statuses: StatusDef[]; prefix: string; terms: string; warrantyDays: number; messages: Record<string, Msg>; deliveredStage: string; requirePayment: boolean;
   review: { template: string; lang: string }; reviewUrl: string; docs: { receipt: Doc; invoice: Doc; paid: Doc };
   itemLabel: string; deviceTypes: string[] | string; brands: string[] | string; brandsOnly: boolean };
@@ -211,12 +211,14 @@ export function RepairSettingsCard() {
 
       <section className="space-y-3">
         <div><h3 className="text-sm font-semibold">PDFs on WhatsApp</h3>
-          <p className="text-xs text-muted-foreground mt-0.5">Approved templates with a document header. The PDF goes in the header; {"{{1}}"} is the job or invoice number, {"{{2}}"} the first name, {"{{3}}"} the amount. A failed send is retried for a few minutes, then the lead gets a note. You can also send or resend from the job.</p></div>
+          <p className="text-xs text-muted-foreground mt-0.5">Approved templates with a document header: the PDF goes in the header, and you pick what goes in each {"{{n}}"}. With no template, the PDF still goes as a normal WhatsApp file when the customer has written in the last 24 hours. A failed send is retried for a few minutes, then the lead gets a note. You can also send or resend from the job.</p></div>
         {([["receipt", "Device receipt", "Send when the device is received"], ["invoice", "Invoice", ""], ["paid", "Paid invoice", "Send when the invoice is fully paid"]] as const).map(([k, label, auto]) => (
           <div key={k} className="grid sm:grid-cols-[12rem_minmax(0,1fr)] gap-2 items-start">
             <span className="text-sm pt-1.5 font-medium">{label}</span>
             <div className="space-y-1.5">
-              <WaTemplateSelect label={`${label} template`} name={v.docs[k].template} language={v.docs[k].lang} onChange={(n, l) => setDoc(k, { template: n, lang: l })} />
+              <DocTemplate label={label} doc={v.docs[k]} set={(p) => setDoc(k, p)} />
+              <input aria-label={`Message with the ${label.toLowerCase()} PDF when there's no template`} value={v.docs[k].text ?? ""} onChange={(e) => setDoc(k, { text: e.target.value })} maxLength={1000}
+                placeholder={`Message with the PDF (no template, within 24 h): ${DOC_TEXT[k]}`} className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-sm" />
               {auto && <label className="flex items-center gap-2 text-xs"><input type="checkbox" role="switch" className="switch" checked={v.docs[k].auto} onChange={(e) => setDoc(k, { auto: e.target.checked })} /> {auto}</label>}
             </div>
           </div>
@@ -322,5 +324,27 @@ function StatusesSection({ list, stages, set, onPipeline }: { list: StatusDef[];
       </ul>
       <button type="button" className={btn} onClick={add}><Plus className="w-4 h-4" /> Add a step</button>
     </section>
+  );
+}
+
+/** A PDF's template and what goes in each of its {{n}} */
+function DocTemplate({ label, doc, set }: { label: string; doc: { template: string; lang: string; params?: string[] }; set: (p: { template?: string; lang?: string; params?: string[] }) => void }) {
+  const [vars, setVars] = useState(0);
+  const params = doc.params?.length ? doc.params : DEFAULT_DOC_VALUES;
+  return (
+    <>
+      <WaTemplateSelect label={`${label} template`} name={doc.template} language={doc.lang} onVars={setVars} onChange={(n, l) => set({ template: n, lang: l })} />
+      {doc.template && vars > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {Array.from({ length: vars }, (_, i) => (
+            <label key={i} className="flex items-center gap-1 text-xs">{`{{${i + 1}}}`}
+              <SelectField aria-label={`Value ${i + 1} for ${label}`} value={params[i] ?? ""} className="rounded-md border bg-background px-1.5 py-1 text-xs"
+                onChange={(e) => { const p = Array.from({ length: vars }, (_, j) => params[j] ?? DEFAULT_DOC_VALUES[j] ?? "name"); p[i] = e.target.value; set({ params: p }); }}>
+                {DOC_VALUES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+              </SelectField></label>
+          ))}
+        </div>
+      )}
+    </>
   );
 }

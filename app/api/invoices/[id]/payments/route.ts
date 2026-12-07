@@ -1,4 +1,5 @@
 import { isBranchManager } from "@/lib/access";
+import { businessToday } from "@/lib/business-date";
 import { NextRequest, NextResponse } from "next/server";
 import { requireInvoiceUser, canSeeInvoice, logOnLead, money } from "@/lib/invoice-api";
 import { audit } from "@/lib/audit";
@@ -30,7 +31,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     if (!a || !["bank", "cash"].includes(a.sub)) return NextResponse.json({ error: "Pick a bank or cash account" }, { status: 400 });
     accountId = a.id;
   }
-  const paidOn = typeof body.paidOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.paidOn) ? body.paidOn : new Date().toISOString().slice(0, 10);
+  const paidOn = typeof body.paidOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.paidOn) ? body.paidOn : businessToday();
   const updated = addPayment(id, { amount, paidOn, method: body.method, reference: body.reference, note: body.note, tds, accountId });
   audit(auth.user.id, "invoice.payment", `${inv.number} · ${amount / 100}`);
   logOnLead(inv, auth.user.id, `payment of ${money(amount)} recorded${body.method ? ` (${String(body.method).slice(0, 40)})` : ""}`);

@@ -12,11 +12,11 @@ import { getInvoice, getInvoiceAssets, sellerFor } from "@/lib/invoice-db";
 import { renderInvoicePdf } from "@/lib/invoice-pdf";
 import { getBrand } from "@/lib/config";
 import { defaultBranchId, getBranch } from "@/lib/branches";
-import { sendWhatsAppText } from "@/lib/whatsapp";
+import { replyWindowOpen, sendWhatsAppDocument, sendWhatsAppText } from "@/lib/whatsapp";
 import { fitParams } from "@/lib/wa-templates";
 import { repairDb } from "./db";
 import { repairSettings } from "./settings";
-import { POWER, SERVICE_TYPES, deviceName, type RepairJob } from "./shared";
+import { DEFAULT_DOC_VALUES, DOC_TEXT, POWER, SERVICE_TYPES, deviceName, type RepairJob } from "./shared";
 
 export type DocKind = "receipt" | "invoice" | "paid";
 export const DOC_LABEL: Record<DocKind, string> = { receipt: "Device receipt", invoice: "Invoice", paid: "Paid invoice" };
@@ -44,7 +44,8 @@ export async function queueReceipt(jobs: RepairJob[]) {
   const cfg = repairSettings().docs.receipt;
   const g = d();
   const fresh = jobs.filter((j) => !g.prepare("SELECT 1 FROM RepairDoc WHERE jobId = ? AND kind = 'receipt' AND status != 'failed'").get(j.id));
-  if (!cfg.template || !fresh.length) return;
+  const lead = jobs[0] ? db.lead.findById(jobs[0].leadId) : null;
+  if (!fresh.length || (!cfg.template && !(lead?.phone && replyWindowOpen(lead.phone)))) return;
   const batch = createId(), now = new Date().toISOString();
   const ins = g.prepare("INSERT INTO RepairDoc (id, jobId, kind, status, tries, batch, createdAt, updatedAt) VALUES (?, ?, 'receipt', 'queued', 0, ?, ?, ?)");
   let first: string | null = null;
@@ -62,7 +63,9 @@ export function docStates(jobId: string): Partial<Record<DocKind, { status: stri
 /** Put a document in the queue (once per job and kind, unless `again`), and try it straight away. */
 export async function queueDoc(job: RepairJob, kind: DocKind, again = false) {
   const cfg = repairSettings().docs[kind];
-  if (!cfg.template) return { ok: false as const, error: `Pick a WhatsApp template for the ${DOC_LABEL[kind].toLowerCase()} in Settings → Repair jobs` };
+  // Without a template it can still go as a plain PDF while the customer's 24-hour reply window is open
+  const lead = db.lead.findById(job.leadId);
+  if (!cfg.template && !(lead?.phone && replyWindowOpen(lead.phone))) return { ok: false as const, error: `The customer hasn't written in the last 24 hours, so WhatsApp needs a template: pick one for the ${DOC_LABEL[kind].toLowerCase()} in Settings → Repair jobs` };
   const g = d();
   const prev = g.prepare("SELECT * FROM RepairDoc WHERE jobId = ? AND kind = ? ORDER BY createdAt DESC LIMIT 1").get(job.id, kind) as DocRow | undefined;
   if (prev && !again && prev.status !== "failed") return { ok: true as const };
@@ -78,7 +81,7 @@ export async function runDocQueue() {
   for (const r of g.prepare("SELECT * FROM RepairDoc WHERE status = 'queued' AND updatedAt < ? LIMIT 20").all(new Date(Date.now() - 50_000).toISOString()) as DocRow[]) await attempt(r);
   // Paid invoices: once per job, when the linked invoice is fully paid
   const cfg = repairSettings().docs.paid;
-  if (cfg.template && cfg.auto) {
+  if (cfg.auto) {
     const jobs = g.prepare(`SELECT j.id FROM RepairJob j WHERE j.invoiceId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM RepairDoc r WHERE r.jobId = j.id AND r.kind = 'paid')
       ORDER BY j.updatedAt DESC LIMIT 200`).all() as { id: string }[];
     const seen = new Set<string>();
@@ -115,7 +118,8 @@ async function attempt(r: DocRow) {
     if (!job || !lead) return fail("The job or its lead was deleted");
     if (!lead.phone) return fail("No phone number on the lead");
     const cfg = repairSettings().docs[r.kind];
-    if (!cfg.template) return fail("No WhatsApp template picked");
+    const open = replyWindowOpen(lead.phone);
+    if (!cfg.template && !open) return fail("No WhatsApp template picked, and the customer hasn't written in the last 24 hours");
     const inv = r.kind === "receipt" ? null : job.invoiceId ? getInvoice(job.invoiceId) : null;
     if (r.kind !== "receipt" && !inv) return fail("Make the invoice first");
     const pdf = r.kind === "receipt" ? await renderReceiptPdf(jobs.length ? jobs : [job]) : await renderInvoicePdf(inv!);
@@ -124,8 +128,19 @@ async function attempt(r: DocRow) {
     const first = (lead.name ?? "").trim().split(/\s+/)[0] || "there";
     const amount = inv ? `₹${(inv.total / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : "";
     // {{1}} the document number, {{2}} first name, {{3}} amount (trimmed to what the template has)
-    const params = await fitParams(cfg.template, cfg.lang, [ref, first, amount]);
-    const res = await sendWhatsAppText(lead.phone, `${DOC_LABEL[r.kind]} ${ref}`, { name: cfg.template, language: cfg.lang, params, document: { buf: pdf, name: file } }, lead.id, "auto");
+    let res: { ok: true } | { ok: false; error: string };
+    if (cfg.template) {
+      const branchName = getBranch(lead.branchId ?? null)?.name ?? "";
+      const vals: Record<string, string> = { ref, name: first, amount, code: (jobs.length ? jobs : [job]).map((j) => j.code).join(", "), device: (jobs.length ? jobs : [job]).map((j) => deviceName(j)).join(", "), branch: branchName };
+      const order = cfg.params?.length ? cfg.params : DEFAULT_DOC_VALUES;
+      const params = await fitParams(cfg.template, cfg.lang, order.map((k) => vals[k] ?? ""));
+      res = await sendWhatsAppText(lead.phone, `${DOC_LABEL[r.kind]} ${ref}`, { name: cfg.template, language: cfg.lang, params, document: { buf: pdf, name: file } }, lead.id, "auto");
+    } else {
+      const biz = sellerFor(lead.branchId ?? null).name || getBrand().name || "us";
+      const fill: Record<string, string> = { name: first, ref, amount, business: biz };
+      const caption = (cfg.text?.trim() || DOC_TEXT[r.kind]).replace(/\{\{\s*(\w+)\s*\}\}/g, (_x, k: string) => fill[k] ?? "");
+      res = await sendWhatsAppDocument(lead.phone, caption, { buf: pdf, name: file }, lead.id, "auto");
+    }
     if (!res.ok) return fail(res.error);
     setRows("UPDATE RepairDoc SET status = 'sent', tries = ?, error = NULL, sentAt = ?, updatedAt = ? WHERE id = ?", r.tries + 1, new Date().toISOString(), new Date().toISOString());
     db.leadNote.add(lead.id, null, `${DOC_LABEL[r.kind]} PDF sent on WhatsApp (${ref})`, "system");

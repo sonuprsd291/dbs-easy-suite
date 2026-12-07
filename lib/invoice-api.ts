@@ -1,5 +1,6 @@
 /** DBS Easy Invoice: shared bits for the API routes (guards and input checks). */
 import { featureOn } from "@/lib/features";
+import { businessToday } from "@/lib/business-date";
 import { baseFor } from "@/lib/app-url";
 import { enabledModules } from "@/lib/licence";
 import { cleanUnit } from "@/lib/units";
@@ -60,7 +61,7 @@ export function parseInvoiceBody(body: Record<string, unknown>, fallbackType?: "
   if (!type) return { error: "type must be invoice or quote" };
   const customerName = str(body.customerName, 200);
   if (!customerName) return { error: "Customer name is required" };
-  const issueDate = isDate(body.issueDate) ? body.issueDate : new Date().toISOString().slice(0, 10);
+  const issueDate = isDate(body.issueDate) ? body.issueDate : businessToday();
   const dueDate = body.dueDate === undefined ? undefined : body.dueDate === null || body.dueDate === "" ? null : isDate(body.dueDate) ? body.dueDate : "bad";
   if (dueDate === "bad") return { error: "Invalid due date" };
   const pos = str(body.placeOfSupply, 2);
