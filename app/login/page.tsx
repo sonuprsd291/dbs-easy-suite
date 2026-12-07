@@ -28,7 +28,7 @@ export default function LoginPage() {
   const [needsCode, setNeedsCode] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const { googleLogin } = usePublicConfig();
+  const { googleLogin, demo } = usePublicConfig();
   // Back from Google: an error to show, or the authenticator-code step
   const [googleStep, setGoogleStep] = useState(false);
   useEffect(() => {
@@ -103,6 +103,14 @@ export default function LoginPage() {
           </a>
           <div className="flex items-center gap-3 text-xs text-muted-foreground my-4"><span className="h-px flex-1 bg-border" />or use your password<span className="h-px flex-1 bg-border" /></div>
         </>
+      )}
+      {demo && (
+        <div className="mb-4 rounded-lg border border-dashed bg-muted/40 p-3 text-sm">
+          <p className="font-medium">Live demo</p>
+          <p className="text-muted-foreground mt-0.5">Sample data, reset every night. Email <span className="font-mono">{demo.email}</span>, password <span className="font-mono">{demo.password}</span></p>
+          <button type="button" onClick={() => { setEmail(demo.email); setPassword(demo.password); }}
+            className="mt-2 h-8 rounded-md border bg-background px-3 text-xs font-medium hover:bg-muted">Fill in the demo login</button>
+        </div>
       )}
       <form onSubmit={submit} className="space-y-4">
         <FormField label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" autoFocus />

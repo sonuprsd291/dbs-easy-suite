@@ -3,6 +3,8 @@ export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   // Moving a CRM install onto the suite: import its data once, before anything else runs
   try { (await import("@/lib/crm-import")).importOnStartup(); } catch (e) { console.error("[move-from-crm]", e); }
+  // Public demo (DEMO_MODE=1): load the sample business into an empty database
+  if (process.env.DEMO_MODE === "1") { try { (await import("@/lib/demo")).demoStartup(); } catch (e) { console.error("[demo]", e); } }
   const { backfillLicenceRevocations, enabledModules, isIssuer, LICENCE_STATUS_INTERVAL_MS, refreshLicenceStatus } = await import("@/lib/licence");
   if (isIssuer()) {
     backfillLicenceRevocations();

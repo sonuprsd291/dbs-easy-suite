@@ -28,6 +28,20 @@ const PUBLIC_API = [
 // Signed in, admin role only
 const ADMIN_PAGES = ["/settings", "/users", "/crm/automations", "/crm/settings", "/crm/team-performance", "/invoicing/settings", "/invoicing/automations", "/projects/settings"];
 
+// Public demo (DEMO_MODE=1): refused so visitors can't lock others out, take data away or reach the outside world
+const DEMO_BLOCKED_WRITES = [
+  /^\/api\/(auth\/(password|2fa|google)|users|team|account|system|settings|brand|connect|connections|inbound-key|marketing\/key|oauth|push|notifications\/test|conversions\/test|social\/connect|accounts\/migrate|meta\/leads\/(sync|mapping))(\/|$)/,
+  /^\/api\/whatsapp\/(send|broadcasts|templates|profile|sync)(\/|$)/,
+  /^\/api\/leads\/[^/]+\/(email|whatsapp-template)$/,
+  /^\/api\/(invoices|inventory\/purchases)\/[^/]+\/send$/,
+];
+const DEMO_BLOCKED_ALWAYS = [/^\/api\/(leads\/export|system\/backup|account\/tokens)(\/|$)/];
+function demoBlocked(pathname: string, read: boolean): boolean {
+  if (process.env.DEMO_MODE !== "1") return false;
+  if (pathname === "/api/auth/login" || pathname === "/api/auth/logout") return false;
+  return DEMO_BLOCKED_ALWAYS.some((r) => r.test(pathname)) || (!read && DEMO_BLOCKED_WRITES.some((r) => r.test(pathname)));
+}
+
 const under = (path: string, list: string[]) => list.some((p) => path === p || path.startsWith(p + "/"));
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const EXTERNAL_WRITE_API = new Set(["/api/form", "/api/leads/inbound", "/api/leads/inbound/fields", "/api/mcp", "/api/oauth/token", "/api/oauth/register", "/api/meta/relay",
@@ -62,6 +76,9 @@ export function proxy(req: NextRequest) {
   const read = READ_METHODS.has(req.method);
   if (isApi && !read && !EXTERNAL_WRITE_API.has(pathname) && !allowBrowserWrite(req)) {
     return NextResponse.json({ error: "Cross-origin requests cannot change this workspace" }, { status: 403 });
+  }
+  if (isApi && demoBlocked(pathname, read)) {
+    return NextResponse.json({ error: "This is switched off in the live demo." }, { status: 403 });
   }
   if (under(pathname, isApi ? PUBLIC_API : PUBLIC_PAGES) && (read || !under(pathname, ["/api/brand"]))) {
     return NextResponse.next();

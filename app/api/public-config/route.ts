@@ -1,6 +1,7 @@
 import { enabledModules, licenceState } from "@/lib/licence";
 import { NextResponse, connection } from "next/server";
 import db from "@/lib/db";
+import { demoLogin, demoMode } from "@/lib/demo";
 import { parseMobileMenus } from "@/lib/mobile-menu";
 import { featureStates } from "@/lib/features";
 import { googleLoginOn } from "@/lib/google-login";
@@ -32,6 +33,8 @@ export async function GET() {
     /** "Sign in with Google" button on the login page */
     googleLogin: googleLoginOn(),
     /** Plant pack in simple mode: the stock pages it replaces are hidden for admins too */
+    /** Public demo: the shared login, shown on the login page */
+    demo: demoMode() ? demoLogin() : null,
     plantSimple: enabledModules().includes("bottling") && db.settings.get("bottling.simple") !== "0",
   });
 }
