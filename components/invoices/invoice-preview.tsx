@@ -26,9 +26,11 @@ export function InvoicePreview({ invoice, onClose, onChanged }: { invoice: Previ
   const [v, setV] = useState(0);
   // A document without the business name / address looks unfinished: say where to fill them in
   const [noSeller, setNoSeller] = useState(false);
+  // Status as it is now (sending a draft issues it)
+  const [status, setStatus] = useState(invoice.status);
   useEffect(() => {
     let on = true;
-    api<{ seller?: { name?: string; address?: string } }>(`/api/invoices/${invoice.id}`).then((r) => { if (on && r.ok) setNoSeller(!r.data.seller?.name?.trim() || !r.data.seller?.address?.trim()); });
+    api<{ status?: string; seller?: { name?: string; address?: string } }>(`/api/invoices/${invoice.id}`).then((r) => { if (on && r.ok) { setNoSeller(!r.data.seller?.name?.trim() || !r.data.seller?.address?.trim()); if (r.data.status) setStatus(r.data.status); } });
     return () => { on = false; };
   }, [invoice.id, v]);
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
@@ -53,10 +55,10 @@ export function InvoicePreview({ invoice, onClose, onChanged }: { invoice: Previ
     <div className="fixed inset-0 z-50 bg-black/50 grid place-items-center p-2 sm:p-4" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-labelledby="inv-prev-title" onClick={(e) => e.stopPropagation()} className="pop-in w-full max-w-3xl h-[92dvh] rounded-2xl bg-card shadow-xl flex flex-col overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3">
-          <h2 id="inv-prev-title" className="font-semibold mr-auto">{invoice.type === "quote" ? "Quote" : "Invoice"} {invoice.number} {invoice.status === "draft" && <span className="ml-1 text-xs font-medium px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">Draft</span>}</h2>
+          <h2 id="inv-prev-title" className="font-semibold mr-auto">{invoice.type === "quote" ? "Quote" : "Invoice"} {invoice.number} {status === "draft" && <span className="ml-1 text-xs font-medium px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">Draft</span>}</h2>
           <button className={btnPrimary} onClick={() => void send()} disabled={!!busy}>{busy === "send" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} Send on WhatsApp</button>
           <Link href={`/invoicing/invoices/${invoice.id}`} className={btn}><Pencil className="w-4 h-4" /> Edit</Link>
-          {invoice.status === "draft" && (
+          {status === "draft" && (
             <button className={`${btn} ${confirmDelete ? "border-red-300 text-red-600" : "text-muted-foreground"}`} onClick={() => void remove()} onBlur={() => setConfirmDelete(false)} disabled={!!busy} aria-label="Delete draft">
               <Trash2 className="w-4 h-4" />{confirmDelete && " Delete draft?"}
             </button>
@@ -74,7 +76,7 @@ export function InvoicePreview({ invoice, onClose, onChanged }: { invoice: Previ
         <iframe key={v} title={`Invoice ${invoice.number}`} src={invoice.token ? `/i/${invoice.token}` : `/api/invoices/${invoice.id}/pdf`} className="flex-1 w-full bg-muted" />
         <div className="border-t px-4 py-2 text-xs text-muted-foreground flex items-center gap-3">
           <span className="mr-auto">This is what the customer sees.</span>
-          <a href={`/api/invoices/${invoice.id}/pdf`} download className="text-indigo-600 hover:underline">Download PDF</a>
+          <a href={`/api/invoices/${invoice.id}/pdf?download=1`} download className="text-indigo-600 hover:underline">Download PDF</a>
         </div>
       </div>
     </div>

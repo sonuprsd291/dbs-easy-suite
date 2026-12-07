@@ -3,7 +3,7 @@ import path from "path";
 import { autoAssign } from "./assign";
 import { applyFieldRules } from "./field-rules";
 import { isClosed, oneOpenLeadOn, openLeadForPhone } from "./one-open-lead";
-import db, { UPLOAD_DIR, type Conversation, type FullLead } from "./db";
+import db, { getDb, UPLOAD_DIR, type Conversation, type FullLead } from "./db";
 import { DEFAULT_COUNTRY_CODE, getWAConfig, META_GRAPH_VERSION } from "./config";
 import { buildTemplateSend } from "./wa-templates";
 
@@ -193,6 +193,35 @@ export async function sendWhatsAppText(phone: string, text: string, template?: {
   });
   if (media) { fs.mkdirSync(path.dirname(waMediaPath(msg.id)), { recursive: true }); fs.writeFileSync(waMediaPath(msg.id), media.buf); }
   return error ? { ok: false, error, beforeMessageRequest } : { ok: true, waMessageId };
+}
+
+/** True while the customer wrote to us in the last 24 hours (free-form messages and files are allowed). */
+export function replyWindowOpen(phone: string): boolean {
+  const conv = db.conversation.findByWaId(waNumber(phone));
+  if (!conv) return false;
+  const last = getDb().prepare("SELECT MAX(createdAt) AS t FROM Message WHERE conversationId = ? AND direction = 'inbound'").get(conv.id) as { t: string | null } | undefined;
+  return !!last?.t && Date.now() - Date.parse(last.t) < 23.5 * 3600e3;
+}
+
+/** A PDF (or other file) as a normal WhatsApp message, with a caption. Only works inside the 24-hour reply window. */
+export async function sendWhatsAppDocument(phone: string, caption: string, doc: { buf: Buffer; name: string; mime?: string }, leadId?: string, sentBy?: string): Promise<{ ok: true; waMessageId: string | null } | { ok: false; error: string }> {
+  const waId = waNumber(phone);
+  if (waId.length < 8) return { ok: false, error: "No valid phone number" };
+  const conv = db.conversation.upsertByWaId({ waId, phone: waId });
+  if (!conv.leadId && leadId) db.conversation.linkLead(conv.id, leadId);
+  const mime = doc.mime ?? "application/pdf";
+  let waMessageId: string | null = null, error: string | null = null;
+  try {
+    const id = await uploadMedia(doc.buf, mime, doc.name);
+    const r = await waPost({ to: waId, type: "document", document: { id, filename: doc.name, caption: caption.slice(0, 1000) } });
+    if (r.ok) waMessageId = r.id; else error = r.error;
+  } catch (e) { error = e instanceof Error && e.message ? e.message : "Could not reach WhatsApp"; }
+  const msg = db.message.create({
+    conversationId: conv.id, waMessageId, direction: "outbound", type: "document", body: caption, status: error ? "failed" : "sent", sentBy: sentBy ?? null,
+    mediaMime: mime, mediaName: doc.name, mediaSize: doc.buf.length, mediaState: "ready",
+  });
+  fs.mkdirSync(path.dirname(waMediaPath(msg.id)), { recursive: true }); fs.writeFileSync(waMediaPath(msg.id), doc.buf);
+  return error ? { ok: false, error } : { ok: true, waMessageId };
 }
 
 /** POST a raw message payload to the Cloud API. Returns the new message id. */

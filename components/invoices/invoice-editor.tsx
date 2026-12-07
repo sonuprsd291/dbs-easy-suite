@@ -1,6 +1,7 @@
 "use client";
 
 import { rememberRecordOrder, useShortcutActions } from "@/components/shortcuts/shortcuts";
+import { localToday } from "@/lib/business-date";
 import { GstinField, gstAddressText } from "@/components/ui/gst-fetch";
 import { checkInvoice } from "@/lib/invoice-compliance";
 import { upiLink } from "@/lib/upi";
@@ -23,7 +24,7 @@ import { SelectField } from "@/components/ui/select-field";
 
 type Item = { description: string; hsn: string; qty: string; unit: string; rate: string; discountPct: string; gstRate: string };
 const blankItem = (gst = "18"): Item => ({ description: "", hsn: "", qty: "1", unit: "", rate: "", discountPct: "", gstRate: gst });
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => localToday();
 const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 const METHODS = ["UPI", "Bank transfer", "Cash", "Cheque", "Card", "Other"];
 /** Payment terms as in Zoho, so moved-over customers keep the same choices. */
@@ -344,7 +345,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
             </div>
             <div className="mt-3 grid grid-cols-3 gap-2">
               {!viewer && doc.status !== "cancelled" && <button type="button" onClick={() => void openSend()} className="m-press flex h-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-white/[.08] text-xs font-semibold"><Send className="w-4 h-4" />{doc.displayStatus === "overdue" ? "Remind" : "Send"}</button>}
-              <a href={`/api/invoices/${doc.id}/pdf`} target="_blank" rel="noreferrer" className="m-press flex h-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-white/[.08] text-xs font-semibold"><Download className="w-4 h-4" />PDF</a>
+              <a href={`/api/invoices/${doc.id}/pdf?download=1`} download className="m-press flex h-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-white/[.08] text-xs font-semibold"><Download className="w-4 h-4" />PDF</a>
               {!viewer && !isQuote && due > 0 && doc.status !== "cancelled" && <button type="button" onClick={() => payRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })} className="m-press flex h-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-white text-[#0b1b3a] text-xs font-bold"><Receipt className="w-4 h-4" />Record payment</button>}
               {isQuote && !doc.convertedToId && (role === "accountant" || role === "branch") && doc.status !== "rejected" && <button type="button" onClick={() => void convert()} className="m-press flex h-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-white text-[#0b1b3a] text-xs font-bold"><Receipt className="w-4 h-4" />Make invoice</button>}
             </div>
@@ -658,7 +659,7 @@ function actionsFor(p: ActProps): A[] {
     if (isQuote && canConvert && !doc.convertedToId && doc.status !== "rejected") out.push({ key: "conv", label: "Turn into invoice", icon: ArrowRightCircle, run: p.onConvert, primary: doc.status === "accepted" });
     out.push({ key: "send", label: "Send again", icon: Send, run: p.onSend });
   }
-  out.push({ key: "pdf", label: "Download PDF", icon: Download, run: () => {}, href: `/api/invoices/${doc.id}/pdf` });
+  out.push({ key: "pdf", label: "Download PDF", icon: Download, run: () => {}, href: `/api/invoices/${doc.id}/pdf?download=1` });
   out.push({ key: "dup", label: "Duplicate", icon: Copy, run: p.onDuplicate });
   if (!isQuote && p.onRecur && !doc.recurringId) out.push({ key: "recur", label: "Make recurring", icon: Repeat, run: p.onRecur });
   if (!isQuote && doc.status === "sent" && doc.payments.length === 0) out.push({ key: "edit", label: "Edit again", icon: Undo2, run: () => { void post("/status", { status: "draft" }, "Back to draft. You can edit it again."); } });
@@ -962,7 +963,7 @@ function Payments({ doc, act, busy, readOnly, confirm }: {
 }) {
   const due = Math.max(0, doc.total - doc.paid);
   const [amount, setAmount] = useState("");
-  const [paidOn, setPaidOn] = useState(new Date().toISOString().slice(0, 10));
+  const [paidOn, setPaidOn] = useState(localToday());
   const [method, setMethod] = useState("UPI");
   const [reference, setReference] = useState("");
   const [tds, setTds] = useState("");
@@ -1005,7 +1006,7 @@ function Payments({ doc, act, busy, readOnly, confirm }: {
           <p className="text-sm font-medium">Record a payment</p>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
             <L label="Amount (₹)" hint={`Leave blank for the full ${formatINR(due)}`}><input className={field} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={String(due / 100)} /></L>
-            <L label="Received on"><input type="date" className={field} value={paidOn} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setPaidOn(e.target.value)} /></L>
+            <L label="Received on"><input type="date" className={field} value={paidOn} max={localToday()} onChange={(e) => setPaidOn(e.target.value)} /></L>
             <L label="Method"><SelectField className={field} value={method} onChange={(e) => setMethod(e.target.value)}>{METHODS.map((m) => <option key={m}>{m}</option>)}</SelectField></L>
             <L label="Reference"><input className={field} value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UTR / cheque no." maxLength={100} /></L>
             <L label="TDS deducted (₹)" hint="If the customer held back TDS"><input className={field} inputMode="decimal" value={tds} onChange={(e) => setTds(e.target.value)} placeholder="0" /></L>

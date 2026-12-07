@@ -79,6 +79,26 @@ export function RepairJobPage({ id }: { id: string }) {
   const handBody = () => ({ work: hand.work, ...(tech ? {} : { warrantyDays: Number(hand.warrantyDays) || 0, paymentMode: hand.paymentMode || null }) });
   const saveAll = () => patch({ ...(tech ? {} : bodyOf(draft!)), ...(tech ? { serial: draft!.serial, accessories: draft!.accessories, condition: draft!.condition, power: draft!.power, liquid: draft!.liquid === "1", physical: draft!.physical === "1" } : {}), diagnosis, parts: parts.filter((p) => p.name.trim()), ...handBody() }, "save");
   const setStatus = (status: string) => patch({ status, ...(dirty ? { diagnosis, parts: parts.filter((p) => p.name.trim()) } : {}) }, status);
+  // Moving to "Payment received" with money still due on the invoice: record the payment on the invoice too
+  const [pay, setPay] = useState<{ status: string; amount: string; method: string } | null>(null);
+  const changeStatus = (status: string) => {
+    const due = data?.job?.invoice ? Math.round((data.job.invoice.total - data.job.invoice.paid) * 100) / 100 : 0;
+    if (statusOf(status, statuses).kind === "paid" && data?.job?.invoice && due > 0 && data.role !== "technician") { setPay({ status, amount: String(due), method: "UPI" }); return; }
+    void setStatus(status);
+  };
+  async function confirmPay(record: boolean) {
+    if (!pay || !data?.job?.invoice) return;
+    if (record) {
+      const amount = Math.round(Number(pay.amount) * 100);
+      if (!(amount > 0)) { setErr("Enter the amount received"); return; }
+      setSaving("pay"); setErr("");
+      const r = await api(`/api/invoices/${data.job.invoice.id}/payments`, { method: "POST", body: JSON.stringify({ amount, method: pay.method }) });
+      setSaving("");
+      if (!r.ok) { setErr(r.error); return; }
+    }
+    const to = pay.status; setPay(null);
+    await setStatus(to);
+  }
 
   /** One invoice for every device this customer has in that isn't billed yet (this one first). Billing links them back once saved. */
   /**
@@ -175,11 +195,11 @@ export function RepairJobPage({ id }: { id: string }) {
 
           {/* Status: one click forward, or pick any */}
           <div className="flex flex-wrap items-center gap-2">
-            <SelectField aria-label="Status" value={job.status} onChange={(e) => void setStatus(e.target.value)} className={`${inp} w-full sm:w-60`} disabled={!!saving}>
+            <SelectField aria-label="Status" value={job.status} onChange={(e) => changeStatus(e.target.value)} className={`${inp} w-full sm:w-60`} disabled={!!saving}>
               {statuses.filter((s) => s.on || s.id === job.status).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
             </SelectField>
             {next && (
-              <button className={btnPrimary + " h-10"} onClick={() => void setStatus(next.id)} disabled={!!saving}>
+              <button className={btnPrimary + " h-10"} onClick={() => changeStatus(next.id)} disabled={!!saving}>
                 {saving === next.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowRight className="w-4 h-4" />} Mark {next.label.toLowerCase()}
               </button>
             )}
@@ -193,6 +213,26 @@ export function RepairJobPage({ id }: { id: string }) {
         </div>
       </header>
 
+      {pay && job.invoice && (
+        <section className="rounded-2xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/20 p-4 space-y-3" aria-label="Payment received">
+          <p className="font-semibold">Payment for invoice {job.invoice.number}</p>
+          <div className="flex flex-wrap items-end gap-3">
+            <div><label htmlFor="pay-amt" className={lbl}>Amount received (₹)</label>
+              <input id="pay-amt" inputMode="decimal" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value.replace(/[^\d.]/g, "") })} className={`${inp} w-40 tabular-nums`} /></div>
+            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Paid by">
+              {PAYMENT_MODES.map((m) => (
+                <button key={m} type="button" role="radio" aria-checked={pay.method === m} onClick={() => setPay({ ...pay, method: m })}
+                  className={`h-10 px-3 rounded-lg border text-sm ${pay.method === m ? "bg-emerald-600 text-white border-emerald-600" : "bg-card hover:bg-muted"}`}>{m}</button>
+              ))}
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={btnPrimary} onClick={() => void confirmPay(true)} disabled={!!saving}>{saving === "pay" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Record payment</button>
+            <button type="button" className={btn} onClick={() => void confirmPay(false)} disabled={!!saving}>Change status only</button>
+            <button type="button" className={btn} onClick={() => setPay(null)} disabled={!!saving}>Cancel</button>
+          </div>
+        </section>
+      )}
       {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
 
       <div className="grid gap-5 lg:grid-cols-[20rem_minmax(0,1fr)] items-start">
@@ -231,7 +271,7 @@ export function RepairJobPage({ id }: { id: string }) {
                   <div key={k} className="flex items-center gap-2">
                     <span className="flex-1 min-w-0">{{ receipt: `${itemLabel} receipt`, invoice: "Invoice", paid: "Paid invoice" }[k]}
                       <span className={`block text-xs ${d?.status === "failed" ? "text-red-600" : "text-muted-foreground"}`}>{!d ? "Not sent" : d.status === "sent" ? `Sent ${shortDate(d.at)}` : d.status === "queued" ? `Sending… ${d.error ? `(retrying: ${d.error})` : ""}` : `Failed: ${d.error ?? ""}`}</span></span>
-                    <a className={btn} href={k === "receipt" ? `/api/repair/jobs/${job.id}/docs?pdf=receipt` : `/api/invoices/${job.invoice!.id}/pdf`} target="_blank" rel="noreferrer" aria-label={`Download ${k} PDF`}><Download className="w-4 h-4" /></a>
+                    <a className={btn} href={k === "receipt" ? `/api/repair/jobs/${job.id}/docs?pdf=receipt&download=1` : `/api/invoices/${job.invoice!.id}/pdf?download=1`} download aria-label={`Download ${k} PDF`}><Download className="w-4 h-4" /></a>
                     <button className={btn} onClick={() => void sendDoc(k)} disabled={saving === `doc-${k}`}>{saving === `doc-${k}` ? <Loader2 className="w-4 h-4 animate-spin" /> : null}{d ? "Resend" : "Send"}</button>
                   </div>
                 );

@@ -5,6 +5,7 @@
  * Money is whole paise (see lib/gst.ts).
  */
 import { defaultBranchId, getBranch } from "@/lib/branches";
+import { addDays, businessToday } from "@/lib/business-date";
 import crypto from "crypto";
 import { createId } from "@paralleldrive/cuid2";
 import { getDb, settings } from "@/lib/db";
@@ -258,12 +259,12 @@ const nextInSeries = (type: DocType, issueDate: string) => Math.max(highestInSer
 
 /** The number the next document will get (for settings), and setting it (to carry on from another app). */
 export function peekNextNumber(type: DocType): { n: number; number: string } {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = businessToday();
   const n = nextInSeries(type, today);
   return { n, number: formatNumber(type, n, today) };
 }
 export function setNextNumber(type: DocType, n: number) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = businessToday();
   seqFloor(type, today); // make sure the floor key exists before overwriting it
   settings.set(seqKey(type, today).replace(/^inv\.seq\./, "inv.seqfloor."), String(Math.max(0, Math.floor(n) - 1)));
 }
@@ -288,7 +289,7 @@ const parseRow = (r: RawRow): InvoiceRow => {
   return { ...r, seller, reverseCharge: !!r.reverseCharge };
 };
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => businessToday();
 
 export function displayStatus(r: Pick<InvoiceRow, "type" | "status" | "dueDate" | "total" | "paid">): string {
   if (r.type === "invoice" && (r.status === "sent" || r.status === "partial") && r.dueDate && r.dueDate < today() && r.paid < r.total) return "overdue";
@@ -541,7 +542,7 @@ export function convertQuote(id: string, userId: string | null): InvoiceFull | n
   if (q.convertedToId) return getInvoice(q.convertedToId);
   const defaults = getInvoiceDefaults();
   const issue = today();
-  const due = new Date(Date.now() + defaults.dueDays * 864e5).toISOString().slice(0, 10);
+  const due = addDays(issue, defaults.dueDays);
   const inv = createInvoice({
     type: "invoice", contactId: q.contactId, companyId: q.companyId, leadId: q.leadId,
     customerName: q.customerName, customerGstin: q.customerGstin, customerAddress: q.customerAddress, customerPhone: q.customerPhone, customerEmail: q.customerEmail,

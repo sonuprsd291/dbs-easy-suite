@@ -101,6 +101,12 @@ export const MESSAGE_VALUES = [
   { id: "branch", label: "Branch" }, { id: "review", label: "Google review link" },
 ] as const;
 export const DEFAULT_VALUES = ["name", "code", "device", "link"];
+/** Values a PDF template's {{n}} can carry */
+export const DOC_VALUES = [
+  { id: "name", label: "Customer's first name" }, { id: "ref", label: "Job or invoice number" }, { id: "amount", label: "Amount" },
+  { id: "code", label: "Job number" }, { id: "device", label: "Device" }, { id: "branch", label: "Branch" },
+] as const;
+export const DEFAULT_DOC_VALUES = ["ref", "name", "amount"];
 
 /** Defaults only: each business sets its own lists in Settings → Repair jobs */
 export const DEVICE_TYPES = ["Laptop", "Desktop", "MacBook", "Printer", "Monitor", "Tablet", "Phone", "Other"] as const;

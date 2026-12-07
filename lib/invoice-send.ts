@@ -14,17 +14,20 @@ import { formatINR } from "@/lib/gst";
 import type { InvoiceFull } from "@/lib/invoice-db";
 import { renderInvoicePdf } from "@/lib/invoice-pdf";
 import { escapeHtml, isMailConfigured, sendMail } from "@/lib/mailer";
-import { sendWhatsAppText, waNumber } from "@/lib/whatsapp";
+import { sendWhatsAppDocument, sendWhatsAppText, waNumber } from "@/lib/whatsapp";
 
 export const appBase = () => appUrl();
 export const publicLink = (inv: InvoiceFull, base = appBase()) => `${base}/i/${inv.publicToken}`;
+
+/** 2026-12-22 → 22 Dec 2026 */
+const niceDate = (d: string) => { const t = Date.parse(`${d}T00:00:00Z`); return Number.isNaN(t) ? d : new Date(t).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }); };
 
 function lines(inv: InvoiceFull) {
   const isQuote = inv.type === "quote";
   const label = isQuote ? "Quotation" : "Invoice";
   const from = inv.seller.name || getBrand().name;
   const due = Math.max(0, inv.total - inv.paid);
-  const amountLine = isQuote ? `Total: ${formatINR(inv.total)}` : `Amount due: ${formatINR(due)}${inv.dueDate ? ` by ${inv.dueDate}` : ""}`;
+  const amountLine = isQuote ? `Total: ${formatINR(inv.total)}` : `Amount due: ${formatINR(due)}${inv.dueDate ? ` by ${niceDate(inv.dueDate)}` : ""}`;
   return { label, from, amountLine };
 }
 
@@ -145,7 +148,10 @@ export async function whatsappDocument(inv: InvoiceFull, to?: string | null, bas
     if ("error" in picked) return { ok: false, error: picked.error, waLink };
     template = picked;
   }
-  const r = await sendWhatsAppText(phone, text, template, inv.leadId ?? undefined, opts.userId ?? undefined);
+  // Inside the reply window: the PDF itself, with the message (and its link) as the caption
+  const r = !template && getWAConfig().phoneNumberId
+    ? await sendWhatsAppDocument(phone, text, { buf: await renderInvoicePdf(inv, { color: getBrand().color }), name: `${inv.number.replace(/[^\w.-]+/g, "-")}.pdf` }, inv.leadId ?? undefined, opts.userId ?? undefined)
+    : await sendWhatsAppText(phone, text, template, inv.leadId ?? undefined, opts.userId ?? undefined);
   if (!r.ok) return { ok: false, error: r.error ?? "WhatsApp failed", waLink };
   if (r.waMessageId) {
     track().prepare("INSERT OR REPLACE INTO InvoiceWaSend (waMessageId, invoiceId, userId, phone, createdAt) VALUES (?,?,?,?,?)").run(r.waMessageId, inv.id, opts.userId ?? null, phone, new Date().toISOString());
