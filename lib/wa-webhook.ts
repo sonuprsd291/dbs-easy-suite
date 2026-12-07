@@ -67,6 +67,8 @@ async function handleInbound(msg: WAMessage, contact?: WAContact) {
   try { onReply(waId); } catch { /* broadcasts not set up */ }
 
   const { type, text, mediaId, mediaMime, mediaName } = parseContent(msg);
+  // What the customer actually typed: a message WhatsApp held back isn't an answer to the bot's question
+  const said = ["unsupported", "request_welcome", "system"].includes(msg.type) ? null : text;
 
   const saved = db.message.create({
     conversationId: conv.id, waMessageId: msg.id, direction: "inbound", type, body: text,
@@ -78,7 +80,7 @@ async function handleInbound(msg: WAMessage, contact?: WAContact) {
   if (staffPhone(waId)) { if (mediaId) downloadMedia(saved.id).catch(() => {}); return; }
 
   // The person becomes a lead (or is matched to the lead they already are)
-  const result = ensureLeadForConversation(conv, { name, referral: msg.referral, text });
+  const result = ensureLeadForConversation(conv, { name, referral: msg.referral, text: said });
   const who = result?.lead.name ?? name ?? `+${waId}`;
   const preview = text || ({ image: "📷 Photo", video: "🎥 Video", audio: "🎤 Voice message", document: "📄 Document", sticker: "Sticker" } as Record<string, string>)[type] || "New message";
   if (result?.created) {
@@ -91,7 +93,7 @@ async function handleInbound(msg: WAMessage, contact?: WAContact) {
   }
 
   // STOP/START, keyword replies, welcome, then the out-of-hours reply: at most one
-  runAutoReplies(conv, { text, name: result?.lead.name ?? name, leadId: result?.lead.id ?? null, firstMessage }).catch(() => {});
+  runAutoReplies(conv, { text: said, name: result?.lead.name ?? name, leadId: result?.lead.id ?? null, firstMessage }).catch(() => {});
 
   // Save the file in the background; Meta's download link only lives a few minutes
   if (mediaId) downloadMedia(saved.id).catch(() => {});
