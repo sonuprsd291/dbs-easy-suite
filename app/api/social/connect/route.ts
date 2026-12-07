@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { baseFor } from "@/lib/app-url";
 import { requireAdmin } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import db from "@/lib/db";
@@ -15,7 +16,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     on: socialOn(), via: db.settings.get("social.via") || "manual", pageId: c.pageId, pageName: c.pageName, igUsername: c.igUsername, hasToken: !!c.token,
     ownToken: !!db.settings.get("social.pageToken"), tokenHint: mask(db.settings.get("social.pageToken") || ""),
-    webhook: { url: `${process.env.APP_URL?.replace(/\/+$/, "") || req.nextUrl.origin}/api/meta/leads/webhook`, verifyToken: !!m.verifyToken, appSecret: !!m.appSecret },
+    webhook: { url: `${baseFor(req)}/api/meta/leads/webhook`, verifyToken: !!m.verifyToken, appSecret: !!m.appSecret },
   });
 }
 

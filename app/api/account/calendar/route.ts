@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import { baseFor } from "@/lib/app-url";
 import { requireUser } from "@/lib/auth";
 import { getCalendarToken } from "@/lib/calendar";
 
 function link(req: NextRequest, token: string) {
-  const base = (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin).replace(/\/$/, "");
+  const base = baseFor(req);
   return `${base}/api/calendar/${token}.ics`;
 }
 

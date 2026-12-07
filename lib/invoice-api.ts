@@ -1,5 +1,6 @@
 /** DBS Easy Invoice: shared bits for the API routes (guards and input checks). */
 import { featureOn } from "@/lib/features";
+import { baseFor } from "@/lib/app-url";
 import { enabledModules } from "@/lib/licence";
 import { cleanUnit } from "@/lib/units";
 import { NextRequest, NextResponse } from "next/server";
@@ -45,7 +46,7 @@ export function canSeeInvoice(user: PublicUser, inv: Pick<InvoiceFull, "leadId" 
 }
 
 export function publicBase(req: NextRequest) {
-  return (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin).replace(/\/$/, "");
+  return baseFor(req);
 }
 
 const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v));

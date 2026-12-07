@@ -3,6 +3,7 @@
  * Used by the Send button, recurring invoices and automations, so all three say the same thing.
  */
 import { getBrand, getWAConfig } from "@/lib/config";
+import { appUrl } from "@/lib/app-url";
 import db, { getDb } from "@/lib/db";
 import { getInvoice, getInvoiceDefaults } from "@/lib/invoice-db";
 import { notify } from "@/lib/notifications";
@@ -15,7 +16,7 @@ import { renderInvoicePdf } from "@/lib/invoice-pdf";
 import { escapeHtml, isMailConfigured, sendMail } from "@/lib/mailer";
 import { sendWhatsAppText, waNumber } from "@/lib/whatsapp";
 
-export const appBase = () => (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/$/, "");
+export const appBase = () => appUrl();
 export const publicLink = (inv: InvoiceFull, base = appBase()) => `${base}/i/${inv.publicToken}`;
 
 function lines(inv: InvoiceFull) {
