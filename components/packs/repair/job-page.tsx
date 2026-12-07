@@ -280,7 +280,7 @@ export function RepairJobPage({ id }: { id: string }) {
             ) : <DeviceFields v={draft} set={(k, val) => { setDraft({ ...draft, [k]: val }); setDirty(true); }} techs={data!.technicians} />}
           </section>
 
-          <details open={!easy} className="rounded-2xl border bg-card p-4 md:p-5 group">
+          <details className="rounded-2xl border bg-card p-4 md:p-5 group">
             <summary className="font-semibold cursor-pointer list-none flex items-center gap-2"><span className="group-open:rotate-90 transition-transform text-muted-foreground">›</span> Booking and condition</summary>
             <div className="pt-4">
             {tech ? (
