@@ -148,7 +148,7 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead, onChanged, is
           </td>
         );
       case "owner":
-        return <td key={key} className="px-3 py-2.5 text-xs whitespace-nowrap">{ownerName(r.assignedTo) ? [r.assignedTo, ...coOwnerIds(r)].map((u) => ownerName(u)).filter(Boolean).join(", ") : <span className="text-amber-600 dark:text-amber-400">Unassigned</span>}</td>;
+        return <td key={key} className="px-3 py-2.5 text-xs whitespace-nowrap">{ownerName(r.assignedTo) ? [r.assignedTo, ...coOwnerIds(r)].map((u) => ownerName(u)).filter(Boolean).join(", ") : branchName(r.branchId) ? <span className="text-muted-foreground">{branchName(r.branchId)} team</span> : <span className="text-amber-600 dark:text-amber-400">Unassigned</span>}</td>;
       case "branch":
         return <td key={key} className="px-3 py-2.5 text-xs whitespace-nowrap">{branchName(r.branchId)}</td>;
       case "contact":
