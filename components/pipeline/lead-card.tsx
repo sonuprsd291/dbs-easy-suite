@@ -53,7 +53,8 @@ export function LeadCardView({ lead, lifted }: { lead: Lead; lifted?: boolean })
   const coOwners = coOwnerIds(lead).map((id) => team.find((t) => t.id === id)).filter((t): t is NonNullable<typeof t> => !!t);
   const { view, fields } = useCardView();
   const branches = useBranches();
-  const branch = view.branch && lead.branchId ? branches.find((b) => b.id === lead.branchId)?.name : undefined;
+  const branchOf = lead.branchId ? branches.find((b) => b.id === lead.branchId)?.name : undefined;
+  const branch = view.branch ? branchOf : undefined;
   const extras = view.extra.map((key) => { const def = fields.find((f) => f.key === key); const raw = getValue(lead as unknown as Record<string, unknown>, key); if (!def || !raw) return null; return { key, label: def.label, value: def.type === "date" && !isNaN(Date.parse(raw)) ? new Date(raw).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : prettyValue(raw) }; }).filter((x): x is { key: string; label: string; value: string } => !!x);
   return (
     <div
@@ -123,7 +124,8 @@ export function LeadCardView({ lead, lifted }: { lead: Lead; lifted?: boolean })
                 {coOwners.length > 2 && <span className="w-5 h-5 rounded-full bg-muted text-[9px] font-semibold flex items-center justify-center ring-2 ring-card">+{coOwners.length - 2}</span>}
               </span>
             ) : (
-              <span className="text-[10px] text-amber-600 dark:text-amber-400">Unassigned</span>
+              branchOf ? <span className="text-[10px] text-muted-foreground truncate max-w-[50%]" title={`No single owner: the ${branchOf} team has it`}>{branchOf} team</span>
+                : <span className="text-[10px] text-amber-600 dark:text-amber-400">Unassigned</span>
             ))}
           </div>}
         </div>
