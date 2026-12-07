@@ -81,7 +81,7 @@ export async function runDocQueue() {
   for (const r of g.prepare("SELECT * FROM RepairDoc WHERE status = 'queued' AND updatedAt < ? LIMIT 20").all(new Date(Date.now() - 50_000).toISOString()) as DocRow[]) await attempt(r);
   // Paid invoices: once per job, when the linked invoice is fully paid
   const cfg = repairSettings().docs.paid;
-  if (cfg.template && cfg.auto) {
+  if (cfg.auto) {
     const jobs = g.prepare(`SELECT j.id FROM RepairJob j WHERE j.invoiceId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM RepairDoc r WHERE r.jobId = j.id AND r.kind = 'paid')
       ORDER BY j.updatedAt DESC LIMIT 200`).all() as { id: string }[];
     const seen = new Set<string>();
