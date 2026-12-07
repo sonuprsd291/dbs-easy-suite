@@ -2,16 +2,18 @@
 
 import { RowsSkeleton } from "@/components/ui/skeletons";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FileText, Image as ImageIcon, Loader2, Paperclip, Trash2, Upload } from "lucide-react";
+import { FileText, Image as ImageIcon, Loader2, Paperclip, Receipt, Trash2, Upload } from "lucide-react";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { formatBytes, timeAgo } from "./time";
 
 type Att = { id: string; userId: string | null; userName: string | null; filename: string; mime: string; size: number; createdAt: string };
+type Doc = { id: string; kind: "quote" | "invoice" | "receipt"; title: string; detail: string; url: string; createdAt: string };
 const MAX_MB = 15;
 
 export function LeadFiles({ leadId, onChanged }: { leadId: string; onChanged?: () => void }) {
   const { user } = useCurrentUser();
   const [files, setFiles] = useState<Att[]>([]);
+  const [docs, setDocs] = useState<Doc[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
@@ -20,8 +22,12 @@ export function LeadFiles({ leadId, onChanged }: { leadId: string; onChanged?: (
 
   const load = useCallback(async () => {
     try {
-      const r = await fetch(`/api/leads/${leadId}/attachments`, { cache: "no-store" });
+      const [r, d] = await Promise.all([
+        fetch(`/api/leads/${leadId}/attachments`, { cache: "no-store" }),
+        fetch(`/api/leads/${leadId}/documents`, { cache: "no-store" }).catch(() => null),
+      ]);
       if (r.ok) setFiles(await r.json());
+      if (d?.ok) setDocs(await d.json());
     } finally { setLoading(false); onChanged?.(); }
   }, [leadId, onChanged]);
   useEffect(() => { load(); }, [load]);
@@ -73,9 +79,31 @@ export function LeadFiles({ leadId, onChanged }: { leadId: string; onChanged?: (
       </div>
       {error && <p className="text-xs text-red-500">{error}</p>}
 
+      {!loading && docs.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Documents</p>
+          <ul className="space-y-2">
+            {docs.map((d) => {
+              const Icon = d.kind === "invoice" ? Receipt : FileText;
+              return (
+                <li key={d.id} className="flex items-center gap-3 rounded-lg border bg-card px-3 py-2.5">
+                  <div className="w-10 h-10 rounded bg-indigo-50 dark:bg-indigo-950/40 flex items-center justify-center shrink-0"><Icon className="w-4 h-4 text-indigo-600 dark:text-indigo-400" /></div>
+                  <div className="min-w-0 flex-1">
+                    <a href={d.url} target="_blank" rel="noreferrer" className="text-sm font-medium hover:underline truncate block">{d.title}.pdf</a>
+                    <p className="text-xs text-muted-foreground truncate">{d.detail} · {timeAgo(d.createdAt)}</p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          {files.length > 0 && <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground pt-2">Uploaded</p>}
+        </div>
+      )}
+
       {loading ? (
         <RowsSkeleton rows={3} />
       ) : files.length === 0 ? (
+        docs.length > 0 ? null :
         <p className="text-sm text-muted-foreground text-center py-2">No files yet.</p>
       ) : (
         <ul className="space-y-2">
