@@ -91,11 +91,9 @@ export function LeadPage({ id }: { id: string }) {
   }, [id]);
 
   const refreshCounts = useCallback(async () => {
-    const [t, f] = await Promise.all([
-      fetch(`/api/tasks?leadId=${id}&status=open`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
-      fetch(`/api/leads/${id}/attachments`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
-    ]);
-    setCounts({ tasks: t.length, files: f.length });
+    const get = (u: string) => fetch(u, { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])).catch(() => []);
+    const [t, f, d] = await Promise.all([get(`/api/tasks?leadId=${id}&status=open`), get(`/api/leads/${id}/attachments`), get(`/api/leads/${id}/documents`)]);
+    setCounts({ tasks: t.length, files: f.length + (Array.isArray(d) ? d.length : 0) });
   }, [id]);
   useEffect(() => { refreshCounts(); }, [refreshCounts]);
   useEffect(() => {
