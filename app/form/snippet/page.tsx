@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 export default function SnippetPage() {
-  const [origin, setOrigin] = useState(
-    typeof window !== "undefined" ? window.location.origin : "https://your-crm-domain.com"
-  );
+  // Same on the server and the first browser render (no hydration mismatch); the real address once mounted
+  const [origin, setOrigin] = useState("https://your-crm-domain.com");
+  useEffect(() => { setOrigin(window.location.origin); }, []);
   const [copied, setCopied] = useState<"iframe" | "js" | null>(null);
 
   const iframeSnippet = `<iframe
