@@ -39,7 +39,7 @@ export function LeadDevicesTab({ lead, onChanged }: { lead: SlotLead; onChanged:
         <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="rounded-xl border bg-muted/20 p-4 space-y-4">
           <h3 className="font-semibold flex items-center gap-2"><Wrench className="w-4 h-4 text-indigo-600" /> Book in {aOr(lc)} {lc}</h3>
           <DeviceFields v={draft} set={(k, val) => setDraft((d) => ({ ...d, [k]: val }))} techs={data.technicians} idPrefix="d" />
-          <details className="rounded-lg border px-3 py-2"><summary className="text-sm font-medium cursor-pointer">Booking and condition</summary><div className="pt-3"><IntakeFields v={draft} set={(k, val) => setDraft((d) => ({ ...d, [k]: val }))} idPrefix="di" /></div></details>
+          <details className="rounded-lg border px-3 py-2"><summary className="text-sm font-medium cursor-pointer">Intake details</summary><div className="pt-3"><IntakeFields v={draft} set={(k, val) => setDraft((d) => ({ ...d, [k]: val }))} idPrefix="di" /></div></details>
           {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
           <div className="flex justify-end gap-2">
             <button type="button" className={btn} onClick={() => { setAdding(false); setErr(""); }}>Cancel</button>

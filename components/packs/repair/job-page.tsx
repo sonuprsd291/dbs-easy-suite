@@ -281,7 +281,7 @@ export function RepairJobPage({ id }: { id: string }) {
           </section>
 
           <details className="rounded-2xl border bg-card p-4 md:p-5 group">
-            <summary className="font-semibold cursor-pointer list-none flex items-center gap-2"><span className="group-open:rotate-90 transition-transform text-muted-foreground">›</span> Booking and condition</summary>
+            <summary className="font-semibold cursor-pointer list-none flex items-center gap-2"><span className="group-open:rotate-90 transition-transform text-muted-foreground">›</span> Intake details</summary>
             <div className="pt-4">
             {tech ? (
               <div className="grid gap-3 sm:grid-cols-3 text-sm">
