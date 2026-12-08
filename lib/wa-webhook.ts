@@ -98,6 +98,8 @@ async function handleInbound(msg: WAMessage, contact?: WAContact) {
     conversationId: conv.id, waMessageId: msg.id, direction: "inbound", type, body: text,
     mediaId, mediaMime, mediaName, mediaState: mediaId ? "pending" : null, status: "delivered",
     replyToWaId: msg.context?.id ?? null,
+    // A message WhatsApp held back (or a system notice) doesn't open the 24-hour reply window
+    sentBy: ["unsupported", "system"].includes(msg.type) ? "held" : null,
   });
 
   // Someone on your own team messaging the business number: keep the chat, but it's not a lead

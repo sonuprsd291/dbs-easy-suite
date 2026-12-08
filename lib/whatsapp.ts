@@ -200,7 +200,7 @@ export async function sendWhatsAppText(phone: string, text: string, template?: {
 export function replyWindowOpen(phone: string): boolean {
   const conv = db.conversation.findByWaId(waNumber(phone));
   if (!conv) return false;
-  const last = getDb().prepare("SELECT MAX(createdAt) AS t FROM Message WHERE conversationId = ? AND direction = 'inbound'").get(conv.id) as { t: string | null } | undefined;
+  const last = getDb().prepare("SELECT MAX(createdAt) AS t FROM Message WHERE conversationId = ? AND direction = 'inbound' AND COALESCE(sentBy, '') <> 'held'").get(conv.id) as { t: string | null } | undefined;
   return !!last?.t && Date.now() - Date.parse(last.t) < 23.5 * 3600e3;
 }
 

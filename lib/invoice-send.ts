@@ -85,7 +85,7 @@ export async function emailDocument(inv: InvoiceFull, to?: string | RecipientInp
 function replyWindowOpen(waId: string): boolean {
   const conv = db.conversation.findByWaId(waId);
   if (!conv) return false;
-  const last = getDb().prepare("SELECT createdAt FROM Message WHERE conversationId = ? AND direction = 'inbound' ORDER BY createdAt DESC LIMIT 1").get(conv.id) as { createdAt: string } | undefined;
+  const last = getDb().prepare("SELECT createdAt FROM Message WHERE conversationId = ? AND direction = 'inbound' AND COALESCE(sentBy, '') <> 'held' ORDER BY createdAt DESC LIMIT 1").get(conv.id) as { createdAt: string } | undefined;
   return !!last && Date.now() - Date.parse(last.createdAt) < 24 * 36e5 - 60_000;
 }
 
