@@ -4,7 +4,7 @@ import { w } from "@/lib/words";
 import { useState, useEffect, useCallback, useDeferredValue, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Search, Phone, MessageSquare, ArrowLeft, ExternalLink, EyeOff, MailOpen, PanelRight, CheckCircle2, RotateCcw, Megaphone, UserRound, UserPlus } from "lucide-react";
+import { Search, Phone, MessageSquare, ArrowLeft, ExternalLink, EyeOff, MailOpen, PanelRight, Trash2, CheckCircle2, RotateCcw, Megaphone, UserRound, UserPlus } from "lucide-react";
 import { useTeam } from "@/components/auth/use-team";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { toast } from "@/lib/toast";
@@ -59,6 +59,7 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [listLoading, setListLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [confirmDel, setConfirmDel] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("open");
   const { features, whatsappEnabled } = usePublicConfig();
@@ -448,6 +449,23 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
                       className="h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground">
                       <Phone className="w-4 h-4" />
                     </a>}
+                    {isAdmin && (confirmDel === conv.id ? (
+                      <span className="inline-flex items-center gap-1 text-xs">
+                        <span className="hidden sm:inline text-muted-foreground">Delete chat?</span>
+                        <button onClick={async () => {
+                          const r = await fetch(`/api/whatsapp/conversations/${conv.id}`, { method: "DELETE" }).catch(() => null);
+                          setConfirmDel(null);
+                          if (!r?.ok) { toast("Couldn't delete the chat"); return; }
+                          toast("Chat deleted"); closeChat(); await fetchConversations();
+                        }} className="h-8 px-2.5 rounded-lg bg-red-600 text-white font-medium">Delete</button>
+                        <button onClick={() => setConfirmDel(null)} className="h-8 px-2.5 rounded-lg border font-medium hover:bg-muted">Keep</button>
+                      </span>
+                    ) : (
+                      <button onClick={() => setConfirmDel(conv.id)} title="Delete chat (removes its messages from the CRM)" aria-label="Delete chat"
+                        className="h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-muted text-muted-foreground hover:text-red-600">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    ))}
                   </div>
                 </div>
               );

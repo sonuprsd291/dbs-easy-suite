@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { canSeeConversation, visibleLead } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
+import { audit } from "@/lib/audit";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = requireUser(req);
@@ -33,4 +34,17 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (typeof body.unread === "boolean") { db.conversation.setUnread(id, body.unread); if (!body.unread) db.notification.markGroupRead(auth.user.id, `chat:${id}`); }
   const conv = db.conversation.findById(id);
   return NextResponse.json(conv);
+}
+
+/** Admins only: delete the chat and its messages from the CRM. */
+export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const auth = requireUser(req);
+  if ("error" in auth) return auth.error;
+  if (auth.user.role !== "admin") return NextResponse.json({ error: "Only an admin can delete a chat" }, { status: 403 });
+  const { id } = await params;
+  const cur = db.conversation.findById(id, 1);
+  if (!cur) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  db.conversation.delete(id);
+  audit(auth.user.id, "conversation.delete", cur.name || cur.phone);
+  return NextResponse.json({ ok: true });
 }
