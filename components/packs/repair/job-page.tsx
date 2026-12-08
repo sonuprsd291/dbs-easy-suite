@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Camera, Check, Copy, Download, ExternalLink, FileText, Loader2, MessageCircle, Phone, Plus, Printer, Send, Trash2, User, Wrench, X } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { usePublicConfig } from "@/components/auth/use-public-config";
-import { flowFor, isOpen, PAYMENT_MODES, POWER, SERVICE_TYPES, WARRANTY_DAYS, deviceName, partsTotal, statusOf, WARRANTY } from "@/lib/packs/repair/shared";
+import { flowFor, isOpen, JOB_PAYMENT_MODES, PAYMENT_MODES, POWER, SERVICE_TYPES, WARRANTY_DAYS, deviceName, partsTotal, statusOf, WARRANTY } from "@/lib/packs/repair/shared";
 import { useEasyMode } from "@/components/packs/registry";
 import { InvoicePreview } from "@/components/invoices/invoice-preview";
 import { createDraft, type QuickLead } from "@/components/invoices/quick-invoice";
@@ -85,24 +85,30 @@ export function RepairJobPage({ id }: { id: string }) {
   const saveAll = () => patch({ ...(tech ? {} : bodyOf(draft!)), ...(tech ? { serial: draft!.serial, accessories: draft!.accessories, condition: draft!.condition, power: draft!.power, liquid: draft!.liquid === "1", physical: draft!.physical === "1" } : {}), diagnosis, parts: parts.filter((p) => p.name.trim()), ...handBody() }, "save");
   const setStatus = (status: string) => patch({ status, ...(dirty ? { diagnosis, parts: parts.filter((p) => p.name.trim()) } : {}) }, status);
   // Moving to "Payment received" with money still due on the invoice: record the payment on the invoice too
-  const [pay, setPay] = useState<{ status: string; amount: string; method: string } | null>(null);
+  // One line per way they paid: half cash, half UPI is two lines
+  const [pay, setPay] = useState<{ status: string; due: number; lines: { amount: string; method: string }[] } | null>(null);
   const changeStatus = (status: string) => {
     const due = data?.job?.invoice ? Math.round((data.job.invoice.total - data.job.invoice.paid) * 100) / 100 : 0;
-    if (statusOf(status, statuses).kind === "paid" && canBill && data?.job?.invoice && due > 0 && data.role !== "technician") { setPay({ status, amount: String(due), method: "UPI" }); return; }
+    if (statusOf(status, statuses).kind === "paid" && canBill && data?.job?.invoice && due > 0 && data.role !== "technician") { setPay({ status, due, lines: [{ amount: String(due), method: "UPI" }] }); return; }
     void setStatus(status);
   };
   async function confirmPay(record: boolean) {
     if (!pay || !data?.job?.invoice) return;
+    let mode: string | null = null;
     if (record) {
-      const amount = Math.round(Number(pay.amount) * 100);
-      if (!(amount > 0)) { setErr("Enter the amount received"); return; }
+      const lines = pay.lines.map((l) => ({ amount: Math.round(Number(l.amount) * 100), method: l.method })).filter((l) => l.amount > 0);
+      if (!lines.length) { setErr("Enter the amount received"); return; }
       setSaving("pay"); setErr("");
-      const r = await api(`/api/invoices/${data.job.invoice.id}/payments`, { method: "POST", body: JSON.stringify({ amount, method: pay.method }) });
+      for (const l of lines) {
+        const r = await api(`/api/invoices/${data.job.invoice.id}/payments`, { method: "POST", body: JSON.stringify(l) });
+        if (!r.ok) { setSaving(""); setErr(r.error); await load(); return; }
+      }
       setSaving("");
-      if (!r.ok) { setErr(r.error); return; }
+      mode = new Set(lines.map((l) => l.method)).size > 1 ? "Split" : lines[0].method;
     }
     const to = pay.status; setPay(null);
-    await setStatus(to);
+    if (mode) await patch({ status: to, paymentMode: mode, ...(dirty ? { diagnosis, parts: parts.filter((p) => p.name.trim()) } : {}) }, to);
+    else await setStatus(to);
   }
 
   /** One invoice for every device this customer has in that isn't billed yet (this one first). Billing links them back once saved. */
@@ -221,16 +227,31 @@ export function RepairJobPage({ id }: { id: string }) {
       {pay && job.invoice && (
         <section className="rounded-2xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/20 p-4 space-y-3" aria-label="Payment received">
           <p className="font-semibold">Payment for invoice {job.invoice.number}</p>
-          <div className="flex flex-wrap items-end gap-3">
-            <div><label htmlFor="pay-amt" className={lbl}>Amount received (₹)</label>
-              <input id="pay-amt" inputMode="decimal" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value.replace(/[^\d.]/g, "") })} className={`${inp} w-40 tabular-nums`} /></div>
-            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Paid by">
-              {PAYMENT_MODES.map((m) => (
-                <button key={m} type="button" role="radio" aria-checked={pay.method === m} onClick={() => setPay({ ...pay, method: m })}
-                  className={`h-10 px-3 rounded-lg border text-sm ${pay.method === m ? "bg-emerald-600 text-white border-emerald-600" : "bg-card hover:bg-muted"}`}>{m}</button>
-              ))}
-            </div>
-          </div>
+          {pay.lines.map((l, i) => {
+            const set = (x: Partial<typeof l>) => setPay({ ...pay, lines: pay.lines.map((y, j) => (j === i ? { ...y, ...x } : y)) });
+            return (
+              <div key={i} className="flex flex-wrap items-end gap-3">
+                <div><label htmlFor={`pay-amt-${i}`} className={lbl}>{pay.lines.length > 1 ? `Amount ${i + 1} (₹)` : "Amount received (₹)"}</label>
+                  <input id={`pay-amt-${i}`} inputMode="decimal" value={l.amount} onChange={(e) => set({ amount: e.target.value.replace(/[^\d.]/g, "") })} className={`${inp} w-40 tabular-nums`} /></div>
+                <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={`Paid by (${i + 1})`}>
+                  {PAYMENT_MODES.map((m) => (
+                    <button key={m} type="button" role="radio" aria-checked={l.method === m} onClick={() => set({ method: m })}
+                      className={`h-10 px-3 rounded-lg border text-sm ${l.method === m ? "bg-emerald-600 text-white border-emerald-600" : "bg-card hover:bg-muted"}`}>{m}</button>
+                  ))}
+                </div>
+                {pay.lines.length > 1 && <button type="button" aria-label="Remove this part" onClick={() => setPay({ ...pay, lines: pay.lines.filter((_, j) => j !== i) })} className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-red-500 hover:bg-muted"><X className="w-4 h-4" /></button>}
+              </div>
+            );
+          })}
+          {(() => {
+            const got = pay.lines.reduce((s, l) => s + (Number(l.amount) || 0), 0), left = Math.round((pay.due - got) * 100) / 100;
+            return (
+              <div className="flex flex-wrap items-center gap-3 text-sm">
+                {pay.lines.length < 4 && <button type="button" className={btn} onClick={() => setPay({ ...pay, lines: [...pay.lines, { amount: left > 0 ? String(left) : "", method: pay.lines.some((l) => l.method === "Cash") ? "UPI" : "Cash" }] })}><Plus className="w-4 h-4" /> Split payment (e.g. part cash, part UPI)</button>}
+                <span className="tabular-nums text-muted-foreground">Total ₹{got.toLocaleString("en-IN")} of ₹{pay.due.toLocaleString("en-IN")}{left > 0 ? ` · ₹${left.toLocaleString("en-IN")} still due` : left < 0 ? " · more than the balance" : ""}</span>
+              </div>
+            );
+          })()}
           <div className="flex flex-wrap gap-2">
             <button type="button" className={btnPrimary} onClick={() => void confirmPay(true)} disabled={!!saving}>{saving === "pay" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Record payment</button>
             <button type="button" className={btn} onClick={() => void confirmPay(false)} disabled={!!saving}>Change status only</button>
@@ -394,7 +415,7 @@ export function RepairJobPage({ id }: { id: string }) {
               <div className="grid gap-4 sm:grid-cols-2">
                 <div><label htmlFor="j-paymentMode" className={lbl}>Payment mode</label>
                   <SelectField id="j-paymentMode" value={hand.paymentMode} onChange={(e) => { setHand({ ...hand, paymentMode: e.target.value }); setDirty(true); }} className={inp}>
-                    <option value="">Not paid yet</option>{PAYMENT_MODES.map((m) => <option key={m}>{m}</option>)}
+                    <option value="">Not paid yet</option>{JOB_PAYMENT_MODES.map((m) => <option key={m} value={m}>{m === "Split" ? "Split (e.g. part cash, part UPI)" : m}</option>)}
                   </SelectField></div>
                 <div><span className={lbl}>Payment screenshot</span>
                   <div className="flex items-center gap-2">
