@@ -113,7 +113,8 @@ export function ensureLeadForConversation(
   if (!stage) return null;
   const ref = opts.referral;
   const created = db.lead.create({
-    name: (opts.name ?? "").trim() || previous?.name || `+${conv.phone.replace(/\D/g, "")}`,
+    // A returning customer keeps the name we know them by (their WhatsApp profile name can be a business or a nickname)
+    name: previous?.name || (opts.name ?? "").trim() || `+${conv.phone.replace(/\D/g, "")}`,
     phone: `+${conv.phone.replace(/\D/g, "")}`,
     source: "whatsapp",
     stageId: stage.id,
