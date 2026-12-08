@@ -19,7 +19,7 @@ const RANGES = [
   { v: "12m", label: "12 months", long: "previous 12 months" },
   { v: "all", label: "All time", long: "" },
 ];
-const HIDDEN_FIELDS = new Set(["name", "phone", "email", "gclid", "fbclid", "value", "createdAt", "zip", "company", "landingPage"]);
+const HIDDEN_FIELDS = new Set(["name", "phone", "email", "gclid", "fbclid", "value", "createdAt", "updatedAt", "zip", "company", "landingPage"]);
 
 export function Dashboard() {
   const [range, setRange] = useState("30d");

@@ -22,7 +22,7 @@ const SPECIAL: FieldDef[] = [
 ];
 /** Only offered when the business has branches */
 const BRANCH_COL: FieldDef = { key: "branch", label: "Branch", type: "text" };
-const DEFAULT_COLS = ["stage", "value", "source", "owner", "contact", "utmCampaign", "createdAt"];
+const DEFAULT_COLS = ["stage", "value", "source", "owner", "contact", "utmCampaign", "createdAt", "updatedAt"];
 const COLS_KEY = "crm-list-columns";
 
 interface Props {
@@ -53,7 +53,15 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead, onChanged, is
 
   const [cols, setCols] = useState<string[]>(DEFAULT_COLS);
   useEffect(() => {
-    try { const raw = JSON.parse(localStorage.getItem(COLS_KEY) || "null"); if (Array.isArray(raw)) setCols(raw); } catch {}
+    try {
+      const raw = JSON.parse(localStorage.getItem(COLS_KEY) || "null");
+      if (Array.isArray(raw)) {
+        // "Last updated" is new: add it once to a saved column choice
+        if (!raw.includes("updatedAt") && !localStorage.getItem(`${COLS_KEY}.updatedAt`)) { raw.push("updatedAt"); localStorage.setItem(COLS_KEY, JSON.stringify(raw)); }
+        localStorage.setItem(`${COLS_KEY}.updatedAt`, "1");
+        setCols(raw);
+      }
+    } catch {}
   }, []);
   function saveCols(next: string[]) {
     setCols(next);
@@ -167,7 +175,10 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead, onChanged, is
     const d = defOf(key);
     const v = getValue(r, key);
     if (d?.type === "date" && v) {
-      return <td key={key} className="px-3 py-2.5 text-muted-foreground whitespace-nowrap tabular-nums">{new Date(v).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "2-digit" })}</td>;
+      const t = new Date(v);
+      // Last updated: the time too when it's today
+      const today = key === "updatedAt" && t.toDateString() === new Date().toDateString();
+      return <td key={key} className="px-3 py-2.5 text-muted-foreground whitespace-nowrap tabular-nums" title={t.toLocaleString("en-IN")}>{today ? t.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : t.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "2-digit" })}</td>;
     }
     return <td key={key} className={`px-3 py-2.5 text-muted-foreground truncate max-w-44 ${d?.type === "number" ? "tabular-nums text-right" : ""}`} title={v}>{v || "—"}</td>;
   }
