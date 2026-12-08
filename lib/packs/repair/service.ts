@@ -180,8 +180,10 @@ export async function tellCustomer(jobs: RepairJob[], lead: ReturnType<typeof db
       const r = await sendWhatsAppText(lead.phone, body, undefined, lead.id, "auto");
       if (!r.ok) db.leadNote.add(lead.id, null, `WhatsApp for ${codes} failed: ${r.error}`, "system");
     }
-    // In with us: one receipt PDF for everything received together
-    if (job.status === "received" && cfg.docs.receipt.auto) await (await import("./docs")).queueReceipt(jobs);
+    // In with us: one receipt PDF for everything received together. Also when the job moved on within the minute
+    // before this went out (booked and straight into repair): the receipt is still owed; ones already sent are skipped.
+    const justIn = jobs.filter((j) => j.status === "received" || Date.now() - Date.parse(j.receivedAt) < 3 * 3600e3);
+    if (cfg.docs.receipt.auto && justIn.length && !["cancelled", "visit", "picked"].includes(job.status)) await (await import("./docs")).queueReceipt(justIn);
     // Delivered: ask for a review once everything is back with the customer
     const reviewUrl = messageValue("review", jobs, lead);
     if (job.status === "delivered" && cfg.review.template && reviewUrl && !repairDb.openForLeads([lead.id]).length && !reviewedRecently(lead.id)) {
