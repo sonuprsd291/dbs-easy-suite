@@ -54,6 +54,8 @@ export function LeadPage({ id }: { id: string }) {
   const { modules, features } = usePublicConfig();
   // Quotes and invoices only for people who can open Billing
   const canBill = moduleOn(modules, "invoice") && userHasApp(me, "invoice");
+  // A repair business bills from the job: no Quote button, just Invoice
+  const canQuote = canBill && !moduleOn(modules, "repair");
   const [lead, setLead] = useState<FullLead | null>(null);
   const [stages, setStages] = useState<StageRow[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "missing">("loading");
@@ -319,8 +321,8 @@ export function LeadPage({ id }: { id: string }) {
           </a>
         </div>
         {canBill && (
-          <div className="grid grid-cols-2 gap-2">
-            {(["quote", "invoice"] as const).map((k) => features?.quickInvoice
+          <div className={`grid gap-2 ${canQuote ? "grid-cols-2" : "grid-cols-1"}`}>
+            {(canQuote ? ["quote", "invoice"] as const : ["invoice"] as const).map((k) => features?.quickInvoice
               ? <button key={k} type="button" onClick={() => setQuick(k)} className="m-press flex h-11 items-center justify-center gap-2 rounded-2xl border border-border/60 bg-card text-sm font-semibold">{k === "quote" ? <FileText className="w-4 h-4 text-muted-foreground" /> : <ReceiptText className="w-4 h-4 text-muted-foreground" />}{k === "quote" ? "Quote" : "Invoice"}</button>
               : <Link key={k} href={`/invoicing/invoices/new?type=${k}&leadId=${lead.id}`} className="m-press flex h-11 items-center justify-center gap-2 rounded-2xl border border-border/60 bg-card text-sm font-semibold">{k === "quote" ? <FileText className="w-4 h-4 text-muted-foreground" /> : <ReceiptText className="w-4 h-4 text-muted-foreground" />}{k === "quote" ? "Quote" : "Invoice"}</Link>)}
           </div>
@@ -378,10 +380,10 @@ export function LeadPage({ id }: { id: string }) {
               {canBill && (
                 <>
                   {features?.quickInvoice ? <>
-                    <button type="button" onClick={() => setQuick("quote")} className={tile}><FileText className="w-4 h-4 text-muted-foreground" /> <span>Quote</span></button>
+                    {canQuote && <button type="button" onClick={() => setQuick("quote")} className={tile}><FileText className="w-4 h-4 text-muted-foreground" /> <span>Quote</span></button>}
                     <button type="button" onClick={() => setQuick("invoice")} className={tile}><ReceiptText className="w-4 h-4 text-muted-foreground" /> <span>Invoice</span></button>
                   </> : <>
-                    <Link href={`/invoicing/invoices/new?type=quote&leadId=${lead.id}`} className={tile}><FileText className="w-4 h-4 text-muted-foreground" /> <span>Quote</span></Link>
+                    {canQuote && <Link href={`/invoicing/invoices/new?type=quote&leadId=${lead.id}`} className={tile}><FileText className="w-4 h-4 text-muted-foreground" /> <span>Quote</span></Link>}
                     <Link href={`/invoicing/invoices/new?type=invoice&leadId=${lead.id}`} className={tile}><ReceiptText className="w-4 h-4 text-muted-foreground" /> <span>Invoice</span></Link>
                   </>}
                 </>
