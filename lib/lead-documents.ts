@@ -2,6 +2,7 @@
 import type { PublicUser } from "@/lib/db";
 import { enabledModules } from "@/lib/licence";
 import { moduleOn } from "@/lib/modules";
+import { userHasApp } from "@/lib/apps";
 import { canSeeInvoice, invoiceModuleOn } from "@/lib/invoice-api";
 import { listInvoices } from "@/lib/invoice-db";
 import { formatINR } from "@/lib/gst";
@@ -13,7 +14,7 @@ export type LeadDocument = { id: string; kind: "quote" | "invoice" | "receipt"; 
 
 export function leadDocuments(user: PublicUser, leadId: string): LeadDocument[] {
   const out: LeadDocument[] = [];
-  if (invoiceModuleOn()) {
+  if (invoiceModuleOn() && userHasApp(user, "invoice")) {
     for (const inv of listInvoices({ leadId, archived: "exclude" })) {
       if (!canSeeInvoice(user, inv)) continue;
       out.push({

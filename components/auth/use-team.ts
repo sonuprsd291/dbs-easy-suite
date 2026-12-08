@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 
-export type TeamMember = { id: string; name: string };
+/** canAssign false: shown (e.g. as an owner name) but not offered when handing a lead over */
+export type TeamMember = { id: string; name: string; canAssign?: boolean };
 
 let cache: Promise<TeamMember[]> | null = null;
 export function clearTeamCache() { cache = null; }
