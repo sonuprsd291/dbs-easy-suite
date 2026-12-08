@@ -138,12 +138,10 @@ function StatusMessage({ label, color, m, set }: { id: string; label: string; co
           </div>
         )}
         {cur.template && (vars === 0 || !params.slice(0, vars).some((x) => x === "code" || x === "device")) && (
-          <p className="text-xs text-amber-700 dark:text-amber-400">With two jobs for one customer, this message won&apos;t say which item it&apos;s about. Pick a template with Job number or Device in one of its values.</p>
+          <p className="text-xs text-amber-700 dark:text-amber-400">After 24 hours, with two jobs for one customer, this template won&apos;t say which item it&apos;s about (no Job number or Device in its values).</p>
         )}
-        {!cur.template && (
-          <input aria-label={`Plain message for ${label}`} value={cur.text ?? ""} onChange={(e) => set({ ...cur, text: e.target.value })} maxLength={1000}
-            placeholder="Or a plain message, e.g. Hi {{name}}, your {{device}} is ready ({{code}})" className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-sm" />
-        )}
+        <input aria-label={`Plain message for ${label}`} value={cur.text ?? ""} onChange={(e) => set({ ...cur, text: e.target.value })} maxLength={1000}
+          placeholder={cur.template ? "Message within 24 h (blank: the template's wording as plain text)" : "Message within 24 h, e.g. Hi {{name}}, your {{device}} is ready ({{code}})"} className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-sm" />
       </div>
     </div>
   );
@@ -203,7 +201,7 @@ export function RepairSettingsCard() {
 
       <section className="space-y-3">
         <div><h3 className="text-sm font-semibold">WhatsApp the customer</h3>
-          <p className="text-xs text-muted-foreground mt-0.5">Several of one customer&apos;s items reaching the same status within a minute get one message (&quot;2 laptops: HP, Dell&quot;) and one receipt. For each status: an approved template (then pick what goes in each {"{{n}}"}), or a plain message, which WhatsApp only delivers within 24 hours of the customer&apos;s last message. Every status change also notifies the lead owner, the technician and the branch team in the app. Pickup and onsite jobs start at Technician assigned; store jobs start at Received.</p></div>
+          <p className="text-xs text-muted-foreground mt-0.5">Several of one customer&apos;s items reaching the same status within a minute get one message (&quot;2 laptops: HP, Dell&quot;) and one receipt. Within 24 hours of the customer&apos;s last message it goes as a free, plain message (your text, or the template&apos;s wording if blank; values: {"{{name}} {{code}} {{device}} {{branch}} {{tech}} {{total}} {{link}} {{review}}"}). After that, the approved template is the fallback (pick what goes in each {"{{n}}"}); with no template nothing is sent. Every status change also notifies the lead owner, the technician and the branch team in the app. Pickup and onsite jobs start at Technician assigned; store jobs start at Received.</p></div>
         <div className="space-y-3">
           {v.statuses.filter((st) => st.on).map((st) => <StatusMessage key={st.id} id={st.id} label={st.label} color={st.color} m={v.messages[st.id]} set={(m) => setV({ ...v, messages: { ...v.messages, [st.id]: m } })} />)}
         </div>
@@ -211,14 +209,14 @@ export function RepairSettingsCard() {
 
       <section className="space-y-3">
         <div><h3 className="text-sm font-semibold">PDFs on WhatsApp</h3>
-          <p className="text-xs text-muted-foreground mt-0.5">Approved templates with a document header: the PDF goes in the header, and you pick what goes in each {"{{n}}"}. With no template, the PDF still goes as a normal WhatsApp file when the customer has written in the last 24 hours. A failed send is retried for a few minutes, then the lead gets a note. You can also send or resend from the job.</p></div>
+          <p className="text-xs text-muted-foreground mt-0.5">Within 24 hours of the customer&apos;s last message the PDF goes as a normal WhatsApp file with the message below (free). After that, the approved template with a document header is the fallback: the PDF goes in its header, and you pick what goes in each {"{{n}}"}. A failed send is retried for a few minutes, then the lead gets a note. You can also send or resend from the job.</p></div>
         {([["receipt", "Device receipt", "Send when the device is received"], ["invoice", "Invoice", ""], ["paid", "Paid invoice", "Send when the invoice is fully paid"]] as const).map(([k, label, auto]) => (
           <div key={k} className="grid sm:grid-cols-[12rem_minmax(0,1fr)] gap-2 items-start">
             <span className="text-sm pt-1.5 font-medium">{label}</span>
             <div className="space-y-1.5">
               <DocTemplate label={label} doc={v.docs[k]} set={(p) => setDoc(k, p)} />
               <input aria-label={`Message with the ${label.toLowerCase()} PDF when there's no template`} value={v.docs[k].text ?? ""} onChange={(e) => setDoc(k, { text: e.target.value })} maxLength={1000}
-                placeholder={`Message with the PDF (no template, within 24 h): ${DOC_TEXT[k]}`} className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-sm" />
+                placeholder={`Message with the PDF within 24 h: ${DOC_TEXT[k]}`} className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-sm" />
               {auto && <label className="flex items-center gap-2 text-xs"><input type="checkbox" role="switch" className="switch" checked={v.docs[k].auto} onChange={(e) => setDoc(k, { auto: e.target.checked })} /> {auto}</label>}
             </div>
           </div>

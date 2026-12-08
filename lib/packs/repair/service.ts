@@ -9,8 +9,8 @@ import { DEFAULT_VALUES, PAYMENT_MODES, POWER, SERVICE_TYPES, TIME_SLOTS, WARRAN
 import { repairSettings } from "./settings";
 import { getInvoice } from "@/lib/invoice-db";
 import { getBranch } from "@/lib/branches";
-import { sendWhatsAppText } from "@/lib/whatsapp";
-import { fitParams } from "@/lib/wa-templates";
+import { replyWindowOpen, sendWhatsAppText } from "@/lib/whatsapp";
+import { fitParams, templatePlainText } from "@/lib/wa-templates";
 import { appBase, publicLink } from "@/lib/invoice-send";
 import { followRepairs } from "./pipeline";
 
@@ -170,15 +170,18 @@ export async function tellCustomer(jobs: RepairJob[], lead: ReturnType<typeof db
     const cfg = repairSettings();
     const m = cfg.messages[job.status];
     const codes = jobs.map((j) => j.code).join(", ");
-    if (m?.template) {
-      const keys = m.params?.length ? m.params : DEFAULT_VALUES;
+    // Free-form inside the customer's 24-hour reply window; the template is the fallback once it has closed
+    const open = replyWindowOpen(lead.phone);
+    const keys = m?.params?.length ? m.params : DEFAULT_VALUES;
+    const plain = m?.text?.trim() ? m.text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_x, k: string) => messageValue(k, jobs, lead))
+      : open && m?.template ? await templatePlainText(m.template, m.lang, keys.map((k) => messageValue(k, jobs, lead))) : null;
+    if (m?.template && !(open && plain)) {
       const params = await fitParams(m.template, m.lang, keys.map((k) => messageValue(k, jobs, lead)));
       const r = await sendWhatsAppText(lead.phone, "", { name: m.template, language: m.lang, params }, lead.id, "auto");
       db.leadNote.add(lead.id, null, r.ok ? `WhatsApp sent: ${codes} ${statusOf(job.status, cfg.statuses).label}` : `WhatsApp for ${codes} failed: ${r.error}`, "system");
-    } else if (m?.text) {
-      const body = m.text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_x, k: string) => messageValue(k, jobs, lead));
-      const r = await sendWhatsAppText(lead.phone, body, undefined, lead.id, "auto");
-      if (!r.ok) db.leadNote.add(lead.id, null, `WhatsApp for ${codes} failed: ${r.error}`, "system");
+    } else if (plain) {
+      const r = await sendWhatsAppText(lead.phone, plain, undefined, lead.id, "auto");
+      db.leadNote.add(lead.id, null, r.ok ? `WhatsApp sent: ${codes} ${statusOf(job.status, cfg.statuses).label}` : `WhatsApp for ${codes} failed: ${r.error}`, "system");
     }
     // In with us: one receipt PDF for everything received together. Also when the job moved on within the minute
     // before this went out (booked and straight into repair): the receipt is still owed; ones already sent are skipped.
@@ -187,8 +190,10 @@ export async function tellCustomer(jobs: RepairJob[], lead: ReturnType<typeof db
     // Delivered: ask for a review once everything is back with the customer
     const reviewUrl = messageValue("review", jobs, lead);
     if (job.status === "delivered" && cfg.review.template && reviewUrl && !repairDb.openForLeads([lead.id]).length && !reviewedRecently(lead.id)) {
-      const params = await fitParams(cfg.review.template, cfg.review.lang, [messageValue("name", jobs, lead), reviewUrl]);
-      const r = await sendWhatsAppText(lead.phone, "", { name: cfg.review.template, language: cfg.review.lang, params }, lead.id, "auto");
+      const vals = [messageValue("name", jobs, lead), reviewUrl];
+      const plain = replyWindowOpen(lead.phone) ? await templatePlainText(cfg.review.template, cfg.review.lang, vals) : null;
+      const r = plain ? await sendWhatsAppText(lead.phone, plain, undefined, lead.id, "auto")
+        : await sendWhatsAppText(lead.phone, "", { name: cfg.review.template, language: cfg.review.lang, params: await fitParams(cfg.review.template, cfg.review.lang, vals) }, lead.id, "auto");
       db.leadNote.add(lead.id, null, r.ok ? "Asked for a Google review on WhatsApp" : `Review request failed: ${r.error}`, "system");
     }
   } catch (e) { console.warn("[repair] tellCustomer", e); }

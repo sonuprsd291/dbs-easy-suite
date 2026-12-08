@@ -14,7 +14,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   const job = visibleJob(auth.user, (await params).id);
   if (!job) return notFound();
   const role = repairRole(auth.user);
-  return NextResponse.json({ job: toView(job, auth.user), role, technicians: role === "technician" ? [] : technicians(), customerToken: role === "technician" ? null : repairDb.customerToken(job.leadId) });
+  return NextResponse.json({ job: toView(job, auth.user), role, technicians: role === "technician" ? [] : technicians(auth.user), customerToken: role === "technician" ? null : repairDb.customerToken(job.leadId) });
 }
 
 export async function PATCH(req: NextRequest, { params }: Ctx) {

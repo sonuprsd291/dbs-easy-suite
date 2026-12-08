@@ -12,6 +12,7 @@ import { escapeHtml, isMailConfigured, sendMail } from "./mailer";
 import { leadAudience, notify } from "./notifications";
 import { fireStageConversions } from "./conversions";
 import { sendWhatsAppText } from "./whatsapp";
+import { sendTemplateOrText } from "./wa-templates";
 import { cleanConditions, leadMatches, type Cond } from "./automation-fields";
 
 export const TRIGGERS: AutomationTrigger[] = ["new_lead", "stage_changed", "lead_idle", "task_overdue", "lead_replied", "followup_due", "lead_unassigned", "no_response"];
@@ -253,7 +254,7 @@ export async function retryAutomationWhatsApp(logId: string, expectedTemplate: s
 
   const { lead, phone, template } = claim;
   try {
-    const result = await sendWhatsAppText(phone, `[Template ${template.name}] ${template.params.join(" | ")}`, template, lead.id, "auto");
+    const result = await sendTemplateOrText(phone, template, lead.id, "auto");
     if (result.ok) {
       db.automation.finishRetry(logId, "sent", "WhatsApp retry sent");
       return { attempted: true as const, ok: true as const };
@@ -314,7 +315,7 @@ async function runAction(a: Obj, auto: Automation, lead: FullLead | null, task: 
       if (!lead?.phone) return { ok: "skip", msg: "WhatsApp skipped (lead has no phone)" };
       const params = Array.isArray(a.params) ? (a.params as unknown[]).map((x) => render(String(x), lead, task)) : [];
       const r = a.templateName
-        ? await sendWhatsAppText(lead.phone, `[Template ${a.templateName}] ${params.join(" | ")}`, { name: String(a.templateName), language: String(a.language || "en"), params }, lead.id, "auto")
+        ? await sendTemplateOrText(lead.phone, { name: String(a.templateName), language: String(a.language || "en"), params }, lead.id, "auto")
         : await sendWhatsAppText(lead.phone, render(String(a.text), lead, task), undefined, lead.id, "auto");
       if (!r.ok) return { ok: false, msg: `WhatsApp failed: ${r.error}` };
       db.leadNote.add(lead.id, null, `WhatsApp message sent (${tag})`, "system");
