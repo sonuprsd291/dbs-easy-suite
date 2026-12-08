@@ -295,7 +295,8 @@ export function Sidebar() {
           {navItems.map(({ icon: Icon, label, href }, idx) => {
             const on = activeIdx === idx;
             const h = heading(idx);
-            const unread = href === "/team-chat" ? notifs.badges["team-chat"] ?? 0 : href === "/crm/inbox" ? notifs.badges["message"] ?? 0 : href === "/crm/social" ? notifs.badges["social"] ?? 0 : 0;
+            const unread = href === "/team-chat" ? notifs.badges["team-chat"] ?? 0 : href === "/crm/inbox" ? notifs.badges["message"] ?? 0 : href === "/crm/social" ? notifs.badges["social"] ?? 0 : href === "/crm/tasks" ? notifs.badges["tasks"] ?? 0 : 0;
+            const dot = href === "/crm/tasks" ? "bg-red-500" : "bg-green-500";
             return (
               <div key={label}>
               {h && <p className="h-[26px] pt-2 px-3 text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground/70">{h}</p>}
@@ -314,11 +315,11 @@ export function Sidebar() {
               >
                 <span className="relative">
                   <Icon className={`w-4 h-4 transition-transform duration-200 group-hover:scale-110 ${pending === href ? "animate-pulse" : ""}`} />
-                  {collapsed && unread > 0 && <span className="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-green-500 ring-2 ring-background" />}
+                  {collapsed && unread > 0 && <span className={`absolute -top-1 -right-1.5 w-2 h-2 rounded-full ${dot} ring-2 ring-background`} />}
                 </span>
                 {!collapsed && <span className="transition-transform duration-200 group-hover:translate-x-0.5">{label}</span>}
                 {!collapsed && unread > 0 && (
-                  <span className="ml-auto min-w-5 h-5 px-1.5 rounded-full bg-green-500 text-white text-[11px] font-semibold flex items-center justify-center">{unread > 99 ? "99+" : unread}</span>
+                  <span title={href === "/crm/tasks" ? "Due today or overdue" : undefined} className={`ml-auto min-w-5 h-5 px-1.5 rounded-full ${dot} text-white text-[11px] font-semibold flex items-center justify-center`}>{unread > 99 ? "99+" : unread}</span>
                 )}
               </Link>
               </div>
@@ -589,7 +590,7 @@ function MobileNav({
   const pendingIdx = pending ? tabs.findIndex((t) => t.href === pending) : -1;
   const activeIdx = sheet === "more" && !closing ? -1 : pendingIdx >= 0 ? pendingIdx : current;
   const moreOn = (sheet === "more" && !closing) || (activeIdx < 0 && !sheet && (rest.some((n) => isActive(n.href)) || pathname.startsWith("/team-chat") || pathname.startsWith("/contacts") || pathname === "/account" || pathname.startsWith("/account/") || pathname.startsWith("/settings")));
-  const badgeFor = (href: string) => { const k = href === "/crm/inbox" ? "message" : href === "/crm/social" ? "social" : ""; return k ? notifs.badges[k] ?? 0 : 0; };
+  const badgeFor = (href: string) => { const k = href === "/crm/inbox" ? "message" : href === "/crm/social" ? "social" : href === "/crm/tasks" ? "tasks" : ""; return k ? notifs.badges[k] ?? 0 : 0; };
   const chatBadge = notifs.badges["team-chat"] ?? 0;
   const curApp = APPS.find((a) => a.id === app) ?? APPS[0];
   const inApp = APPS.some((a) => a.prefixes.some((p) => pathname === p || pathname.startsWith(p + "/")));
@@ -661,7 +662,7 @@ function MobileNav({
       <Link key={n.href} href={n.href} onClick={() => tap()} className="m-row !min-h-[60px]">
         <span className={`grid size-9 shrink-0 place-items-center rounded-[11px] ${tone}`}><n.icon className="w-[18px] h-[18px]" /></span>
         <span className="flex-1 min-w-0"><span className="block truncate font-medium">{n.label === "WhatsApp" ? "Inbox" : n.label}</span>{MORE_INFO[n.href] && <span className="block truncate text-xs text-muted-foreground">{MORE_INFO[n.href].desc}</span>}</span>
-        {b > 0 && <span className="rounded-full bg-green-500 px-1.5 text-xs font-semibold text-white">{b}</span>}
+        {b > 0 && <span className={`rounded-full ${n.href === "/crm/tasks" ? "bg-red-500" : "bg-green-500"} px-1.5 text-xs font-semibold text-white`}>{b}</span>}
         <ChevronRight className="w-4 h-4 shrink-0 text-muted-foreground/60" />
       </Link>
     );
@@ -773,7 +774,7 @@ function MobileNav({
           return (
             <Link key={t.href} href={t.href} onClick={() => tap(t.href)} aria-current={on ? "page" : undefined} className={`m-tab flex-1 ${on ? "m-tab-on" : ""} ${pending === t.href ? "animate-pulse" : ""}`}>
               <span className="relative"><t.icon className="w-[22px] h-[22px]" strokeWidth={on ? 2.4 : 1.9} />
-                {b > 0 && <span className="m-badge bg-green-500">{b > 9 ? "9+" : b}</span>}
+                {b > 0 && <span className={`m-badge ${t.href === "/crm/tasks" ? "bg-red-500" : "bg-green-500"}`}>{b > 9 ? "9+" : b}</span>}
               </span>
               <span className="truncate max-w-full px-1">{PHONE_LABEL[t.href] ?? t.label}</span>
             </Link>
