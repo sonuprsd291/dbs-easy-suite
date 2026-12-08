@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ChevronDown } from "lucide-react";
-import { DEFAULT_BRANDS, DEFAULT_STATUSES, DEVICE_TYPES, POWER, SERVICE_TYPES, TIME_SLOTS, WARRANTY, statusOf, type JobPart, type JobView, type StatusDef } from "@/lib/packs/repair/shared";
+import { DEFAULT_BRANDS, DEFAULT_STATUSES, DEVICE_TYPES, POWER, SERVICE_TYPES, TIME_SLOTS, WARRANTY, statusOf, partLabel, type JobPart, type JobView, type StatusDef } from "@/lib/packs/repair/shared";
 import { SelectField } from "@/components/ui/select-field";
 
 export type Tech = { id: string; name: string; technician: boolean; role?: string };
@@ -72,7 +72,7 @@ export function billableLines(jobs: JobView[], partsOf: (j: JobView) => JobPart[
   for (const j of jobs) {
     const ps = partsOf(j).filter((x) => x.name.trim());
     const tag = jobs.length > 1 ? ` (${j.code})` : "";
-    for (const p of ps) lines.push({ description: `${p.name}${tag}`, qty: p.qty || 1, rate: p.rate });
+    for (const p of ps) lines.push({ description: `${partLabel(p)}${tag}`, qty: p.qty || 1, rate: p.rate });
     if (!ps.length && j.estimate) lines.push({ description: `Repair: ${[j.brand, j.model].filter(Boolean).join(" ") || j.deviceType} (${j.code})`, qty: 1, rate: j.estimate });
     if (j.diagCharge && !ps.length && !j.estimate) lines.push({ description: `Diagnostic charges: ${[j.brand, j.model].filter(Boolean).join(" ") || j.deviceType}${tag}`, qty: 1, rate: j.diagCharge });
   }

@@ -18,7 +18,7 @@ import { JobMessage } from "./job-message";
 
 type DocStates = Partial<Record<"receipt" | "invoice" | "paid", { status: string; error: string | null; at: string }>>;
 type Resp = { job: JobView; role: "manager" | "technician" | "sales"; technicians: Tech[]; customerToken?: string | null };
-const newPart = (kind: JobPart["kind"] = "part"): JobPart => ({ id: Math.random().toString(36).slice(2, 10), kind, name: "", qty: 1, rate: 0 });
+const newPart = (kind: JobPart["kind"] = "part"): JobPart => ({ id: Math.random().toString(36).slice(2, 10), kind, name: "", qty: 1, rate: 0, warrantyDays: 0 });
 
 /** One repair job: what came in, who's on it, the work and parts, and moving it along. */
 export function RepairJobPage({ id }: { id: string }) {
@@ -47,16 +47,15 @@ export function RepairJobPage({ id }: { id: string }) {
     try { await navigator.clipboard.writeText(statusUrl); setCopied(true); setTimeout(() => setCopied(false), 2000); }
     catch { const el = document.querySelector<HTMLInputElement>('input[aria-label="Status page link"]'); el?.focus(); el?.select(); try { document.execCommand("copy"); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* selected for a manual copy */ } }
   }
-  const [hand, setHand] = useState({ work: "", warrantyDays: "0", paymentMode: "" });
+  const [hand, setHand] = useState({ work: "", paymentMode: "" });
   const [photoV, setPhotoV] = useState(0);
-  const [customW, setCustomW] = useState(false);
   const [docs, setDocs] = useState<DocStates>({});
 
   const load = useCallback(async () => {
     const r = await api<Resp>(`/api/repair/jobs/${id}`);
     if (!r.ok) { setMissing(true); return; }
     setData(r.data); setDraft(draftOf(r.data.job)); setParts(r.data.job.parts); setDiagnosis(r.data.job.diagnosis ?? ""); setDirty(false);
-    setHand({ work: r.data.job.work ?? "", warrantyDays: String(r.data.job.warrantyDays ?? 0), paymentMode: r.data.job.paymentMode ?? "" });
+    setHand({ work: r.data.job.work ?? "", paymentMode: r.data.job.paymentMode ?? "" });
   }, [id]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { void api<DocStates>(`/api/repair/jobs/${id}/docs`).then((r) => r.ok && setDocs(r.data)); }, [id, data]);
@@ -82,7 +81,7 @@ export function RepairJobPage({ id }: { id: string }) {
     await load();
     return true;
   }
-  const handBody = () => ({ work: hand.work, ...(tech ? {} : { warrantyDays: Number(hand.warrantyDays) || 0, paymentMode: hand.paymentMode || null }) });
+  const handBody = () => ({ work: hand.work, ...(tech ? {} : { paymentMode: hand.paymentMode || null }) });
   const saveAll = () => patch({ ...(tech ? {} : bodyOf(draft!)), ...(tech ? { serial: draft!.serial, accessories: draft!.accessories, condition: draft!.condition, power: draft!.power, liquid: draft!.liquid === "1", physical: draft!.physical === "1" } : {}), diagnosis, parts: parts.filter((p) => p.name.trim()), ...handBody() }, "save");
   const setStatus = (status: string) => patch({ status, ...(dirty ? { diagnosis, parts: parts.filter((p) => p.name.trim()) } : {}) }, status);
   // Moving to "Payment received" with money still due on the invoice: record the payment on the invoice too
@@ -352,8 +351,8 @@ export function RepairJobPage({ id }: { id: string }) {
             <div className="space-y-2">
               <h3 className="font-semibold">Parts and services</h3>
               <div className="overflow-x-auto -mx-1">
-                <table className="w-full text-sm min-w-[520px]">
-                  <thead><tr className="text-xs text-muted-foreground text-left"><th className="font-medium px-1 pb-1 w-28">Type</th><th className="font-medium px-1 pb-1">Item</th><th className="font-medium px-1 pb-1 w-20">Qty</th><th className="font-medium px-1 pb-1 w-28">Rate (₹)</th><th className="font-medium px-1 pb-1 w-24 text-right">Amount</th><th className="w-8" /></tr></thead>
+                <table className="w-full text-sm min-w-[660px]">
+                  <thead><tr className="text-xs text-muted-foreground text-left"><th className="font-medium px-1 pb-1 w-28">Type</th><th className="font-medium px-1 pb-1">Item</th><th className="font-medium px-1 pb-1 w-20">Qty</th><th className="font-medium px-1 pb-1 w-28">Rate (₹)</th><th className="font-medium px-1 pb-1 w-32">Warranty</th><th className="font-medium px-1 pb-1 w-24 text-right">Amount</th><th className="w-8" /></tr></thead>
                   <tbody>
                     {parts.map((p, i) => {
                       const upd = (patch: Partial<JobPart>) => { setParts((l) => l.map((x, j) => (j === i ? { ...x, ...patch } : x))); setDirty(true); };
@@ -366,6 +365,9 @@ export function RepairJobPage({ id }: { id: string }) {
                             {p.kind === "part" && (() => { const sp = stockParts.find((x) => x.name.toLowerCase() === p.name.trim().toLowerCase()); return sp ? <span className={`block text-[11px] mt-0.5 ${sp.qty <= 0 ? "text-red-600" : "text-muted-foreground"}`}>{sp.serial ? "Pick its serial number in Inventory → Record stock" : `${sp.qty} ${sp.unit ?? ""} in stock · comes out of stock when saved`}</span> : null; })()}</td>
                           <td className="p-1"><input aria-label="Qty" inputMode="decimal" value={p.qty} onChange={(e) => upd({ qty: Number(e.target.value.replace(/[^\d.]/g, "")) || 0 })} className={`${inp} h-9 tabular-nums`} /></td>
                           <td className="p-1"><input aria-label="Rate" inputMode="decimal" value={p.rate || ""} onChange={(e) => upd({ rate: Number(e.target.value.replace(/[^\d.]/g, "")) || 0 })} className={`${inp} h-9 tabular-nums`} /></td>
+                          <td className="p-1"><SelectField aria-label="Warranty" value={String(p.warrantyDays ?? 0)} onChange={(e) => upd({ warrantyDays: Number(e.target.value) })} className={`${inp} h-9 px-2`}>
+                            {(WARRANTY_DAYS.some((w) => w.d === (p.warrantyDays ?? 0)) ? WARRANTY_DAYS : [...WARRANTY_DAYS, { d: p.warrantyDays ?? 0, label: `${p.warrantyDays} days` }]).map((w) => <option key={w.d} value={w.d}>{w.label}</option>)}
+                          </SelectField></td>
                           <td className="p-1 text-right tabular-nums">{rupees(p.qty * p.rate)}</td>
                           <td className="p-1"><button aria-label="Remove line" onClick={() => { setParts((l) => l.filter((_, j) => j !== i)); setDirty(true); }} className="p-1.5 rounded text-muted-foreground hover:text-red-500 hover:bg-muted"><X className="w-4 h-4" /></button></td>
                         </tr>
@@ -389,15 +391,7 @@ export function RepairJobPage({ id }: { id: string }) {
               <textarea id="j-work" value={hand.work} onChange={(e) => { setHand({ ...hand, work: e.target.value }); setDirty(true); }} rows={3} maxLength={3000}
                 placeholder="What was done, and how it was tested" className={`${inp} h-auto py-2 resize-y`} /></div>
             {!tech && (
-              <div className="grid gap-4 sm:grid-cols-3">
-                <div><label htmlFor="j-warrantyDays" className={lbl}>Repair warranty</label>
-                  <div className="flex gap-2">
-                    <SelectField id="j-warrantyDays" value={WARRANTY_DAYS.some((w) => String(w.d) === hand.warrantyDays) && !customW ? hand.warrantyDays : "custom"} onChange={(e) => { if (e.target.value === "custom") setCustomW(true); else { setCustomW(false); setHand({ ...hand, warrantyDays: e.target.value }); } setDirty(true); }} className={inp}>
-                      {WARRANTY_DAYS.map((w) => <option key={w.d} value={w.d}>{w.label}</option>)}
-                      <option value="custom">Custom…</option>
-                    </SelectField>
-                    {(customW || !WARRANTY_DAYS.some((w) => String(w.d) === hand.warrantyDays)) && <input aria-label="Warranty days" inputMode="numeric" value={hand.warrantyDays} onChange={(e) => { setHand({ ...hand, warrantyDays: e.target.value.replace(/\D/g, "").slice(0, 4) }); setDirty(true); }} className={`${inp} w-24 tabular-nums`} placeholder="days" />}
-                  </div></div>
+              <div className="grid gap-4 sm:grid-cols-2">
                 <div><label htmlFor="j-paymentMode" className={lbl}>Payment mode</label>
                   <SelectField id="j-paymentMode" value={hand.paymentMode} onChange={(e) => { setHand({ ...hand, paymentMode: e.target.value }); setDirty(true); }} className={inp}>
                     <option value="">Not paid yet</option>{PAYMENT_MODES.map((m) => <option key={m}>{m}</option>)}

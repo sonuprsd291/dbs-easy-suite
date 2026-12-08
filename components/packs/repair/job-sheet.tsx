@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Printer } from "lucide-react";
 import { usePublicConfig } from "@/components/auth/use-public-config";
-import { POWER, SERVICE_TYPES, WARRANTY, deviceName, partsTotal, warrantyLabel } from "@/lib/packs/repair/shared";
+import { POWER, SERVICE_TYPES, WARRANTY, deviceName, partLabel, partsTotal, warrantyLabel } from "@/lib/packs/repair/shared";
 import { api, rupees, type JobView, useRepairConfig } from "./common";
 
 /** Printable job sheet: what the customer signs when handing the device over (and on collection). */
@@ -47,7 +47,7 @@ export function JobSheet({ id }: { id: string }) {
         {(job.diagCharge > 0 || job.onsiteAgreed) && <p className="py-2 border-b">{job.diagCharge > 0 && <><b>Diagnostic charges:</b> {rupees(job.diagCharge)}. </>}{job.onsiteAgreed && "Customer agreed to onsite checking charges."}</p>}
         {lines.length > 0 ? (
           <table className="w-full my-4"><thead><tr className="border-b text-left text-gray-500"><th className="py-1 font-medium">Item</th><th className="py-1 font-medium text-right">Qty</th><th className="py-1 font-medium text-right">Rate</th><th className="py-1 font-medium text-right">Amount</th></tr></thead>
-            <tbody>{lines.map((p) => <tr key={p.id} className="border-b"><td className="py-1">{p.name}</td><td className="py-1 text-right">{p.qty}</td><td className="py-1 text-right">{rupees(p.rate)}</td><td className="py-1 text-right">{rupees(p.qty * p.rate)}</td></tr>)}
+            <tbody>{lines.map((p) => <tr key={p.id} className="border-b"><td className="py-1">{partLabel(p)}</td><td className="py-1 text-right">{p.qty}</td><td className="py-1 text-right">{rupees(p.rate)}</td><td className="py-1 text-right">{rupees(p.qty * p.rate)}</td></tr>)}
               <tr><td colSpan={3} className="py-2 text-right font-semibold">Total</td><td className="py-2 text-right font-semibold">{rupees(partsTotal(lines))}</td></tr></tbody></table>
         ) : job.estimate ? <p className="py-4 border-b"><b>Estimate:</b> {rupees(job.estimate)} (final amount after diagnosis)</p> : null}
         {job.status === "delivered" && job.warrantyDays > 0 && <p className="py-2"><b>Repair warranty:</b> {warrantyLabel(job.warrantyDays)} from delivery</p>}
