@@ -269,7 +269,8 @@ export function RepairJobPage({ id }: { id: string }) {
               </div>
             </section>
           )}
-          {!tech && !easy && (
+          {/* Simple mode too: branch managers resend the receipt and invoice from here */}
+          {!tech && (
             <section className="rounded-2xl border bg-card p-4 text-sm space-y-2">
               <h2 className="text-sm font-semibold flex items-center gap-2"><Send className="w-4 h-4 text-green-600" /> PDFs on WhatsApp</h2>
               {(["receipt", "invoice", "paid"] as const).filter((k) => k === "receipt" || (job.invoice && (k === "invoice" || job.invoice.paid >= job.invoice.total))).map((k) => {
