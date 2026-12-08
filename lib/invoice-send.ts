@@ -3,6 +3,7 @@
  * Used by the Send button, recurring invoices and automations, so all three say the same thing.
  */
 import { getBrand, getWAConfig } from "@/lib/config";
+import { enabledModules } from "@/lib/licence";
 import { appUrl } from "@/lib/app-url";
 import db, { getDb } from "@/lib/db";
 import { getInvoice, getInvoiceDefaults } from "@/lib/invoice-db";
@@ -122,6 +123,7 @@ export function invoiceWaStatus(waMessageId: string, status: string, reason?: st
  * variables filled: a ready-made template by its own variables, any other in order customer, number, amount, link, business.
  */
 async function windowTemplate(inv: InvoiceFull, link: string): Promise<NonNullable<Parameters<typeof sendWhatsAppText>[2]> | { error: string }> {
+  if (inv.type === "invoice") { const r = await repairTemplate(inv); if (r) return r; }
   const d = getInvoiceDefaults();
   const [name, language = "en"] = (inv.type === "quote" ? d.waTemplateQuote : d.waTemplate).split("|");
   if (!name || name === "-") return { error: NOT_IN_WINDOW };
@@ -135,6 +137,32 @@ async function windowTemplate(inv: InvoiceFull, link: string): Promise<NonNullab
   const params = await fitParams(name, language, values);
   const document = tpl.headerFormat === "DOCUMENT" ? { buf: await renderInvoicePdf(inv, { color: getBrand().color }), name: `${inv.number.replace(/[^\w.-]+/g, "-")}.pdf` } : undefined;
   return { name, language, params, document };
+}
+
+/**
+ * A repair business already picked its invoice / paid-invoice templates (Settings → Repair jobs → PDFs on WhatsApp):
+ * use the same one here, so "Send on WhatsApp" on the invoice works like Send on the job. Null when there isn't one.
+ */
+async function repairTemplate(inv: InvoiceFull): Promise<NonNullable<Parameters<typeof sendWhatsAppText>[2]> | null> {
+  if (!(enabledModules() as string[]).includes("repair")) return null;
+  const { repairSettings } = await import("@/lib/packs/repair/settings");
+  const { DEFAULT_DOC_VALUES, deviceName } = await import("@/lib/packs/repair/shared");
+  const { repairDb } = await import("@/lib/packs/repair/db");
+  const paid = inv.total > 0 && inv.paid >= inv.total;
+  const cfg = repairSettings().docs[paid ? "paid" : "invoice"];
+  if (!cfg?.template) return null;
+  const tpl = (await listWaTemplates().catch(() => [])).find((t) => t.name === cfg.template && t.language === cfg.lang);
+  if (!tpl || tpl.status !== "APPROVED") return null;
+  const lead = inv.leadId ? db.lead.findById(inv.leadId) : null;
+  const jobs = inv.leadId ? repairDb.list({ leadId: inv.leadId }).filter((j) => j.invoiceId === inv.id) : [];
+  const vals: Record<string, string> = {
+    name: ((lead?.name || inv.customerName || "").trim().split(/\s+/)[0]) || "there", ref: inv.number,
+    amount: formatINR(paid ? inv.total : Math.max(0, inv.total - inv.paid)), code: jobs.map((j) => j.code).join(", "), device: jobs.map((j) => deviceName(j)).join(", "), branch: "",
+  };
+  const order = cfg.params?.length ? cfg.params : DEFAULT_DOC_VALUES;
+  const params = await fitParams(cfg.template, cfg.lang, order.map((k) => vals[k] || "-"));
+  const document = tpl.headerFormat === "DOCUMENT" ? { buf: await renderInvoicePdf(inv, { color: getBrand().color }), name: `${inv.number.replace(/[^\w.-]+/g, "-")}.pdf` } : undefined;
+  return { name: cfg.template, language: cfg.lang, params, document };
 }
 
 const NOT_IN_WINDOW_SHORT = "This customer hasn't messaged your WhatsApp number in the last 24 hours, so WhatsApp won't deliver a typed message.";
