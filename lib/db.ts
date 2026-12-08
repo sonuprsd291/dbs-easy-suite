@@ -1191,6 +1191,8 @@ export const message = {
     db.prepare(
       `UPDATE Conversation SET lastMsg = ?, lastMsgAt = ?, unread = unread + ?, updatedAt = ? WHERE id = ? AND (lastMsgAt IS NULL OR lastMsgAt <= ?)`
     ).run(data.type === "contacts" && data.body ? `👤 ${data.body.split("\n")[0].split(" · ")[0]}` : data.type === "location" ? `📍 ${data.body && !/^https?:/.test(data.body) ? data.body.split("\n")[0] : "Location"}` : data.body || MEDIA_LABELS[data.type ?? "text"] || "Message", now, incUnread, now, data.conversationId, now);
+    // The lead's "last updated" follows its chat too
+    if (!data.quiet) db.prepare("UPDATE Lead SET updatedAt = ? WHERE id = (SELECT leadId FROM Conversation WHERE id = ?) AND (updatedAt IS NULL OR updatedAt < ?)").run(now, data.conversationId, now);
     return db.prepare("SELECT * FROM Message WHERE id = ?").get(id) as Message;
   },
 
@@ -1632,6 +1634,8 @@ export const leadNote = {
     const id = createId();
     getDb().prepare("INSERT INTO LeadNote (id, leadId, userId, kind, body, createdAt) VALUES (?, ?, ?, ?, ?, ?)")
       .run(id, leadId, userId, kind, body, new Date().toISOString());
+    // Any activity on the lead counts as an update (the list's "Last updated")
+    getDb().prepare("UPDATE Lead SET updatedAt = ? WHERE id = ?").run(new Date().toISOString(), leadId);
     return getDb().prepare("SELECT n.*, u.name AS userName FROM LeadNote n LEFT JOIN User u ON u.id = n.userId WHERE n.id = ?").get(id) as LeadNote;
   },
   remove(id: string) { getDb().prepare("DELETE FROM LeadNote WHERE id = ?").run(id); },

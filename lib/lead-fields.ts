@@ -25,6 +25,7 @@ export const BUILTIN_FIELDS: FieldDef[] = [
   { key: "value", label: "Deal value", type: "number" },
   { key: "source", label: "Source", type: "select", options: SOURCE_OPTIONS },
   { key: "createdAt", label: "Date added", type: "date" },
+  { key: "updatedAt", label: "Last updated", type: "date" },
   { key: "utmSource", label: "UTM source", type: "text" },
   { key: "utmMedium", label: "UTM medium", type: "text" },
   { key: "utmCampaign", label: "Campaign", type: "text" },

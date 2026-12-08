@@ -121,7 +121,7 @@ const BRANDS: [RegExp, string][] = [
   [/xerox/, "Xerox"], [/ricoh/, "Ricoh"], [/kyocera/, "Kyocera"], [/panasonic/, "Panasonic"], [/fujitsu/, "Fujitsu"], [/gigabyte/, "Gigabyte"],
 ];
 
-/** The brand a website is about, from its address: lenovoservicecenternearbyme.in → Lenovo. The name has to start the address (or a part of it). */
+/** The brand a website is about, from its address: lenovorepair.in → Lenovo. The name has to start the address (or a part of it). */
 export function brandFromSite(site: string | null | undefined): string {
   if (!site) return "";
   let host = String(site).trim().toLowerCase();
