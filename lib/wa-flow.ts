@@ -11,7 +11,7 @@ import { sendWhatsAppText, waNumber } from "@/lib/whatsapp";
 import { fitParams, sendTemplateOrText } from "@/lib/wa-templates";
 import { branchForPin, getBranch, leadValue, listBranches, pinRoutingOn, routeBranch } from "@/lib/branches";
 import { notify, leadAudience } from "@/lib/notifications";
-import { askText, checkAnswer, fillFlow, inviteValue, loosePin, parseFlow, type FlowConfig, type FlowStep } from "@/lib/wa-flow-rules";
+import { askText, checkAnswer, fillFlow, flowField, inviteValue, loosePin, parseFlow, type FlowConfig, type FlowStep } from "@/lib/wa-flow-rules";
 
 type FlowRow = { conversationId: string; leadId: string; step: number; tries: number; status: "active" | "invited" | "done" | "stalled" | "human"; askedAt: string; nudges: number; startedAt: string };
 
@@ -108,7 +108,7 @@ export async function handleFlow(conv: { id: string; phone: string }, o: { text:
   // window, so a typed question would fail. Greet them with the approved welcome template instead; their reply opens it.
   if (!row && o.heldBack) {
     if (!cfg.on || !cfg.invite.template || !(o.firstMessage || cfg.who === "unanswered")) return true;
-    const v1 = inviteValue(cfg.invite.value1, lead.name, (k) => leadValue(lead as unknown as Record<string, unknown>, k), cfg.invite.fallback);
+    const v1 = inviteValue(cfg.invite.value1, lead.name, (k) => flowField(lead as unknown as Record<string, unknown>, k, (x) => leadValue(lead as unknown as Record<string, unknown>, x)), cfg.invite.fallback);
     const r = await sendWhatsAppText(conv.phone, "", { name: cfg.invite.template, language: cfg.invite.lang || "en", params: await fitParams(cfg.invite.template, cfg.invite.lang || "en", [v1]) }, lead.id, "auto");
     if (!r.ok) { db.leadNote.add(lead.id, null, `Could not send the WhatsApp welcome: ${r.error}`, "system"); return true; }
     // step -1: their reply opens the window; then the questions start from the first one
@@ -208,7 +208,7 @@ export async function inviteToFlow(lead: FullLead) {
   const badPin = pinStep >= 0 && !/^\d{6}$/.test(String(lead.zip ?? "").trim());
   const template = badPin && inv.pinTemplate ? inv.pinTemplate : inv.template;
   if (!template) return;
-  const v1 = template === inv.template ? inviteValue(inv.value1, lead.name, (k) => leadValue(lead as unknown as Record<string, unknown>, k), inv.fallback) : (lead.name ?? "").trim().split(/\s+/)[0] || "there";
+  const v1 = template === inv.template ? inviteValue(inv.value1, lead.name, (k) => flowField(lead as unknown as Record<string, unknown>, k, (x) => leadValue(lead as unknown as Record<string, unknown>, x)), inv.fallback) : (lead.name ?? "").trim().split(/\s+/)[0] || "there";
   const r = await sendTemplateOrText(lead.phone, { name: template, language: inv.lang || "en", params: [v1] }, lead.id, "auto");
   if (!r.ok) { db.leadNote.add(lead.id, null, `Could not send the WhatsApp welcome: ${r.error}`, "system"); return; }
   const conv = db.conversation.findByWaId(waId);
