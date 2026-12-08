@@ -5,7 +5,7 @@ import { canSeeLead } from "@/lib/access";
 import { notify } from "@/lib/notifications";
 import { repairDb } from "./db";
 import { canSeeJob, repairRole, TECH_FIELDS, technicians } from "./access";
-import { DEFAULT_VALUES, PAYMENT_MODES, POWER, SERVICE_TYPES, TIME_SLOTS, WARRANTY, deviceName, isStatus, statusOf, type JobPart, type JobView, type RepairJob } from "./shared";
+import { DEFAULT_VALUES, JOB_PAYMENT_MODES, POWER, SERVICE_TYPES, TIME_SLOTS, WARRANTY, deviceName, isStatus, statusOf, type JobPart, type JobView, type RepairJob } from "./shared";
 import { repairSettings } from "./settings";
 import { getInvoice } from "@/lib/invoice-db";
 import { getBranch } from "@/lib/branches";
@@ -60,7 +60,7 @@ export function cleanJobInput(body: Record<string, unknown>, who: PublicUser, cr
   set("diagCharge", "diagCharge" in body ? money(body.diagCharge) : undefined);
   set("work", str(body.work, 3000)); set("errorMsg", str(body.errorMsg, 300));
   set("warrantyDays", "warrantyDays" in body ? Math.min(3650, Math.max(0, Math.round(Number(body.warrantyDays) || 0))) : undefined);
-  set("paymentMode", (PAYMENT_MODES as readonly string[]).includes(body.paymentMode as string) ? (body.paymentMode as string) : "paymentMode" in body ? null : undefined);
+  set("paymentMode", (JOB_PAYMENT_MODES as readonly string[]).includes(body.paymentMode as string) ? (body.paymentMode as string) : "paymentMode" in body ? null : undefined);
   for (const k of ["photoId", "paymentProofId"] as const) set(k, typeof body[k] === "string" && (body[k] as string).length <= 40 ? (body[k] as string) || null : body[k] === null ? null : undefined);
   if ("status" in body) { if (!isStatus(body.status, repairSettings().statuses)) return { error: "Unknown status" }; out.status = body.status; }
   if ("technicianId" in body) {

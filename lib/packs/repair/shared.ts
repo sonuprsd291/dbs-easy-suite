@@ -132,6 +132,8 @@ export const SERVICE_TYPES = [{ id: "store", label: "Store visit" }, { id: "pick
 export const TIME_SLOTS = ["09:00–12:00", "12:00–15:00", "15:00–18:00", "18:00–21:00"] as const;
 export const POWER = [{ id: "", label: "Not checked" }, { id: "on", label: "Powers on" }, { id: "none", label: "No power" }, { id: "intermittent", label: "Intermittent" }] as const;
 export const PAYMENT_MODES = ["Cash", "UPI", "Card", "Bank transfer", "Other"] as const;
+/** On the job: one way, or "Split" (part cash, part UPI/card…) */
+export const JOB_PAYMENT_MODES = [...PAYMENT_MODES, "Split"] as const;
 /** Repair warranty given on delivery, in days (0 = none) */
 export const WARRANTY_DAYS = [{ d: 0, label: "No warranty" }, { d: 7, label: "7 days" }, { d: 15, label: "15 days" }, { d: 30, label: "1 month" }, { d: 90, label: "3 months" }, { d: 180, label: "6 months" }, { d: 365, label: "1 year" }] as const;
 export const warrantyLabel = (d: number) => WARRANTY_DAYS.find((w) => w.d === d)?.label ?? `${d} days`;
