@@ -24,7 +24,8 @@ function cleanParts(v: unknown): JobPart[] | undefined {
     const name = str((p as JobPart)?.name, 120);
     if (!name) return [];
     return [{ id: typeof p.id === "string" && p.id.length <= 40 ? p.id : createId(), kind: p.kind === "service" ? "service" : "part", name,
-      qty: Math.min(9999, Math.max(0, Number(p.qty) || 0)), rate: money(p.rate) } as JobPart];
+      qty: Math.min(9999, Math.max(0, Number(p.qty) || 0)), rate: money(p.rate),
+      warrantyDays: Math.min(3650, Math.max(0, Math.round(Number(p.warrantyDays) || 0))) } as JobPart];
   });
 }
 
@@ -47,7 +48,9 @@ export function cleanJobInput(body: Record<string, unknown>, who: PublicUser, cr
   set("issue", str(body.issue, 2000) ?? ""); set("accessories", str(body.accessories, 300)); set("condition", str(body.condition, 300));
   set("warranty", WARRANTY.some((w) => w.id === body.warranty) ? (body.warranty as string) : undefined);
   set("estimate", "estimate" in body ? money(body.estimate) : undefined);
-  set("diagnosis", str(body.diagnosis, 3000)); set("parts", cleanParts(body.parts)); set("promisedAt", isoOrNull(body.promisedAt));
+  set("diagnosis", str(body.diagnosis, 3000)); set("parts", cleanParts(body.parts));
+  // The job's warranty is the longest one on its parts and services (shown on the status page and after delivery)
+  { const ps = cleanParts(body.parts); if (ps && "parts" in body) out.warrantyDays = Math.max(0, ...ps.map((p) => p.warrantyDays ?? 0)); } set("promisedAt", isoOrNull(body.promisedAt));
   // Booking, intake, hand-over
   set("serviceType", SERVICE_TYPES.some((x) => x.id === body.serviceType) ? (body.serviceType as string) : undefined);
   set("slotDate", typeof body.slotDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.slotDate) ? body.slotDate : "slotDate" in body ? null : undefined);

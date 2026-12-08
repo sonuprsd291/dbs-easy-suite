@@ -136,7 +136,9 @@ export const PAYMENT_MODES = ["Cash", "UPI", "Card", "Bank transfer", "Other"] a
 export const WARRANTY_DAYS = [{ d: 0, label: "No warranty" }, { d: 7, label: "7 days" }, { d: 15, label: "15 days" }, { d: 30, label: "1 month" }, { d: 90, label: "3 months" }, { d: 180, label: "6 months" }, { d: 365, label: "1 year" }] as const;
 export const warrantyLabel = (d: number) => WARRANTY_DAYS.find((w) => w.d === d)?.label ?? `${d} days`;
 
-export type JobPart = { id: string; kind: "part" | "service"; name: string; qty: number; rate: number };
+export type JobPart = { id: string; kind: "part" | "service"; name: string; qty: number; rate: number; /** warranty on this line, days (0 = none) */ warrantyDays?: number };
+/** "Display (Warranty: 3 months)" for the invoice and job sheet */
+export const partLabel = (p: Pick<JobPart, "name" | "warrantyDays">) => (p.warrantyDays ? `${p.name} (Warranty: ${warrantyLabel(p.warrantyDays)})` : p.name);
 
 export type RepairJob = {
   id: string; number: number; code: string; leadId: string;
