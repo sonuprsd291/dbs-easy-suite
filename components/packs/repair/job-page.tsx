@@ -14,6 +14,7 @@ import { InvoicePreview } from "@/components/invoices/invoice-preview";
 import { createDraft, type QuickLead } from "@/components/invoices/quick-invoice";
 import { billableLines, useRepairConfig, DeviceFields, IntakeFields, StatusChip, api, bodyOf, btn, btnPrimary, draftOf, inp, lbl, rupees, shortDate, type JobDraft, type JobPart, type JobView, type Tech } from "./common";
 import { SelectField } from "@/components/ui/select-field";
+import { JobMessage } from "./job-message";
 
 type DocStates = Partial<Record<"receipt" | "invoice" | "paid", { status: string; error: string | null; at: string }>>;
 type Resp = { job: JobView; role: "manager" | "technician" | "sales"; technicians: Tech[]; customerToken?: string | null };
@@ -255,6 +256,7 @@ export function RepairJobPage({ id }: { id: string }) {
               </div>
             ) : <p className="text-sm text-muted-foreground">The lead was deleted.</p>}
           </section>
+          {job.customer?.phone && <JobMessage jobId={job.id} />}
           {job.invoice && canBill && (
             <section className="rounded-2xl border bg-card p-4 text-sm space-y-2">
               <h2 className="text-sm font-semibold flex items-center gap-2"><FileText className="w-4 h-4 text-indigo-600" /> Invoice {job.invoice.number}</h2>
