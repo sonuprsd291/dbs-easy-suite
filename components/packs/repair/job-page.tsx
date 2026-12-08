@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { userHasApp } from "@/lib/apps";
+import { useCurrentUser } from "@/components/auth/use-current-user";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Camera, Check, Copy, Download, ExternalLink, FileText, Loader2, MessageCircle, Phone, Plus, Printer, Send, Trash2, User, Wrench, X } from "lucide-react";
@@ -21,6 +23,9 @@ const newPart = (kind: JobPart["kind"] = "part"): JobPart => ({ id: Math.random(
 export function RepairJobPage({ id }: { id: string }) {
   const router = useRouter();
   const { modules } = usePublicConfig();
+  const { user: me } = useCurrentUser();
+  // Invoices only for people who can open Billing
+  const canBill = modules.includes("invoice") && userHasApp(me, "invoice");
   const [data, setData] = useState<Resp | null>(null);
   const [missing, setMissing] = useState(false);
   const [draft, setDraft] = useState<JobDraft | null>(null);
@@ -83,7 +88,7 @@ export function RepairJobPage({ id }: { id: string }) {
   const [pay, setPay] = useState<{ status: string; amount: string; method: string } | null>(null);
   const changeStatus = (status: string) => {
     const due = data?.job?.invoice ? Math.round((data.job.invoice.total - data.job.invoice.paid) * 100) / 100 : 0;
-    if (statusOf(status, statuses).kind === "paid" && data?.job?.invoice && due > 0 && data.role !== "technician") { setPay({ status, amount: String(due), method: "UPI" }); return; }
+    if (statusOf(status, statuses).kind === "paid" && canBill && data?.job?.invoice && due > 0 && data.role !== "technician") { setPay({ status, amount: String(due), method: "UPI" }); return; }
     void setStatus(status);
   };
   async function confirmPay(record: boolean) {
@@ -183,8 +188,8 @@ export function RepairJobPage({ id }: { id: string }) {
             </div>
             <div className="flex flex-wrap gap-2">
               <a href={`/api/repair/jobs/${job.id}/docs?pdf=receipt`} target="_blank" rel="noreferrer" className={btn}><Printer className="w-4 h-4" /> Print receipt</a>
-              {!tech && modules.includes("invoice") && !job.invoice && <button className={btn} onClick={() => void makeInvoice()} disabled={saving === "invoice"}>{saving === "invoice" ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />} Make invoice</button>}
-              {!tech && job.invoice && <button className={btn} onClick={() => setPreview({ id: job.invoice!.id, number: job.invoice!.number, status: job.invoice!.status, token: job.invoice!.token })}><FileText className="w-4 h-4" /> Invoice</button>}
+              {!tech && canBill && !job.invoice && <button className={btn} onClick={() => void makeInvoice()} disabled={saving === "invoice"}>{saving === "invoice" ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />} Make invoice</button>}
+              {!tech && canBill && job.invoice && <button className={btn} onClick={() => setPreview({ id: job.invoice!.id, number: job.invoice!.number, status: job.invoice!.status, token: job.invoice!.token })}><FileText className="w-4 h-4" /> Invoice</button>}
               {data!.role === "manager" && (
                 <button className={`${btn} ${confirmDelete ? "border-red-300 text-red-600" : "text-muted-foreground"}`} onClick={remove} onBlur={() => setConfirmDelete(false)} aria-label="Delete job">
                   <Trash2 className="w-4 h-4" />{confirmDelete && " Delete?"}
@@ -250,7 +255,7 @@ export function RepairJobPage({ id }: { id: string }) {
               </div>
             ) : <p className="text-sm text-muted-foreground">The lead was deleted.</p>}
           </section>
-          {job.invoice && (
+          {job.invoice && canBill && (
             <section className="rounded-2xl border bg-card p-4 text-sm space-y-2">
               <h2 className="text-sm font-semibold flex items-center gap-2"><FileText className="w-4 h-4 text-indigo-600" /> Invoice {job.invoice.number}</h2>
               <p className="flex justify-between"><span className="text-muted-foreground">Total</span><b className="tabular-nums">{rupees(job.invoice.total)}</b></p>

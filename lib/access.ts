@@ -16,6 +16,13 @@ const crmRole = (user: Who) => (typeof user.appRoles === "object" && user.appRol
 /** Branch managers see every lead in the branches they belong to (Settings → Branches). */
 export const isBranchManager = (user: Who) => user.role !== "admin" && crmRole(user) === "branch" && featureOn("branches");
 
+/** Branch managers hand leads only to people in their own branches (or keep them). Admins and see-all roles: anyone. */
+export function canAssignTo(user: Who, assigneeId: string): boolean {
+  if (!isBranchManager(user) || assigneeId === user.id) return true;
+  const mine = new Set(userBranchIds(user.id));
+  return userBranchIds(assigneeId).some((b) => mine.has(b));
+}
+
 /** Extra owners of a lead (only while "More than one owner per lead" is on) */
 export function coOwnersOf(lead: { coOwners?: string | null } | null | undefined): string[] {
   if (!lead?.coOwners || !featureOn("multiOwner")) return [];

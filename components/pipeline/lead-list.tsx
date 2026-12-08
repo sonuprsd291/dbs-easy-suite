@@ -204,7 +204,7 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead, onChanged, is
             </div>
             <div className="w-40">
               <Dropdown size="sm" aria-label="Assign selected to" placeholder="Assign to…" disabled={busy} value="" onChange={(v) => bulk({ action: "update", assignedTo: v === "__none" ? null : v })}
-                options={[{ value: "__none", label: "Unassigned" }, ...team.map((t) => ({ value: t.id, label: t.name }))]} menuWidth="content" />
+                options={[{ value: "__none", label: "Unassigned" }, ...team.filter((t) => t.canAssign !== false).map((t) => ({ value: t.id, label: t.name }))]} menuWidth="content" />
             </div>
             {isAdmin && (
               <button onClick={() => setConfirmDel(true)} disabled={busy} className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-50">

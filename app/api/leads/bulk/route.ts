@@ -2,7 +2,7 @@ import { manualLead } from "@/lib/manual-lead";
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { visibleLead } from "@/lib/access";
+import { canAssignTo, visibleLead } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 import { fireStageConversions } from "@/lib/conversions";
 import { notify } from "@/lib/notifications";
@@ -43,6 +43,7 @@ export async function POST(req: NextRequest) {
   if (hasAssign && body.assignedTo) {
     const u = db.user.findById(String(body.assignedTo));
     if (!u || !u.active) return NextResponse.json({ error: "That teammate isn't available" }, { status: 400 });
+    if (!canAssignTo(auth.user, u.id)) return NextResponse.json({ error: `${u.name} isn't in your branches` }, { status: 403 });
     assignee = u.id; assigneeName = u.name;
   }
 
