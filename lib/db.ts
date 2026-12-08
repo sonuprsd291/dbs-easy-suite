@@ -356,6 +356,8 @@ function migrate(d: Database.Database) {
   }
   const msgCols2 = cols("Message");
   for (const c of ["sentBy", "reaction", "theirReaction", "error"]) if (!msgCols2.includes(c)) d.exec(`ALTER TABLE Message ADD COLUMN ${c} TEXT`);
+  // Held-back messages and system notices saved before they were marked: they don't open the reply window
+  d.exec("UPDATE Message SET sentBy = 'held' WHERE direction = 'inbound' AND sentBy IS NULL AND (body LIKE '⚠️ They sent %' OR body LIKE '⚠️ WhatsApp didn''t pass%' OR body LIKE 'They sent a kind of message%' OR body LIKE 'ℹ️ %')");
   d.exec(`CREATE INDEX IF NOT EXISTS idx_message_outbound_reply_date ON Message(createdAt, conversationId, sentBy)
     WHERE direction = 'outbound' AND sentBy IS NOT NULL AND status IN ('sent', 'delivered', 'read');`);
   d.exec(`CREATE TABLE IF NOT EXISTS Broadcast (
@@ -1056,7 +1058,7 @@ export const conversation = {
         .all(id) as Message[];
     }
     const lastIn = db
-      .prepare("SELECT createdAt FROM Message WHERE conversationId = ? AND direction = 'inbound' ORDER BY createdAt DESC LIMIT 1")
+      .prepare("SELECT createdAt FROM Message WHERE conversationId = ? AND direction = 'inbound' AND COALESCE(sentBy, '') <> 'held' ORDER BY createdAt DESC LIMIT 1")
       .get(id) as { createdAt: string } | undefined;
     const leadRow = conv.leadId
       ? (db.prepare("SELECT * FROM Lead WHERE id = ?").get(conv.leadId) as Lead)
