@@ -182,6 +182,8 @@ h1, h2, h3, h4, h5, h6 {
   --mobile-chat-dock: var(--mobile-nav-h);
 }
 html, body { overscroll-behavior-y: none; }
+/* Installed app: a sideways swipe never turns into back/forward */
+html.pwa, html.pwa body { overscroll-behavior-x: none; }
 body { -webkit-tap-highlight-color: transparent; }
 
 /* ---------- Motion ---------- */

@@ -15,6 +15,21 @@ export function ConnectionBanner() {
   const [back, setBack] = useState(false);
   const timer = useRef<number | undefined>(undefined);
 
+  // Installed app (home screen): no swipe-from-the-edge back/forward. A swipe that starts at the screen's edge
+  // is the browser's history gesture there, and it jumps pages away by accident.
+  useEffect(() => {
+    const installed = (navigator as unknown as { standalone?: boolean }).standalone || window.matchMedia("(display-mode: standalone)").matches;
+    if (!installed) return;
+    document.documentElement.classList.add("pwa");
+    const EDGE = 18;
+    const stop = (e: TouchEvent) => {
+      const x = e.touches[0]?.clientX ?? EDGE;
+      if (x < EDGE || x > window.innerWidth - EDGE) e.preventDefault();
+    };
+    document.addEventListener("touchstart", stop, { passive: false });
+    return () => document.removeEventListener("touchstart", stop);
+  }, []);
+
   useEffect(() => {
     if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
     const down = () => { window.clearTimeout(timer.current); setBack(false); };
