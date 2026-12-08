@@ -8,7 +8,7 @@ import { featureOn } from "@/lib/features";
 import db, { getDb, type FullLead } from "@/lib/db";
 import { getBrand, getSetting } from "@/lib/config";
 import { sendWhatsAppText, waNumber } from "@/lib/whatsapp";
-import { fitParams } from "@/lib/wa-templates";
+import { fitParams, sendTemplateOrText } from "@/lib/wa-templates";
 import { branchForPin, getBranch, leadValue, listBranches, pinRoutingOn, routeBranch } from "@/lib/branches";
 import { notify, leadAudience } from "@/lib/notifications";
 import { askText, checkAnswer, fillFlow, inviteValue, loosePin, parseFlow, type FlowConfig, type FlowStep } from "@/lib/wa-flow-rules";
@@ -195,7 +195,7 @@ export async function inviteToFlow(lead: FullLead) {
   const template = badPin && inv.pinTemplate ? inv.pinTemplate : inv.template;
   if (!template) return;
   const v1 = template === inv.template ? inviteValue(inv.value1, lead.name, (k) => leadValue(lead as unknown as Record<string, unknown>, k), inv.fallback) : (lead.name ?? "").trim().split(/\s+/)[0] || "there";
-  const r = await sendWhatsAppText(lead.phone, "", { name: template, language: inv.lang || "en", params: await fitParams(template, inv.lang || "en", [v1]) }, lead.id, "auto");
+  const r = await sendTemplateOrText(lead.phone, { name: template, language: inv.lang || "en", params: [v1] }, lead.id, "auto");
   if (!r.ok) { db.leadNote.add(lead.id, null, `Could not send the WhatsApp welcome: ${r.error}`, "system"); return; }
   const conv = db.conversation.findByWaId(waId);
   if (!conv) return;

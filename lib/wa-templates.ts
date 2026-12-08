@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import db, { UPLOAD_DIR } from "./db";
 import { getWAConfig, META_GRAPH_VERSION } from "./config";
-import { uploadMedia } from "./whatsapp";
+import { replyWindowOpen, sendWhatsAppText, uploadMedia } from "./whatsapp";
 
 const GRAPH = `${process.env.META_GRAPH_BASE || "https://graph.facebook.com"}/${META_GRAPH_VERSION}`;
 
@@ -106,6 +106,23 @@ export async function fitParams(name: string, language: string, values: string[]
   if (!tpl) return values;
   const n = Math.max(0, ...Array.from(tpl.body.matchAll(/\{\{\s*(\d+)\s*\}\}/g), (m) => Number(m[1])));
   return Array.from({ length: n }, (_, i) => values[i] ?? "-");
+}
+
+/** A template's wording filled with values as plain text, for sending free-form inside the 24-hour window. Null when unknown. */
+export async function templatePlainText(name: string, language: string, values: string[]): Promise<string | null> {
+  const tpl = await findTemplate(name, language).catch(() => null);
+  // A picture/video/file header or tap-to-reply buttons can't be copied into a plain message: keep the template
+  if (!tpl || ["IMAGE", "VIDEO", "DOCUMENT"].includes(tpl.headerFormat) || tpl.buttons.some((b) => b.type === "QUICK_REPLY")) return null;
+  const fill = (s: string) => s.replace(/\{\{\s*(\d+)\s*\}\}/g, (_m, n: string) => values[Number(n) - 1] || "-");
+  const links = tpl.buttons.filter((b) => b.type === "URL" && b.url && !/\{\{/.test(b.url)).map((b) => `${b.text}: ${b.url}`);
+  return [tpl.headerFormat === "TEXT" ? fill(tpl.headerText) : "", fill(tpl.body), ...links].filter(Boolean).join("\n\n");
+}
+
+/** Automatic sends: free-form text while the customer's 24-hour window is open, the approved template once it has closed. */
+export async function sendTemplateOrText(phone: string, t: { name: string; language: string; params: string[] }, leadId: string | undefined, sentBy: string) {
+  const plain = replyWindowOpen(phone) ? await templatePlainText(t.name, t.language, t.params) : null;
+  if (plain) return sendWhatsAppText(phone, plain, undefined, leadId, sentBy);
+  return sendWhatsAppText(phone, `[Template ${t.name}] ${t.params.join(" | ")}`, { ...t, params: await fitParams(t.name, t.language, t.params) }, leadId, sentBy);
 }
 
 export const MAX_HEADER_BYTES: Record<string, number> = { IMAGE: 5 * 1024 * 1024, VIDEO: 16 * 1024 * 1024, DOCUMENT: 16 * 1024 * 1024 };

@@ -127,9 +127,9 @@ async function attempt(r: DocRow) {
     const file = `${r.kind === "receipt" ? "Receipt" : r.kind === "paid" ? "Paid-Invoice" : "Invoice"}-${(r.kind === "receipt" ? job.code : ref).replace(/[^\w-]+/g, "-")}.pdf`;
     const first = (lead.name ?? "").trim().split(/\s+/)[0] || "there";
     const amount = inv ? `₹${(inv.total / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : "";
-    // {{1}} the document number, {{2}} first name, {{3}} amount (trimmed to what the template has)
+    // Inside the 24-hour window: a plain PDF with the caption (free). The template is only the fallback once it closes.
     let res: { ok: true } | { ok: false; error: string };
-    if (cfg.template) {
+    if (!open && cfg.template) {
       const branchName = getBranch(lead.branchId ?? null)?.name ?? "";
       const vals: Record<string, string> = { ref, name: first, amount, code: (jobs.length ? jobs : [job]).map((j) => j.code).join(", "), device: (jobs.length ? jobs : [job]).map((j) => deviceName(j)).join(", "), branch: branchName };
       const order = cfg.params?.length ? cfg.params : DEFAULT_DOC_VALUES;
