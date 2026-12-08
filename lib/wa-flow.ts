@@ -74,6 +74,19 @@ function closing(cfg: FlowConfig, lead: FullLead) {
 const humanJoined = (convId: string, since: string) => !!db.query<{ x: number }>(
   "SELECT 1 AS x FROM Message WHERE conversationId = ? AND direction = 'outbound' AND sentBy IS NOT NULL AND sentBy NOT IN ('auto', 'broadcast') AND createdAt > ? LIMIT 1", convId, since)[0];
 
+/** The customer already has a device in for repair (any of their leads): they're not a new enquiry, so no questions. */
+const inForRepair = (phone: string) => {
+  const tail = phone.replace(/\D/g, "").slice(-10);
+  if (tail.length < 10) return false;
+  try {
+    return !!db.query<{ x: number }>("SELECT 1 AS x FROM RepairJob j JOIN Lead l ON l.id = j.leadId WHERE j.status NOT IN ('delivered', 'cancelled') AND replace(replace(replace(l.phone, '+', ''), ' ', ''), '-', '') LIKE ? LIMIT 1", `%${tail}`)[0];
+  } catch { return false; } // repair pack not set up
+};
+
+/** Something other than the question was sent after it (a job update, a team member): stop asking. The question itself goes out within seconds of askedAt. */
+const otherSince = (convId: string, askedAt: string) => !!db.query<{ x: number }>(
+  "SELECT 1 AS x FROM Message WHERE conversationId = ? AND direction = 'outbound' AND createdAt > ? LIMIT 1", convId, new Date(Date.parse(askedAt) + 15_000).toISOString())[0];
+
 /**
  * Called by the auto-replies for every customer text. Returns true when the flow handled the message
  * (so no other auto-reply goes out).
@@ -107,6 +120,7 @@ export async function handleFlow(conv: { id: string; phone: string }, o: { text:
   // Start: someone new (or, if set, a known lead with a question still unanswered)
   if (!row) {
     if (!cfg.on || !cfg.steps.length || !(o.firstMessage || cfg.who === "unanswered")) return pinFix(cfg, conv, lead, o.text, row, send);
+    if (inForRepair(conv.phone)) return false;
     const i = nextStep(cfg, lead, 0);
     if (i < 0) return pinFix(cfg, conv, lead, o.text, row, send);
     let ask = fillFlow(askText(cfg.steps[i]), { name: lead.name, business: getBrand().name || "us" });
@@ -235,7 +249,7 @@ export async function runFlowNudges() {
       const lead = db.lead.findById(row.leadId);
       const step = cfg.steps[row.step];
       if (!conv || !lead || !step) { put({ ...row, status: "done" }); continue; }
-      if (humanJoined(conv.id, row.startedAt)) { put({ ...row, status: "human" }); continue; }
+      if (humanJoined(conv.id, row.startedAt) || otherSince(conv.id, row.askedAt) || inForRepair(conv.phone)) { put({ ...row, status: "human" }); continue; }
       // WhatsApp only allows free text within 24 hours of the customer's last message
       const open = conv.lastInboundAt && Date.now() - Date.parse(conv.lastInboundAt) < 23.5 * 3600e3;
       if (cfg.nudge.on && open && row.nudges < Math.max(0, Number(cfg.nudge.max) || 0)) {
