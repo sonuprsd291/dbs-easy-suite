@@ -1001,6 +1001,15 @@ export const lead = {
 // --------------- Conversation ---------------
 
 export const conversation = {
+  /** Remove a chat and all its messages and notes (WhatsApp keeps its own copy on the phones). */
+  delete(id: string) {
+    const d = getDb();
+    d.transaction(() => {
+      d.prepare("DELETE FROM Message WHERE conversationId = ?").run(id);
+      try { d.prepare("DELETE FROM WaFlow WHERE conversationId = ?").run(id); } catch { /* no bot table yet */ }
+      d.prepare("DELETE FROM Conversation WHERE id = ?").run(id);
+    })();
+  },
   findMany(filter: { leadId?: string } = {}): (Conversation & { lead: Lead | null })[] {
     const db = getDb();
     const convs = (filter.leadId

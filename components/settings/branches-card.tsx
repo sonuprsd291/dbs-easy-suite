@@ -39,6 +39,7 @@ export function BranchesCard({ part = "core" }: { part?: "core" | "crm" }) {
   const [edit, setEdit] = useState<Partial<Branch> & { pinsText?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [note, setNote] = useState("");
   const [test, setTest] = useState("");
   const [testResult, setTestResult] = useState<string | null>(null);
   const [fields, setFields] = useState<Field[]>([]);
@@ -64,6 +65,7 @@ export function BranchesCard({ part = "core" }: { part?: "core" | "crm" }) {
     setBusy(false);
     if (!r.ok) { setErr(d.error ?? "Could not save"); return; }
     setEdit(null); void load();
+    setNote(d.moved ? `${d.moved} lead${d.moved === 1 ? "" : "s"} without a branch matched the PIN codes and went to their branch.` : "");
   }
   async function remove(b: Branch) {
     if (!window.confirm(`Delete ${b.name}? Its ${b.leads} lead(s) keep their owners but lose the branch.`)) return;
@@ -77,6 +79,7 @@ export function BranchesCard({ part = "core" }: { part?: "core" | "crm" }) {
 
   return (
     <div className="space-y-6">
+      {note && <p role="status" className="text-sm rounded-lg bg-green-50 dark:bg-green-950/40 text-green-800 dark:text-green-300 px-3 py-2">{note}</p>}
       {part === "core" && <div className="rounded-xl border bg-card p-6 space-y-4">
         <div className="flex flex-wrap items-start gap-3">
           <div className="mr-auto"><h2 className="text-base font-semibold">Branches</h2>

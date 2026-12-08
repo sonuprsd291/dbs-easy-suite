@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { requireAdmin, requireUser } from "@/lib/auth";
 import { audit } from "@/lib/audit";
-import { DETAIL_KEYS, branchForPin, branchSettings, cleanPins, listBranches, saveBranch, saveBranchSettings } from "@/lib/branches";
+import { DETAIL_KEYS, branchForPin, branchSettings, cleanPins, listBranches, routeUnbranched, saveBranch, saveBranchSettings } from "@/lib/branches";
 
 /** Branches. Everyone in the CRM gets names (to show and pick); admins also get PINs, team and settings. ?pin= tests routing. */
 export async function GET(req: NextRequest) {
@@ -48,5 +48,7 @@ export async function POST(req: NextRequest) {
   }
   const saved = saveBranch({ id: typeof b.id === "string" ? b.id : undefined, name, pins, members: Array.isArray(b.members) ? b.members.map(String) : [], supportName: str(b.supportName, 60), supportPhone: str(b.supportPhone, 20), onlyField: onlyField || null, onlyValue: onlyValue || null, details });
   audit(auth.user.id, "branch.save", saved.name);
-  return NextResponse.json(saved);
+  // Leads that had no branch and match the new PIN codes go there now
+  const moved = routeUnbranched(auth.user.id);
+  return NextResponse.json({ ...saved, moved });
 }
