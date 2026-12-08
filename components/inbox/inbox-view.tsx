@@ -80,6 +80,10 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
   const defaulted = useRef(false);
   useEffect(() => { if (!me || defaulted.current) return; defaulted.current = true; if (!isAdmin && me.appRoles?.crm !== "manager") setFilter("mine"); }, [me, isAdmin]);
   const ownerName = (id?: string | null) => (id ? team.find((t) => t.id === id)?.name ?? null : null);
+  // A chat on a branch lead with no single owner belongs to that branch's team, not to nobody
+  const [branchNames, setBranchNames] = useState<Record<string, string>>({});
+  useEffect(() => { fetch("/api/branches").then((r) => (r.ok ? r.json() : null)).then((d: { branches?: { id: string; name: string }[] } | null) => setBranchNames(Object.fromEntries((d?.branches ?? []).map((b) => [b.id, b.name])))).catch(() => {}); }, []);
+  const teamOf = (c: Conversation) => (!c.lead?.assignedTo && c.lead?.branchId ? branchNames[c.lead.branchId] ?? null : null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [leadFormFor, setLeadFormFor] = useState<string | null>(null);
   useEffect(() => {
@@ -149,10 +153,10 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
     if (f === "closed") return closed;
     if (closed) return false;
     if (f === "mine") return !!me && c.lead?.assignedTo === me.id;
-    if (f === "unassigned") return !c.lead?.assignedTo;
+    if (f === "unassigned") return !c.lead?.assignedTo && !(c.lead?.branchId && branchNames[c.lead.branchId]);
     if (f === "unread") return c.unread > 0;
     return true;
-  }, [me]);
+  }, [me, branchNames]);
   const deferredSearch = useDeferredValue(search);
   const filtered = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
@@ -313,8 +317,8 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
                     </div>
                     <span className="flex items-center gap-2 mt-0.5 min-w-0">
                       {conv.lead && <span className="text-[11px] text-indigo-600 dark:text-indigo-400 truncate">● {conv.lead.name}</span>}
-                      <span className={`text-[11px] shrink-0 ml-auto inline-flex items-center gap-1 ${conv.lead?.assignedTo ? "text-muted-foreground" : "text-amber-600 dark:text-amber-400"}`}>
-                        <UserRound className="w-3 h-3" />{conv.lead?.assignedTo ? (conv.lead.assignedTo === me?.id ? "You" : ownerName(conv.lead.assignedTo)?.split(" ")[0] ?? "Owner") : "Unassigned"}
+                      <span className={`text-[11px] shrink-0 ml-auto inline-flex items-center gap-1 ${conv.lead?.assignedTo || teamOf(conv) ? "text-muted-foreground" : "text-amber-600 dark:text-amber-400"}`}>
+                        <UserRound className="w-3 h-3" />{conv.lead?.assignedTo ? (conv.lead.assignedTo === me?.id ? "You" : ownerName(conv.lead.assignedTo)?.split(" ")[0] ?? "Owner") : teamOf(conv) ? `${teamOf(conv)} team` : "Unassigned"}
                       </span>
                     </span>
                   </div>

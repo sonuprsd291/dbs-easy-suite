@@ -1,4 +1,4 @@
-export interface InboxLead { id: string; name: string; company: string | null; phone?: string | null; assignedTo?: string | null }
+export interface InboxLead { id: string; name: string; company: string | null; phone?: string | null; assignedTo?: string | null; branchId?: string | null }
 
 export interface InboxMessage {
   /** Why WhatsApp didn't deliver it */
