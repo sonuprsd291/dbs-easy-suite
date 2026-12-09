@@ -24,12 +24,18 @@ export interface B2BRow extends Tax { number: string; date: string; customer: st
 export interface B2CLRow extends Tax { number: string; date: string; customer: string; pos: string; total: number; rates: RateRow[] }
 export interface B2CSRow extends Tax { pos: string; rate: number; supply: "Intra-state" | "Inter-state" }
 export interface HsnRow extends Tax { hsn: string; rate: number; kind: "B2B" | "B2C"; qty: number; unit: string; total: number }
+/** Advances (receipt vouchers), by place of supply and rate. `taxable` is the advance without its GST. */
+export interface AdvRow extends Tax { pos: string; rate: number; supply: "Intra-state" | "Inter-state" }
+/** One advance receipt and what of it falls in this period */
+export interface AdvReceipt { id: string; number: string; date: string; customer: string; total: number; received: number; adjusted: number; status: string }
 
 export interface GstReport {
   from: string; to: string; registered: boolean; sellerState: string;
   totals: Tax & { count: number; total: number; cancelled: number };
   register: RegisterRow[]; b2b: B2BRow[]; b2cl: B2CLRow[]; b2cs: B2CSRow[]; nil: { taxable: number; count: number }; hsn: HsnRow[];
   docs: { from: string; to: string; issued: number; cancelled: number } | null;
+  /** Table 11A: advances received in the period and not invoiced in it. Table 11B: earlier advances set off by invoices of the period. */
+  advances: { received: AdvRow[]; adjusted: AdvRow[]; receipts: AdvReceipt[]; totals: { received: Tax; adjusted: Tax }; docs: { from: string; to: string; issued: number; cancelled: number } | null };
 }
 
 /** Per-rate taxable and tax for one invoice, from its stored lines. Zero-rated lines are returned separately. */
@@ -95,12 +101,64 @@ export function gstReport(from: string, to: string): GstReport {
   }
 
   const issued = register.map((r) => r.number);
+  const advances = advanceTables(from, to);
   return {
+    advances,
     from, to, registered, sellerState, totals, register, b2b, b2cl,
     b2cs: [...b2cs.values()].sort((a, b) => a.pos.localeCompare(b.pos) || a.rate - b.rate),
     nil,
     hsn: [...hsn.values()].sort((a, b) => a.kind.localeCompare(b.kind) || a.hsn.localeCompare(b.hsn) || a.rate - b.rate),
     docs: issued.length ? { from: issued[0], to: issued[issued.length - 1], issued: issued.length, cancelled: totals.cancelled } : null,
+  };
+}
+
+/**
+ * Advances for Tables 11A / 11B (and GSTR-3B). An advance invoiced within the same period is left out of both,
+ * as the return asks: the invoice already carries the tax. Amounts include GST, so each part is split into
+ * taxable value and tax in the proportions of its receipt voucher.
+ */
+function advanceTables(from: string, to: string): GstReport["advances"] {
+  const inside = (d: string) => d >= from && d <= to;
+  const rows = listInvoices({ type: "receipt", limit: 1000 }).filter((r) => r.status !== "draft")
+    .sort((a, b) => a.issueDate.localeCompare(b.issueDate) || a.number.localeCompare(b.number));
+  const received = new Map<string, AdvRow>(), adjusted = new Map<string, AdvRow>();
+  const tot = { received: zero(), adjusted: zero() };
+  const receipts: AdvReceipt[] = [];
+  const put = (m: Map<string, AdvRow>, sum: Tax, rv: InvoiceFull, amount: number) => {
+    if (amount <= 0 || rv.total <= 0) return;
+    const pos = rv.placeOfSupply || rv.seller.state || "";
+    const { rates } = splitByRate(rv);
+    // Share the amount over the voucher's rates; the last one takes the rounding
+    let left = { taxable: Math.round((rv.taxable * amount) / rv.total), igst: Math.round((rv.igst * amount) / rv.total), cgst: Math.round((rv.cgst * amount) / rv.total), sgst: Math.round((rv.sgst * amount) / rv.total) };
+    add(sum, left);
+    rates.forEach((r, i) => {
+      const part = i === rates.length - 1 ? left : { taxable: Math.round((r.taxable * amount) / rv.total), igst: Math.round((r.igst * amount) / rv.total), cgst: Math.round((r.cgst * amount) / rv.total), sgst: Math.round((r.sgst * amount) / rv.total) };
+      left = { taxable: left.taxable - part.taxable, igst: left.igst - part.igst, cgst: left.cgst - part.cgst, sgst: left.sgst - part.sgst };
+      const key = `${pos}|${r.rate}`;
+      const row = m.get(key) ?? { pos, rate: r.rate, supply: rv.taxMode === "inter" ? "Inter-state" : "Intra-state", ...zero() };
+      add(row, part);
+      m.set(key, row);
+    });
+  };
+  const numbers: string[] = [];
+  let cancelled = 0;
+  for (const r of rows) {
+    if (inside(r.issueDate)) { numbers.push(r.number); if (r.status === "cancelled") cancelled++; }
+    if (r.status !== "paid") continue;
+    const rv = getInvoice(r.id);
+    if (!rv) continue;
+    // Set off by invoices issued in this period (cancelled invoices don't count)
+    const adj = (rv.adjustments ?? []).map((a) => ({ ...a, inv: getInvoice(a.invoiceId) })).filter((a) => a.inv && a.inv.status !== "cancelled" && a.inv.status !== "draft" && inside(a.inv.issueDate));
+    const adjAmount = adj.reduce((s, a) => s + a.amount, 0);
+    let recv = 0, adjOut = 0;
+    if (inside(rv.issueDate)) { recv = rv.total - adjAmount; put(received, tot.received, rv, recv); }
+    else if (rv.issueDate < from) { adjOut = adjAmount; put(adjusted, tot.adjusted, rv, adjOut); }
+    if (recv > 0 || adjOut > 0) receipts.push({ id: rv.id, number: rv.number, date: rv.issueDate, customer: rv.customerName, total: rv.total, received: recv, adjusted: adjOut, status: rv.displayStatus });
+  }
+  const sort = (m: Map<string, AdvRow>) => [...m.values()].sort((a, b) => a.pos.localeCompare(b.pos) || a.rate - b.rate);
+  return {
+    received: sort(received), adjusted: sort(adjusted), receipts, totals: tot,
+    docs: numbers.length ? { from: numbers[0], to: numbers[numbers.length - 1], issued: numbers.length, cancelled } : null,
   };
 }
 
@@ -110,7 +168,7 @@ const rs = (p: number) => (p / 100).toFixed(2);
 const cell = (v: unknown) => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const csv = (head: string[], rows: unknown[][]) => [head, ...rows].map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
 
-export const REPORT_SECTIONS = ["register", "b2b", "b2cl", "b2cs", "hsn", "docs"] as const;
+export const REPORT_SECTIONS = ["register", "b2b", "b2cl", "b2cs", "hsn", "docs", "advances"] as const;
 export type ReportSection = (typeof REPORT_SECTIONS)[number];
 
 /** One section as CSV (opens in Excel). `stateName` turns a state code into its name. */
@@ -134,6 +192,14 @@ export function reportCsv(r: GstReport, section: ReportSection, stateName: (c: s
         r.hsn.map((x) => [x.kind, x.hsn, x.rate, x.unit, x.qty, rs(x.total), rs(x.taxable), rs(x.igst), rs(x.cgst), rs(x.sgst)]));
     case "docs":
       return csv(["Nature of document", "From", "To", "Total issued", "Cancelled", "Net issued"],
-        r.docs ? [["Invoices for outward supply", r.docs.from, r.docs.to, r.docs.issued, r.docs.cancelled, r.docs.issued - r.docs.cancelled]] : []);
+        [
+          ...(r.docs ? [["Invoices for outward supply", r.docs.from, r.docs.to, r.docs.issued, r.docs.cancelled, r.docs.issued - r.docs.cancelled]] : []),
+          ...(r.advances.docs ? [["Receipt voucher", r.advances.docs.from, r.advances.docs.to, r.advances.docs.issued, r.advances.docs.cancelled, r.advances.docs.issued - r.advances.docs.cancelled]] : []),
+        ]);
+    case "advances":
+      return csv(["Table", "Place of supply", "Supply", "Rate %", "Advance (excl. GST)", "IGST", "CGST", "SGST"], [
+        ...r.advances.received.map((x) => ["11A Advance received", pos(x.pos), x.supply, x.rate, rs(x.taxable), rs(x.igst), rs(x.cgst), rs(x.sgst)]),
+        ...r.advances.adjusted.map((x) => ["11B Advance adjusted", pos(x.pos), x.supply, x.rate, rs(x.taxable), rs(x.igst), rs(x.cgst), rs(x.sgst)]),
+      ]);
   }
 }

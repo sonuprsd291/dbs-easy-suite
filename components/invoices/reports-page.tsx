@@ -88,7 +88,7 @@ export function ReportsPage() {
               ))}
             </div>
 
-            {r.totals.count + r.totals.cancelled === 0 ? (
+            {r.totals.count + r.totals.cancelled === 0 && !r.advances.receipts.length && !r.advances.docs ? (
               <div className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">No issued invoices dated {fmtDate(from)} to {fmtDate(to)}.</div>
             ) : tab === "register" ? (
               <Section title="Sales register" hint="Every issued invoice in the period. Cancelled ones are listed but not counted." href={dl("register")}>
@@ -117,12 +117,30 @@ export function ReportsPage() {
                   <Table head={["B2B/B2C", "HSN/SAC", "Rate", "Qty", "Taxable", "IGST", "CGST", "SGST"]} right={[3, 4, 5, 6, 7]}
                     rows={r.hsn.map((x) => [x.kind, x.hsn, `${x.rate}%`, `${x.qty}${x.unit ? ` ${x.unit}` : ""}`, money(x.taxable), money(x.igst), money(x.cgst), money(x.sgst)])} />
                 </Section>
-                {r.docs && (
-                  <Section title="Documents issued" hint="Invoice numbers used in the period. Table 13." href={dl("docs")}>
-                    <Table head={["From", "To", "Issued", "Cancelled", "Net"]} right={[2, 3, 4]} rows={[[r.docs.from, r.docs.to, String(r.docs.issued), String(r.docs.cancelled), String(r.docs.issued - r.docs.cancelled)]]} />
+                {(r.advances.receipts.length > 0 || r.advances.docs) && (
+                  <Section title="Advances received and adjusted" hint="Table 11A: advances received in the period and not invoiced in it (GST is due on them now). Table 11B: earlier advances set off by this period's invoices. The same figures go in GSTR-3B." href={dl("advances")}>
+                    <div className="grid grid-cols-2 gap-3 text-sm">
+                      <div className="rounded-lg bg-muted/40 p-3"><p className="text-xs text-muted-foreground">11A · tax on advances received</p><p className="font-semibold tabular-nums">{money(r.advances.totals.received.igst + r.advances.totals.received.cgst + r.advances.totals.received.sgst)}</p><p className="text-xs text-muted-foreground">on {money(r.advances.totals.received.taxable)}</p></div>
+                      <div className="rounded-lg bg-muted/40 p-3"><p className="text-xs text-muted-foreground">11B · tax on advances adjusted</p><p className="font-semibold tabular-nums">{money(r.advances.totals.adjusted.igst + r.advances.totals.adjusted.cgst + r.advances.totals.adjusted.sgst)}</p><p className="text-xs text-muted-foreground">on {money(r.advances.totals.adjusted.taxable)}</p></div>
+                    </div>
+                    <Table head={["Table", "Place of supply", "Rate", "Advance (excl. GST)", "IGST", "CGST", "SGST"]} right={[3, 4, 5, 6]}
+                      rows={[...r.advances.received.map((x) => ["11A", x] as const), ...r.advances.adjusted.map((x) => ["11B", x] as const)].map(([t, x]) => [t, pos(x.pos), `${x.rate}%`, money(x.taxable), money(x.igst), money(x.cgst), money(x.sgst)])} />
+                    {r.advances.receipts.length > 0 && <Table head={["Receipt", "Date", "Customer", "Amount", "Received (11A)", "Adjusted (11B)", "Status"]} right={[3, 4, 5]}
+                      rows={r.advances.receipts.map((x) => [
+                        <Link key="n" href={`/invoicing/invoices/${x.id}`} className="text-indigo-600 hover:underline whitespace-nowrap">{x.number}</Link>,
+                        fmtDate(x.date), x.customer, money(x.total), x.received ? money(x.received) : "–", x.adjusted ? money(x.adjusted) : "–", <StatusBadge key="s" status={x.status} />,
+                      ])} />}
                   </Section>
                 )}
-                <Note>A working summary from your invoices. Credit notes, advances and exports aren&apos;t included. Your CA should check it before filing on the GST portal.</Note>
+                {(r.docs || r.advances.docs) && (
+                  <Section title="Documents issued" hint="Invoice and receipt voucher numbers used in the period. Table 13." href={dl("docs")}>
+                    <Table head={["Document", "From", "To", "Issued", "Cancelled", "Net"]} right={[3, 4, 5]} rows={[
+                      ...(r.docs ? [["Invoices", r.docs.from, r.docs.to, String(r.docs.issued), String(r.docs.cancelled), String(r.docs.issued - r.docs.cancelled)]] : []),
+                      ...(r.advances.docs ? [["Receipt vouchers", r.advances.docs.from, r.advances.docs.to, String(r.advances.docs.issued), String(r.advances.docs.cancelled), String(r.advances.docs.issued - r.advances.docs.cancelled)]] : []),
+                    ]} />
+                  </Section>
+                )}
+                <Note>A working summary from your invoices and advance receipts. Credit notes and exports aren&apos;t included. Your CA should check it before filing on the GST portal.</Note>
               </div>
             )}
           </>
