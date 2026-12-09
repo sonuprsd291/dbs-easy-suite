@@ -25,16 +25,20 @@ const niceDate = (d: string) => { const t = Date.parse(`${d}T00:00:00Z`); return
 
 function lines(inv: InvoiceFull) {
   const isQuote = inv.type === "quote";
-  const label = isQuote ? "Quotation" : "Invoice";
+  const label = isQuote ? "Quotation" : inv.type === "proforma" ? "Proforma invoice" : inv.type === "receipt" ? "Receipt" : "Invoice";
   const from = inv.seller.name || getBrand().name;
   const due = Math.max(0, inv.total - inv.paid);
-  const amountLine = isQuote ? `Total: ${formatINR(inv.total)}` : `Amount due: ${formatINR(due)}${inv.dueDate ? ` by ${niceDate(inv.dueDate)}` : ""}`;
+  const amountLine = isQuote ? `Total: ${formatINR(inv.total)}`
+    : inv.type === "receipt" ? `Advance received: ${formatINR(inv.total)}. Thank you!`
+    : `Amount ${inv.type === "proforma" ? "payable" : "due"}: ${formatINR(due)}${inv.dueDate && inv.type !== "proforma" ? ` by ${niceDate(inv.dueDate)}` : ""}`;
   return { label, from, amountLine };
 }
 
 /** The business's own WhatsApp wording from Billing settings, filled in (null = use the built-in one) */
 function waText(inv: InvoiceFull, link: string): string | null {
   const d = getInvoiceDefaults();
+  // Their own wording is for invoices and quotes; proforma and receipts use the built-in one
+  if (inv.type === "proforma" || inv.type === "receipt") return null;
   const raw = (inv.type === "quote" ? d.waTextQuote : d.waText).trim();
   if (!raw) return null;
   const due = Math.max(0, inv.total - inv.paid);

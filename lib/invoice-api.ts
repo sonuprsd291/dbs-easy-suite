@@ -11,6 +11,7 @@ import { isBranchManager, visibleLead } from "@/lib/access";
 import { moduleOn } from "@/lib/modules";
 import { GST_STATES } from "@/lib/gst";
 import type { InvoiceFull, InvoiceInput } from "@/lib/invoice-db";
+import { docLabel, gstNumbered, isDocType, type DocType } from "@/lib/invoice-types";
 
 export const invoiceModuleOn = () => moduleOn(enabledModules(), "invoice");
 
@@ -41,7 +42,7 @@ export function canSeeInvoice(user: PublicUser, inv: Pick<InvoiceFull, "leadId" 
   const role = invoiceRole(user);
   if (role !== "sales") return true;
   // Branch managers run their branch: invoices too, for the leads they can see
-  if (inv.type && inv.type !== "quote" && !(isBranchManager(user) && inv.leadId)) return false;
+  if (inv.type && inv.type !== "quote" && inv.type !== "proforma" && !(isBranchManager(user) && inv.leadId)) return false;
   if (!inv.leadId) return true;
   return !!visibleLead(user, inv.leadId) || inv.createdBy === user.id;
 }
@@ -56,9 +57,9 @@ const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice
 const opt = (v: unknown, max: number) => (v === undefined ? undefined : str(v, max) || null);
 
 /** Validate a request body into an InvoiceInput. Money is whole paise. */
-export function parseInvoiceBody(body: Record<string, unknown>, fallbackType?: "invoice" | "quote"): { error: string } | { input: InvoiceInput } {
-  const type = body.type === "quote" || body.type === "invoice" ? body.type : fallbackType;
-  if (!type) return { error: "type must be invoice or quote" };
+export function parseInvoiceBody(body: Record<string, unknown>, fallbackType?: DocType): { error: string } | { input: InvoiceInput } {
+  const type = isDocType(body.type) ? body.type : fallbackType;
+  if (!type) return { error: "type must be invoice, quote, proforma or receipt" };
   const customerName = str(body.customerName, 200);
   if (!customerName) return { error: "Customer name is required" };
   const issueDate = isDate(body.issueDate) ? body.issueDate : businessToday();
@@ -73,7 +74,7 @@ export function parseInvoiceBody(body: Record<string, unknown>, fallbackType?: "
   // Their own number (Rule 46: letters, digits, "/" and "-", up to 16 for a tax invoice). Empty = the next number.
   const number = str(body.number, 40);
   if (number && !/^[A-Za-z0-9][A-Za-z0-9\/-]*$/.test(number)) return { error: "Invoice number can use letters, digits, / and - only" };
-  if (number && type === "invoice" && number.length > 16) return { error: "Invoice number can be at most 16 characters (GST rule)" };
+  if (number && gstNumbered(type) && number.length > 16) return { error: `${docLabel(type)} number can be at most 16 characters (GST rule)` };
   const raw = Array.isArray(body.items) ? body.items : [];
   if (raw.length === 0) return { error: "Add at least one item" };
   if (raw.length > 100) return { error: "Too many items (100 max)" };
@@ -111,6 +112,6 @@ const rupee = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { m
 /** A line on the lead's activity for what someone did to its invoice / quote (who did what, when). */
 export function logOnLead(inv: Pick<InvoiceFull, "leadId" | "type" | "number"> & { total?: number } | null | undefined, userId: string | null, what: string) {
   if (!inv?.leadId || !featureOn("activityDetail")) return;
-  try { db.leadNote.add(inv.leadId, userId, `${inv.type === "quote" ? "Quote" : "Invoice"} ${inv.number}: ${what}`, "system"); } catch { /* lead gone */ }
+  try { db.leadNote.add(inv.leadId, userId, `${docLabel(inv.type)} ${inv.number}: ${what}`, "system"); } catch { /* lead gone */ }
 }
 export const money = rupee;

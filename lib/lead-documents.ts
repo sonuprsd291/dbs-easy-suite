@@ -6,6 +6,7 @@ import { userHasApp } from "@/lib/apps";
 import { canSeeInvoice, invoiceModuleOn } from "@/lib/invoice-api";
 import { listInvoices } from "@/lib/invoice-db";
 import { formatINR } from "@/lib/gst";
+import { docLabel, isEstimate } from "@/lib/invoice-types";
 import { repairDb } from "@/lib/packs/repair/db";
 import { canSeeJob } from "@/lib/packs/repair/access";
 import { deviceName } from "@/lib/packs/repair/shared";
@@ -18,7 +19,7 @@ export function leadDocuments(user: PublicUser, leadId: string): LeadDocument[] 
     for (const inv of listInvoices({ leadId, archived: "exclude" })) {
       if (!canSeeInvoice(user, inv)) continue;
       out.push({
-        id: `inv:${inv.id}`, kind: inv.type, title: `${inv.type === "quote" ? "Quote" : "Invoice"} ${inv.number}`,
+        id: `inv:${inv.id}`, kind: isEstimate(inv.type) ? "quote" : "invoice", title: `${docLabel(inv.type)} ${inv.number}`,
         detail: `${formatINR(inv.total)} · ${inv.displayStatus}`,
         url: `/api/invoices/${inv.id}/pdf`, createdAt: inv.createdAt,
       });

@@ -13,17 +13,23 @@ import { ChipRow, PhoneHeader, PhoneSearch } from "@/components/mobile/ui";
 import { usePhone } from "@/components/mobile/use-phone";
 import { usePhoneAction } from "@/components/mobile/phone-action";
 import { Plus } from "lucide-react";
+import { docLabel, isDocType, type DocType } from "@/lib/invoice-types";
 
 type Summary = { outstanding: number; overdue: number; billed: number; collected: number };
 const INVOICE_FILTERS = ["all", "unpaid", "draft", "sent", "partial", "overdue", "paid", "cancelled", "archived"];
 const LABEL: Record<string, string> = { all: "All (not archived)", unpaid: "Unpaid (owed to you)", partial: "Part paid", rejected: "Declined", archived: "Archived" };
 const QUOTE_FILTERS = ["all", "draft", "sent", "accepted", "rejected", "expired", "archived"];
+const RECEIPT_FILTERS = ["all", "draft", "received", "adjusted", "cancelled", "archived"];
+Object.assign(LABEL, { received: "Not adjusted yet", adjusted: "Adjusted" });
+const TAB: Record<DocType, string> = { invoice: "Invoices", quote: "Quotes", proforma: "Proforma", receipt: "Advances" };
+const plural = (t: DocType) => (t === "receipt" ? "advance receipts" : `${docLabel(t).toLowerCase()}s`);
 
 type SortKey = "number" | "customer" | "date" | "due" | "total" | "balance" | "status";
 type Sort = { key: SortKey; dir: "asc" | "desc" };
 const SORT_KEY = "inv.listSort";
 const DEFAULT_SORT: Sort = { key: "number", dir: "desc" };
-const owedOf = (r: ListItem) => (r.status === "draft" || r.status === "cancelled" ? 0 : r.total - r.paid);
+// Advance receipts: the part not yet set off against an invoice (nothing until the money is recorded)
+const owedOf = (r: ListItem) => (r.status === "draft" || r.status === "cancelled" ? 0 : r.type === "receipt" ? (r.status === "paid" ? r.total - (r.adjusted ?? 0) : 0) : r.total - r.paid);
 const text = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
 const COMPARE: Record<SortKey, (a: ListItem, b: ListItem) => number> = {
   // Natural order, so DBS/2026-27/0100 comes after DBS/2026-27/0099 and each series stays together
@@ -66,8 +72,11 @@ export function InvoicesView({ fixed }: { fixed?: "quote" } = {}) {
   // Links from the dashboard open the list already filtered (?type=quote&status=sent)
   const phone = usePhone();
   // Phones have a Quotes tab of their own, so the Invoices tab shows invoices only
-  const pickType = (): "invoice" | "quote" => (fixed === "quote" || sp.get("type") === "quote" ? "quote" : "invoice");
-  const [type, setType] = useState<"invoice" | "quote">(pickType);
+  const pickType = (): DocType => { const t = sp.get("type"); return fixed === "quote" ? "quote" : isDocType(t) ? t : "invoice"; };
+  const [type, setType] = useState<DocType>(pickType);
+  // Proforma and advance receipts show once Advance payments is switched on (or one is opened by link)
+  const [advOn, setAdvOn] = useState(false);
+  const tabs: DocType[] = role === "sales" ? (advOn ? ["quote", "proforma"] : ["quote"]) : advOn || type === "proforma" || type === "receipt" ? ["invoice", "quote", "proforma", "receipt"] : ["invoice", "quote"];
   const [status, setStatus] = useState(sp.get("status") || "all");
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { setType(pickType()); setStatus(sp.get("status") || "all"); }, [sp, fixed]);
@@ -101,9 +110,9 @@ export function InvoicesView({ fixed }: { fixed?: "quote" } = {}) {
     const p = new URLSearchParams({ type });
     if (status !== "all") p.set("status", status);
     if (q.trim()) p.set("q", q.trim());
-    const r = await api<{ invoices: ListItem[]; summary: Summary }>(`/api/invoices?${p}`);
+    const r = await api<{ invoices: ListItem[]; summary: Summary; advances?: boolean }>(`/api/invoices?${p}`);
     if (!r.ok) { setErr(r.data.error ?? "Could not load"); setRows([]); return; }
-    setErr(""); setRows(r.data.invoices); setSum(r.data.summary);
+    setErr(""); setRows(r.data.invoices); setSum(r.data.summary); setAdvOn(!!r.data.advances);
     setSel((s) => new Set([...s].filter((id) => r.data.invoices.some((x) => x.id === id))));
   }, [type, status, q]);
   useEffect(() => { setSel(new Set()); }, [type, status]);
@@ -113,7 +122,7 @@ export function InvoicesView({ fixed }: { fixed?: "quote" } = {}) {
   async function bulk(action: "archive" | "unarchive" | "delete") {
     const ids = [...sel];
     if (action === "delete" && !(await confirm({
-      title: `Delete ${ids.length} ${type === "invoice" ? "invoice" : "quote"}${ids.length > 1 ? "s" : ""}?`,
+      title: `Delete ${ids.length} ${docLabel(type).toLowerCase()}${ids.length > 1 ? "s" : ""}?`,
       body: user?.role === "admin" ? "Drafts, quotes and cancelled invoices without payments are deleted for good. Anything else is skipped (cancel issued invoices first)." : "Only drafts can be deleted; anything else is skipped.",
       action: "Delete for good", danger: true,
     }))) return;
@@ -128,18 +137,19 @@ export function InvoicesView({ fixed }: { fixed?: "quote" } = {}) {
   }
   useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [load, q]);
 
-  const filters = type === "invoice" ? INVOICE_FILTERS : QUOTE_FILTERS;
-  usePhoneAction(canChange ? { label: type === "quote" ? "New quote" : "New invoice", icon: Plus, href: `/invoicing/invoices/new?type=${type}` } : null);
+  const filters = type === "invoice" ? INVOICE_FILTERS : type === "receipt" ? RECEIPT_FILTERS : QUOTE_FILTERS;
+  usePhoneAction(canChange ? { label: `New ${docLabel(type).toLowerCase()}`, icon: Plus, href: `/invoicing/invoices/new?type=${type}` } : null);
 
   if (phone) {
     const chips = type === "invoice"
       ? [["all", "All"], ["unpaid", "Unpaid"], ["overdue", "Overdue"], ["draft", "Draft"], ["partial", "Part paid"], ["paid", "Paid"], ["cancelled", "Cancelled"], ["archived", "Archived"]]
+      : type === "receipt" ? RECEIPT_FILTERS.map((f) => [f, f === "all" ? "All" : LABEL[f] ?? f[0].toUpperCase() + f.slice(1)])
       : [["all", "All"], ["sent", "Waiting"], ["accepted", "Accepted"], ["draft", "Draft"], ["expired", "Expired"], ["rejected", "Declined"], ["archived", "Archived"]];
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const lateDays = (r: ListItem) => r.type === "invoice" && r.dueDate && r.total > r.paid && r.status !== "draft" && r.status !== "cancelled" ? Math.floor((today.getTime() - new Date(r.dueDate).setHours(0, 0, 0, 0)) / 864e5) : 0;
     return (
       <div className="page flex-1 overflow-y-auto pb-28">
-        <PhoneHeader title={type === "quote" ? "Quotes" : "Invoices"}>
+        <PhoneHeader title={TAB[type]}>
           <PhoneSearch value={q} onChange={setQ} label="Search customer or number" placeholder="Search customer or number" />
           <ChipRow label="Status" value={status} onChange={setStatus} items={chips.map(([id, label]) => ({ id, label }))} />
         </PhoneHeader>
@@ -154,9 +164,9 @@ export function InvoicesView({ fixed }: { fixed?: "quote" } = {}) {
           {rows === null ? <div className="phone-card h-60 animate-pulse" /> : rows.length === 0 ? (
             <div className="phone-card px-6 py-10 text-center">
               <FileText className="mx-auto w-8 h-8 text-muted-foreground" />
-              <p className="mt-2 font-semibold">{q || status !== "all" ? "Nothing matches" : `No ${type === "invoice" ? "invoices" : "quotes"} yet`}</p>
+              <p className="mt-2 font-semibold">{q || status !== "all" ? "Nothing matches" : `No ${plural(type)} yet`}</p>
               {(q || status !== "all") ? <button type="button" className="mt-1 text-sm font-semibold text-indigo-600" onClick={() => { setQ(""); setStatus("all"); }}>Show all</button>
-                : canChange && <p className="mt-1 text-sm text-muted-foreground">Tap New {type} to make one.</p>}
+                : canChange && <p className="mt-1 text-sm text-muted-foreground">Tap New {docLabel(type).toLowerCase()} to make one.</p>}
             </div>
           ) : (
             <ul className="phone-card divide-y divide-border/60 overflow-hidden">
@@ -199,7 +209,7 @@ export function InvoicesView({ fixed }: { fixed?: "quote" } = {}) {
             <h1 className="text-2xl font-bold">Invoices</h1>
             <p className="text-sm text-muted-foreground">GST quotes and tax invoices for your customers.</p>
           </div>
-          {role && role !== "viewer" && <Link href={`/invoicing/invoices/new?type=${type}`} className={btnPrimary}><FilePlus2 className="w-4 h-4" /> New {type}</Link>}
+          {role && role !== "viewer" && <Link href={`/invoicing/invoices/new?type=${type}`} className={btnPrimary}><FilePlus2 className="w-4 h-4" /> New {docLabel(type).toLowerCase()}</Link>}
         </div>
 
         {sum && type === "invoice" && (
@@ -216,10 +226,10 @@ export function InvoicesView({ fixed }: { fixed?: "quote" } = {}) {
         {/* Phones: invoices or quotes, search, and status chips */}
         <div className="sm:hidden space-y-3">
           {role !== "sales" && (
-            <div role="tablist" className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
-              {(["invoice", "quote"] as const).map((t) => (
+            <div role="tablist" className={`grid ${tabs.length > 2 ? "grid-cols-4" : "grid-cols-2"} gap-1 rounded-xl bg-muted p-1`}>
+              {tabs.map((t) => (
                 <button key={t} role="tab" aria-selected={type === t} onClick={() => { setType(t); setStatus("all"); }}
-                  className={`h-9 rounded-lg text-sm font-semibold ${type === t ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"}`}>{t === "invoice" ? "Invoices" : "Quotes"}</button>
+                  className={`h-9 rounded-lg text-sm font-semibold ${type === t ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"}`}>{TAB[t]}</button>
               ))}
             </div>
           )}
@@ -229,9 +239,9 @@ export function InvoicesView({ fixed }: { fixed?: "quote" } = {}) {
 
         <div className="flex flex-wrap items-center gap-2 max-sm:hidden">
           <div role="tablist" className="inline-flex rounded-lg border p-0.5">
-            {(role === "sales" ? (["quote"] as const) : (["invoice", "quote"] as const)).map((t) => (
+            {tabs.map((t) => (
               <button key={t} role="tab" aria-selected={type === t} onClick={() => { setType(t); setStatus("all"); }}
-                className={`px-3 py-1 rounded-md text-sm ${type === t ? "bg-foreground text-background font-medium" : "text-muted-foreground"}`}>{t === "invoice" ? "Invoices" : "Quotes"}</button>
+                className={`px-3 py-1 rounded-md text-sm ${type === t ? "bg-foreground text-background font-medium" : "text-muted-foreground"}`}>{TAB[t]}</button>
             ))}
           </div>
           <SelectField aria-label="Status" className={field + " !w-auto"} value={status} onChange={(e) => setStatus(e.target.value)}>
@@ -264,8 +274,8 @@ export function InvoicesView({ fixed }: { fixed?: "quote" } = {}) {
               </>
             ) : (
               <>
-                <p className="font-medium">No {type === "invoice" ? "invoices" : "quotes"} yet</p>
-                {role && role !== "viewer" && <Link href={`/invoicing/invoices/new?type=${type}`} className={btnPrimary + " mt-1"}><FilePlus2 className="w-4 h-4" /> Create your first {type}</Link>}
+                <p className="font-medium">No {plural(type)} yet</p>
+                {role && role !== "viewer" && <Link href={`/invoicing/invoices/new?type=${type}`} className={btnPrimary + " mt-1"}><FilePlus2 className="w-4 h-4" /> Create your first {docLabel(type).toLowerCase()}</Link>}
               </>
             )}
           </div>
@@ -293,8 +303,8 @@ export function InvoicesView({ fixed }: { fixed?: "quote" } = {}) {
               <thead><tr className="text-left text-xs text-muted-foreground border-b">
                 {canChange && <th className="pl-3 w-8"><input type="checkbox" checked={allOn} onChange={() => setSel(allOn ? new Set() : new Set(rows.map((r) => r.id)))} aria-label="Select all" /></th>}
                 <Th sort={sort} onSort={sortBy} k="number" label="Number" /><Th sort={sort} onSort={sortBy} k="customer" label="Customer" /><Th sort={sort} onSort={sortBy} k="date" label="Date" className="hidden sm:table-cell" />
-                <Th sort={sort} onSort={sortBy} k="due" label={type === "invoice" ? "Due" : "Valid until"} className="hidden md:table-cell" /><Th sort={sort} onSort={sortBy} k="total" label="Total" className="text-right" />
-                {type === "invoice" && <Th sort={sort} onSort={sortBy} k="balance" label="Balance" className="text-right hidden sm:table-cell" />}<Th sort={sort} onSort={sortBy} k="status" label="Status" />
+                {type !== "receipt" && <Th sort={sort} onSort={sortBy} k="due" label={type === "invoice" ? "Due" : "Valid until"} className="hidden md:table-cell" />}<Th sort={sort} onSort={sortBy} k="total" label="Total" className="text-right" />
+                {(type === "invoice" || type === "receipt") && <Th sort={sort} onSort={sortBy} k="balance" label={type === "receipt" ? "Not adjusted" : "Balance"} className="text-right hidden sm:table-cell" />}<Th sort={sort} onSort={sortBy} k="status" label="Status" />
               </tr></thead>
               <tbody>
                 {rows.map((r) => (
@@ -303,9 +313,9 @@ export function InvoicesView({ fixed }: { fixed?: "quote" } = {}) {
                     <td className="p-3"><Link href={`/invoicing/invoices/${r.id}`} onClick={(e) => e.stopPropagation()} className="font-medium text-indigo-600 hover:underline whitespace-nowrap">{r.number}</Link></td>
                     <td className="p-3 max-w-[220px] truncate">{r.customerName}</td>
                     <td className="p-3 hidden sm:table-cell whitespace-nowrap">{fmtDate(r.issueDate)}</td>
-                    <td className="p-3 hidden md:table-cell whitespace-nowrap">{fmtDate(r.dueDate)}</td>
+                    {type !== "receipt" && <td className="p-3 hidden md:table-cell whitespace-nowrap">{fmtDate(r.dueDate)}</td>}
                     <td className="p-3 text-right tabular-nums whitespace-nowrap">{formatINR(r.total)}</td>
-                    {type === "invoice" && <td className="p-3 text-right tabular-nums hidden sm:table-cell whitespace-nowrap">{r.status === "draft" || r.status === "cancelled" ? "–" : formatINR(r.total - r.paid)}</td>}
+                    {(type === "invoice" || type === "receipt") && <td className="p-3 text-right tabular-nums hidden sm:table-cell whitespace-nowrap">{r.status === "draft" || r.status === "cancelled" ? "–" : formatINR(owedOf(r))}</td>}
                     <td className="p-3"><StatusBadge status={r.displayStatus} /></td>
                   </tr>
                 ))}

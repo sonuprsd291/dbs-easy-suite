@@ -33,7 +33,9 @@ export function PublicInvoice({ token }: { token: string }) {
 
   const isQuote = d.type === "quote";
   const due = Math.max(0, d.total - d.paid);
-  const open = isQuote ? d.status === "sent" : due > 0 && d.status !== "cancelled";
+  // A proforma takes payment until it's turned into the tax invoice (that one is paid instead)
+  const open = isQuote ? d.status === "sent" : d.type === "proforma" ? !d.convertedToId && ["sent", "accepted"].includes(d.displayStatus)
+    : due > 0 && d.status !== "cancelled";
   return (
     <main className="min-h-screen bg-muted/30 p-4 md:p-8">
       <div className="max-w-3xl mx-auto space-y-4">

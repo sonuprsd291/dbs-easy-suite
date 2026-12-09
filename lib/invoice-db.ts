@@ -11,8 +11,9 @@ import { createId } from "@paralleldrive/cuid2";
 import { getDb, settings } from "@/lib/db";
 import { checkInvoice } from "@/lib/invoice-compliance";
 import { calcDoc, financialYear, taxMode, stateFromGstin, validGstin, type ItemInput, type TaxMode } from "@/lib/gst";
+import { isEstimate, type DocType } from "@/lib/invoice-types";
 
-export type DocType = "invoice" | "quote";
+export type { DocType };
 export type InvoiceStatus = "draft" | "sent" | "partial" | "paid" | "cancelled" | "accepted" | "rejected";
 
 export interface Seller {
@@ -66,6 +67,8 @@ export interface PaymentRow {
   tds: number;
   /** Accounts: the bank/cash account it went into (null = by method) */
   accountId: string | null;
+  /** Set when this is an advance (receipt voucher) adjusted against the invoice: no new money came in */
+  receiptId: string | null;
 }
 
 export interface InvoiceRow {
@@ -90,7 +93,11 @@ export interface InvoiceRow {
   irn: string | null; ackNo: string | null; ackDate: string | null; einvoiceQr: string | null;
 }
 
-export interface InvoiceFull extends InvoiceRow { items: InvoiceItemRow[]; payments: PaymentRow[]; displayStatus: string }
+export interface InvoiceFull extends InvoiceRow {
+  items: InvoiceItemRow[]; payments: PaymentRow[]; displayStatus: string;
+  /** Advance receipts: how much was set off against invoices, and where */
+  adjusted?: number; adjustments?: { invoiceId: string; number: string; amount: number; paymentId: string }[];
+}
 
 let ready = false;
 function d() {
@@ -159,6 +166,8 @@ function d() {
     const payCols = (db.prepare("PRAGMA table_info(InvoicePayment)").all() as { name: string }[]).map((c) => c.name);
     if (!payCols.includes("tds")) db.exec("ALTER TABLE InvoicePayment ADD COLUMN tds INTEGER NOT NULL DEFAULT 0");
     if (!payCols.includes("accountId")) db.exec("ALTER TABLE InvoicePayment ADD COLUMN accountId TEXT");
+    if (!payCols.includes("receiptId")) db.exec("ALTER TABLE InvoicePayment ADD COLUMN receiptId TEXT");
+    db.exec("CREATE INDEX IF NOT EXISTS idx_invoicepay_receipt ON InvoicePayment(receiptId)");
     const invCols = (db.prepare("PRAGMA table_info(Invoice)").all() as { name: string }[]).map((c) => c.name);
     for (const [c, t] of [["shipTo", "TEXT"], ["poNumber", "TEXT"], ["reverseCharge", "INTEGER NOT NULL DEFAULT 0"], ["irn", "TEXT"], ["ackNo", "TEXT"], ["ackDate", "TEXT"], ["einvoiceQr", "TEXT"], ["opening", "INTEGER NOT NULL DEFAULT 0"], ["branchId", "TEXT"]])
       if (!invCols.includes(c)) db.exec(`ALTER TABLE Invoice ADD COLUMN ${c} ${t}`);
@@ -188,6 +197,7 @@ export const INVOICE_SETTING_KEYS = [
   ...SELLER_KEYS.map((k) => `inv.${k}`),
   "inv.prefixInvoice", "inv.prefixQuote", "inv.terms", "inv.notes", "inv.dueDays", "inv.quoteDays", "inv.logo", "inv.signature", "inv.numberStyle",
   "inv.waTemplate", "inv.waTemplateQuote", "inv.upiQr", "inv.upiQrLink", "inv.waText", "inv.waTextQuote",
+  "inv.advances", "inv.prefixProforma", "inv.prefixReceipt",
 ];
 /** Logo and signature images (data URLs), read when a document is shown, not copied into every document. */
 export function getInvoiceAssets(): { logo: string; signature: string; upiQr: string } {
@@ -210,6 +220,8 @@ export function getInvoiceDefaults() {
   const g = (k: string, f = "") => settings.get(`inv.${k}`) ?? f;
   return {
     prefixInvoice: g("prefixInvoice", "INV/"), prefixQuote: g("prefixQuote", "QT/"),
+    /** Advance payments: proforma invoices and GST receipt vouchers (off until switched on) */
+    advances: g("advances") === "1", prefixProforma: g("prefixProforma", "PI/"), prefixReceipt: g("prefixReceipt", "RV/"),
     /** "fy": INV/2026-27/0001, restarting every April. "continuous": INV-000001 running on (Zoho style, easy to carry on after moving over). */
     numberStyle: (g("numberStyle", "fy") === "continuous" ? "continuous" : "fy") as "fy" | "continuous",
     terms: g("terms"), notes: g("notes"),
@@ -227,9 +239,12 @@ export function getInvoiceDefaults() {
 function seqKey(type: DocType, issueDate: string) {
   return getInvoiceDefaults().numberStyle === "continuous" ? `inv.seq.${type}.all` : `inv.seq.${type}.${financialYear(issueDate)}`;
 }
+function prefixFor(type: DocType, d = getInvoiceDefaults()): string {
+  return type === "invoice" ? d.prefixInvoice : type === "quote" ? d.prefixQuote : type === "proforma" ? d.prefixProforma : d.prefixReceipt;
+}
 export function formatNumber(type: DocType, n: number, issueDate: string): string {
   const d = getInvoiceDefaults();
-  const prefix = type === "invoice" ? d.prefixInvoice : d.prefixQuote;
+  const prefix = prefixFor(type, d);
   return d.numberStyle === "continuous" ? `${prefix}${String(n).padStart(6, "0")}` : `${prefix}${financialYear(issueDate)}/${String(n).padStart(4, "0")}`;
 }
 /**
@@ -239,7 +254,7 @@ export function formatNumber(type: DocType, n: number, issueDate: string): strin
  */
 function highestInSeries(type: DocType, issueDate: string): number {
   const def = getInvoiceDefaults();
-  const prefix = (type === "invoice" ? def.prefixInvoice : def.prefixQuote).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const prefix = prefixFor(type, def).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const re = def.numberStyle === "continuous" ? new RegExp(`^${prefix}(\\d+)$`) : new RegExp(`^${prefix}${financialYear(issueDate)}/(\\d+)$`);
   let max = 0;
   for (const r of d().prepare("SELECT number FROM Invoice WHERE type = ?").all(type) as { number: string }[]) {
@@ -293,9 +308,11 @@ const parseRow = (r: RawRow): InvoiceRow => {
 
 const today = () => businessToday();
 
-export function displayStatus(r: Pick<InvoiceRow, "type" | "status" | "dueDate" | "total" | "paid">): string {
+export function displayStatus(r: Pick<InvoiceRow, "type" | "status" | "dueDate" | "total" | "paid"> & { adjusted?: number }): string {
+  // An advance receipt: received, then adjusted against the tax invoice
+  if (r.type === "receipt" && r.status === "paid") return (r.adjusted ?? 0) >= r.total ? "adjusted" : "received";
   if (r.type === "invoice" && (r.status === "sent" || r.status === "partial") && r.dueDate && r.dueDate < today() && r.paid < r.total) return "overdue";
-  if (r.type === "quote" && r.status === "sent" && r.dueDate && r.dueDate < today()) return "expired";
+  if (isEstimate(r.type) && r.status === "sent" && r.dueDate && r.dueDate < today()) return "expired";
   return r.status;
 }
 
@@ -305,6 +322,11 @@ function full(row: InvoiceRow): InvoiceFull {
   if (row.status === "draft") row = { ...row, seller: { ...sellerFor(row.branchId ?? defaultBranchId()), ...pickTax(row.seller) } };
   const items = db.prepare("SELECT * FROM InvoiceItem WHERE invoiceId = ? ORDER BY position").all(row.id) as InvoiceItemRow[];
   const payments = db.prepare("SELECT * FROM InvoicePayment WHERE invoiceId = ? ORDER BY paidOn, createdAt").all(row.id) as PaymentRow[];
+  if (row.type === "receipt") {
+    const adjustments = db.prepare("SELECT p.invoiceId, i.number, p.amount, p.id AS paymentId FROM InvoicePayment p JOIN Invoice i ON i.id = p.invoiceId WHERE p.receiptId = ? ORDER BY p.paidOn, p.createdAt").all(row.id) as NonNullable<InvoiceFull["adjustments"]>;
+    const adjusted = adjustments.reduce((s, a) => s + a.amount, 0);
+    return { ...row, items, payments, adjusted, adjustments, displayStatus: displayStatus({ ...row, adjusted }) };
+  }
   return { ...row, items, payments, displayStatus: displayStatus(row) };
 }
 
@@ -322,7 +344,7 @@ export function getByToken(token: string): InvoiceFull | null {
   return r ? full(parseRow(r)) : null;
 }
 
-export type InvoiceListItem = InvoiceRow & { displayStatus: string };
+export type InvoiceListItem = InvoiceRow & { displayStatus: string; adjusted?: number };
 
 /** `archived`: "include" (default, for reports and totals), "exclude" (the lists) or "only" (the Archived filter). */
 export function listInvoices(f: { type?: DocType; status?: string; q?: string; contactId?: string; leadId?: string; limit?: number; archived?: "include" | "exclude" | "only" } = {}): InvoiceListItem[] {
@@ -333,9 +355,15 @@ export function listInvoices(f: { type?: DocType; status?: string; q?: string; c
   if (f.contactId) { where.push("contactId = ?"); args.push(f.contactId); }
   if (f.leadId) { where.push("leadId = ?"); args.push(f.leadId); }
   if (f.q) { where.push("(customerName LIKE ? OR number LIKE ?)"); args.push(`%${f.q}%`, `%${f.q}%`); }
-  const rows = d().prepare(`SELECT * FROM Invoice ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY issueDate DESC, createdAt DESC LIMIT ?`)
-    .all(...args, Math.min(Math.max(f.limit ?? 300, 1), 1000)) as RawRow[];
-  const out = rows.map((r) => { const p = parseRow(r); return { ...p, displayStatus: displayStatus(p) }; });
+  // Advance receipts: how much of each was already adjusted against invoices
+  const adj = f.type === "receipt" || !f.type ? ", (SELECT COALESCE(SUM(p.amount),0) FROM InvoicePayment p WHERE p.receiptId = Invoice.id) AS adjusted" : "";
+  const rows = d().prepare(`SELECT *${adj} FROM Invoice ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY issueDate DESC, createdAt DESC LIMIT ?`)
+    .all(...args, Math.min(Math.max(f.limit ?? 300, 1), 1000)) as (RawRow & { adjusted?: number })[];
+  const out = rows.map((r) => {
+    const { adjusted, ...rest } = r;
+    const p = parseRow(rest), a = r.type === "receipt" ? { adjusted: adjusted ?? 0 } : {};
+    return { ...p, ...a, displayStatus: displayStatus({ ...p, ...a }) };
+  });
   // "unpaid" = everything still owed (sent, part paid or overdue)
   if (f.status === "unpaid") return out.filter((r) => ["sent", "partial", "overdue"].includes(r.displayStatus));
   return f.status ? out.filter((r) => r.displayStatus === f.status) : out;
@@ -474,6 +502,8 @@ export function setStatus(id: string, status: InvoiceStatus): InvoiceFull | null
   const now = new Date().toISOString();
   d().prepare("UPDATE Invoice SET status = ?, sentAt = CASE WHEN ? = 'sent' AND sentAt IS NULL THEN ? ELSE sentAt END, updatedAt = ? WHERE id = ?").run(status, status, now, now, id);
   if (status !== cur.status) {
+    // A tax invoice made from a proforma: issuing it sets off the advances received against that proforma
+    if (status === "sent" && cur.type === "invoice" && cur.status === "draft") applyProformaAdvances(id);
     if (status === "sent" && !cur.sentAt) emitInvoiceEvent("sent", id);
     if (status === "accepted") emitInvoiceEvent("accepted", id);
     if (status === "rejected") emitInvoiceEvent("declined", id);
@@ -493,6 +523,7 @@ export function setArchived(id: string, on: boolean) {
  */
 export function archiveBlock(inv: Pick<InvoiceFull, "type" | "displayStatus">): string | null {
   if (inv.type === "invoice" && ["sent", "partial", "overdue"].includes(inv.displayStatus)) return "Money is still owed on this invoice. Record the payment or cancel it first.";
+  if (inv.type === "receipt" && inv.displayStatus === "received") return "This advance isn't adjusted against an invoice yet. Adjust it or cancel the receipt first.";
   return null;
 }
 
@@ -500,11 +531,13 @@ export function archiveBlock(inv: Pick<InvoiceFull, "type" | "displayStatus">): 
  * Delete removes a document for good. Drafts: anyone who can edit them. Quotes and cancelled invoices
  * without payments: admins only. Issued invoices must be cancelled first, so the GST record stays complete.
  */
-export function deleteBlock(inv: Pick<InvoiceFull, "type" | "status" | "payments">, isAdmin: boolean): string | null {
+export function deleteBlock(inv: Pick<InvoiceFull, "type" | "status" | "payments"> & { adjustments?: InvoiceFull["adjustments"] }, isAdmin: boolean): string | null {
+  if (inv.adjustments?.length) return "This advance is adjusted against an invoice. Remove it from the invoice's payments first.";
   if (inv.status === "draft") return null;
   if (!isAdmin) return "Only an admin can delete a document that was already issued.";
   if (inv.payments.length) return "This invoice has payments recorded. Remove them first.";
   if (inv.type === "invoice" && inv.status !== "cancelled") return "Issued invoices can't be deleted. Cancel it first (it stays on record), then delete if you really need to.";
+  if (inv.type === "receipt" && inv.status !== "cancelled") return "Issued receipts can't be deleted. Cancel it first (it stays on record), then delete if you really need to.";
   return null;
 }
 
@@ -519,11 +552,11 @@ function refreshPaid(id: string) {
   if (status === "paid" && inv.status !== "paid") emitInvoiceEvent("paid", id);
 }
 
-export function addPayment(id: string, p: { amount: number; paidOn: string; method?: string | null; reference?: string | null; note?: string | null; tds?: number; accountId?: string | null }): InvoiceFull | null {
+export function addPayment(id: string, p: { amount: number; paidOn: string; method?: string | null; reference?: string | null; note?: string | null; tds?: number; accountId?: string | null; receiptId?: string | null }): InvoiceFull | null {
   const inv = getInvoice(id);
-  if (!inv || inv.type !== "invoice") return null;
-  d().prepare("INSERT INTO InvoicePayment (id, invoiceId, amount, paidOn, method, reference, note, tds, accountId, createdAt) VALUES (?,?,?,?,?,?,?,?,?,?)")
-    .run(createId(), id, Math.round(p.amount), p.paidOn, clean(p.method, 40), clean(p.reference, 100), clean(p.note, 300), Math.max(0, Math.round(p.tds ?? 0)), p.accountId ?? null, new Date().toISOString());
+  if (!inv || (inv.type !== "invoice" && inv.type !== "receipt")) return null;
+  d().prepare("INSERT INTO InvoicePayment (id, invoiceId, amount, paidOn, method, reference, note, tds, accountId, receiptId, createdAt) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+    .run(createId(), id, Math.round(p.amount), p.paidOn, clean(p.method, 40), clean(p.reference, 100), clean(p.note, 300), Math.max(0, Math.round(p.tds ?? 0)), p.accountId ?? null, p.receiptId ?? null, new Date().toISOString());
   // Recording a payment on a draft sends it out as issued (the route checks it can be issued first)
   if (inv.status === "draft") setStatus(id, "sent");
   emitInvoiceEvent("payment", id, String(Math.round(p.amount)));
@@ -537,10 +570,55 @@ export function removePayment(invoiceId: string, paymentId: string): InvoiceFull
   return getInvoice(invoiceId);
 }
 
-/** Turn a quote into a draft invoice (keeps customer, items, notes). The quote is marked accepted. */
+// ── Advances (receipt vouchers) ───────────────────────────────────────────────
+
+type Party = Pick<InvoiceRow, "companyId" | "contactId" | "customerName" | "customerGstin">;
+/** Same customer: the same saved contact / business, or the same name (and no different GSTIN) */
+const sameCustomer = (a: Party, b: Party) =>
+  (!!a.companyId && a.companyId === b.companyId) || (!!a.contactId && a.contactId === b.contactId)
+  || (a.customerName.trim().toLowerCase() === b.customerName.trim().toLowerCase() && (!a.customerGstin || !b.customerGstin || a.customerGstin === b.customerGstin));
+
+/** Advance receipts of this invoice's customer with money not yet adjusted, oldest first. */
+export function openAdvances(invoiceId: string): { id: string; number: string; issueDate: string; total: number; left: number; proformaId: string | null }[] {
+  const inv = getInvoice(invoiceId);
+  if (!inv || inv.type !== "invoice") return [];
+  return listInvoices({ type: "receipt", limit: 1000 })
+    .filter((r) => r.status === "paid" && sameCustomer(r, inv) && r.total - (r.adjusted ?? 0) > 0)
+    .sort((a, b) => a.issueDate.localeCompare(b.issueDate) || a.createdAt.localeCompare(b.createdAt))
+    .map((r) => ({ id: r.id, number: r.number, issueDate: r.issueDate, total: r.total, left: r.total - (r.adjusted ?? 0), proformaId: r.convertedFromId }));
+}
+
+/**
+ * Set off an advance receipt against a tax invoice (shows on the invoice as a payment; no new money).
+ * `amount` defaults to as much as both allow. Returns an error message, or null when done.
+ */
+export function applyAdvance(invoiceId: string, receiptId: string, amount?: number): string | null {
+  const inv = getInvoice(invoiceId), rv = getInvoice(receiptId);
+  if (!inv || inv.type !== "invoice") return "Pick an invoice";
+  if (!rv || rv.type !== "receipt" || rv.status !== "paid") return "Pick an advance receipt that was received";
+  if (inv.status === "draft" || inv.status === "cancelled") return "Issue the invoice first";
+  if (!sameCustomer(rv, inv)) return "That advance is from another customer";
+  const left = rv.total - (rv.adjusted ?? 0), due = inv.total - inv.paid;
+  const amt = Math.min(left, due, amount && amount > 0 ? Math.round(amount) : Infinity);
+  if (amt <= 0) return left <= 0 ? "That advance is already fully adjusted" : "Nothing is left to pay on this invoice";
+  addPayment(invoiceId, { amount: amt, paidOn: inv.issueDate > rv.issueDate ? inv.issueDate : rv.issueDate, method: "Advance", reference: rv.number, note: "Advance adjusted", receiptId: rv.id });
+  d().prepare("UPDATE Invoice SET updatedAt = ? WHERE id = ?").run(new Date().toISOString(), rv.id);
+  return null;
+}
+
+/** When an invoice made from a proforma (or quote) is issued, the advances received against it are set off. */
+function applyProformaAdvances(invoiceId: string) {
+  const inv = getInvoice(invoiceId);
+  if (!inv?.convertedFromId) return;
+  const from = getInvoice(inv.convertedFromId);
+  if (!from || !isEstimate(from.type)) return;
+  for (const a of openAdvances(invoiceId).filter((a) => a.proformaId === from.id)) applyAdvance(invoiceId, a.id);
+}
+
+/** Turn a quote or proforma into a draft invoice (keeps customer, items, notes). It is marked accepted. */
 export function convertQuote(id: string, userId: string | null): InvoiceFull | null {
   const q = getInvoice(id);
-  if (!q || q.type !== "quote") return null;
+  if (!q || !isEstimate(q.type)) return null;
   if (q.convertedToId) return getInvoice(q.convertedToId);
   const defaults = getInvoiceDefaults();
   const issue = today();
@@ -588,7 +666,8 @@ export function dashboard(canSee: (r: InvoiceListItem) => boolean = () => true) 
     const late = r.dueDate ? Math.floor((today - Date.parse(r.dueDate)) / 864e5) : 0;
     if (late <= 0) aging.current += due; else if (late <= 30) aging.d1_30 += due; else if (late <= 60) aging.d31_60 += due; else aging.d60 += due;
   }
-  const pay = d().prepare("SELECT COALESCE(SUM(amount),0) AS s FROM InvoicePayment WHERE paidOn LIKE ?").get(`${month}%`) as { s: number };
+  // Money that came in this month (advances adjusted against invoices came in earlier, as the advance)
+  const pay = d().prepare("SELECT COALESCE(SUM(amount),0) AS s FROM InvoicePayment WHERE paidOn LIKE ? AND receiptId IS NULL").get(`${month}%`) as { s: number };
   const quotesOpen = quotes.filter((q) => q.status === "sent" && q.displayStatus === "sent");
   const quotesAccepted = quotes.filter((q) => q.status === "accepted").length;
   return {

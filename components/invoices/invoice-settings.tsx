@@ -110,6 +110,14 @@ export function InvoiceSettings({ part }: { part?: "business" | "numbering" } = 
           <L label="Default terms & conditions" wide><textarea className={field + " resize-y"} rows={3} value={s("terms")} onChange={(e) => set("terms", e.target.value)} /></L>
           <L label="Default customer notes" wide><textarea className={field + " resize-y"} rows={2} value={s("notes")} onChange={(e) => set("notes", e.target.value)} /></L>
         </div>
+        <div className="border-t pt-4 space-y-3">
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" role="switch" className="switch mt-0.5" checked={f.advances === true} onChange={(e) => set("advances", e.target.checked)} />
+            <span><b>Advance payments</b><br /><span className="text-muted-foreground">Proforma invoices to ask for an advance, and GST receipt vouchers when it arrives. The tax invoice later sets the advance off.</span></span></label>
+          {f.advances === true && <div className="grid sm:grid-cols-4 gap-3">
+            <L label="Proforma prefix"><input className={field} value={s("prefixProforma")} onChange={(e) => set("prefixProforma", e.target.value)} maxLength={s("numberStyle") === "continuous" ? 10 : 4} /></L>
+            <L label="Advance receipt prefix" hint="Receipt vouchers follow the 16-character GST rule too"><input className={field} value={s("prefixReceipt")} onChange={(e) => set("prefixReceipt", e.target.value)} maxLength={s("numberStyle") === "continuous" ? 10 : 4} /></L>
+          </div>}
+        </div>
       </section>
       <WaTemplates invoice={s("waTemplate")} quote={s("waTemplateQuote")} onChange={(k, v) => set(k, v)} />
       <section className="rounded-xl border bg-card p-6 space-y-4">

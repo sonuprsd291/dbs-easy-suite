@@ -6,11 +6,20 @@ import db from "@/lib/db";
 import { getInvoiceAssets, getInvoiceDefaults, getSeller, INVOICE_SETTING_KEYS, peekNextNumber, setNextNumber } from "@/lib/invoice-db";
 import { GST_STATES, stateFromGstin, validGstin } from "@/lib/gst";
 
+/** Settings plus the next number of each series (shown in the forms) */
+function defaultsOut() {
+  const def = getInvoiceDefaults();
+  return {
+    ...def, nextInvoiceNumber: peekNextNumber("invoice").n, nextQuoteNumber: peekNextNumber("quote").n, nextInvoicePreview: peekNextNumber("invoice").number, nextQuotePreview: peekNextNumber("quote").number,
+    ...(def.advances ? { nextProformaPreview: peekNextNumber("proforma").number, nextReceiptPreview: peekNextNumber("receipt").number } : {}),
+  };
+}
+
 /** Business details printed on every document. Any user may read them (the form needs the state); only admins change them. */
 export async function GET(req: NextRequest) {
   const auth = requireInvoiceUser(req);
   if ("error" in auth) return auth.error;
-  return NextResponse.json({ seller: getSeller(), defaults: { ...getInvoiceDefaults(), nextInvoiceNumber: peekNextNumber("invoice").n, nextQuoteNumber: peekNextNumber("quote").n, nextInvoicePreview: peekNextNumber("invoice").number, nextQuotePreview: peekNextNumber("quote").number }, assets: getInvoiceAssets() });
+  return NextResponse.json({ seller: getSeller(), defaults: defaultsOut(), assets: getInvoiceAssets() });
 }
 
 export async function PUT(req: NextRequest) {
@@ -36,8 +45,9 @@ export async function PUT(req: NextRequest) {
   const style = (data["inv.numberStyle"] ?? getInvoiceDefaults().numberStyle) === "continuous" ? "continuous" : "fy";
   if (data["inv.numberStyle"] !== undefined) data["inv.numberStyle"] = style;
   const maxPrefix = style === "continuous" ? 10 : 4; // + 6 digits, or + 2026-27/ + 4 digits = 16
-  for (const k of ["inv.prefixInvoice", "inv.prefixQuote"]) {
-    const v = data[k] ?? (k === "inv.prefixInvoice" ? getInvoiceDefaults().prefixInvoice : getInvoiceDefaults().prefixQuote);
+  const cur = getInvoiceDefaults();
+  for (const [k, now] of [["inv.prefixInvoice", cur.prefixInvoice], ["inv.prefixQuote", cur.prefixQuote], ["inv.prefixProforma", cur.prefixProforma], ["inv.prefixReceipt", cur.prefixReceipt]]) {
+    const v = data[k] ?? now;
     if (!new RegExp(`^[A-Za-z0-9/-]{0,${maxPrefix}}$`).test(v)) return NextResponse.json({ error: `Number prefixes can be up to ${maxPrefix} letters, numbers, “-” or “/” with this numbering (GST invoice numbers are at most 16 characters)` }, { status: 400 });
   }
   if (data["inv.state"] && !GST_STATES.some((s) => s.code === data["inv.state"])) return NextResponse.json({ error: "Unknown state" }, { status: 400 });
@@ -57,5 +67,5 @@ export async function PUT(req: NextRequest) {
     }
   }
   audit(auth.user.id, "invoice.settings");
-  return NextResponse.json({ seller: getSeller(), defaults: { ...getInvoiceDefaults(), nextInvoiceNumber: peekNextNumber("invoice").n, nextQuoteNumber: peekNextNumber("quote").n, nextInvoicePreview: peekNextNumber("invoice").number, nextQuotePreview: peekNextNumber("quote").number }, assets: getInvoiceAssets() });
+  return NextResponse.json({ seller: getSeller(), defaults: defaultsOut(), assets: getInvoiceAssets() });
 }
