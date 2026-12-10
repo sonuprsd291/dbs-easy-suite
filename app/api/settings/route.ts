@@ -1,3 +1,4 @@
+import { syncCoreMailbox } from "@/lib/email-core";
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { audit } from "@/lib/audit";
@@ -59,6 +60,7 @@ export async function POST(req: NextRequest) {
       }
     }
     if (Object.keys(toSave).length) db.settings.setMany(toSave);
+    if (Object.keys(toSave).some((k) => k.startsWith("smtp."))) try { syncCoreMailbox(); } catch { /* Email not in use */ }
     for (const k of toClear) db.settings.delete(k);
     const changed = [...Object.keys(toSave), ...toClear];
     if (changed.length) audit(auth.user.id, "settings.update", changed.join(", "));

@@ -16,6 +16,8 @@ export type Meta = {
   counts: { open: number; mine: number; unassigned: number; unread: number };
   settings: { footer: string; address: string; trackOpens: boolean; trackClicks: boolean } | null;
   crm: boolean; billing: boolean; stages: { id: string; name: string }[]; labels: string[];
+  /** The email set up in Settings → Email, when it isn't a mailbox here yet (managers) */
+  core: { address: string; name: string; kind: "smtp" | "microsoft" | "zoho" } | null;
 };
 export type Thread = {
   id: string; mailboxId: string; mailboxName?: string; subject: string; peer: string; peerName: string | null; contactId: string | null; leadId: string | null;
