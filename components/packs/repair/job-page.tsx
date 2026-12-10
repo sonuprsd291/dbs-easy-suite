@@ -372,8 +372,8 @@ export function RepairJobPage({ id }: { id: string }) {
             <div className="space-y-2">
               <h3 className="font-semibold">Parts and services</h3>
               <div className="overflow-x-auto -mx-1">
-                <table className="w-full text-sm min-w-[660px]">
-                  <thead><tr className="text-xs text-muted-foreground text-left"><th className="font-medium px-1 pb-1 w-28">Type</th><th className="font-medium px-1 pb-1">Item</th><th className="font-medium px-1 pb-1 w-20">Qty</th><th className="font-medium px-1 pb-1 w-28">Rate (₹)</th><th className="font-medium px-1 pb-1 w-32">Warranty</th><th className="font-medium px-1 pb-1 w-24 text-right">Amount</th><th className="w-8" /></tr></thead>
+                <table className="w-full text-sm min-w-[740px]">
+                  <thead><tr className="text-xs text-muted-foreground text-left"><th className="font-medium px-1 pb-1 w-28">Type</th><th className="font-medium px-1 pb-1">Item</th><th className="font-medium px-1 pb-1 w-20">Qty</th><th className="font-medium px-1 pb-1 w-28">Rate (₹)</th><th className="font-medium px-1 pb-1 w-48">Warranty</th><th className="font-medium px-1 pb-1 w-24 text-right">Amount</th><th className="w-8" /></tr></thead>
                   <tbody>
                     {parts.map((p, i) => {
                       const upd = (patch: Partial<JobPart>) => { setParts((l) => l.map((x, j) => (j === i ? { ...x, ...patch } : x))); setDirty(true); };
@@ -386,9 +386,7 @@ export function RepairJobPage({ id }: { id: string }) {
                             {p.kind === "part" && (() => { const sp = stockParts.find((x) => x.name.toLowerCase() === p.name.trim().toLowerCase()); return sp ? <span className={`block text-[11px] mt-0.5 ${sp.qty <= 0 ? "text-red-600" : "text-muted-foreground"}`}>{sp.serial ? "Pick its serial number in Inventory → Record stock" : `${sp.qty} ${sp.unit ?? ""} in stock · comes out of stock when saved`}</span> : null; })()}</td>
                           <td className="p-1"><input aria-label="Qty" inputMode="decimal" value={p.qty} onChange={(e) => upd({ qty: Number(e.target.value.replace(/[^\d.]/g, "")) || 0 })} className={`${inp} h-9 tabular-nums`} /></td>
                           <td className="p-1"><input aria-label="Rate" inputMode="decimal" value={p.rate || ""} onChange={(e) => upd({ rate: Number(e.target.value.replace(/[^\d.]/g, "")) || 0 })} className={`${inp} h-9 tabular-nums`} /></td>
-                          <td className="p-1"><SelectField aria-label="Warranty" value={String(p.warrantyDays ?? 0)} onChange={(e) => upd({ warrantyDays: Number(e.target.value) })} className={`${inp} h-9 px-2`}>
-                            {(WARRANTY_DAYS.some((w) => w.d === (p.warrantyDays ?? 0)) ? WARRANTY_DAYS : [...WARRANTY_DAYS, { d: p.warrantyDays ?? 0, label: `${p.warrantyDays} days` }]).map((w) => <option key={w.d} value={w.d}>{w.label}</option>)}
-                          </SelectField></td>
+                          <td className="p-1"><WarrantyPick days={p.warrantyDays ?? 0} onChange={(d) => upd({ warrantyDays: d })} inp={inp} /></td>
                           <td className="p-1 text-right tabular-nums">{rupees(p.qty * p.rate)}</td>
                           <td className="p-1"><button aria-label="Remove line" onClick={() => { setParts((l) => l.filter((_, j) => j !== i)); setDirty(true); }} className="p-1.5 rounded text-muted-foreground hover:text-red-500 hover:bg-muted"><X className="w-4 h-4" /></button></td>
                         </tr>
@@ -438,6 +436,38 @@ export function RepairJobPage({ id }: { id: string }) {
           <button className={btnPrimary} onClick={() => void saveAll()} disabled={saving === "save"}>{saving === "save" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Save</button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Warranty on a line: a ready-made period, or Custom (a number of days, months or years) */
+function WarrantyPick({ days, onChange, inp }: { days: number; onChange: (d: number) => void; inp: string }) {
+  const preset = WARRANTY_DAYS.some((w) => w.d === days);
+  const [custom, setCustom] = useState(!preset);
+  const unit = days % 365 === 0 ? 365 : days % 30 === 0 ? 30 : 1;
+  const [n, setN] = useState(preset ? "" : String(days / unit));
+  const [u, setU] = useState(preset ? 30 : unit);
+  if (!custom) {
+    return (
+      <SelectField aria-label="Warranty" value={String(days)} onChange={(e) => {
+        if (e.target.value === "custom") { setCustom(true); setN(""); setU(30); return; }
+        onChange(Number(e.target.value));
+      }} className={`${inp} h-9 px-2`}>
+        {WARRANTY_DAYS.map((w) => <option key={w.d} value={w.d}>{w.label}</option>)}
+        <option value="custom">Custom…</option>
+      </SelectField>
+    );
+  }
+  const set = (nn: string, uu: number) => { setN(nn); setU(uu); onChange(Math.min(3650, Math.max(0, Math.round((Number(nn) || 0) * uu)))); };
+  return (
+    <div className="flex gap-1">
+      <input aria-label="Warranty length" inputMode="numeric" value={n} placeholder="0" onChange={(e) => set(e.target.value.replace(/\D/g, "").slice(0, 4), u)} className={`${inp} h-9 px-2 w-12 tabular-nums`} />
+      <SelectField aria-label="Warranty unit" value={String(u)} onChange={(e) => {
+        if (e.target.value === "list") { setCustom(false); onChange(0); return; }
+        set(n, Number(e.target.value));
+      }} className={`${inp} h-9 px-1.5 min-w-[6.5rem]`}>
+        <option value="1">days</option><option value="30">months</option><option value="365">years</option><option value="list">Back to list</option>
+      </SelectField>
     </div>
   );
 }
