@@ -22,6 +22,7 @@ const SENSITIVE_KEYS = new Set([
   "vapid.privateKey",
   "smtp.pass",
   "gst.apiKey",
+  "ai.apiKey",
   "login.googleClientSecret",
 ]);
 
