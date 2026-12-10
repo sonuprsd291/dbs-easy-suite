@@ -135,8 +135,9 @@ export const PAYMENT_MODES = ["Cash", "UPI", "Card", "Bank transfer", "Other"] a
 /** On the job: one way, or "Split" (part cash, part UPI/card…) */
 export const JOB_PAYMENT_MODES = [...PAYMENT_MODES, "Split"] as const;
 /** Repair warranty given on delivery, in days (0 = none) */
-export const WARRANTY_DAYS = [{ d: 0, label: "No warranty" }, { d: 7, label: "7 days" }, { d: 15, label: "15 days" }, { d: 30, label: "1 month" }, { d: 90, label: "3 months" }, { d: 180, label: "6 months" }, { d: 365, label: "1 year" }] as const;
-export const warrantyLabel = (d: number) => WARRANTY_DAYS.find((w) => w.d === d)?.label ?? `${d} days`;
+export const WARRANTY_DAYS = [{ d: 0, label: "No warranty" }, { d: 7, label: "7 days" }, { d: 15, label: "15 days" }, { d: 30, label: "1 month" }, { d: 90, label: "3 months" }, { d: 180, label: "6 months" }, { d: 365, label: "1 year" }, { d: 730, label: "2 years" }, { d: 1095, label: "3 years" }] as const;
+export const warrantyLabel = (d: number) => WARRANTY_DAYS.find((w) => w.d === d)?.label
+  ?? (d % 365 === 0 ? `${d / 365} years` : d % 30 === 0 ? `${d / 30} months` : `${d} days`);
 
 export type JobPart = { id: string; kind: "part" | "service"; name: string; qty: number; rate: number; /** warranty on this line, days (0 = none) */ warrantyDays?: number };
 /** "Display (Warranty: 3 months)" for the invoice and job sheet */
