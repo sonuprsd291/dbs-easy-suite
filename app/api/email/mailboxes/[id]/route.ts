@@ -3,6 +3,7 @@ import { audit } from "@/lib/audit";
 import { mailboxes, publicMailbox, type Mailbox } from "@/lib/email-db";
 import { bad, cleanMailbox, notFound, requireEmail } from "@/lib/email-api";
 import { testMailbox } from "@/lib/email-send";
+import { forgetCoreMailbox } from "@/lib/email-core";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -33,6 +34,7 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
   const cur = mailboxes.get((await params).id);
   if (!cur) return notFound();
   mailboxes.remove(cur.id);
+  forgetCoreMailbox(cur.id);
   audit(g.user.id, "email.mailbox.remove", cur.address);
   return NextResponse.json({ ok: true });
 }

@@ -6,6 +6,7 @@ import db from "@/lib/db";
 import { getBrand } from "@/lib/config";
 import { detectMail, emailDomain, type SmtpGuess } from "@/lib/mail-detect";
 import { sendMail } from "@/lib/mailer";
+import { syncCoreMailbox } from "@/lib/email-core";
 
 /**
  * Smart email setup.
@@ -50,6 +51,7 @@ export async function POST(req: NextRequest) {
       "smtp.host": s.host, "smtp.port": String(s.port), "smtp.secure": s.port === 465 ? "true" : "false",
       "smtp.user": email, "smtp.pass": password, "smtp.from": `${name} <${email}>`, "mail.provider": "smtp",
     });
+    try { syncCoreMailbox(); } catch { /* Email not in use */ }
     audit(auth.user.id, "email.connect", `${email} via SMTP (${s.host}:${s.port})`);
     let tested = true;
     try { await sendMail({ to: auth.user.email, subject: `${getBrand().name}: email is set up`, text: `Emails from ${getBrand().name} now go out from ${email}.` }); } catch { tested = false; }

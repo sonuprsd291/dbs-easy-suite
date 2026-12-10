@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import db, { getDb } from "@/lib/db";
 import { enabledModules } from "@/lib/licence";
 import { emailSettings, publicMailbox, threads } from "@/lib/email-db";
+import { coreToOffer } from "@/lib/email-core";
 import { emailUsers, myMailboxes, requireEmail } from "@/lib/email-api";
 
 /** Everything the Email screens need to start: my role and mailboxes, the team, counts, and (managers) pick-lists for automations */
@@ -18,6 +19,6 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     role: g.role, me: { id: g.user.id, name: g.user.name },
     mailboxes: boxes.map(publicMailbox), users: emailUsers(), counts: threads.counts(boxes.map((m) => m.id), g.user.id),
-    settings: g.role === "manager" ? emailSettings() : null, crm: mods.includes("crm"), billing: mods.includes("invoice"), stages, labels,
+    settings: g.role === "manager" ? emailSettings() : null, core: g.role === "manager" ? coreToOffer() : null, crm: mods.includes("crm"), billing: mods.includes("invoice"), stages, labels,
   });
 }

@@ -77,17 +77,17 @@ export function PhoneSheet({ title, onClose, children }: { title: string; onClos
   if (typeof document === "undefined") return null;
   // On top of everything, the bottom bar included
   return createPortal(
-    <div className="fixed inset-0 z-[60]" onClick={close}>
+    <div className="fixed inset-0 z-[60] md:flex md:items-center md:justify-center md:p-6" onClick={close}>
       <div className={`absolute inset-0 bg-slate-950/45 transition-opacity duration-200 ${closing ? "opacity-0" : "fade-in-fast"}`} />
       <div role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}
-        className={`${closing ? "translate-y-full" : "sheet-up"} transition-transform duration-200 absolute inset-x-0 bottom-0 max-h-[85dvh] flex flex-col rounded-t-[28px] bg-background shadow-2xl`}
+        className={`${closing ? "translate-y-full md:translate-y-0 md:opacity-0" : "sheet-up md:[animation:pop-in_.18s_cubic-bezier(.22,1,.36,1)_backwards]"} transition-[transform,opacity] duration-200 absolute inset-x-0 bottom-0 max-h-[85dvh] flex flex-col rounded-t-[28px] bg-background shadow-2xl md:relative md:inset-auto md:w-full md:max-w-xl md:max-h-[88vh] md:rounded-3xl md:border`}
         style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
-        <div className="flex justify-center pt-2.5"><span className="h-1.5 w-10 rounded-full bg-border" /></div>
-        <div className="flex items-center justify-between px-5 pt-2 pb-3">
+        <div className="flex justify-center pt-2.5 md:hidden"><span className="h-1.5 w-10 rounded-full bg-border" /></div>
+        <div className="flex items-center justify-between px-5 pt-2 pb-3 md:px-6 md:pt-5">
           <h2 className="text-lg font-bold truncate">{title}</h2>
           <button type="button" onClick={close} aria-label="Close" className="grid size-9 place-items-center rounded-full bg-muted text-muted-foreground"><X className="w-4 h-4" /></button>
         </div>
-        <div className="min-h-0 overflow-y-auto overscroll-contain px-5">{children}</div>
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-5 md:px-6 md:pb-2">{children}</div>
       </div>
     </div>, document.body,
   );
