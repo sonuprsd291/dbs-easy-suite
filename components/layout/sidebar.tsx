@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { ClipboardList, Fingerprint, IndianRupee, Plane, UsersRound, FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff, UserRound, AtSign, Plus, ChevronRight, Wrench } from "lucide-react";
+import { ClipboardList, Fingerprint, IndianRupee, Plane, UsersRound, FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff, UserRound, AtSign, Plus, ChevronRight, Wrench, Inbox, Send, LayoutTemplate, Workflow } from "lucide-react";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -76,6 +76,13 @@ const BASE_NAV: NavItem[] = [
   { icon: IndianRupee, label: "Payroll", href: "/hr/payroll", admin: false, module: "hr", app: "hr", roles: ["manager"] },
   { icon: UsersRound, label: "Staff", href: "/hr/staff", admin: false, module: "hr", app: "hr", roles: ["manager"] },
   { icon: Fingerprint, label: "My attendance", href: "/hr/me", admin: false, module: "hr", app: "hr" },
+  { icon: Inbox, label: "Inbox", href: "/email", admin: false, module: "email", app: "email" },
+  { icon: Send, label: "Campaigns", href: "/email/campaigns", admin: false, module: "email", app: "email", roles: ["manager"], group: "Marketing" },
+  { icon: UsersRound, label: "Lists", href: "/email/lists", admin: false, module: "email", app: "email", roles: ["manager"], group: "Marketing" },
+  { icon: LayoutTemplate, label: "Templates", href: "/email/templates", admin: false, more: true, module: "email", app: "email", roles: ["manager"], group: "Marketing" },
+  { icon: Workflow, label: "Automated emails", href: "/email/sequences", admin: false, module: "email", app: "email", roles: ["manager"], group: "Marketing" },
+  { icon: AtSign, label: "Mailboxes", href: "/email/mailboxes", admin: false, more: true, module: "email", app: "email", roles: ["manager"], group: "Setup" },
+  { icon: SlidersHorizontal, label: "Email settings", href: "/email/settings", admin: false, more: true, module: "email", app: "email", roles: ["manager"], group: "Setup" },
   { icon: SlidersHorizontal, label: "HR settings", href: "/hr/settings", admin: false, notAdmin: true, more: true, module: "hr", app: "hr", roles: ["manager"], group: "Setup" },
   { icon: SlidersHorizontal, label: "Inventory settings", href: "/inventory/settings", admin: false, notAdmin: true, more: true, module: "inventory", app: "inventory", roles: ["manager"], group: "Setup" },
   { icon: Settings, label: "Settings", href: "/settings", admin: true },
@@ -109,10 +116,11 @@ function easyOk(n: NavItem, modules: string[], easy: Record<string, string[]> | 
 }
 
 /** Items limited to some roles inside an app (Accounts, Inventory). Admins get the top role. */
-function roleOk(n: { roles?: string[]; app?: AppId }, user: { role: string; appRoles?: { accounts?: string; inventory?: string; hr?: string } } | null | undefined) {
+function roleOk(n: { roles?: string[]; app?: AppId }, user: { role: string; appRoles?: { accounts?: string; inventory?: string; hr?: string; email?: string } } | null | undefined) {
   if (!n.roles) return true;
   if (!user) return false;
   const r = n.app === "hr" ? (user.role === "admin" || user.appRoles?.hr === "manager" ? "manager" : "member")
+    : n.app === "email" ? (user.role === "admin" || user.appRoles?.email === "manager" ? "manager" : "member")
     : n.app === "inventory"
     ? baseInvRole(user.appRoles?.inventory, user.role === "admin")
     : (user.role === "admin" ? "accountant" : user.appRoles?.accounts ?? "staff");
@@ -121,7 +129,7 @@ function roleOk(n: { roles?: string[]; app?: AppId }, user: { role: string; appR
 
 /** Section order inside each app's menu: ungrouped items first, then these headings, "Setup" always last. Apps not listed keep their own order. */
 const GROUP_ORDER: Partial<Record<AppId, string[]>> = {
-  crm: ["", "Sales", "Service", "Setup"], invoice: ["", "Setup"], projects: ["", "Setup"], inventory: ["", "Plant", "Stock", "Buying", "Setup"],
+  crm: ["", "Sales", "Service", "Setup"], invoice: ["", "Setup"], email: ["", "Marketing", "Setup"], projects: ["", "Setup"], inventory: ["", "Plant", "Stock", "Buying", "Setup"],
 };
 const groupRank = (app: AppId, g: string | undefined) => {
   const order = GROUP_ORDER[app];
@@ -227,7 +235,7 @@ export function Sidebar() {
   const allItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && packItemOk(n, user as never) && packHidesOk(n.href, modules, user as never, !!plantSimple) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.feature || !!features?.[n.feature]) && (!n.admin || isAdmin) && (!n.notAdmin || !isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   const navItems = [...allItems.filter((n) => !SHARED_HREFS.includes(n.href)), ...allItems.filter((n) => n.href === "/team-chat" || n.href === "/contacts").map((n) => ({ ...n, group: "Workspace" }))];
   const settingsItem = allItems.find((n) => n.href === "/settings");
-  const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/inventory/plant" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
+  const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/email" || href === "/inventory/plant" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
   const activeIdx = pendingIdx >= 0 ? pendingIdx : navItems.findIndex((n) => isOn(n.href));
   // Section headings (Sales, Purchases…) sit between items when the sidebar is open; the highlight skips over them
@@ -423,9 +431,10 @@ export const PHONE_BAR: Partial<Record<AppId, string[]>> = {
   accounts: ["/accounts", "/accounts/expenses", "/accounts/banking", "/accounts/reports"],
   inventory: ["/inventory", "/inventory/items", "/inventory/stock", "/inventory/purchases"],
   hr: ["/hr", "/hr/attendance", "/hr/payroll", "/hr/staff"],
+  email: ["/email", "/email/campaigns", "/email/sequences", "/email/lists"],
 };
 /** Short labels for the phone's bar, where space is tight */
-const PHONE_LABEL: Record<string, string> = { "/crm/inbox": "Inbox", "/crm/repair": "Repairs", "/invoicing": "Overview", "/invoicing/quotes": "Quotes", "/inventory/stock": "Stock", "/inventory/plant": "Plant", "/inventory/plant/production": "Production", "/inventory/plant/inward": "Inward", "/inventory/plant/dispatch": "Dispatch", "/projects/all": "Projects", "/accounts": "Overview", "/hr": "Today", "/hr/me": "Me" };
+const PHONE_LABEL: Record<string, string> = { "/crm/inbox": "Inbox", "/crm/repair": "Repairs", "/invoicing": "Overview", "/invoicing/quotes": "Quotes", "/inventory/stock": "Stock", "/inventory/plant": "Plant", "/inventory/plant/production": "Production", "/inventory/plant/inward": "Inward", "/inventory/plant/dispatch": "Dispatch", "/projects/all": "Projects", "/accounts": "Overview", "/hr": "Today", "/hr/me": "Me", "/email": "Inbox", "/email/sequences": "Automated" };
 
 const APP_TILE: Record<AppId, { icon: typeof Mail; tone: string }> = {
   crm: { icon: Kanban, tone: "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" },
@@ -434,6 +443,7 @@ const APP_TILE: Record<AppId, { icon: typeof Mail; tone: string }> = {
   accounts: { icon: Landmark, tone: "bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300" },
   inventory: { icon: Boxes, tone: "bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300" },
   hr: { icon: UsersRound, tone: "bg-pink-100 text-pink-700 dark:bg-pink-500/15 dark:text-pink-300" },
+  email: { icon: Mail, tone: "bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300" },
 };
 
 /** What each page is for, and where it sits in the phone's More sheet, so nothing there needs guessing */
@@ -585,7 +595,7 @@ function MobileNav({
   const tech = !!packRoleHome(modules, me as never);
   const creates = createActions(modules, me as never, app);
 
-  const isActive = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/inventory/plant" ? pathname === href : pathname === href || pathname.startsWith(href + "/")) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
+  const isActive = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/email" || href === "/inventory/plant" ? pathname === href : pathname === href || pathname.startsWith(href + "/")) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const current = tabs.findIndex((t) => isActive(t.href));
   const pendingIdx = pending ? tabs.findIndex((t) => t.href === pending) : -1;
   const activeIdx = sheet === "more" && !closing ? -1 : pendingIdx >= 0 ? pendingIdx : current;
@@ -758,7 +768,7 @@ function MobileNav({
             <span className={`overflow-hidden whitespace-nowrap transition-[max-width] duration-200 ${fabHidden ? "max-w-0" : "max-w-48"}`}>{phoneAction.label}</span>
           </button>
         )
-      ) : !noFab && creates.length > 0 && !tech && (inApp || pathname === "/apps") && !pathname.startsWith("/crm/inbox") && !pathname.startsWith("/crm/social") && (onTab || pathname === "/apps" || APPS.some((a) => a.home === pathname)) && (
+      ) : !noFab && creates.length > 0 && !tech && (inApp || pathname === "/apps") && !pathname.startsWith("/crm/inbox") && !pathname.startsWith("/crm/social") && pathname !== "/email" && (onTab || pathname === "/apps" || APPS.some((a) => a.home === pathname)) && (
         <button type="button" onClick={() => toggle("create")} aria-label="Create" aria-expanded={sheet === "create"}
           className={`m-fab fixed right-4 z-[35] grid size-14 place-items-center rounded-2xl bg-indigo-600 text-white shadow-[0_10px_24px_-8px_rgba(37,99,235,.7)] transition-[transform,opacity] duration-200 active:scale-90 ${fabHidden && !sheet ? "translate-y-24 opacity-0 pointer-events-none" : ""}`}>
           <Plus className={`w-6 h-6 transition-transform duration-300 ${sheet === "create" && !closing ? "rotate-45" : ""}`} strokeWidth={2.4} />
