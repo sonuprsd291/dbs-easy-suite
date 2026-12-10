@@ -1,7 +1,7 @@
 "use client";
 
 /** Team screens: shared types, labels and small pieces. */
-export type AppRoles = { crm?: "manager" | "branch" | "sales" | "technician"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member"; accounts?: "accountant" | "staff" | "viewer"; hr?: "manager" | "member"; inventory?: "manager" | "staff" | "viewer" | "head" | "supervisor" | "store" | "dispatch" | "sales" | "procurement" | "accounts" | "auditor" };
+export type AppRoles = { crm?: "manager" | "branch" | "sales" | "technician"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member"; accounts?: "accountant" | "staff" | "viewer"; hr?: "manager" | "member"; email?: "manager" | "member"; inventory?: "manager" | "staff" | "viewer" | "head" | "supervisor" | "store" | "dispatch" | "sales" | "procurement" | "accounts" | "auditor" };
 export type Person = {
   id: string; name: string; email: string; role: "admin" | "user"; owner: boolean; active: boolean; totpEnabled: boolean;
   apps: string[] | null; appRoles: AppRoles; phone: string | null; title: string | null; department: string | null;
@@ -45,6 +45,10 @@ export const APP_ROLES: Record<string, { key: keyof AppRoles; options: { value: 
     { value: "manager", label: "HR manager", hint: "Staff, attendance, leave approvals and payroll" },
     { value: "member", label: "Staff", hint: "Punches in and out, asks for leave, sees their own payslips" },
   ] },
+  email: { key: "email", options: [
+    { value: "manager", label: "Email manager", hint: "Every mailbox, connects mailboxes, campaigns, lists and automated emails" },
+    { value: "member", label: "Inbox", hint: "Reads and replies in the mailboxes they're added to" },
+  ] },
   invoice: { key: "invoice", options: [
     { value: "accountant", label: "Accountant", hint: "Quotes, invoices, payments and reports" },
     { value: "sales", label: "Sales", hint: "Makes and sends quotes only" },
@@ -55,7 +59,7 @@ export const APP_ROLES: Record<string, { key: keyof AppRoles; options: { value: 
 export const appRoleLabel = (module: string, p: Pick<Person, "role" | "appRoles">) => {
   if (p.role === "admin") return "Full access";
   const def = APP_ROLES[module];
-  const v = def ? p.appRoles[def.key] ?? (def.key === "projects" || def.key === "hr" ? "member" : def.key === "accounts" || def.key === "inventory" ? "staff" : "sales") : "";
+  const v = def ? p.appRoles[def.key] ?? (def.key === "projects" || def.key === "hr" || def.key === "email" ? "member" : def.key === "accounts" || def.key === "inventory" ? "staff" : "sales") : "";
   return def?.options.find((o) => o.value === v)?.label ?? "";
 };
 

@@ -1,0 +1,18 @@
+import { NextRequest, NextResponse } from "next/server";
+import { mailboxes, sequences } from "@/lib/email-db";
+import { bad, cleanSequence, requireEmail } from "@/lib/email-api";
+
+export async function GET(req: NextRequest) {
+  const g = requireEmail(req, "manage");
+  if ("error" in g) return g.error;
+  const boxes = Object.fromEntries(mailboxes.all().map((m) => [m.id, m.address]));
+  return NextResponse.json({ sequences: sequences.all().map((s) => ({ ...s, from: s.mailboxId ? boxes[s.mailboxId] ?? null : null, people: sequences.stats(s.id), stats: sequences.mailStats(s.id) })) });
+}
+export async function POST(req: NextRequest) {
+  const g = requireEmail(req, "manage");
+  if ("error" in g) return g.error;
+  const c = cleanSequence((await req.json().catch(() => ({}))) as Record<string, unknown>);
+  if ("error" in c) return bad(c.error);
+  if (c.value.active && !c.value.mailboxId && !mailboxes.all().length) return bad("Connect a mailbox first");
+  return NextResponse.json({ sequence: sequences.save(c.value) }, { status: 201 });
+}

@@ -105,6 +105,9 @@ export function NewLeadPage() {
     }).catch(() => {});
     const src = params.get("source");
     if (src && SOURCE_OPTIONS.some((o) => o.value === src)) setForm((f) => ({ ...f, source: src }));
+    // Details handed over by another screen (e.g. an email conversation): ?name= &email= &phone=
+    const pre = { name: params.get("name"), email: params.get("email"), phone: params.get("phone") };
+    if (pre.name || pre.email || pre.phone) setForm((f) => ({ ...f, name: f.name || pre.name || "", email: f.email || pre.email || "", phone: f.phone || pre.phone || "" }));
   }, [params]);
   // A sales member's own leads are the only ones they see, so the lead is theirs by default
   useEffect(() => { if (salesOnly && user) setForm((f) => (f.assignedTo ? f : { ...f, assignedTo: user.id })); }, [salesOnly, user]);

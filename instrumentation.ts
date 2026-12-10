@@ -88,6 +88,11 @@ export async function register() {
   const outbox = () => Promise.resolve().then(async () => { if (enabledModules().includes("repair")) return (await import("@/lib/packs/repair/service")).flushOutbox(); }).catch((e) => console.warn("[repair-outbox] failed:", e));
   setInterval(outbox, 15_000).unref();
 
+  // Email: read connected mailboxes, send campaign batches, start and send automated emails
+  const email = () => Promise.resolve().then(async () => { if (enabledModules().includes("email")) return (await import("@/lib/email-api")).runEmail(); }).catch((e) => console.warn("[email] run failed:", e));
+  setTimeout(email, 35_000);
+  setInterval(email, 60_000).unref();
+
   // Invoicing and Core (cross-app) automations: their own engine, same 30-second rhythm
   const { runSuiteAutomations } = await import("@/lib/suite-automations");
   const suite = () => runSuiteAutomations().catch((e) => console.warn("[suite-automations] run failed:", e));

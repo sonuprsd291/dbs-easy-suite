@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/lib/session";
 
 // Reachable without signing in
-const PUBLIC_PAGES = ["/login", "/setup", "/form", "/crm-track.js", "/i", "/r", "/p", "/s", "/.well-known"];
+const PUBLIC_PAGES = ["/login", "/setup", "/form", "/crm-track.js", "/i", "/r", "/p", "/s", "/e", "/.well-known"];
 const PUBLIC_API = [
   "/api/auth/login",
   "/api/auth/logout",
@@ -17,6 +17,7 @@ const PUBLIC_API = [
   "/api/calendar", // private .ics feed (the secret link is the credential)
   "/api/brand", // logo image (shown on the login page and as the favicon)
   "/api/pub-invoice", // customer view of an invoice/quote (the secret link is the credential)
+  "/api/e", // email opens, clicks and unsubscribes (each link carries its own secret token)
   "/api/mcp", // AI assistants (MCP): checks its own bearer token
   "/api/meta/relay", // Meta events forwarded by the DBS connect service (signed with this install's secret)
   "/api/oauth/token", // OAuth token endpoint (PKCE)
@@ -60,7 +61,9 @@ export function proxy(req: NextRequest) {
   const isApi = pathname.startsWith("/api/");
 
   const read = READ_METHODS.has(req.method);
-  if (isApi && !read && !EXTERNAL_WRITE_API.has(pathname) && !allowBrowserWrite(req)) {
+  // Email apps unsubscribe with a one-click POST from their own servers (RFC 8058); the token is the credential
+  const oneClickUnsub = pathname.startsWith("/api/e/u/");
+  if (isApi && !read && !EXTERNAL_WRITE_API.has(pathname) && !oneClickUnsub && !allowBrowserWrite(req)) {
     return NextResponse.json({ error: "Cross-origin requests cannot change this workspace" }, { status: 403 });
   }
   if (under(pathname, isApi ? PUBLIC_API : PUBLIC_PAGES) && (read || !under(pathname, ["/api/brand"]))) {

@@ -1,5 +1,5 @@
 /** Team: input checks for people's profiles and their roles inside each app. */
-import { ACCOUNTS_ROLES, CRM_ROLES, HR_ROLES, INVENTORY_ROLES, INVOICE_ROLES, PROJECT_ROLES, type AppRoles } from "@/lib/db";
+import { ACCOUNTS_ROLES, CRM_ROLES, EMAIL_ROLES, HR_ROLES, INVENTORY_ROLES, INVOICE_ROLES, PROJECT_ROLES, type AppRoles } from "@/lib/db";
 
 export const ROLE_LABEL = { owner: "Owner", admin: "Admin", user: "Member" } as const;
 
@@ -13,6 +13,7 @@ export function cleanAppRoles(v: unknown): AppRoles {
   if ((ACCOUNTS_ROLES as readonly string[]).includes(o.accounts as string)) out.accounts = o.accounts as AppRoles["accounts"];
   if ((INVENTORY_ROLES as readonly string[]).includes(o.inventory as string)) out.inventory = o.inventory as AppRoles["inventory"];
   if ((HR_ROLES as readonly string[]).includes(o.hr as string)) out.hr = o.hr as AppRoles["hr"];
+  if ((EMAIL_ROLES as readonly string[]).includes(o.email as string)) out.email = o.email as AppRoles["email"];
   return out;
 }
 

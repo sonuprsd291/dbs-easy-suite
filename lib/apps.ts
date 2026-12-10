@@ -1,7 +1,7 @@
 import { parentModule } from "@/lib/modules";
 
 /** The apps in the suite. Each has its own dashboard and sidebar; contacts, team and settings are shared. */
-export type AppId = "crm" | "invoice" | "projects" | "accounts" | "inventory" | "hr";
+export type AppId = "crm" | "invoice" | "projects" | "accounts" | "inventory" | "hr" | "email";
 
 export const APPS: { id: AppId; name: string; short: string; tagline: string; home: string; module: string; prefixes: string[] }[] = [
   { id: "crm", name: "DBS EasyCRM", short: "CRM", tagline: "Leads, pipeline, WhatsApp inbox and follow-ups", home: "/crm/pipeline", module: "crm",
@@ -16,6 +16,8 @@ export const APPS: { id: AppId; name: string; short: string; tagline: string; ho
     prefixes: ["/inventory"] },
   { id: "hr", name: "DBS Easy HR", short: "HR", tagline: "Attendance, leave and payroll", home: "/hr", module: "hr",
     prefixes: ["/hr"] },
+  { id: "email", name: "DBS Easy Email", short: "Email", tagline: "Team inbox, campaigns and follow-up emails", home: "/email", module: "email",
+    prefixes: ["/email"] },
 ];
 
 const hit = (path: string, prefix: string) => path === prefix || path.startsWith(prefix + "/");
@@ -47,6 +49,7 @@ const API_APP: [string, string][] = [
   ["/api/accounts", "accounts"],
   ["/api/inventory", "inventory"],
   ["/api/hr", "hr"],
+  ["/api/email", "email"],
   ["/api/account/calendar", "crm"],
   ["/api/inbound-key", "crm"],
   ...["leads", "tasks", "pipeline", "stages", "whatsapp", "social", "automations", "dashboard", "today", "game", "templates", "conversions", "meta", "attachments", "custom-fields", "tags"].map((p): [string, string] => [`/api/${p}`, "crm"]),
