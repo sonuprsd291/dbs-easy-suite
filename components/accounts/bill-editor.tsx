@@ -5,7 +5,7 @@ import { GstinField, gstAddressText, type GstDetails } from "@/components/ui/gst
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Ban, FileText, Paperclip, Plus, Receipt, Trash2, Upload, X } from "lucide-react";
+import { ArrowLeft, Ban, FileText, Loader2, Paperclip, Plus, Receipt, Sparkles, Trash2, Upload, X } from "lucide-react";
 import { GST_RATES, GST_STATES, stateFromGstin } from "@/lib/gst";
 import { BillStatus } from "./expenses";
 import {
@@ -55,6 +55,10 @@ export function BillEditor({ id }: { id: string | null }) {
   const [saveVendor, setSaveVendor] = useState(true);
   const [files, setFiles] = useState<File[]>([]);
   const [fetched, setFetched] = useState<GstDetails | null>(null);
+  // Reading a bill with AI: shown only once an AI key is set in Settings → AI
+  const [scanOn, setScanOn] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [scanNote, setScanNote] = useState<string | null>(null);
 
   const role = meta?.role;
   const isNew = !id;
@@ -70,6 +74,7 @@ export function BillEditor({ id }: { id: string | null }) {
       setTdsSection(b.tdsSection ?? ""); setTdsRate(String(b.tdsRate || 0)); setPaidFromId(b.paidFromAccountId ?? ""); setNotes(b.notes ?? ""); setReady(true);
     });
   }, [id]);
+  useEffect(() => { api<{ enabled: boolean }>("/api/accounts/bills/scan").then((r) => setScanOn(r.ok && r.data.enabled)); }, []);
   // New entries: sensible defaults once the chart is loaded
   useEffect(() => {
     if (!meta || !isNew) return;
@@ -147,6 +152,37 @@ export function BillEditor({ id }: { id: string | null }) {
     const r = await api<Bill>(`/api/accounts/bills/${bill.id}/attachments?file=${fid}`, { method: "DELETE" });
     if (r.ok) setBill({ ...bill, ...r.data, canEdit: bill.canEdit });
   }
+  /** Read a bill's photo or PDF and fill the form; the file is kept as a receipt. */
+  async function scan(f: File) {
+    if (!meta) return;
+    setScanning(true); setScanNote(null); setMsg(null);
+    const fd = new FormData(); fd.append("file", f);
+    const r = await fetch("/api/accounts/bills/scan", { method: "POST", body: fd }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    setScanning(false);
+    if (!r?.ok) { setMsg({ ok: false, text: d.error ?? "Couldn't read the bill" }); return; }
+    const v = d.vendorId ? meta.vendors.find((x) => x.id === d.vendorId) : null;
+    if (v) pickVendor(v, v.name);
+    else { pickVendor(null, d.vendorName || vendorName); if (d.vendorGstin) setGstin(d.vendorGstin); }
+    if (d.placeOfSupply) setPos(d.placeOfSupply);
+    if (d.billNo) setBillNo(d.billNo);
+    if (d.date) setDate(d.date);
+    if (kind === "bill" && d.dueDate) setDueDate(d.dueDate);
+    type SL = { description: string; amount: number; gstRate: number; accountId: string };
+    const got: SL[] = d.lines ?? [];
+    if (got.length) setLines(got.map((l) => ({ description: l.description, accountId: l.accountId, amount: l.amount ? String(l.amount) : "", gstRate: l.gstRate })));
+    // Keep the bill itself as the receipt
+    if (bill) { const b = await upload(bill.id, f); if (b) setBill({ ...bill, ...b, canEdit: bill.canEdit }); } else setFiles((fs) => [...fs, f].slice(0, 10));
+    // Check the lines add up to the bill's total (as the form will work out GST)
+    const sellerSt = meta.sellerState ?? "", placeSt = d.placeOfSupply || (d.vendorGstin ? stateFromGstin(d.vendorGstin) : "") || v?.state || sellerSt;
+    const isInter = !!sellerSt && !!placeSt && sellerSt !== placeSt;
+    let sum = 0;
+    for (const l of got) { const a = Math.round(l.amount * 100); const t = Math.round((a * l.gstRate) / 100); sum += a + (isInter ? t : Math.floor(t / 2) + (t - Math.floor(t / 2))); }
+    const billTotal = Math.round((d.total || 0) * 100);
+    const off = billTotal > 0 && Math.abs(billTotal - sum) > 100;
+    setScanNote(off ? `Filled in from ${f.name}. The bill says ${inr(billTotal)} but the lines come to ${inr(sum)}: check the amounts and GST before saving.`
+      : `Filled in from ${f.name}. Check the details before saving.`);
+  }
   async function voidIt() {
     if (!bill || !(await confirm({ title: `Void ${bill.number}?`, body: bill.kind === "expense" ? "It stays on record, marked void, and comes out of the books (including its payment)." : "It stays on record, marked void, and comes out of the books.", action: "Void", danger: true }))) return;
     const r = await api<Bill>(`/api/accounts/bills/${bill.id}?mode=void`, { method: "DELETE" });
@@ -193,6 +229,10 @@ export function BillEditor({ id }: { id: string | null }) {
             <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => setKind(k)} className={`px-3 py-1.5 rounded-md text-sm ${kind === k ? "bg-foreground text-background font-medium" : "text-muted-foreground"}`}>{l}</button>
           ))}
         </div>
+      )}
+
+      {scanOn && editable && (
+        <ScanBar busy={scanning} note={scanNote} onFile={scan} />
       )}
 
       <div className="grid lg:grid-cols-[minmax(0,1fr)_340px] gap-5 items-start">
@@ -306,6 +346,19 @@ export function BillEditor({ id }: { id: string | null }) {
       {dialog}
       <Toast msg={msg} onClose={() => setMsg(null)} />
     </Page>
+  );
+}
+
+function ScanBar({ busy, note, onFile }: { busy: boolean; note: string | null; onFile: (f: File) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  return (
+    <section className={`${card} p-3 md:p-4 flex flex-wrap items-center gap-3`}>
+      <input ref={ref} type="file" accept="image/*,application/pdf" className="hidden" aria-label="Bill to read" onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ""; }} />
+      <button type="button" className={btnGhost} disabled={busy} onClick={() => ref.current?.click()}>
+        {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />} {busy ? "Reading the bill…" : "Fill from bill"}
+      </button>
+      <p role="status" className="text-sm text-muted-foreground flex-1 min-w-[200px]">{note ?? "Upload a photo or PDF of the bill and the vendor, GSTIN, number, date and lines fill in."}</p>
+    </section>
   );
 }
 
