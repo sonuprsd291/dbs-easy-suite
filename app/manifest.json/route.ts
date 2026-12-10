@@ -3,6 +3,15 @@ import db from "@/lib/db";
 import { getBrand } from "@/lib/config";
 import { brandIconVersion } from "@/lib/brand-icon";
 
+/** Android shows about 12 characters of the app name: cut at a whole word ("DBS Easy Business Suite" → "DBS Easy"), never mid-word. */
+function shortName(name: string) {
+  const n = name.trim();
+  if (n.length <= 12) return n;
+  let out = "";
+  for (const w of n.split(/\s+/)) { if ((out ? out.length + 1 : 0) + w.length > 12) break; out = out ? `${out} ${w}` : w; }
+  return out || n.slice(0, 12);
+}
+
 /** PWA manifest built from Settings → Company profile, so the installed app uses your name, colour and logo. */
 export async function GET() {
   await connection();
@@ -22,7 +31,7 @@ export async function GET() {
   return new NextResponse(
     JSON.stringify({
       name: b.name,
-      short_name: b.name.length > 12 ? b.name.slice(0, 12) : b.name,
+      short_name: shortName(b.name),
       description: "Manage leads and conversations",
       start_url: "/",
       display: "standalone",
