@@ -15,6 +15,7 @@ import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { useSidebarCollapsed } from "./use-sidebar-collapsed";
 import { enablePush, getPushState } from "@/lib/push-client";
 import { celebrate } from "@/lib/celebrate";
+import { setNoticeBrand } from "@/lib/toast";
 import { TabTitle } from "@/components/layout/tab-title";
 import { moduleOn } from "@/lib/modules";
 import { arrange } from "@/lib/mobile-menu";
@@ -208,6 +209,8 @@ export function Sidebar() {
   const [notifState, setNotifState] = useState<"default" | "granted" | "denied" | "unsupported">("default");
   const { brandName, brandColor, logoUrl, vapidPublicKey, whatsappEnabled, modules, loaded, easy, features, plantSimple } = usePublicConfig();
   const { user, isAdmin } = useCurrentUser();
+  // In-app alerts show the company's name and logo, like a native app's notifications
+  useEffect(() => { setNoticeBrand({ name: brandName, logo: logoUrl, color: brandColor }); }, [brandName, logoUrl, brandColor]);
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => {
     if (!menuOpen) return;

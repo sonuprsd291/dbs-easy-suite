@@ -42,42 +42,74 @@ function svg(path: string, color: string, size = 18) {
   return el;
 }
 
-/** An alert card: icon, title, a two-line preview, time, Open and close. Stays while hovered. */
+/** Name, logo and colour from Settings → Company profile, so alerts look like they come from your own app. Set by the app shell. */
+let brand: { name: string; logo: string; color: string } = { name: "", logo: "", color: "#2563eb" };
+export function setNoticeBrand(b: { name?: string; logo?: string; color?: string }) {
+  brand = { name: b.name || brand.name, logo: b.logo ?? brand.logo, color: b.color || brand.color };
+}
+
+/** The app's icon: the logo on a white tile, or the first letter on the brand colour (as in the sidebar). */
+function appIcon(size: number) {
+  const tile = document.createElement("div");
+  tile.setAttribute("aria-hidden", "true");
+  tile.style.cssText = `flex:none;width:${size}px;height:${size}px;border-radius:${Math.round(size * 0.26)}px;overflow:hidden;display:grid;place-items:center;` +
+    (brand.logo ? "background:#fff;box-shadow:inset 0 0 0 1px rgba(15,23,42,.08)" : `background:${brand.color};color:#fff;font:700 ${Math.round(size * 0.5)}px/1 inherit;font-family:inherit`);
+  if (brand.logo) {
+    const img = document.createElement("img");
+    img.src = brand.logo; img.alt = "";
+    img.style.cssText = "width:82%;height:82%;object-fit:contain";
+    img.onerror = () => { img.remove(); tile.style.background = brand.color; tile.style.color = "#fff"; tile.textContent = (brand.name[0] || "•").toUpperCase(); };
+    tile.appendChild(img);
+  } else tile.textContent = (brand.name[0] || "•").toUpperCase();
+  return tile;
+}
+
+/**
+ * An alert card styled like a phone/desktop notification: the app's icon and name with the time on top,
+ * then the title and a two-line preview, Open and close. Stays while hovered.
+ */
 export function notify(o: { title: string; body?: string; kind?: NotifyKind; action?: Action; more?: number; duration?: number }) {
   if (typeof document === "undefined") return;
-  const k = KIND[o.kind ?? "info"];
+  const accent = brand.color || KIND[o.kind ?? "info"].color;
   const s = stack();
   while (s.children.length >= 3) s.lastElementChild?.remove();
 
   const card = document.createElement("div");
   card.setAttribute("role", "status");
-  card.style.cssText = "pointer-events:auto;display:flex;gap:12px;align-items:flex-start;padding:14px 14px 14px 16px;border-radius:16px;" +
-    "background:var(--card,#fff);color:var(--foreground,#0f172a);border:1px solid var(--border,#e5e7eb);" +
-    "box-shadow:0 12px 32px -8px rgba(15,23,42,.25),0 2px 6px rgba(15,23,42,.06);font:14px/1.35 inherit;" +
-    `cursor:${o.action ? "pointer" : "default"};transition:transform .25s cubic-bezier(.22,1,.36,1),opacity .25s;` +
-    (reduced() ? "" : "transform:translateY(-8px) scale(.98);opacity:0;");
+  card.style.cssText = "pointer-events:auto;display:flex;flex-direction:column;gap:6px;padding:12px 14px 14px;border-radius:20px;" +
+    "background:color-mix(in srgb,var(--card,#fff) 86%,transparent);-webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);" +
+    "color:var(--foreground,#0f172a);border:1px solid color-mix(in srgb,var(--border,#e5e7eb) 70%,transparent);" +
+    "box-shadow:0 18px 40px -12px rgba(15,23,42,.3),0 2px 8px rgba(15,23,42,.06);font:14px/1.35 inherit;" +
+    `cursor:${o.action ? "pointer" : "default"};transition:transform .3s cubic-bezier(.22,1,.36,1),opacity .25s;` +
+    (reduced() ? "" : "transform:translateY(-14px) scale(.97);opacity:0;");
   card.style.fontFamily = "inherit";
 
-  const icon = document.createElement("div");
-  icon.style.cssText = `flex:none;width:36px;height:36px;border-radius:12px;display:grid;place-items:center;background:${k.bg}`;
-  icon.appendChild(svg(k.path, k.color));
+  // Top line: app icon, app name, time, close (like Android / macOS)
+  const top = document.createElement("div");
+  top.style.cssText = "display:flex;align-items:center;gap:8px;min-width:0";
+  const app = document.createElement("span");
+  app.textContent = brand.name || "Notification";
+  app.style.cssText = "min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:500;color:var(--muted-foreground,#64748b)";
+  const when = document.createElement("span");
+  when.textContent = "· now";
+  when.style.cssText = "flex:1;white-space:nowrap;font-size:12px;color:var(--muted-foreground,#64748b)";
+  const close = document.createElement("button");
+  close.type = "button";
+  close.setAttribute("aria-label", "Dismiss");
+  close.style.cssText = "flex:none;margin:-4px -6px -4px 0;padding:4px;border-radius:999px;border:0;background:none;color:var(--muted-foreground,#64748b);cursor:pointer;line-height:0";
+  close.appendChild(svg("M18 6 6 18M6 6l12 12", "currentColor", 15));
+  top.append(appIcon(20), app, when, close);
 
   const text = document.createElement("div");
-  text.style.cssText = "flex:1;min-width:0";
-  const head = document.createElement("div");
-  head.style.cssText = "display:flex;align-items:baseline;gap:8px";
+  text.style.cssText = "min-width:0;padding-left:28px";
   const t = document.createElement("div");
   t.textContent = o.title;
-  t.style.cssText = "flex:1;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
-  const when = document.createElement("span");
-  when.textContent = "just now";
-  when.style.cssText = "flex:none;font-size:11px;color:var(--muted-foreground,#64748b)";
-  head.append(t, when);
-  text.appendChild(head);
+  t.style.cssText = "font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+  text.appendChild(t);
   if (o.body) {
     const b = document.createElement("div");
     b.textContent = o.body;
-    b.style.cssText = "margin-top:2px;font-size:13px;color:var(--muted-foreground,#64748b);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word";
+    b.style.cssText = "margin-top:1px;font-size:13px;color:var(--muted-foreground,#64748b);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word";
     text.appendChild(b);
   }
   if (o.more) {
@@ -92,25 +124,19 @@ export function notify(o: { title: string; body?: string; kind?: NotifyKind; act
     const open = document.createElement("button");
     open.type = "button";
     open.textContent = o.action.label;
-    open.style.cssText = `padding:6px 12px;border-radius:9px;border:0;background:${k.color};color:#fff;font:600 12px inherit;font-family:inherit;cursor:pointer`;
+    open.style.cssText = `padding:6px 14px;border-radius:999px;border:0;background:${accent};color:#fff;font:600 12px inherit;font-family:inherit;cursor:pointer`;
     row.appendChild(open);
     text.appendChild(row);
   }
 
-  const close = document.createElement("button");
-  close.type = "button";
-  close.setAttribute("aria-label", "Dismiss");
-  close.style.cssText = "flex:none;margin:-4px -4px 0 0;padding:4px;border-radius:8px;border:0;background:none;color:var(--muted-foreground,#64748b);cursor:pointer;line-height:0";
-  close.appendChild(svg("M18 6 6 18M6 6l12 12", "currentColor", 16));
-
-  card.append(icon, text, close);
+  card.append(top, text);
   s.prepend(card);
   requestAnimationFrame(() => { card.style.transform = "none"; card.style.opacity = "1"; });
 
   let timer: ReturnType<typeof setTimeout> | null = null;
   const remove = () => {
     if (timer) clearTimeout(timer);
-    card.style.opacity = "0"; card.style.transform = "translateX(16px)";
+    card.style.opacity = "0"; card.style.transform = "translateY(-10px) scale(.98)";
     setTimeout(() => card.remove(), 220);
   };
   const arm = () => { timer = setTimeout(remove, o.duration ?? (o.action ? 9000 : 5000)); };

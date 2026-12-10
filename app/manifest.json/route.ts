@@ -1,16 +1,19 @@
 import { NextResponse, connection } from "next/server";
 import db from "@/lib/db";
 import { getBrand } from "@/lib/config";
+import { brandIconVersion } from "@/lib/brand-icon";
 
 /** PWA manifest built from Settings → Company profile, so the installed app uses your name, colour and logo. */
 export async function GET() {
   await connection();
   const b = getBrand();
-  const mime = db.settings.get("logo.mime") || "image/png";
-  const icons = b.logoUrl
+  // An uploaded logo becomes a proper square app icon (white tile, safe margin for round masks); otherwise the built-in one
+  const v = brandIconVersion();
+  const icons = db.settings.get("logo.data")
     ? [
-        { src: b.logoUrl, sizes: "any", type: mime, purpose: "any" },
-        { src: b.logoUrl, sizes: "512x512", type: mime, purpose: "maskable" },
+        { src: `/api/brand/icon?k=icon&s=192&v=${v}`, sizes: "192x192", type: "image/png", purpose: "any" },
+        { src: `/api/brand/icon?k=icon&s=512&v=${v}`, sizes: "512x512", type: "image/png", purpose: "any" },
+        { src: `/api/brand/icon?k=maskable&s=512&v=${v}`, sizes: "512x512", type: "image/png", purpose: "maskable" },
       ]
     : [
         { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any maskable" },
