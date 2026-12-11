@@ -97,7 +97,10 @@ const label = (s: AiSlot) => `${aiProvider(s.provider).label} (${s.model})`;
 export async function aiGenerate(prompt: string, opts: Opts & { only?: number } = {}): Promise<string> {
   const slots = aiSlots().filter((s) => (opts.only ? s.slot === opts.only : true));
   const ready = slots.filter(slotReady);
-  if (!ready.length) throw new Error(opts.only ? "Fill in this model's details and save first" : "Add an AI model in Settings → AI");
+  if (!ready.length) {
+    const s = slots[0], i = s && aiProvider(s.provider);
+    throw new Error(!opts.only || !s ? "Add an AI model in Settings → AI" : !s.model ? "Choose a model first" : i!.needsKey && !s.apiKey ? "Add the API key first" : "Add the address first");
+  }
   const errors: string[] = [];
   for (const s of ready) {
     try {
