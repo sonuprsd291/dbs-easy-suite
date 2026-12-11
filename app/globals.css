@@ -185,6 +185,18 @@ html, body { overscroll-behavior-y: none; }
 /* Installed app: a sideways swipe never turns into back/forward */
 html.pwa, html.pwa body { overscroll-behavior-x: none; }
 body { -webkit-tap-highlight-color: transparent; }
+/* Phone: feels like an app. No double-tap zoom or text growing on rotate; pressing and holding
+   app controls doesn't select their text or pop the browser's menu (what you type or read still does). */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: manipulation; }
+@media (pointer: coarse) {
+  html, body { overscroll-behavior-x: none; }
+  a, button, label, nav, img, svg, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [role="radio"], .m-row, .m-tab, .m-press {
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  }
+  img { -webkit-user-drag: none; }
+  input, textarea, [contenteditable="true"], [data-allow-context], [data-allow-context] * { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+  [data-allow-zoom] { touch-action: auto; }
+}
 
 /* ---------- Motion ---------- */
 .skeleton {
