@@ -293,6 +293,22 @@ test("hr: half-day leave pays the half not worked; register totals; leave balanc
   assert.ok(comingUp("2026-10-01").some((x) => x.id === e.id && x.kind === "leave" && x.date === "2026-10-05"));
 });
 
+test("hr: night shift punches out against the day it started; a punched day marked absent pays no overtime", async () => {
+  const { staff, attendance, punchDay, saveHrSettings, DEFAULT_SETTINGS, todayIst } = await import("../lib/hr-db");
+  saveHrSettings({ ...DEFAULT_SETTINGS, selfie: false, shifts: [{ id: "night", name: "Night", start: "22:00", end: "06:00", grace: 10, halfDayHours: 4 }] });
+  const e = staff.create({ name: "Night Guard", otEligible: true, salary: { basic: 12000_00, hra: 0, allowances: [] } });
+  const today = todayIst(), y = new Date(Date.parse(today + "T00:00:00Z") - 864e5).toISOString().slice(0, 10);
+  const ist = (d: string, hhmm: string) => new Date(Date.parse(`${d}T${hhmm}:00+05:30`)).toISOString();
+  attendance.mark(e.id, y, { status: "present", inTime: "22:00", outTime: null }, "t");
+  assert.equal(punchDay(e, undefined, ist(today, "06:20")), y);     // still on last night's shift
+  assert.equal(punchDay(e, undefined, ist(today, "13:00")), today); // too long after: a new day
+  assert.equal(punchDay(e, undefined, ist(today, "22:05")), today); // tonight's shift
+  const day = attendance.mark(e.id, y, { status: "present", inTime: "21:00", outTime: "08:00" }, "t");
+  assert.equal(day.workMins, 11 * 60); assert.ok(day.otMins > 0);
+  const absent = attendance.mark(e.id, y, { status: "absent" }, "t");
+  assert.equal(absent.otMins, 0); assert.equal(absent.workMins, 0);
+});
+
 test("WhatsApp: messages WhatsApp holds back are explained, not shown as a bot answer", async () => {
   const { parseContent } = await import("../lib/wa-sync");
   const poll = parseContent({ id: "x", from: "91", timestamp: "1", type: "unsupported", unsupported: { type: "poll_creation" }, errors: [{ code: 131051, title: "Message type unknown" }] });

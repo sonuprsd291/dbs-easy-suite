@@ -10,7 +10,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { createId } from "@paralleldrive/cuid2";
 import db, { getDb, UPLOAD_DIR } from "@/lib/db";
-import { DEFAULT_STATUTORY, computePay, judgeDay, leaveDays, metres, shiftMinutes, type DayKind, type Gender, type PayResult, type Salary, type Statutory, type Component } from "@/lib/hr-pay";
+import { DEFAULT_STATUTORY, computePay, hm, judgeDay, leaveDays, metres, shiftMinutes, type DayKind, type Gender, type PayResult, type Salary, type Statutory, type Component } from "@/lib/hr-pay";
 
 // ── settings ─────────────────────────────────────────────────────────────────
 
@@ -230,7 +230,9 @@ export const attendance = {
     const at = (hhmm: string | null | undefined, fallback: string | null) => (hhmm === undefined ? fallback : hhmm ? new Date(Date.parse(`${date}T${hhmm}:00+05:30`)).toISOString() : null);
     const inAt = at(v.inTime, cur?.inAt ?? null), outAt = at(v.outTime, cur?.outAt ?? null);
     const j = inAt ? judgeDay(sh, istMinutes(inAt), outAt ? istMinutes(outAt) : null) : { late: 0, work: 0, ot: 0, half: false };
-    const row = { status: v.status, inAt, outAt, lateMins: v.status === "present" || v.status === "half" ? j.late : 0, workMins: j.work, otMins: e.otEligible ? j.ot : 0, note: v.note ?? cur?.note ?? null };
+    // Only a day worked counts its hours: marking a punched day absent or leave drops its overtime
+    const worked = v.status === "present" || v.status === "half";
+    const row = { status: v.status, inAt, outAt, lateMins: worked ? j.late : 0, workMins: worked ? j.work : 0, otMins: worked && e.otEligible ? j.ot : 0, note: v.note ?? cur?.note ?? null };
     if (cur) hrDb().prepare("UPDATE HrAttendance SET status=?, inAt=?, outAt=?, lateMins=?, workMins=?, otMins=?, note=?, source='manual', editedBy=?, updatedAt=? WHERE id=?")
       .run(row.status, row.inAt, row.outAt, row.lateMins, row.workMins, row.otMins, row.note, by, now(), cur.id);
     else hrDb().prepare("INSERT INTO HrAttendance (id, employeeId, date, status, inAt, outAt, lateMins, workMins, otMins, note, source, editedBy, updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?,'manual',?,?)")
@@ -274,10 +276,24 @@ export const officeNetwork = (ip: string | null | undefined, nets = hrSettings()
   return k ? nets.find((n) => netKey(n.ip) === k) ?? null : null;
 };
 
+/**
+ * The day a punch belongs to. A night shift (e.g. 22:00–06:00) that is still open from yesterday
+ * is punched out against yesterday, up to 6 hours after the shift ends and before the next one starts.
+ */
+export function punchDay(e: Employee, s = hrSettings(), at = new Date().toISOString()): string {
+  const date = todayIst();
+  if (attendance.get(e.id, date)?.inAt) return date;
+  const sh = shiftOf(e, s), start = hm(sh.start), end = hm(sh.end), mins = istMinutes(at);
+  if (end >= start || mins > end + 360 || mins >= start) return date;
+  const d = new Date(date + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() - 1);
+  const y = d.toISOString().slice(0, 10), prev = attendance.get(e.id, y);
+  return prev?.inAt && !prev.outAt && Date.parse(at) - Date.parse(prev.inAt) < 20 * 3600_000 ? y : date;
+}
+
 export type PunchIn = { lat?: number | null; lng?: number | null; accuracy?: number | null; photo?: string };
 /** Punch in, or out if already in. `ip` is the public address the phone came from. Returns the day, or why it was refused. */
 export function punch(e: Employee, p: PunchIn, ip?: string | null): { error: string } | { att: Attendance; did: "in" | "out" } {
-  const s = hrSettings(), date = todayIst(), t = now();
+  const s = hrSettings(), t = now(), date = punchDay(e, s, t);
   const net = officeNetwork(ip, s.networks);
   if (s.wifiOnly && s.networks.length && !net) return { error: "Connect to the office Wi-Fi to punch in. Turn off mobile data if it's still not working." };
   const loc = typeof p.lat === "number" && typeof p.lng === "number" && Number.isFinite(p.lat) && Number.isFinite(p.lng) ? { lat: p.lat, lng: p.lng } : null;
@@ -380,7 +396,7 @@ export const advances = {
   remove(id: string) { hrDb().prepare("DELETE FROM HrAdvance WHERE id = ? AND recovered = 0").run(id); },
   /** Payroll took (or gave back) some of it */
   adjust(id: string, delta: number) {
-    hrDb().prepare("UPDATE HrAdvance SET recovered = MAX(0, recovered + ?), status = CASE WHEN recovered + ? >= amount THEN 'closed' ELSE 'open' END WHERE id = ?").run(delta, delta, id);
+    hrDb().prepare("UPDATE HrAdvance SET recovered = MIN(amount, MAX(0, recovered + ?)), status = CASE WHEN recovered + ? >= amount THEN 'closed' ELSE 'open' END WHERE id = ?").run(delta, delta, id);
   },
 };
 

@@ -31,6 +31,8 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     payroll.build(run.month, auth.user.id);
   } else if (b.action === "finalise") {
     if (run.status !== "draft") return bad("Already locked");
+    // Work it out again first, so attendance, leave and advances changed since the draft are what gets locked
+    payroll.build(run.month, auth.user.id);
     const done = payroll.finalise(run.id)!;
     note = await postSalary(done, payroll.slips(run.id), auth.user.id);
   } else if (b.action === "reopen") {

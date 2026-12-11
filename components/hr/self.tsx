@@ -90,7 +90,7 @@ export function SelfService({ base, publicLink }: { base: string; publicLink?: b
         <div className="flex items-baseline justify-between"><h2 className="m-group-label">Leave</h2><button type="button" onClick={() => setSheet("leave")} className="text-[13px] font-semibold text-indigo-600 dark:text-indigo-400">Ask for leave</button></div>
         <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4">
           {v.balances.filter((b) => b.perYear).map((b) => (
-            <div key={b.id} className="phone-card min-w-[120px] shrink-0 p-3"><p className="text-[13px] text-muted-foreground">{b.name}</p><p className="text-xl font-bold tabular-nums">{b.left}<span className="text-sm font-medium text-muted-foreground"> left</span></p></div>
+            <div key={b.id} className="phone-card min-w-[120px] shrink-0 p-3"><p className="text-[13px] text-muted-foreground">{b.name}</p><p className="text-xl font-bold tabular-nums">{b.available ?? b.left}<span className="text-sm font-medium text-muted-foreground"> left</span></p>{!!b.pending && <p className="text-[11px] text-muted-foreground">{b.pending} waiting</p>}</div>
           ))}
         </div>
         {v.leaves.length > 0 && (

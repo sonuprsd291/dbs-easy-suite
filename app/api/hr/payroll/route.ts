@@ -16,6 +16,7 @@ export async function POST(req: NextRequest) {
   if ("error" in auth) return auth.error;
   const { month } = await req.json().catch(() => ({}));
   if (!isMonth(month)) return bad("Pick a month");
+  if (month > new Date(Date.now() + 330 * 60000).toISOString().slice(0, 7)) return bad("That month hasn't started yet");
   const cur = payroll.byMonth(month);
   if (cur && cur.status !== "draft") return bad("That month is already locked. Reopen it to change it.");
   const run = payroll.build(month, auth.user.id);
