@@ -35,8 +35,10 @@ async function list(provider: AiProvider, key: string, base: string): Promise<Ra
         .map((m) => ({ id: m.id, name: m.name, reads: m.architecture?.input_modalities?.includes("file") ? "photos+pdf" : "photos", free: Number(m.pricing?.prompt) === 0 && Number(m.pricing?.completion) === 0 }));
     }
     case "groq":
+      // Groq's list doesn't say which models see images: known vision names are marked, the rest shown as unsure
       return ids(await get("https://api.groq.com/openai/v1/models", { Authorization: `Bearer ${key}` }))
-        .filter((m) => /(vision|scout|maverick|llama-4)/i.test(m.id)).map((m) => ({ ...m, reads: "photos" }));
+        .filter((m) => !/(whisper|tts|guard|embed|playai|orpheus|compound|prompt-guard|safeguard)/i.test(m.id))
+        .map((m) => ({ ...m, reads: /(vision|scout|maverick|llama-4|-vl|vl-|llava|pixtral|gemma-3)/i.test(m.id) ? "photos" : "unknown" }));
     case "ollama": {
       const root = base.replace(/\/v1\/?$/, "");
       const j = await get(`${root}/api/tags`);

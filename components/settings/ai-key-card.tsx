@@ -149,7 +149,7 @@ function ModelPick({ row, list, typed, onType, onPick, onReload }: { row: Row; l
           <span className="text-muted-foreground">{sel.note}</span>
         </p>
       ) : list?.error ? <p role="alert" className="text-xs text-red-500">{list.error}</p>
-        : models.length === 0 && list?.models ? <p className="text-xs text-muted-foreground">This provider offers no models here that can read bills.</p> : null}
+        : models.length === 0 && list?.models ? <p className="text-xs text-muted-foreground">Your key works, but this provider lists no models. Type a model name instead.</p> : null}
     </div>
   );
 }
