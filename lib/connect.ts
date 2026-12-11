@@ -99,7 +99,10 @@ export async function collectLogin(handoff: string, nonce: string): Promise<stri
 /** Which sign-ins the connect service has set up, and which Google products it asks for (its /health), cached 10 minutes */
 type Available = { kinds: string[]; googleProducts: string[] };
 let availCache: { at: number; url: string; v: Available } | null = null;
+/** One-click sign-ins are hidden unless this install turns them on (EASY_CONNECT=on in .env). Connections made earlier keep working. */
+export const easyConnectOn = () => process.env.EASY_CONNECT === "on";
 export async function availableConnect(): Promise<Available> {
+  if (!easyConnectOn()) return { kinds: [], googleProducts: [] };
   const url = connectUrl();
   if (availCache && availCache.url === url && Date.now() - availCache.at < 10 * 60 * 1000) return availCache.v;
   try {
