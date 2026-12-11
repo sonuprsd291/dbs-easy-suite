@@ -176,9 +176,9 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead, onChanged, is
     const v = getValue(r, key);
     if (d?.type === "date" && v) {
       const t = new Date(v);
-      // Last updated: the time too when it's today
+      // Last updated: the time instead of the date when it's today. Date added: always the time too
       const today = key === "updatedAt" && t.toDateString() === new Date().toDateString();
-      return <td key={key} className="px-3 py-2.5 text-muted-foreground whitespace-nowrap tabular-nums" title={t.toLocaleString("en-IN")}>{today ? t.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : t.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "2-digit" })}</td>;
+      return <td key={key} className="px-3 py-2.5 text-muted-foreground whitespace-nowrap tabular-nums" title={t.toLocaleString("en-IN")}>{today ? t.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : t.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "2-digit" })}{key === "createdAt" && <span className="text-muted-foreground/70">, {t.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}</span>}</td>;
     }
     return <td key={key} className={`px-3 py-2.5 text-muted-foreground truncate max-w-44 ${d?.type === "number" ? "tabular-nums text-right" : ""}`} title={v}>{v || "—"}</td>;
   }

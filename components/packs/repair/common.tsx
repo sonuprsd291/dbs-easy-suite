@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, ChevronDown } from "lucide-react";
 import { DEFAULT_BRANDS, DEFAULT_STATUSES, DEVICE_TYPES, POWER, SERVICE_TYPES, TIME_SLOTS, WARRANTY, statusOf, partLabel, type JobPart, type JobView, type StatusDef } from "@/lib/packs/repair/shared";
 import { SelectField } from "@/components/ui/select-field";
 
@@ -98,6 +98,53 @@ export type JobDraft = {
 export const EMPTY_DRAFT: JobDraft = { deviceType: "", brand: "", model: "", serial: "", issue: "", accessories: "", condition: "", warranty: "none", technicianId: "", estimate: "", promisedAt: "",
   serviceType: "store", slotDate: "", slot: "", urgent: "", power: "", liquid: "", physical: "", diagCharge: "", onsiteAgreed: "", errorMsg: "" };
 
+/** A text box with our own suggestion list (the browser's datalist popup looks different everywhere): type anything, or pick one. */
+function SuggestInput({ id, value, onChange, options, placeholder, maxLength, disabled }: { id: string; value: string; onChange: (v: string) => void; options: string[]; placeholder?: string; maxLength?: number; disabled?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const [typed, setTyped] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const q = value.trim().toLowerCase();
+  // Filter while typing; after picking (or on first open) show the whole list
+  const shown = typed && q ? options.filter((o) => o.toLowerCase().includes(q)) : options;
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [open]);
+  const pick = (o: string) => { onChange(o); setTyped(false); setOpen(false); setActive(-1); };
+  return (
+    <div ref={box} className="relative">
+      <input id={id} disabled={disabled} value={value} placeholder={placeholder} maxLength={maxLength} autoComplete="off"
+        role="combobox" aria-expanded={open && shown.length > 0} aria-controls={`${id}-list`} aria-autocomplete="list"
+        onChange={(e) => { onChange(e.target.value); setTyped(true); setOpen(true); setActive(-1); }}
+        onFocus={() => setOpen(true)} onClick={() => setOpen(true)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setOpen(true); const n = shown.length; if (n) setActive((a) => (e.key === "ArrowDown" ? (a + 1) % n : (a <= 0 ? n - 1 : a - 1))); }
+          else if (e.key === "Enter" && open && active >= 0 && shown[active]) { e.preventDefault(); pick(shown[active]); }
+          else if (e.key === "Escape" || e.key === "Tab") setOpen(false);
+        }}
+        className={`${inp} pr-9`} />
+      <button type="button" tabIndex={-1} disabled={disabled} aria-label="Show brands" onClick={() => { setTyped(false); setOpen((o) => !o); }}
+        className="absolute right-1 top-1/2 -translate-y-1/2 h-8 w-8 grid place-items-center text-muted-foreground hover:text-foreground">
+        <ChevronDown className={`w-4 h-4 transition-transform duration-150 ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && !disabled && shown.length > 0 && (
+        <ul id={`${id}-list`} role="listbox" className="absolute z-50 left-0 right-0 mt-1 max-h-64 overflow-y-auto overscroll-contain rounded-xl border bg-popover text-popover-foreground shadow-lg p-1 text-sm">
+          {shown.map((o, i) => (
+            <li key={o} role="option" aria-selected={o === value} onPointerDown={(e) => { e.preventDefault(); pick(o); }} onMouseEnter={() => setActive(i)}
+              className={`flex items-center gap-2 rounded-md px-2.5 py-1.5 min-h-8 cursor-pointer select-none ${i === active ? "bg-accent text-accent-foreground" : ""} ${o === value ? "font-medium" : ""}`}>
+              <span className="flex-1 truncate">{o}</span>
+              {o === value && <Check className="w-4 h-4 text-indigo-600 dark:text-indigo-400" strokeWidth={2.5} />}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** How the device reaches us, when, and what state it's in. Shared by "Book in a device" and the job page. */
 export function IntakeFields({ v, set, disabled, idPrefix = "j" }: { v: JobDraft; set: (k: keyof JobDraft, val: string) => void; disabled?: boolean; idPrefix?: string }) {
   const f = (k: keyof JobDraft) => `${idPrefix}-${k}`;
@@ -155,8 +202,7 @@ export function DeviceFields({ v, set, techs, disabled, idPrefix = "j" }: { v: J
             {cfg.brands.map((b) => <option key={b}>{b}</option>)}
           </SelectField>
         ) : (<>
-          <input id={f("brand")} disabled={disabled} list={`${idPrefix}-brands`} value={v.brand} onChange={(e) => set("brand", e.target.value)} placeholder={cfg.brands[0] ?? "Brand"} maxLength={60} className={inp} />
-          <datalist id={`${idPrefix}-brands`}>{cfg.brands.map((b) => <option key={b} value={b} />)}</datalist>
+          <SuggestInput id={f("brand")} disabled={disabled} value={v.brand} onChange={(x) => set("brand", x)} options={cfg.brands} placeholder={cfg.brands[0] ?? "Brand"} maxLength={60} />
         </>)}</div>
       <div className="sm:col-span-2"><label htmlFor={f("model")} className={lbl}>Model</label>
         <input id={f("model")} disabled={disabled} value={v.model} onChange={(e) => set("model", e.target.value)} placeholder="Model" maxLength={80} className={inp} /></div>

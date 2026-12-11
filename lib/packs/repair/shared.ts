@@ -117,7 +117,7 @@ export const DOC_TEXT: Record<"receipt" | "invoice" | "paid", string> = {
 
 /** Defaults only: each business sets its own lists in Settings → Repair jobs */
 export const DEVICE_TYPES = ["Laptop", "Desktop", "MacBook", "Printer", "Monitor", "Tablet", "Phone", "Other"] as const;
-export const DEFAULT_BRANDS = ["Dell", "HP", "Lenovo", "Apple", "Asus", "Acer", "MSI", "Samsung", "Canon", "Epson", "Brother"];
+export const DEFAULT_BRANDS = ["Dell", "HP", "Lenovo", "Apple", "Asus", "Acer", "MSI", "Microsoft", "Samsung", "Canon", "Epson", "Brother"];
 /** "Laptop, Desktop\nPrinter" → ["Laptop", "Desktop", "Printer"] */
 export const listOf = (v: unknown, max = 80): string[] =>
   [...new Set((Array.isArray(v) ? v.join("\n") : typeof v === "string" ? v : "").split(/[\n,]+/).map((x) => x.trim().slice(0, 40)).filter(Boolean))].slice(0, max);
