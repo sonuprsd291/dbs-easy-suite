@@ -366,7 +366,7 @@ export function LeadPage({ id }: { id: string }) {
               <div className="mt-1 flex items-center gap-x-2 gap-y-1 text-sm text-muted-foreground flex-wrap max-sm:justify-center">
                 {lead.company && <span className="inline-flex items-center gap-1"><Building2 className="w-3.5 h-3.5" />{lead.company}</span>}
                 <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded-full ${SOURCE_COLORS[lead.source] ?? SOURCE_COLORS.manual}`}>{SOURCE_LABELS[lead.source] ?? lead.source}</span>
-                <span>Added {new Date(lead.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</span>
+                <span>Added {new Date(lead.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}, {new Date(lead.createdAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}</span>
                 {packs.map((p) => p.leadHeader && <p.leadHeader key={p.id} lead={slotLead} />)}
               </div>
               {tags.length > 0 && (
