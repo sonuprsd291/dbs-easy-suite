@@ -1,5 +1,6 @@
 "use client";
 
+import { InvoiceAi } from "@/components/invoices/invoice-ai";
 import { rememberRecordOrder, useShortcutActions } from "@/components/shortcuts/shortcuts";
 import { localToday } from "@/lib/business-date";
 import { GstinField, gstAddressText } from "@/components/ui/gst-fetch";
@@ -572,6 +573,9 @@ export function InvoiceEditor({ id }: { id?: string }) {
 
             {doc && takesPayment(doc.type) && (doc.status !== "draft" || doc.type === "receipt") && (
               <div ref={payRef}><Payments doc={doc} act={act} busy={busy} readOnly={viewer} confirm={confirm} /></div>
+            )}
+            {doc && !viewer && ((doc.type === "invoice" && (doc.status === "sent" || doc.status === "partial") && due > 0) || (doc.type === "quote" && doc.status === "sent")) && (
+              <InvoiceAi id={doc.id} quote={doc.type === "quote"} overdue={doc.displayStatus === "overdue"} phone={doc.customerPhone} />
             )}
             {doc && <p className="text-xs text-muted-foreground">Created {fmtDate(doc.createdAt.slice(0, 10))}{doc.sentAt ? ` · first sent ${fmtDate(doc.sentAt.slice(0, 10))}` : ""}.</p>}
           </div>

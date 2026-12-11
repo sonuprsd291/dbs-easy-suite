@@ -1,5 +1,6 @@
 "use client";
 
+import { AiScanButton } from "@/components/ui/ai-box";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -118,6 +119,8 @@ function About({ c, team }: { c: PersonRow; team: Team }) {
   );
 }
 
+type CardScan = { name: string; company: string; jobTitle: string; phone: string; altPhone: string; email: string; altEmail: string; website: string; linkedin: string; address: string; city: string; state: string; pincode: string; gstin: string };
+
 /** Add or edit a person: basics, work, billing, more, labels and notes */
 export function PersonForm({ initial, company: company0 = "", team: team0, onSaved, onCancel }: { initial?: PersonRow; company?: string; team?: Team; onSaved: (id: string) => void; onCancel: () => void }) {
   const [team, setTeam] = useState<Team>(team0 ?? []);
@@ -150,6 +153,12 @@ export function PersonForm({ initial, company: company0 = "", team: team0, onSav
   return (
     <form onSubmit={save} className={`${card} p-4 space-y-3 ${initial ? "" : "max-w-3xl"}`}>
       {!initial && <h1 className="text-xl font-bold">New person</h1>}
+      {!initial && <AiScanButton<CardScan> label="Fill from visiting card" url="/api/ai/card" onRead={(r) => {
+        setF((x) => ({ ...x, name: r.name || x.name, phone: r.phone || x.phone, email: r.email || x.email, notes: r.website && !x.notes.includes(r.website) ? [x.notes, r.website].filter(Boolean).join("\n") : x.notes }));
+        if (r.company) setCompany(r.company);
+        setCore((x) => ({ ...x, ...(r.jobTitle && { jobTitle: r.jobTitle }), ...(r.altPhone && { altPhone: r.altPhone }), ...(r.altEmail && { altEmail: r.altEmail }), ...(r.linkedin && { linkedin: r.linkedin }) }));
+        setBill((x) => ({ ...x, ...(r.address && { billingAddress: r.address }), ...(r.city && { billingCity: r.city }), ...(r.state && { billingState: r.state }), ...(r.pincode && { billingPincode: r.pincode }), ...(r.gstin && { gstin: r.gstin }) }));
+      }} />}
       <div className={`grid gap-3 ${initial ? "" : "sm:grid-cols-2"}`}>
         <FormHead t="Basics" />
         <Field label="Full name *"><input className={inp} value={f.name} onChange={set("name")} maxLength={200} autoFocus={!initial} /></Field>

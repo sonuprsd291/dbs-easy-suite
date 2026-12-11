@@ -1,6 +1,7 @@
 "use client";
 
 /** The team inbox: conversations from the connected mailboxes, assigned to people, replied to from the same mailbox. */
+import { AiDraftButton } from "@/components/ui/ai-box";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -284,6 +285,7 @@ function Reply({ thread, mailbox, onSent, setMsg }: { thread: Thread; mailbox: D
           {mode === "reply" && <>
             <input ref={fileRef} type="file" multiple hidden onChange={(e) => { setFiles([...files, ...Array.from(e.target.files ?? [])].slice(0, 10)); e.target.value = ""; }} />
             <button type="button" onClick={() => fileRef.current?.click()} className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-muted-foreground hover:bg-muted"><Paperclip className="w-4 h-4" /> Attach</button>
+            <AiDraftButton url={`/api/ai/email-reply/${thread.id}`} hint={text} onText={setText} />
           </>}
           <button type="button" onClick={send} disabled={busy || (!text.trim() && !files.length)} className={`ml-auto inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50 ${mode === "note" ? "bg-amber-600" : "bg-indigo-600"}`}>
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : mode === "note" ? <StickyNote className="w-4 h-4" /> : <Send className="w-4 h-4" />} {mode === "note" ? "Add note" : "Send"}

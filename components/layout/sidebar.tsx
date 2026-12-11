@@ -15,6 +15,7 @@ import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { useSidebarCollapsed } from "./use-sidebar-collapsed";
 import { enablePush, getPushState } from "@/lib/push-client";
 import { celebrate } from "@/lib/celebrate";
+import { AiWriter } from "@/components/ui/ai-writer";
 import { TabTitle } from "@/components/layout/tab-title";
 import { moduleOn } from "@/lib/modules";
 import { arrange } from "@/lib/mobile-menu";
@@ -206,7 +207,7 @@ export function Sidebar() {
   useApplyWords();
   const pathname = usePathname();
   const [notifState, setNotifState] = useState<"default" | "granted" | "denied" | "unsupported">("default");
-  const { brandName, brandColor, logoUrl, vapidPublicKey, whatsappEnabled, modules, loaded, easy, features, plantSimple } = usePublicConfig();
+  const { brandName, brandColor, logoUrl, vapidPublicKey, whatsappEnabled, modules, loaded, easy, features, plantSimple, ai } = usePublicConfig();
   const { user, isAdmin } = useCurrentUser();
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => {
@@ -262,6 +263,7 @@ export function Sidebar() {
   return (
     <>
     <BusyShortcuts />
+    {ai && <AiWriter />}
     <TabTitle page={tabPage} app={tabApp} brand={brandName} unread={notifs.unread} icon={logoUrl} />
     <MobileNav notifs={notifs} pathname={pathname} isAdmin={isAdmin} user={user} brandColor={brandColor} brandName={brandName} whatsappEnabled={whatsappEnabled}
       notifState={notifState} enableNotifications={enableNotifications} />

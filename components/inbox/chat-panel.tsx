@@ -1,5 +1,6 @@
 "use client";
 
+import { AiReplies } from "@/components/inbox/ai-replies";
 import { ChatSkeleton } from "@/components/ui/skeletons";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { TemplatePicker, fillTemplate, loadTemplates, type Template } from "@/components/leads/template-picker";
@@ -437,6 +438,7 @@ export function ChatPanel({
                 </button>}
                 <TemplatePicker channel="whatsapp" lead={{ name: conv?.lead?.name ?? conv?.name ?? "", company: conv?.lead?.company, phone: conv?.phone }}
                   onPick={(t) => { setText(t.body); setTimeout(() => taRef.current?.focus(), 0); }} />
+                <AiReplies conversationId={conv.id} onPick={(t) => { setText(t); setTimeout(() => taRef.current?.focus(), 0); }} />
               </div>
             )}
             {mode === "reply" && replyTo && (

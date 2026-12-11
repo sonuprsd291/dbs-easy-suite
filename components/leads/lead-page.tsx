@@ -33,6 +33,7 @@ import { parseEntries, LABELS, type Entry } from "@/lib/lead-contacts";
 import { ChatPanel } from "@/components/inbox/chat-panel";
 import { LostReasonPrompt } from "@/components/pipeline/lost-reason";
 import { WhatsAppMenu } from "@/components/leads/whatsapp-menu";
+import { LeadAi } from "@/components/leads/lead-ai";
 import { DateTimeField, formatDue } from "@/components/ui/datetime-field";
 import { SelectField } from "@/components/ui/select-field";
 import { PhoneSheet } from "@/components/mobile/ui";
@@ -616,6 +617,7 @@ export function LeadPage({ id }: { id: string }) {
             ))}
           </div>
           <div key={tab} className="p-4 md:p-5 fade-in-fast">
+            {tab === "activity" && <LeadAi leadId={id} phone={digits || undefined} className="mb-4" />}
             {tab === "activity" && <LeadActivity leadId={id} refreshKey={activityKey} />}
             {tab === "details" && <LeadCustomFields layout="tab" lead={lead} onSaved={(u) => setLead(u as FullLead)} />}
             {tab === "whatsapp" && convId && (

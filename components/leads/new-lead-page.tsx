@@ -1,5 +1,6 @@
 "use client";
 
+import { EnquiryAi } from "@/components/leads/enquiry-ai";
 import { w } from "@/lib/words";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -223,6 +224,11 @@ export function NewLeadPage() {
               <p className="text-sm text-muted-foreground">Only the name is required. Everything else can be filled in later.</p>
             </div>
             <kbd className="hidden md:inline-flex text-[11px] text-muted-foreground border rounded px-1.5 py-0.5">Ctrl + Enter to save</kbd>
+            <EnquiryAi onRead={(e) => {
+              setForm((f) => ({ ...f, name: e.name || f.name, company: e.company || f.company, phone: e.phone || f.phone, email: e.email || f.email, city: e.city || f.city, state: e.state || f.state, zip: e.zip || f.zip,
+                value: e.value ? String(e.value) : f.value, note: e.note ? [f.note, e.note].filter(Boolean).join("\n") : f.note }));
+              setDirty(true);
+            }} />
           </div>
 
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px] items-start">

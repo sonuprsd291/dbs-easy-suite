@@ -1,5 +1,6 @@
 "use client";
 
+import { AiHsnButton } from "@/components/ui/ai-box";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -170,6 +171,7 @@ export function ItemForm({ initial, onSaved, onCancel }: { initial?: Item; onSav
         <L label="Unit"><SelectField className={field} value={f.unit} onChange={set("unit")}>{UNITS.map((u) => <option key={u}>{u}</option>)}</SelectField></L>
         <L label="HSN / SAC"><input className={field} value={f.hsn} onChange={set("hsn")} maxLength={20} inputMode="numeric" /></L>
         <L label="GST %"><SelectField className={field} value={f.gstRate} onChange={set("gstRate")}>{["0", "0.25", "3", "5", "12", "18", "28", "40"].map((g) => <option key={g}>{g}</option>)}</SelectField></L>
+        <AiHsnButton className="sm:col-span-2 lg:col-span-4 -mt-1" name={f.name} onPick={(x) => setF((cur) => ({ ...cur, hsn: x.hsn, ...(x.gstRate != null && { gstRate: String(x.gstRate) }), ...(x.unit && !initial && { unit: x.unit }), ...(x.category && !cur.category && { category: x.category }) }))} />
         <L label="Barcode"><input className={field} value={f.barcode} onChange={set("barcode")} maxLength={60} placeholder="Scan or type" /></L>
         <L label="Selling price (₹, before GST)"><input className={field} value={f.rate} onChange={set("rate")} inputMode="decimal" placeholder="0" /></L>
         {cost && <L label="Cost price (₹)"><input className={field} value={f.costRate} onChange={set("costRate")} inputMode="decimal" placeholder="0" /></L>}
