@@ -1,5 +1,5 @@
 /**
- * MCP tools for Projects, Accounts, Inventory, HR and the industry packs (Repair Service, Private Label Plant).
+ * MCP tools for the CRM's daily view and WhatsApp inbox, contacts, Projects, Accounts, Inventory, HR, Email and the industry packs (Repair Service, Private Label Plant).
  * Same rules as ./tools: every tool calls the suite's own route as the signed-in person, and is listed
  * only when its app (or pack) is on for this workspace and this person.
  */
@@ -43,6 +43,13 @@ import * as plantDispatchRoute from "@/app/api/bottling/dispatch/route";
 import * as plantReportsRoute from "@/app/api/bottling/reports/route";
 import { threads as emailThreads } from "@/lib/email-db";
 import * as emailThreadsRoute from "@/app/api/email/threads/route";
+import * as todayRoute from "@/app/api/today/route";
+import * as waChatsRoute from "@/app/api/whatsapp/conversations/route";
+import * as waChatRoute from "@/app/api/whatsapp/conversations/[id]/route";
+import * as waNotesRoute from "@/app/api/whatsapp/conversations/[id]/notes/route";
+import * as contactsRoute from "@/app/api/contacts/route";
+import * as companiesRoute from "@/app/api/companies/route";
+import * as invSuppliersRoute from "@/app/api/inventory/suppliers/route";
 import * as emailThreadRoute from "@/app/api/email/threads/[id]/route";
 import * as emailReplyRoute from "@/app/api/email/threads/[id]/reply/route";
 import * as emailCampaignsRoute from "@/app/api/email/campaigns/route";
@@ -106,7 +113,121 @@ const jobOut = (ctx: Ctx, j: Row) => ({
   url: `${ctx.origin}/crm/repair/${j.id}`,
 });
 
+/** Match one record by id, exact name, then partial name. */
+function matchOne(list: Row[], v: string, what: string): Row {
+  const q = v.toLowerCase(), name = (x: Row) => String(x.name ?? "").toLowerCase();
+  const hit = list.find((x) => x.id === v) ?? list.find((x) => name(x) === q);
+  if (hit) return hit;
+  const part = list.filter((x) => name(x).includes(q) || String(x.sku ?? "").toLowerCase() === q);
+  if (part.length === 1) return part[0];
+  if (!part.length) throw new ToolError(`No ${what} matches "${v}"`);
+  throw new ToolError(`More than one ${what} matches "${v}": ${part.slice(0, 6).map((x) => x.name).join(", ")}. Be more specific or use the id.`);
+}
+const chatOut = (ctx: Ctx, c: Row) => ({
+  ...pick(c, ["id", "name", "phone", "channel", "handle", "status", "lastMsgAt", "leadId"]), unread: Number(c.unread) || 0, optedOut: !!c.optedOut || undefined,
+  lastMessage: c.lastMsg ? String(c.lastMsg).slice(0, 160) : undefined, lead: c.lead ? pick(c.lead as Row, ["id", "name", "company"]) : undefined, url: `${ctx.origin}/crm/inbox`,
+});
+
 export const APP_TOOLS: Tool[] = [
+  // ── CRM: today and the WhatsApp inbox ────────────────────────────────
+  {
+    name: "today_briefing", title: "What needs attention today", app: "crm", readOnly: true,
+    description: "The person's Today view: lead follow-ups due by end of today, tasks due, new leads nobody has replied to yet, unread chats, leads with no activity for a week, and (for managers) how many open leads have no owner.",
+    input: S.obj({}),
+    run: async (ctx) => {
+      const r = must(await ctx.call(todayRoute.GET, "/api/today", { query: { tz: "330" } })) as Row;
+      const lead = (l: Row) => ({ ...pick(l, ["id", "name", "company", "phone", "stage", "nextFollowUpAt", "createdAt", "idleSince"]), url: `${ctx.origin}/crm/leads/${l.id}` });
+      return {
+        followUpsDue: ((r.followUps as Row[]) ?? []).map(lead),
+        tasksDue: ((r.tasks as Row[]) ?? []).map((t) => pick(t, ["id", "title", "dueAt", "leadId", "priority"])),
+        newLeadsNotRepliedTo: ((r.untouched as Row[]) ?? []).map(lead),
+        unreadChats: ((r.unread as Row[]) ?? []).map((c) => ({ ...pick(c, ["id", "name", "lastMsgAt", "leadId"]), lastMessage: String(c.lastMsg ?? "").slice(0, 160) })),
+        idleLeads: { total: r.idleTotal, noActivityForDays: r.idleDays, leads: ((r.idle as Row[]) ?? []).map(lead) },
+        unassignedOpenLeads: r.unassigned,
+      };
+    },
+  },
+  {
+    name: "list_whatsapp_chats", title: "WhatsApp inbox", app: "crm", readOnly: true,
+    description: "Chats in the team inbox (WhatsApp, and Instagram/Facebook where connected) the person can see, newest first: contact, last message, unread count, open/closed and the linked lead.",
+    input: S.obj({
+      filter: S.str("open (default), unread, closed or all", { enum: ["open", "unread", "closed", "all"] }),
+      query: S.str("Text to match (name, phone, last message, lead)"), limit: S.int("Max results (default 30, max 100)", { minimum: 1, maximum: 100 }),
+    }),
+    run: async (ctx, a) => {
+      const all = must(await ctx.call(waChatsRoute.GET, "/api/whatsapp/conversations")) as Row[];
+      const f = str(a.filter) || "open", q = str(a.query).toLowerCase();
+      const list = all.filter((c) => f === "all" || (f === "unread" ? Number(c.unread) > 0 : (c.status || "open") === f))
+        .filter((c) => !q || [c.name, c.phone, c.lastMsg, (c.lead as Row | null)?.name, (c.lead as Row | null)?.company].some((x) => String(x ?? "").toLowerCase().includes(q)));
+      return { total: list.length, unreadTotal: all.filter((c) => Number(c.unread) > 0).length, chats: list.slice(0, lim(a.limit, 30)).map((c) => chatOut(ctx, c)) };
+    },
+  },
+  {
+    name: "get_whatsapp_chat", title: "Read a chat", app: "crm", readOnly: true,
+    description: "One chat's latest messages (oldest first: customer, team, auto-replies and the team's private notes) and the linked lead. Leaves the chat's unread state as it was. Whether a free-form reply is still allowed: WhatsApp allows one only within 24 hours of the customer's last message.",
+    input: S.obj({ chat_id: S.str("The chat's id"), limit: S.int("How many recent messages (default 40, max 200)", { minimum: 1, maximum: 200 }) }, ["chat_id"]),
+    run: async (ctx, a) => {
+      const id = str(a.chat_id);
+      const c = must(await ctx.call(waChatRoute.GET, `/api/whatsapp/conversations/${id}`, { params: { id }, query: { limit: String(lim(a.limit, 40, 200)), peek: "1" } })) as Row;
+      const people = await teamNames(ctx);
+      const last = c.lastInboundAt ? Date.parse(String(c.lastInboundAt)) : 0;
+      return {
+        ...chatOut(ctx, c), lead: c.lead ? { ...pick(c.lead as Row, ["id", "name", "company", "phone", "email"]), url: `${ctx.origin}/crm/leads/${(c.lead as Row).id}` } : null,
+        replyWindowOpen: !!last && Date.now() - last < 24 * 3600e3, olderMessages: !!c.hasMore,
+        messages: ((c.messages as Row[]) ?? []).map((m) => ({
+          from: m.direction === "inbound" ? "customer" : m.direction === "note" ? `note by ${people.get(String(m.sentBy)) ?? "team"}` : m.sentBy === "auto" ? "auto-reply" : m.sentBy === "broadcast" ? "broadcast" : people.get(String(m.sentBy)) ?? "team",
+          ...pick(m, ["type", "status", "createdAt", "error"]), text: m.body ? String(m.body).slice(0, 4000) : undefined,
+        })),
+      };
+    },
+  },
+  {
+    name: "add_whatsapp_note", title: "Add a private note to a chat", app: "crm", readOnly: false,
+    description: "Adds a private team note inside a chat. The customer never sees it; nothing is sent on WhatsApp. \"@Name\" notifies that teammate.",
+    input: S.obj({ chat_id: S.str("The chat's id"), text: S.str("The note") }, ["chat_id", "text"]),
+    run: async (ctx, a) => {
+      const id = str(a.chat_id);
+      must(await ctx.call(waNotesRoute.POST, `/api/whatsapp/conversations/${id}/notes`, { method: "POST", params: { id }, body: { text: str(a.text) } }));
+      return { added: true, chat_id: id, url: `${ctx.origin}/crm/inbox` };
+    },
+  },
+  {
+    name: "update_whatsapp_chat", title: "Close, reopen or link a chat", app: "crm", readOnly: false,
+    description: "Close or reopen a chat, mark it read or unread, or link it to a CRM lead. Sends nothing to the customer.",
+    input: S.obj({ chat_id: S.str("The chat's id"), status: S.str("open or closed", { enum: ["open", "closed"] }), unread: S.bool("true = mark unread, false = mark read"), lead_id: S.str("CRM lead to link") }, ["chat_id"]),
+    run: async (ctx, a) => {
+      const id = str(a.chat_id), body: Row = {};
+      if (a.status !== undefined) body.status = str(a.status);
+      if (typeof a.unread === "boolean") body.unread = a.unread;
+      if (str(a.lead_id)) body.leadId = str(a.lead_id);
+      if (!Object.keys(body).length) throw new ToolError("Nothing to change: give status, unread or lead_id");
+      const c = must(await ctx.call(waChatRoute.PATCH, `/api/whatsapp/conversations/${id}`, { method: "PATCH", params: { id }, body })) as Row;
+      return chatOut(ctx, c);
+    },
+  },
+
+  // ── Contacts ──────────────────────────────────────────────────────────
+  {
+    name: "create_contact", title: "Add a person", app: null, readOnly: false,
+    description: "Adds a person to Contacts. If someone with the same phone or email already exists, returns them instead of making a duplicate.",
+    input: S.obj({ name: S.str("Full name"), phone: S.str("Phone, with country code if not Indian"), email: S.str("Email"), company: S.str("Company name"), notes: S.str("Notes"), labels: { type: "array", items: { type: "string" }, description: "Labels/tags" } }, ["name"]),
+    run: async (ctx, a) => {
+      const r = must(await ctx.call(contactsRoute.POST, "/api/contacts", { method: "POST", body: { name: str(a.name), phone: str(a.phone) || undefined, email: str(a.email) || undefined, company: str(a.company) || undefined, notes: str(a.notes) || undefined, labels: Array.isArray(a.labels) ? a.labels : undefined } })) as Row;
+      const c = r.contact as Row;
+      return { created: !r.existing, alreadyExisted: !!r.existing, ...pick(c, ["id", "name", "phone", "email", "leadCount"]), url: `${ctx.origin}/contacts/${c.id}` };
+    },
+  },
+  {
+    name: "create_company", title: "Add a company", app: null, readOnly: false,
+    description: "Adds a company to Contacts. If one with the same name already exists, returns it instead of making a duplicate.",
+    input: S.obj({ name: S.str("Company name"), website: S.str("Website"), phone: S.str("Phone"), email: S.str("Email"), notes: S.str("Notes"), labels: { type: "array", items: { type: "string" }, description: "Labels/tags" } }, ["name"]),
+    run: async (ctx, a) => {
+      const r = must(await ctx.call(companiesRoute.POST, "/api/companies", { method: "POST", body: { name: str(a.name), website: str(a.website) || undefined, phone: str(a.phone) || undefined, email: str(a.email) || undefined, notes: str(a.notes) || undefined, labels: Array.isArray(a.labels) ? a.labels : undefined } })) as Row;
+      const c = r.company as Row;
+      return { created: !r.existing, alreadyExisted: !!r.existing, ...pick(c, ["id", "name", "website", "phone", "email"]), url: `${ctx.origin}/contacts/companies/${c.id}` };
+    },
+  },
+
   // ── Projects ──────────────────────────────────────────────────────────
   {
     name: "projects_overview", title: "Projects overview", app: "projects", readOnly: true,
@@ -307,6 +428,38 @@ export const APP_TOOLS: Tool[] = [
     run: async (ctx, a) => {
       const r = must(await ctx.call(invPurchasesRoute.GET, "/api/inventory/purchases", { query: { status: str(a.status) || undefined, q: str(a.query) || undefined } })) as { orders: Row[]; counts: Row };
       return { counts: r.counts, orders: r.orders.slice(0, lim(a.limit, 25)).map((o) => ({ ...pick(o, ["id", "ref", "status", "vendorName", "date", "expectedDate", "locationName", "overdue"]), total_rupees: o.total !== undefined ? rupees(o.total) : undefined, url: `${ctx.origin}/inventory/purchases/${o.id}` })) };
+    },
+  },
+
+  {
+    name: "create_purchase_order", title: "Draft a purchase order", app: "inventory", readOnly: false,
+    description: "Drafts a purchase order to a supplier (status draft: not sent, not approved, no stock or accounts entries). Items by name, SKU or id; price defaults to the item's cost and GST to the item's rate. Review and send it in Inventory → Purchases. Tip: reorder_list suggests what and how much to order.",
+    input: S.obj({
+      supplier: S.str("Supplier name or id (see search_vendors or the Inventory suppliers)"),
+      lines: { type: "array", minItems: 1, maxItems: 100, description: "What to order", items: S.obj({ item: S.str("Item name, SKU or id"), qty: S.num("Quantity", { exclusiveMinimum: 0 }), rate_rupees: S.num("Price per unit before GST, in rupees (default: the item's cost)", { minimum: 0 }) }, ["item", "qty"]) },
+      location: S.str("Where the goods will arrive (default: the main location)"), expected_date: DATE("Expected delivery"), notes: S.str("Notes for the order"),
+    }, ["supplier", "lines"]),
+    run: async (ctx, a) => {
+      const lines = Array.isArray(a.lines) ? (a.lines as Row[]) : [];
+      if (!lines.length) throw new ToolError("Add at least one item");
+      const [sup, locs] = await Promise.all([
+        ctx.call(invSuppliersRoute.GET, "/api/inventory/suppliers").then(must) as Promise<{ suppliers: Row[] }>,
+        ctx.call(invLocationsRoute.GET, "/api/inventory/locations").then(must) as Promise<{ locations: Row[] }>,
+      ]);
+      const vendor = matchOne(sup.suppliers, str(a.supplier), "supplier");
+      const loc = str(a.location) ? matchOne(locs.locations, str(a.location), "location") : locs.locations.find((l) => l.isDefault) ?? locs.locations[0];
+      if (!loc) throw new ToolError("Add a stock location in Inventory first");
+      const out: Row[] = [];
+      for (const l of lines) {
+        const found = must(await ctx.call(invItemsRoute.GET, "/api/inventory/items", { query: { q: str(l.item) } })) as { items: Row[] };
+        let list = found.items;
+        if (!list.some((x) => x.id === str(l.item))) { const all = must(await ctx.call(invItemsRoute.GET, "/api/inventory/items")) as { items: Row[] }; if (all.items.some((x) => x.id === str(l.item))) list = all.items; }
+        const it = matchOne(list, str(l.item), "stock item");
+        out.push({ itemId: it.id, qty: Number(l.qty), ...(l.rate_rupees !== undefined ? { rate: Math.round(Number(l.rate_rupees) * 100) } : {}) });
+      }
+      const po = must(await ctx.call(invPurchasesRoute.POST, "/api/inventory/purchases", { method: "POST", body: { vendorId: vendor.id, locationId: loc.id, expectedDate: day(a.expected_date, "expected_date"), notes: str(a.notes) || undefined, lines: out, status: "draft" } })) as Row;
+      return { ...pick(po, ["id", "ref", "status", "vendorName", "date", "expectedDate"]), location: loc.name, total_rupees: rupees(po.total),
+        lines: ((po.lines as Row[]) ?? []).map((x) => ({ ...pick(x, ["name", "unit", "qty", "gstRate"]), rate_rupees: rupees(x.rate) })), url: `${ctx.origin}/inventory/purchases` };
     },
   },
 
