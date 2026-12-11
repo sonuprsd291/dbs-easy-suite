@@ -8,6 +8,7 @@
 import crypto from "node:crypto";
 import { createId } from "@paralleldrive/cuid2";
 import db, { getDb } from "@/lib/db";
+import { trimQuotedText } from "@/lib/email-trim";
 
 let ready = false;
 export function edb() {
@@ -219,7 +220,7 @@ export const messages = {
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, t.id, t.mailboxId, m.messageId, m.inReplyTo, m.refs, m.direction, cleanAddr(m.fromAddr), m.fromName, m.toAddr, m.cc, m.subject,
       m.text, m.html, m.attachments?.length ? JSON.stringify(m.attachments) : null, m.uid, m.sentBy, m.status, m.error, m.kind, m.createdAt);
     if (m.kind === "mail") {
-      const snippet = (m.text ?? "").replace(/\s+/g, " ").trim().slice(0, 160);
+      const snippet = trimQuotedText(m.text).text.replace(/\s+/g, " ").trim().slice(0, 160);
       const inbound = m.direction === "inbound";
       d.prepare(`UPDATE EmailThread SET snippet = ?, lastMessageAt = MAX(lastMessageAt, ?), unread = unread + ?, lastInboundAt = CASE WHEN ? THEN MAX(COALESCE(lastInboundAt, ''), ?) ELSE lastInboundAt END,
         status = CASE WHEN ? THEN 'open' ELSE status END WHERE id = ?`).run(snippet, m.createdAt, inbound && !opts.quiet ? 1 : 0, inbound ? 1 : 0, m.createdAt, inbound && !opts.quiet ? 1 : 0, t.id);

@@ -274,3 +274,25 @@ test("WhatsApp: messages WhatsApp holds back are explained, not shown as a bot a
   assert.match(parseContent({ id: "z", from: "91", timestamp: "1", type: "request_welcome" }).text ?? "", /Opened a chat/);
   assert.match(parseContent({ id: "w", from: "91", timestamp: "1", type: "interactive", interactive: { call_permission_reply: { response: "accept" } } }).text ?? "", /Allowed WhatsApp calls/);
 });
+
+test("email quote trimming keeps only what was newly written", async () => {
+  const { trimQuotedText } = await import("../lib/email-trim");
+  const gmail = "Sounds good, send it over.\n\nOn Thu, 10 Dec 2026 at 16:02, Sonu Prasad <\ncontact@example.com> wrote:\n> Here is the plan\n> Thanks";
+  assert.deepEqual(trimQuotedText(gmail), { text: "Sounds good, send it over.", trimmed: true });
+  const outlook = "Approved.\n\nRegards\nAmit\n________________________________\nFrom: Sonu <contact@example.com>\nSent: Thursday, December 10, 2026 4:02 PM\nTo: Amit\nSubject: Quote";
+  assert.equal(trimQuotedText(outlook).text, "Approved.\n\nRegards\nAmit");
+  const desktop = "Yes please.\n\nFrom: Sonu Prasad\nSent: 10 December 2026 16:02\nTo: Amit\n\nOld text";
+  assert.equal(trimQuotedText(desktop).text, "Yes please.");
+  assert.equal(trimQuotedText("Ok\n-----Original Message-----\nold").text, "Ok");
+  assert.equal(trimQuotedText("Merci\n\nLe jeu. 10 déc. 2026 à 16:02, Sonu a écrit :\n> x").text, "Merci");
+  // inline replies keep their interleaved quotes
+  const inline = "> Can you do Friday?\nYes, Friday works.\n> And the price?\n₹12,000";
+  assert.deepEqual(trimQuotedText(inline), { text: inline, trimmed: false });
+  // nothing new written (bare forward or quote-only): keep everything
+  const bare = "On Thu, 10 Dec 2026, Sonu wrote:\n> hello";
+  assert.deepEqual(trimQuotedText(bare), { text: bare, trimmed: false });
+  assert.equal(trimQuotedText("Fwd below\n---------- Forwarded message ---------\nFrom: X").trimmed, false);
+  // a body that merely mentions a sender isn't cut
+  assert.equal(trimQuotedText("From: the warehouse team, all is ready.\nThanks").trimmed, false);
+  assert.equal(trimQuotedText(null).text, "");
+});

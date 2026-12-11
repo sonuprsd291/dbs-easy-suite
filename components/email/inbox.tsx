@@ -2,15 +2,16 @@
 
 /** The team inbox: conversations from the connected mailboxes, assigned to people, replied to from the same mailbox. */
 import { AiDraftButton } from "@/components/ui/ai-box";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  AlertCircle, ArrowLeft, Check, CheckCheck, ChevronDown, Clock, Inbox as InboxIcon, Loader2, Lock, Mail, Paperclip, PenSquare, RefreshCw, RotateCcw, Search, Send, StickyNote, Trash2, UserPlus, X,
+  AlertCircle, ArrowLeft, Check, CheckCheck, ChevronDown, Clock, Inbox as InboxIcon, Loader2, Lock, Mail, MessageCircle, Paperclip, PenSquare, RefreshCw, RotateCcw, Rows3, Search, Send, StickyNote, Trash2, UserPlus, X,
 } from "lucide-react";
 import { ChipRow, PhoneSheet } from "@/components/mobile/ui";
 import { usePhoneAction } from "@/components/mobile/phone-action";
 import { clockTime, dayKey, dayLabel } from "@/components/inbox/chat-utils";
+import { simpleHtmlText, trimQuotedHtml, trimQuotedText } from "@/lib/email-trim";
 import { EmailFrame } from "./editor";
 import { api, Empty, Initials, Notice, fullTime, size, useEmailMeta, when, type Message, type Meta, type Thread } from "./shared";
 
@@ -137,9 +138,34 @@ export function EmailInbox() {
   );
 }
 
+type View = "chat" | "classic";
+const VIEW_KEY = "email.view";
+/** Chat bubbles or classic email cards; remembered in this browser. */
+const viewSubscribe = (cb: () => void) => { window.addEventListener("storage", cb); window.addEventListener(VIEW_KEY, cb); return () => { window.removeEventListener("storage", cb); window.removeEventListener(VIEW_KEY, cb); }; };
+const readView = (): View => { try { return localStorage.getItem(VIEW_KEY) === "classic" ? "classic" : "chat"; } catch { return "chat"; } };
+function useView(): [View, (v: View) => void] {
+  const view = useSyncExternalStore(viewSubscribe, readView, () => "chat" as View);
+  return [view, (v) => { try { localStorage.setItem(VIEW_KEY, v); } catch { /* private mode */ } window.dispatchEvent(new Event(VIEW_KEY)); }];
+}
+
+function ViewSwitch({ view, onChange }: { view: View; onChange: (v: View) => void }) {
+  return (
+    <div role="radiogroup" aria-label="View" className="inline-flex shrink-0 rounded-full border bg-background p-0.5">
+      {([["chat", "Chat", MessageCircle], ["classic", "Classic", Rows3]] as const).map(([k, label, Icon]) => (
+        <button key={k} type="button" role="radio" aria-checked={view === k} onClick={() => onChange(k)} title={k === "chat" ? "Messaging view" : "Classic email view"}
+          className={`inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-medium ${view === k ? "bg-indigo-600 text-white" : "text-muted-foreground hover:text-foreground"}`}>
+          <Icon className="w-3.5 h-3.5" /><span className="max-sm:sr-only">{label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function ThreadView({ id, meta, onBack, onChanged, setMsg }: { id: string; meta: Meta | null; onBack: () => void; onChanged: () => void; setMsg: (m: { ok: boolean; text: string }) => void }) {
   const [d, setD] = useState<Detail | null>(null);
   const [missing, setMissing] = useState(false);
+  const [view, setView] = useView();
+  const chat = view === "chat";
   const end = useRef<HTMLDivElement>(null);
   const load = useCallback(() => {
     void api<Detail>(`/api/email/threads/${id}`).then((r) => { if (r.ok) setD(r.data); else setMissing(true); });
@@ -153,7 +179,7 @@ function ThreadView({ id, meta, onBack, onChanged, setMsg }: { id: string; meta:
     const el = body.current; if (!el) return;
     const ro = new ResizeObserver(() => { if (stick.current) end.current?.scrollIntoView({ block: "end" }); });
     ro.observe(el); return () => ro.disconnect();
-  }, [d !== null]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [d !== null, view]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function patch(body: Record<string, unknown>, done?: string) {
     const r = await api<{ thread: Thread }>(`/api/email/threads/${id}`, { method: "PATCH", body: JSON.stringify(body) });
@@ -193,9 +219,11 @@ function ThreadView({ id, meta, onBack, onChanged, setMsg }: { id: string; meta:
           <button type="button" onClick={onBack} aria-label="Back" className="md:hidden -ml-1 grid size-9 shrink-0 place-items-center rounded-full hover:bg-muted"><ArrowLeft className="w-5 h-5" /></button>
           <Initials name={name} size={40} />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[15px] font-semibold leading-tight">{name}</p>
-            <p className="truncate text-xs text-muted-foreground">{t.peerName ? `${t.peer} · ` : ""}{d.mailbox ? `via ${d.mailbox.name}` : ""}</p>
+            {chat ? <p className="truncate text-[15px] font-semibold leading-tight">{name}</p>
+              : <h2 className="text-[15px] font-bold leading-snug [overflow-wrap:anywhere]">{t.subject}</h2>}
+            <p className="truncate text-xs text-muted-foreground">{chat ? (t.peerName ? `${t.peer} · ` : "") : `${t.peerName ? `${t.peerName} · ` : ""}${t.peer} · `}{d.mailbox ? `${chat ? "via" : "to"} ${d.mailbox.name}` : ""}</p>
           </div>
+          <ViewSwitch view={view} onChange={setView} />
           {meta?.role === "manager" && <button type="button" onClick={remove} title="Remove conversation" aria-label="Remove conversation" className="grid size-9 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-red-600"><Trash2 className="w-4 h-4" /></button>}
         </div>
         <div className="-mx-3 flex items-center gap-1.5 overflow-x-auto px-3 pb-0.5 md:mx-0 md:flex-wrap md:px-0 [scrollbar-width:none]">
@@ -216,26 +244,101 @@ function ThreadView({ id, meta, onBack, onChanged, setMsg }: { id: string; meta:
           {d.others.length > 0 && <span className="shrink-0 text-xs text-muted-foreground">{d.others.length} other conversation{d.others.length === 1 ? "" : "s"} with them</span>}
         </div>
       </header>
-      <div onScroll={(e) => { const x = e.currentTarget; stick.current = x.scrollHeight - x.scrollTop - x.clientHeight < 80; }} className="min-h-0 flex-1 overflow-y-auto bg-[#eef0f6] px-2 py-3 md:px-6 dark:bg-[#0f1320] [background-image:radial-gradient(rgba(0,0,0,0.04)_1px,transparent_1px)] dark:[background-image:radial-gradient(rgba(255,255,255,0.035)_1px,transparent_1px)] [background-size:18px_18px]">
-        <div ref={body} className="mx-auto flex max-w-3xl flex-col">
-          <div className="my-2 flex justify-center">
-            <span className="max-w-[90%] rounded-lg bg-white/90 px-3 py-1 text-center text-xs font-semibold shadow-sm [overflow-wrap:anywhere] dark:bg-[#1b2133]">{t.subject}</span>
+      <div onScroll={(e) => { const x = e.currentTarget; stick.current = x.scrollHeight - x.scrollTop - x.clientHeight < 80; }}
+        className={chat
+          ? "min-h-0 flex-1 overflow-y-auto bg-[#eef0f6] px-2 py-3 md:px-6 dark:bg-[#0f1320] [background-image:radial-gradient(rgba(0,0,0,0.04)_1px,transparent_1px)] dark:[background-image:radial-gradient(rgba(255,255,255,0.035)_1px,transparent_1px)] [background-size:18px_18px]"
+          : "min-h-0 flex-1 overflow-y-auto bg-muted/30 px-3 py-4 md:px-6"}>
+        {chat ? (
+          <div ref={body} className="mx-auto flex max-w-3xl flex-col">
+            <div className="my-2 flex justify-center">
+              <span className="max-w-[90%] rounded-lg bg-white/90 px-3 py-1 text-center text-xs font-semibold shadow-sm [overflow-wrap:anywhere] dark:bg-[#1b2133]">{t.subject}</span>
+            </div>
+            {items.map((it) => it.kind === "day"
+              ? <div key={`d-${it.key}`} className="my-3 flex justify-center"><span className="rounded-lg bg-white/90 px-3 py-1 text-[11px] font-medium text-muted-foreground shadow-sm dark:bg-[#1b2133]">{it.label}</span></div>
+              : <Bubble key={it.m.id} m={it.m} first={it.first} last={it.last} users={people} subject={t.subject} />)}
+            <div ref={end} />
           </div>
-          {items.map((it) => it.kind === "day"
-            ? <div key={`d-${it.key}`} className="my-3 flex justify-center"><span className="rounded-lg bg-white/90 px-3 py-1 text-[11px] font-medium text-muted-foreground shadow-sm dark:bg-[#1b2133]">{it.label}</span></div>
-            : <Bubble key={it.m.id} m={it.m} first={it.first} last={it.last} users={people} subject={t.subject} />)}
-          <div ref={end} />
-        </div>
+        ) : (
+          <div ref={body} className="mx-auto max-w-3xl space-y-3">
+            {d.messages.map((m) => <MessageCard key={m.id} m={m} users={people} />)}
+            <div ref={end} />
+          </div>
+        )}
       </div>
-      <Reply thread={t} mailbox={d.mailbox} onSent={(text) => { load(); onChanged(); setMsg({ ok: true, text }); }} setMsg={setMsg} />
+      <Reply classic={!chat} thread={t} mailbox={d.mailbox} onSent={(text) => { load(); onChanged(); setMsg({ ok: true, text }); }} setMsg={setMsg} />
     </div>
+  );
+}
+
+/** What's new in an email; the quoted history folds behind "•••". */
+function useFolded(m: Message) {
+  const [history, setHistory] = useState(false);
+  const cut = useMemo(() => m.kind === "note" ? null : m.html ? trimQuotedHtml(m.html) : trimQuotedText(m.text), [m.kind, m.html, m.text]);
+  const folded = !!cut?.trimmed && !history;
+  const html = m.html ? (folded && cut && "html" in cut ? cut.html : m.html) : null;
+  // Short plain replies read as text, not as an email page
+  const plain = useMemo(() => html ? simpleHtmlText(html) : null, [html]);
+  return {
+    html: plain === null ? html : null,
+    text: plain ?? (folded && cut && "text" in cut ? cut.text : m.text),
+    toggle: cut?.trimmed ? (
+      <button type="button" onClick={() => setHistory(!history)} aria-expanded={history} title={history ? "Hide earlier messages" : "Show earlier messages quoted in this email"}
+        className="mt-1 inline-flex h-5 items-center rounded-full bg-black/5 px-2 text-[13px] font-bold leading-none tracking-widest text-muted-foreground hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/15">
+        {history ? "Hide" : "•••"}
+      </button>
+    ) : null,
+  };
+}
+
+function Body({ html, text, big }: { html: string | null; text: string | null; big?: boolean }) {
+  const [full, setFull] = useState(false);
+  if (!html) return <p className={`whitespace-pre-wrap [overflow-wrap:anywhere] ${big ? "text-[14.5px] leading-relaxed" : "text-sm"}`}>{text}</p>;
+  return full || html.length < 30000 ? <EmailFrame html={html} minHeight={40} />
+    : <><EmailFrame html={html.slice(0, 30000)} minHeight={40} /><button type="button" onClick={() => setFull(true)} className="mt-1 px-1.5 text-xs font-semibold text-indigo-600">Show all</button></>;
+}
+
+function MessageCard({ m, users }: { m: Message; users: { id: string; name: string }[] }) {
+  const f = useFolded(m);
+  if (m.kind === "note") {
+    return (
+      <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm dark:border-amber-500/30 dark:bg-amber-500/10">
+        <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300"><StickyNote className="w-3.5 h-3.5" /> {m.fromName} · private note · {fullTime(m.createdAt)}</p>
+        <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{m.text}</p>
+      </div>
+    );
+  }
+  const out = m.direction === "outbound";
+  const by = out && m.sentBy ? users.find((u) => u.id === m.sentBy)?.name : null;
+  return (
+    <article className={`rounded-2xl border px-4 py-3 ${out ? "border-indigo-200 bg-indigo-50/70 dark:border-indigo-500/30 dark:bg-indigo-500/10" : "bg-card"}`}>
+      <header className="mb-2 flex flex-wrap items-baseline gap-x-2 text-sm">
+        <span className="font-semibold">{out ? by ?? m.fromName ?? m.fromAddr : m.fromName || m.fromAddr}</span>
+        {!out && m.fromName && <span className="text-xs text-muted-foreground">{m.fromAddr}</span>}
+        <span className="ml-auto text-xs text-muted-foreground">{fullTime(m.createdAt)}</span>
+        <span className="basis-full text-xs text-muted-foreground">To {m.toAddr}{m.cc ? ` · Cc ${m.cc}` : ""}</span>
+      </header>
+      <Body html={f.html} text={f.text} />
+      {f.toggle}
+      {m.attachments.length > 0 && (
+        <ul className="mt-2 flex flex-wrap gap-2">
+          {m.attachments.map((a) => (
+            <li key={a.file}>
+              <a href={`/api/email/files/${a.file}`} target="_blank" rel="noreferrer" className="inline-flex max-w-[16rem] items-center gap-1.5 rounded-lg border bg-background px-2.5 py-1.5 text-xs hover:bg-muted">
+                <Paperclip className="w-3.5 h-3.5 shrink-0" /><span className="truncate">{a.name}</span><span className="shrink-0 text-muted-foreground">{size(a.size)}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+      {m.status === "failed" && <p role="alert" className="mt-2 text-xs font-medium text-red-600">Not sent: {m.error}</p>}
+    </article>
   );
 }
 
 const bare = (s: string | null | undefined) => (s ?? "").replace(/^\s*((re|fwd?|aw|sv)\s*:\s*)+/i, "").trim().toLowerCase();
 
 function Bubble({ m, first, last, users, subject }: { m: Message; first: boolean; last: boolean; users: { id: string; name: string }[]; subject: string }) {
-  const [full, setFull] = useState(false);
+  const f = useFolded(m);
   if (m.kind === "note") {
     return (
       <div className="my-1.5 flex justify-center">
@@ -248,7 +351,7 @@ function Bubble({ m, first, last, users, subject }: { m: Message; first: boolean
   }
   const out = m.direction === "outbound";
   const who = out ? (m.sentBy ? users.find((u) => u.id === m.sentBy)?.name : null) ?? m.fromName ?? m.fromAddr : m.fromName || m.fromAddr;
-  const html = m.html ?? null;
+  const { html, text } = f;
   const newSubject = m.subject && bare(m.subject) !== bare(subject) ? m.subject : null;
   const failed = m.status === "failed";
   return (
@@ -265,9 +368,8 @@ function Bubble({ m, first, last, users, subject }: { m: Message; first: boolean
         )}
         {(m.cc || (out && m.toAddr && first)) && <p className="mb-1 truncate text-[11px] text-muted-foreground">{out && m.toAddr ? `To ${m.toAddr}` : ""}{m.cc ? `${out && m.toAddr ? " · " : ""}Cc ${m.cc}` : ""}</p>}
         {newSubject && <p className="mb-1 text-[13px] font-semibold [overflow-wrap:anywhere]">{newSubject}</p>}
-        {html
-          ? <div className="-mx-1.5 overflow-hidden rounded-xl">{full || html.length < 30000 ? <EmailFrame html={html} minHeight={40} /> : <><EmailFrame html={html.slice(0, 30000)} minHeight={40} /><button type="button" onClick={() => setFull(true)} className="mt-1 px-1.5 text-xs font-semibold text-indigo-600">Show all</button></>}</div>
-          : <p className="whitespace-pre-wrap text-[14.5px] leading-relaxed [overflow-wrap:anywhere]">{m.text}</p>}
+        {html ? <div className="-mx-1.5 overflow-hidden rounded-xl"><Body html={html} text={text} /></div> : <Body html={null} text={text} big />}
+        {f.toggle}
         {m.attachments.length > 0 && (
           <ul className="mt-1.5 space-y-1">
             {m.attachments.map((a) => (
@@ -290,7 +392,7 @@ function Bubble({ m, first, last, users, subject }: { m: Message; first: boolean
   );
 }
 
-function Reply({ thread, mailbox, onSent, setMsg }: { thread: Thread; mailbox: Detail["mailbox"]; onSent: (msg: string) => void; setMsg: (m: { ok: boolean; text: string }) => void }) {
+function Reply({ classic, thread, mailbox, onSent, setMsg }: { classic?: boolean; thread: Thread; mailbox: Detail["mailbox"]; onSent: (msg: string) => void; setMsg: (m: { ok: boolean; text: string }) => void }) {
   const [mode, setMode] = useState<"reply" | "note">("reply");
   const [text, setText] = useState("");
   const [cc, setCc] = useState("");
@@ -300,7 +402,7 @@ function Reply({ thread, mailbox, onSent, setMsg }: { thread: Thread; mailbox: D
   const fileRef = useRef<HTMLInputElement>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
   // Grow with the text, like a chat box, up to a limit
-  useEffect(() => { const el = ta.current; if (!el) return; el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight, 200)}px`; }, [text]);
+  useEffect(() => { const el = ta.current; if (!el) return; el.style.height = "auto"; el.style.height = `${Math.min(Math.max(el.scrollHeight, classic ? 84 : 0), classic ? 320 : 200)}px`; }, [text, classic]);
   async function send() {
     if (busy || (!text.trim() && !files.length)) return;
     setBusy(true);
@@ -344,16 +446,16 @@ function Reply({ thread, mailbox, onSent, setMsg }: { thread: Thread; mailbox: D
             onKeyDown={(e) => {
               // Enter sends on a keyboard; Shift+Enter (and Enter on a phone) adds a line
               if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-              if (e.metaKey || e.ctrlKey || (!e.shiftKey && !window.matchMedia("(pointer: coarse)").matches)) { e.preventDefault(); void send(); }
+              if (e.metaKey || e.ctrlKey || (!classic && !e.shiftKey && !window.matchMedia("(pointer: coarse)").matches)) { e.preventDefault(); void send(); }
             }}
-            placeholder={note ? "Note for your team" : "Message (signature added)"}
-            className={`max-h-[200px] min-h-10 flex-1 resize-none rounded-[20px] border px-4 py-2 text-[15px] leading-6 outline-none focus:ring-2 ${note ? "border-amber-300 bg-amber-50 focus:ring-amber-500 dark:border-amber-800 dark:bg-amber-950/40" : "bg-background focus:ring-indigo-500"}`} />
+            placeholder={note ? "Note for your team" : classic ? "Write your reply… (the mailbox signature is added)" : "Message (signature added)"}
+            className={`min-h-10 flex-1 resize-none border ${classic ? "max-h-[320px] rounded-xl" : "max-h-[200px] rounded-[20px]"} px-4 py-2 text-[15px] leading-6 outline-none focus:ring-2 ${note ? "border-amber-300 bg-amber-50 focus:ring-amber-500 dark:border-amber-800 dark:bg-amber-950/40" : "bg-background focus:ring-indigo-500"}`} />
           <button type="button" onClick={send} disabled={!can} aria-label={note ? "Save note" : "Send"} title={note ? "Save note" : "Send"}
             className={`grid size-10 shrink-0 place-items-center rounded-full text-white disabled:opacity-40 ${note ? "bg-amber-500 hover:bg-amber-600" : "bg-indigo-600 hover:bg-indigo-700"}`}>
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : note ? <Lock className="w-4 h-4" /> : <Send className="w-4 h-4" />}
           </button>
         </div>
-        <p className="hidden pl-1 text-[11px] text-muted-foreground md:block">{note ? "Enter to save · only your team sees notes" : `Enter to send · Shift+Enter for a new line · sent from ${mailbox?.address ?? "the mailbox"}`}</p>
+        <p className="hidden pl-1 text-[11px] text-muted-foreground md:block">{`${classic ? "Ctrl+Enter" : "Enter"} to ${note ? "save" : "send"}${classic ? "" : " · Shift+Enter for a new line"} · ${note ? "only your team sees notes" : `sent from ${mailbox?.address ?? "the mailbox"}`}`}</p>
       </div>
     </div>
   );
