@@ -345,8 +345,18 @@ export const leave = {
     const pending = hrDb().prepare("SELECT typeId, SUM(days) AS d FROM HrLeave WHERE employeeId = ? AND status = 'pending' AND substr(fromDate,1,4) = ? GROUP BY typeId").all(employeeId, year) as { typeId: string; d: number }[];
     return hrSettings().leaveTypes.map((t) => {
       const u = used.find((x) => x.typeId === t.id)?.d ?? 0, p = pending.find((x) => x.typeId === t.id)?.d ?? 0;
-      return { ...t, used: u, pending: p, left: t.perYear ? Math.max(0, t.perYear - u) : null };
+      const left = t.perYear ? Math.max(0, t.perYear - u) : null;
+      return { ...t, used: u, pending: p, left, available: left === null ? null : Math.max(0, left - p) };
     });
+  },
+  /** Working days a request would take for them (weekly offs and holidays left out) */
+  daysFor(employeeId: string, from: string, to: string, half: boolean) {
+    const e = staff.get(employeeId), s = hrSettings();
+    return e ? leaveDays(from, to, half, (d) => !!offKind(e, d, s)) : 0;
+  },
+  /** Approved leave starting between two dates (for "coming up") */
+  startingIn(from: string, to: string): Leave[] {
+    return (hrDb().prepare("SELECT * FROM HrLeave WHERE status = 'approved' AND fromDate BETWEEN ? AND ? ORDER BY fromDate").all(from, to) as Row[]).map(leaveRow);
   },
 };
 
@@ -388,11 +398,13 @@ export function monthKinds(e: Employee, month: string, s = hrSettings(), atts?: 
     const d = `${month}-${String(i).padStart(2, "0")}`;
     if ((e.joinedOn && d < e.joinedOn) || (e.leftOn && d > e.leftOn)) { out.push("notjoined"); continue; }
     const rec = a.find((x) => x.date === d && x.employeeId === e.id);
+    const l = ls.find((x) => x.employeeId === e.id && x.fromDate <= d && x.toDate >= d);
     if (rec) {
-      if (rec.status === "leave") { const l = ls.find((x) => x.fromDate <= d && x.toDate >= d); out.push(l && types.get(l.typeId)?.paid === false ? "unpaid" : "leave"); continue; }
+      if (rec.status === "leave") { out.push(l && types.get(l.typeId)?.paid === false ? "unpaid" : "leave"); continue; }
+      // A paid half-day leave covers the half they didn't work
+      if (l?.half && types.get(l.typeId)?.paid !== false && (rec.status === "half" || rec.status === "absent")) { out.push(rec.status === "half" ? "present" : "half"); continue; }
       out.push(rec.status === "absent" ? "absent" : rec.status); continue;
     }
-    const l = ls.find((x) => x.employeeId === e.id && x.fromDate <= d && x.toDate >= d);
     const off = offKind(e, d, s);
     if (l && !off) {
       const paid = types.get(l.typeId)?.paid !== false;
