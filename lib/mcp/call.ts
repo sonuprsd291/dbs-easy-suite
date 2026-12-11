@@ -13,14 +13,14 @@ export type CallResult = { ok: boolean; status: number; data: unknown };
 
 export function caller(user: User, origin: string) {
   const cookie = `${SESSION_COOKIE}=${signSession({ uid: user.id, role: user.role, ver: user.sessionVersion })}`;
-  return async function call(handler: Handler, path: string, opts: { method?: string; params?: Record<string, string>; query?: Record<string, string | number | undefined>; body?: unknown } = {}): Promise<CallResult> {
+  return async function call(handler: Handler, path: string, opts: { method?: string; params?: Record<string, string>; query?: Record<string, string | number | undefined>; body?: unknown; form?: Record<string, string> } = {}): Promise<CallResult> {
     const url = new URL(path, origin);
     for (const [k, v] of Object.entries(opts.query ?? {})) if (v !== undefined && v !== "") url.searchParams.set(k, String(v));
-    const req = new NextRequest(url, {
-      method: opts.method ?? "GET",
-      headers: { cookie, "content-type": "application/json", "sec-fetch-site": "same-origin", "x-dbs-via": "mcp" },
-      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
-    });
+    let body: BodyInit | undefined = opts.body === undefined ? undefined : JSON.stringify(opts.body);
+    const headers: Record<string, string> = { cookie, "sec-fetch-site": "same-origin", "x-dbs-via": "mcp" };
+    if (opts.form) { const fd = new FormData(); for (const [k, v] of Object.entries(opts.form)) fd.set(k, v); body = fd; }
+    else headers["content-type"] = "application/json";
+    const req = new NextRequest(url, { method: opts.method ?? "GET", headers, body });
     const res = await handler(req, { params: Promise.resolve(opts.params ?? {}) });
     if (!res) return { ok: false, status: 500, data: null };
     const text = await res.text();

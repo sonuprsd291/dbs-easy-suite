@@ -7,6 +7,7 @@ import { errorOf, type CallResult } from "./call";
 import type { Ctx, Tool } from "./tools";
 import { ToolError } from "./tool-error";
 
+import * as teamRoute from "@/app/api/team/route";
 import * as projectsRoute from "@/app/api/projects/route";
 import * as projectRoute from "@/app/api/projects/[id]/route";
 import * as projectTasksRoute from "@/app/api/projects/tasks/route";
@@ -28,6 +29,7 @@ import * as hrStaffRoute from "@/app/api/hr/staff/route";
 import * as hrLeaveRoute from "@/app/api/hr/leave/route";
 import * as hrLeaveOneRoute from "@/app/api/hr/leave/[id]/route";
 import * as hrPayrollRoute from "@/app/api/hr/payroll/route";
+import * as hrRegisterRoute from "@/app/api/hr/attendance/register/route";
 import * as hrMeRoute from "@/app/api/hr/me/route";
 import * as repairJobsRoute from "@/app/api/repair/jobs/route";
 import * as repairJobRoute from "@/app/api/repair/jobs/[id]/route";
@@ -39,6 +41,11 @@ import * as plantOrderRoute from "@/app/api/bottling/orders/[id]/route";
 import * as plantRunsRoute from "@/app/api/bottling/runs/route";
 import * as plantDispatchRoute from "@/app/api/bottling/dispatch/route";
 import * as plantReportsRoute from "@/app/api/bottling/reports/route";
+import { threads as emailThreads } from "@/lib/email-db";
+import * as emailThreadsRoute from "@/app/api/email/threads/route";
+import * as emailThreadRoute from "@/app/api/email/threads/[id]/route";
+import * as emailReplyRoute from "@/app/api/email/threads/[id]/reply/route";
+import * as emailCampaignsRoute from "@/app/api/email/campaigns/route";
 
 type Row = Record<string, unknown>;
 const must = (r: CallResult) => { if (!r.ok) throw new ToolError(errorOf(r)); return r.data; };
@@ -67,6 +74,11 @@ const S = {
   obj: (properties: Row, required: string[] = []) => ({ type: "object" as const, properties, ...(required.length ? { required } : {}), additionalProperties: false }),
 };
 const DATE = (what: string) => S.str(`${what}, YYYY-MM-DD`);
+
+async function teamNames(ctx: Ctx) {
+  const r = must(await ctx.call(teamRoute.GET, "/api/team")) as { id: string; name: string }[];
+  return new Map(r.map((x) => [x.id, x.name]));
+}
 
 // ── Projects helpers ────────────────────────────────────────────────────
 type PStage = { id: string; name: string; done: boolean };
@@ -301,13 +313,30 @@ export const APP_TOOLS: Tool[] = [
   // ── HR ────────────────────────────────────────────────────────────────
   {
     name: "attendance_today", title: "Attendance board", app: "hr", readOnly: true,
-    description: "HR managers: who is in, late, on leave, absent or not in yet for a day (default today), plus leave requests waiting for a decision.",
+    description: "HR managers: who is in, late, on leave, absent or not in yet for a day (default today), leave requests waiting for a decision, and the coming week's birthdays, work anniversaries and leave.",
     input: S.obj({ date: DATE("Day (default today, India time)") }),
     run: async (ctx, a) => {
       const r = must(await ctx.call(hrTodayRoute.GET, "/api/hr/today", { query: { date: day(a.date, "date") } })) as Row;
       return { date: r.date, counts: r.counts,
         staff: ((r.rows as Row[]) ?? []).map((x) => pick(x, ["id", "name", "designation", "state", "inAt", "outAt", "lateMins", "workMins", "shift", "leaveName", "offName"])),
-        pendingLeave: ((r.pending as Row[]) ?? []).map((l) => pick(l, ["id", "name", "typeName", "fromDate", "toDate", "half", "days", "reason"])) };
+        pendingLeave: ((r.pending as Row[]) ?? []).map((l) => pick(l, ["id", "name", "typeName", "fromDate", "toDate", "half", "days", "reason"])),
+        comingUp: r.coming ?? [] };
+    },
+  },
+  {
+    name: "attendance_register", title: "Monthly attendance register", app: "hr", readOnly: true,
+    description: "HR managers: a month's attendance register (muster roll): each person's day codes (P present, HD half day, A absent, L paid leave, LOP unpaid leave, WO weekly off, H holiday) and totals: present, half days, absent, paid and unpaid leave, paid days, late days, hours and overtime.",
+    input: S.obj({ month: S.str("Month as YYYY-MM"), query: S.str("Only people whose name or code matches") }, ["month"]),
+    run: async (ctx, a) => {
+      const m = str(a.month);
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) throw new ToolError("month must be YYYY-MM");
+      const r = must(await ctx.call(hrRegisterRoute.GET, "/api/hr/attendance/register", { query: { month: m } })) as Row;
+      const q = str(a.query).toLowerCase();
+      const rows = ((r.rows as Row[]) ?? []).filter((x) => !q || [x.name, x.code].some((v) => String(v ?? "").toLowerCase().includes(q)));
+      const hrs = (n: unknown) => Math.round((Number(n) || 0) / 6) / 10;
+      return { month: r.month, inProgress: r.inProgress, holidays: r.holidays,
+        staff: rows.map((x) => { const t = (x.totals ?? {}) as Row; const { workMins, otMins, ...rest } = t;
+          return { ...pick(x, ["id", "code", "name", "designation", "status"]), days: x.days, totals: { ...rest, hoursWorked: hrs(workMins), overtimeHours: hrs(otMins) } }; }) };
     },
   },
   {
@@ -388,7 +417,8 @@ export const APP_TOOLS: Tool[] = [
     run: async (ctx, a) => {
       const id = str(a.job_id);
       const r = must(await ctx.call(repairJobRoute.GET, `/api/repair/jobs/${id}`, { params: { id } })) as { job: Row };
-      return { ...jobOut(ctx, r.job), ...pick(r.job, ["accessories", "condition", "warranty", "parts", "work", "serviceType", "slotDate", "slot", "diagCharge", "leadId", "deliveredAt"]) };
+      return { ...jobOut(ctx, r.job), ...pick(r.job, ["accessories", "condition", "warranty", "warrantyDays", "work", "serviceType", "slotDate", "slot", "diagCharge", "paymentMode", "leadId", "deliveredAt"]),
+        parts: ((r.job.parts as Row[]) ?? []).map((p) => ({ ...pick(p, ["kind", "name", "qty", "rate"]), warrantyDays: p.warrantyDays || undefined })) };
     },
   },
   {
@@ -484,6 +514,86 @@ export const APP_TOOLS: Tool[] = [
     run: async (ctx, a) => {
       const r = must(await ctx.call(plantReportsRoute.GET, "/api/bottling/reports", { query: { type: str(a.type), plant: str(a.plant) || undefined, from: day(a.from, "from"), to: day(a.to, "to"), party: str(a.party) || undefined, batch: str(a.batch) || undefined } })) as Row;
       return Array.isArray(r.rows) ? { total: r.rows.length, rows: r.rows.slice(0, 300) } : r;
+    },
+  },
+
+  // ── Email ─────────────────────────────────────────────────────────────
+  {
+    name: "list_email_threads", title: "Email inbox", app: "email", readOnly: true,
+    description: "Conversations in the team's email inbox (the mailboxes the person works in): sender, subject, snippet, who it's assigned to, read state and open/closed, newest first, plus inbox counts.",
+    input: S.obj({
+      filter: S.str("open (default), mine, unassigned, closed or all", { enum: ["open", "mine", "unassigned", "closed", "all"] }),
+      query: S.str("Text to match (sender, subject)"), mailbox_id: S.str("Only this mailbox"), offset: S.int("Skip this many (50 per page)", { minimum: 0 }),
+    }),
+    run: async (ctx, a) => {
+      const [r, people] = await Promise.all([
+        ctx.call(emailThreadsRoute.GET, "/api/email/threads", { query: { f: str(a.filter) || "open", q: str(a.query) || undefined, box: str(a.mailbox_id) || undefined, offset: num(a.offset) } }).then(must) as Promise<{ threads: Row[]; counts: Row }>,
+        teamNames(ctx),
+      ]);
+      return { counts: r.counts, threads: r.threads.map((t) => ({ ...pick(t, ["id", "subject", "peer", "peerName", "mailboxName", "status", "snippet", "lastMessageAt", "leadId"]), unread: !!t.unread,
+        assignedTo: t.assignedTo ? people.get(String(t.assignedTo)) ?? t.assignedTo : null, url: `${ctx.origin}/email?t=${t.id}` })) };
+    },
+  },
+  {
+    name: "get_email_thread", title: "Read an email conversation", app: "email", readOnly: true,
+    description: "One email conversation with its messages (text, oldest first, including the team's private notes), the mailbox, and the linked contact and CRM lead. Leaves its unread state as it was.",
+    input: S.obj({ thread_id: S.str("The conversation's id") }, ["thread_id"]),
+    run: async (ctx, a) => {
+      const id = str(a.thread_id);
+      const wasUnread = !!emailThreads.get(id)?.unread;
+      const r = must(await ctx.call(emailThreadRoute.GET, `/api/email/threads/${id}`, { params: { id } })) as Row;
+      const t = r.thread as Row, msgs = (r.messages as Row[]) ?? [];
+      // Opening a conversation marks it read for the whole team: an assistant only looking leaves it as it was
+      if (wasUnread) await ctx.call(emailThreadRoute.PATCH, `/api/email/threads/${id}`, { method: "PATCH", params: { id }, body: { unread: true } });
+      return { ...pick(t, ["id", "subject", "peer", "peerName", "status", "assignedTo", "lastMessageAt"]), mailbox: r.mailbox ? pick(r.mailbox as Row, ["name", "address"]) : null,
+        lead: r.lead ?? null, contact: r.contact ?? null,
+        messages: msgs.slice(-40).map((m) => ({ ...pick(m, ["direction", "kind", "fromAddr", "fromName", "toAddr", "cc", "subject", "status", "createdAt"]), text: String(m.text ?? "").slice(0, 8000),
+          attachments: Array.isArray(m.attachments) ? (m.attachments as Row[]).map((x) => x.name ?? x.filename) : undefined })),
+        otherConversations: ((r.others as Row[]) ?? []).map((o) => pick(o, ["id", "subject", "status", "lastMessageAt"])), url: `${ctx.origin}/email?t=${id}` };
+    },
+  },
+  {
+    name: "update_email_thread", title: "Assign or close an email conversation", app: "email", readOnly: false,
+    description: "Assign an email conversation to a teammate (they're notified), close or reopen it, mark it unread, or link it to a CRM lead. Sends nothing to the customer.",
+    input: S.obj({
+      thread_id: S.str("The conversation's id"), assignee: S.str("\"me\", \"unassigned\", or a teammate's name or id"),
+      status: S.str("open or closed", { enum: ["open", "closed"] }), unread: S.bool("true to mark unread"), lead_id: S.str("CRM lead to link, or \"\" to unlink"),
+    }, ["thread_id"]),
+    run: async (ctx, a) => {
+      const id = str(a.thread_id), body: Row = {};
+      if (a.assignee !== undefined) {
+        const v = str(a.assignee);
+        if (!v || /^(none|unassigned)$/i.test(v)) body.assignedTo = null;
+        else if (v === "me") body.assignedTo = ctx.user.id;
+        else { const people = [...(await teamNames(ctx))].map(([pid, name]) => ({ id: pid, name }));
+          const m = people.find((x) => x.id === v) ?? people.find((x) => x.name.toLowerCase() === v.toLowerCase()) ?? people.find((x) => x.name.toLowerCase().includes(v.toLowerCase()));
+          if (!m) throw new ToolError(`No active teammate called "${v}"`); body.assignedTo = m.id; }
+      }
+      if (str(a.status)) body.status = str(a.status);
+      if (a.unread !== undefined) body.unread = !!a.unread;
+      if (a.lead_id !== undefined) body.leadId = str(a.lead_id) || null;
+      if (!Object.keys(body).length) throw new ToolError("Nothing to change");
+      must(await ctx.call(emailThreadRoute.PATCH, `/api/email/threads/${id}`, { method: "PATCH", params: { id }, body }));
+      return { updated: true, changed: Object.keys(body), url: `${ctx.origin}/email?t=${id}` };
+    },
+  },
+  {
+    name: "add_email_note", title: "Add a private note to an email conversation", app: "email", readOnly: false,
+    description: "Add a private note for the team on an email conversation (e.g. a suggested reply or what to do next). It is never sent to the customer.",
+    input: S.obj({ thread_id: S.str("The conversation's id"), text: S.str("The note") }, ["thread_id", "text"]),
+    run: async (ctx, a) => {
+      const id = str(a.thread_id);
+      must(await ctx.call(emailReplyRoute.POST, `/api/email/threads/${id}/reply`, { method: "POST", params: { id }, form: { note: "1", text: str(a.text) } }));
+      return { added: true, url: `${ctx.origin}/email?t=${id}` };
+    },
+  },
+  {
+    name: "list_email_campaigns", title: "Email campaigns", app: "email", readOnly: true,
+    description: "Email managers: marketing campaigns with status, schedule, lists and results (sent, failed, opened, clicked, unsubscribed).",
+    input: S.obj({}),
+    run: async (ctx) => {
+      const r = must(await ctx.call(emailCampaignsRoute.GET, "/api/email/campaigns")) as { campaigns: Row[] };
+      return r.campaigns.map((c) => ({ ...pick(c, ["id", "name", "subject", "status", "from", "lists", "scheduledAt", "startedAt", "finishedAt"]), stats: c.stats }));
     },
   },
 ];

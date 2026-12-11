@@ -17,6 +17,7 @@ import * as taskRoute from "@/app/api/tasks/[id]/route";
 import * as invoicesRoute from "@/app/api/invoices/route";
 import * as invoiceRoute from "@/app/api/invoices/[id]/route";
 import * as paymentsRoute from "@/app/api/invoices/[id]/payments/route";
+import * as advancesRoute from "@/app/api/invoices/[id]/advances/route";
 import * as contactsRoute from "@/app/api/contacts/route";
 import * as contactRoute from "@/app/api/contacts/[id]/route";
 import * as companiesRoute from "@/app/api/companies/route";
@@ -242,9 +243,9 @@ const CORE_TOOLS: Tool[] = [
   // ── Billing ───────────────────────────────────────────────────────────
   {
     name: "list_invoices", title: "List quotes and invoices", app: "invoice", readOnly: true,
-    description: "Quotes and invoices the person can see, newest first, with amounts in rupees. Filter by type, status or text (number or customer).",
+    description: "Quotes, proforma invoices, tax invoices and advance receipts the person can see, newest first, with amounts in rupees. Filter by type, status or text (number or customer).",
     input: S.obj({
-      type: S.str("invoice or quote", { enum: ["invoice", "quote"] }),
+      type: S.str("invoice, quote, proforma (asks for an advance) or receipt (GST receipt voucher for an advance)", { enum: ["invoice", "quote", "proforma", "receipt"] }),
       status: S.str("e.g. draft, sent, paid, partially_paid, overdue, accepted, declined, archived"),
       query: S.str("Invoice number or customer name"),
       limit: S.int("Max results (default 25, max 100)", { minimum: 1, maximum: 100 }),
@@ -259,7 +260,7 @@ const CORE_TOOLS: Tool[] = [
   },
   {
     name: "get_invoice", title: "Get a quote or invoice", app: "invoice", readOnly: true,
-    description: "One quote or invoice with its line items and payments (amounts in rupees).",
+    description: "One quote, proforma, invoice or advance receipt with its line items and payments (amounts in rupees). For an invoice: the customer's advance receipts still open to adjust against it. For a receipt: which invoices it was adjusted against.",
     input: S.obj({ invoice_id: S.str("The quote or invoice id") }, ["invoice_id"]),
     run: async (ctx, a) => {
       const id = str(a.invoice_id);
@@ -268,14 +269,16 @@ const CORE_TOOLS: Tool[] = [
       const pays = (Array.isArray(d.payments) ? d.payments : []) as Record<string, unknown>[];
       return { ...invOut(ctx, d), ...pick(d, ["customerGstin", "customerPhone", "customerEmail", "customerAddress", "notes", "leadId", "contactId"]),
         items: items.map((i) => ({ description: i.description, hsn: i.hsn ?? undefined, qty: i.qty, unit: i.unit ?? undefined, rate_rupees: rupees(Number(i.rate) || 0), discount_pct: i.discountPct || undefined, gst_rate: i.gstRate })),
-        payments: pays.map((p) => ({ date: p.paidOn ?? p.createdAt, amount_rupees: rupees(Number(p.amount) || 0), mode: p.method ?? undefined, reference: p.reference ?? undefined })) };
+        payments: pays.map((p) => ({ date: p.paidOn ?? p.createdAt, amount_rupees: rupees(Number(p.amount) || 0), mode: p.method ?? undefined, reference: p.reference ?? undefined, fromAdvanceReceipt: p.receiptId ?? undefined })),
+        ...(d.type === "receipt" ? { adjusted_rupees: rupees(Number(d.adjusted) || 0), adjustedAgainst: ((d.adjustments as Record<string, unknown>[]) ?? []).map((x) => ({ invoiceId: x.invoiceId, number: x.number, amount_rupees: rupees(Number(x.amount) || 0) })) } : {}),
+        ...(d.type === "invoice" ? { openAdvances: await ctx.call(advancesRoute.GET, `/api/invoices/${id}/advances`, { params: { id } }).then((r) => (r.ok ? ((r.data as { advances: Record<string, unknown>[] }).advances ?? []) : []).map((x) => ({ receiptId: x.id, number: x.number, date: x.issueDate, left_rupees: rupees(Number(x.left) || 0) }))) } : {}) };
     },
   },
   {
     name: "create_draft_document", title: "Draft a quote or invoice", app: "invoice", readOnly: false,
-    description: "Create a DRAFT quote or invoice (nothing is sent). Prices are in rupees, before GST. Link it to a lead or contact when known so the customer's details fill in.",
+    description: "Create a DRAFT quote, proforma invoice, tax invoice or advance receipt (nothing is sent). Prices are in rupees, before GST. Link it to a lead or contact when known so the customer's details fill in.",
     input: S.obj({
-      type: S.str("quote or invoice", { enum: ["quote", "invoice"] }),
+      type: S.str("quote, proforma, invoice or receipt (advance receipt)", { enum: ["quote", "proforma", "invoice", "receipt"] }),
       customer_name: S.str("Customer name"),
       lead_id: S.str("The lead it's for"), contact_id: S.str("The contact it's for"),
       customer_phone: S.str("Customer phone"), customer_email: S.str("Customer email"), customer_gstin: S.str("Customer GSTIN"),
@@ -299,9 +302,9 @@ const CORE_TOOLS: Tool[] = [
   },
   {
     name: "record_payment", title: "Record a payment", app: "invoice", readOnly: false, destructive: true,
-    description: "Record money received against an invoice (this also issues a draft invoice). Amount in rupees.",
+    description: "Record money received against an invoice or an advance receipt (this also issues a draft). Amount in rupees. To use an advance the customer already paid, use apply_advance instead.",
     input: S.obj({
-      invoice_id: S.str("The invoice id"), amount_rupees: S.num("Amount received in rupees"),
+      invoice_id: S.str("The invoice or advance receipt id"), amount_rupees: S.num("Amount received in rupees"),
       date: S.str("Date received, YYYY-MM-DD (default today)"), mode: S.str("How it was paid, e.g. UPI, cash, bank transfer"), reference: S.str("UTR / cheque no. / note"),
     }, ["invoice_id", "amount_rupees"]),
     run: async (ctx, a) => {
@@ -310,6 +313,18 @@ const CORE_TOOLS: Tool[] = [
         body: { amount: Math.round(Number(a.amount_rupees) * 100), paidOn: str(a.date) || undefined, method: str(a.mode) || undefined, reference: str(a.reference) || undefined } }));
       const d = must(await ctx.call(invoiceRoute.GET, `/api/invoices/${id}`, { params: { id } })) as Record<string, unknown>;
       return { recorded: true, ...invOut(ctx, d) };
+    },
+  },
+
+  {
+    name: "apply_advance", title: "Adjust an advance against an invoice", app: "invoice", readOnly: false,
+    description: "Set an advance the customer already paid (an advance receipt, from get_invoice → openAdvances) off against a tax invoice. The invoice must be issued first (not a draft). Leave the amount out to use as much as fits.",
+    input: S.obj({ invoice_id: S.str("The tax invoice id"), receipt_id: S.str("The advance receipt id"), amount_rupees: S.num("Amount to adjust in rupees (default: as much as fits)") }, ["invoice_id", "receipt_id"]),
+    run: async (ctx, a) => {
+      const id = str(a.invoice_id);
+      const d = must(await ctx.call(advancesRoute.POST, `/api/invoices/${id}/advances`, { method: "POST", params: { id },
+        body: { receiptId: str(a.receipt_id), amount: a.amount_rupees === undefined ? undefined : Math.round(Number(a.amount_rupees) * 100) } })) as Record<string, unknown>;
+      return { adjusted: true, ...invOut(ctx, d) };
     },
   },
 
