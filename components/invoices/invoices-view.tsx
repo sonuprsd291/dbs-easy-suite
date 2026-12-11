@@ -1,5 +1,6 @@
 "use client";
 
+import { EmptyState } from "@/components/ui/stat-card";
 import { rememberRecordOrder, useShortcutActions } from "@/components/shortcuts/shortcuts";
 import Link from "next/link";
 import { useEffect, useMemo, useState, useCallback } from "react";
@@ -162,11 +163,11 @@ export function InvoicesView({ fixed }: { fixed?: "quote" } = {}) {
           )}
           {err && <p role="alert" className="text-sm text-red-500">{err}</p>}
           {rows === null ? <div className="phone-card h-60 animate-pulse" /> : rows.length === 0 ? (
-            <div className="phone-card px-6 py-10 text-center">
-              <FileText className="mx-auto w-8 h-8 text-muted-foreground" />
-              <p className="mt-2 font-semibold">{q || status !== "all" ? "Nothing matches" : `No ${plural(type)} yet`}</p>
-              {(q || status !== "all") ? <button type="button" className="mt-1 text-sm font-semibold text-indigo-600" onClick={() => { setQ(""); setStatus("all"); }}>Show all</button>
-                : canChange && <p className="mt-1 text-sm text-muted-foreground">Tap New {docLabel(type).toLowerCase()} to make one.</p>}
+            <div className="phone-card">
+              <EmptyState icon={FileText} title={q || status !== "all" ? "Nothing matches" : `No ${plural(type)} yet`}
+                text={q || status !== "all" ? "Try another search or filter." : canChange ? `Tap New ${docLabel(type).toLowerCase()} to make one.` : "They'll show here."}>
+                {(q || status !== "all") && <button type="button" className="text-sm font-semibold text-indigo-600" onClick={() => { setQ(""); setStatus("all"); }}>Show all</button>}
+              </EmptyState>
             </div>
           ) : (
             <ul className="phone-card divide-y divide-border/60 overflow-hidden">

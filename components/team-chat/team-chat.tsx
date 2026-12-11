@@ -62,7 +62,7 @@ export function TeamChat() {
   useChatViewport(page);
   const selection = { thread: params.get("with") ?? "", share: chatRecord(params.get("share"), params.get("record")) };
   return (
-    <main ref={page} className="team-chat-page flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-2 pt-3 pb-2 sm:px-5 md:p-6">
+    <main ref={page} className="team-chat-page flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-4 pt-3 pb-2 sm:px-5 md:p-6">
       <h1 className="mb-3 text-2xl font-bold tracking-tight md:mb-4 md:text-3xl">Team Chat</h1>
       <ChatSurface selection={selection}
         onSelect={thread => window.history.pushState(null, "", chatHref(thread, selection.share))}

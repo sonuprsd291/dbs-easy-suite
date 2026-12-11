@@ -1,8 +1,9 @@
 "use client";
 
+import { EmptyState } from "@/components/ui/stat-card";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Plus, X } from "lucide-react";
+import { ListChecks, Plus, Search, X } from "lucide-react";
 import { api, btnGhost, LoadError, btnPrimary, field, fmtDate, PRIORITY, RepeatPicker, repeatLabel, repeatPhrase, Toast, todayISO, useConfirm, useMeta, type Priority, type Repeat, type Stage, type Task } from "./shared";
 import { TaskGroup } from "./overview";
 import { Reminder, TaskDrawer } from "./project-page";
@@ -105,7 +106,9 @@ export function MyTasks() {
         {adding && meta && <NewTask meta={meta} onCancel={() => setAdding(false)} onDone={(t) => { setMsg({ ok: true, text: `Task added${t.repeat !== "none" ? `, ${repeatPhrase(t.repeat)}` : ""}` }); load(); }} setMsg={setMsg} />}
 
         <div className="flex flex-wrap gap-2">
-          <input aria-label="Search tasks" placeholder="Search tasks" className={sel + " flex-1 min-w-[160px]"} value={q} onChange={(e) => setQ(e.target.value)} />
+          <label className="relative flex-1 min-w-[160px]"><span className="sr-only">Search tasks</span>
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+            <input type="search" aria-label="Search tasks" placeholder="Search tasks" className={sel + " search-input pl-9 w-full"} value={q} onChange={(e) => setQ(e.target.value)} /></label>
           <SelectField aria-label="Project" className={sel + " max-w-[220px]"} value={proj} onChange={(e) => setProj(e.target.value)}>
             <option value="">All tasks</option><option value="none">No project</option>
             {projects.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
@@ -118,7 +121,7 @@ export function MyTasks() {
           )}
         </div>
         {loadErr ? <LoadError text={loadErr} onRetry={load} /> : !data || !today ? <div className="skeleton h-48 rounded-xl" /> : g.count === 0 ? (
-          <div className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">No open tasks {scope === "mine" ? "assigned to you" : "here"}.</div>
+          <div className="rounded-2xl border bg-card"><EmptyState icon={ListChecks} title="Nothing to do" text={scope === "mine" ? "No open tasks are assigned to you." : "No open tasks here."} /></div>
         ) : (
           <div className="rounded-xl border bg-card p-4 md:p-5 space-y-5">
             <TaskGroup title="Overdue" tone="red" tasks={g.overdue} onDone={markDone} />
