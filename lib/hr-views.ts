@@ -1,5 +1,5 @@
 /** DBS Easy HR: the shapes the screens read (today board, someone's own view). */
-import { attendance, hrSettings, leave, monthDays, monthKinds, offKind, payroll, shiftOf, staff, todayIst, istMinutes, type Attendance, type Employee } from "@/lib/hr-db";
+import { attendance, hrSettings, leave, monthDays, monthKinds, offKind, payroll, punchDay, shiftOf, staff, todayIst, istMinutes, type Attendance, type Employee } from "@/lib/hr-db";
 import { hm, type DayKind } from "@/lib/hr-pay";
 
 export type TodayState = "in" | "out" | "late" | "leave" | "off" | "absent" | "notyet" | "half";
@@ -46,7 +46,9 @@ export function selfView(e: Employee) {
   const n = monthDays(month), from = `${month}-01`, to = `${month}-${String(n).padStart(2, "0")}`;
   const atts = attendance.range(e.id, from, to);
   const kinds = monthKinds(e, month, s, atts);
-  const today = atts.find((a) => a.date === date) ?? null;
+  // A night shift still open from yesterday shows as today's punch until they punch out
+  const pd = punchDay(e, s);
+  const today = (pd === date ? atts.find((a) => a.date === date) : attendance.get(e.id, pd)) ?? null;
   const pastKinds = kinds.slice(0, Number(date.slice(8)));
   return {
     employee: { id: e.id, name: e.name, designation: e.designation, code: e.code, phone: e.phone, joinedOn: e.joinedOn },

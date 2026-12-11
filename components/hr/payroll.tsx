@@ -135,7 +135,7 @@ export function HrPayRun({ id }: { id: string }) {
           </Link></li>
         ))}
       </ul>
-      {run.status === "draft" && <button type="button" onClick={async () => { await api(`/api/hr/payroll/${id}`, { method: "DELETE" }); router.push("/hr/payroll"); }} className="flex w-full items-center justify-center gap-1.5 py-2 text-sm font-semibold text-muted-foreground"><Trash2 className="w-4 h-4" /> Delete this draft</button>}
+      {run.status === "draft" && <button type="button" onClick={async () => { if (!confirm(`Delete the ${monthLabel(run.month)} draft? Bonuses and deductions typed in are lost.`)) return; const r = await api(`/api/hr/payroll/${id}`, { method: "DELETE" }); if (r.ok) router.push("/hr/payroll"); else setMsg({ ok: false, text: r.data.error ?? "Couldn't delete" }); }} className="flex w-full items-center justify-center gap-1.5 py-2 text-sm font-semibold text-muted-foreground"><Trash2 className="w-4 h-4" /> Delete this draft</button>}
 
       {paying && meta && (
         <PhoneSheet title="Mark as paid" onClose={() => setPaying(false)}>
@@ -170,7 +170,7 @@ function PayForm({ net, from, busy, onPay }: { net: number; from: { id: string; 
   return (
     <div className="space-y-4 pb-2">
       <p className="text-2xl font-extrabold tabular-nums">{inr(net)}</p>
-      <Field label="Paid from"><select className={input} value={acc} onChange={(e) => setAcc(e.target.value)}>{from.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>
+      <Field label="Paid from" hint={from.length ? undefined : "Add a bank or cash account in Accounts first"}><select className={input} value={acc} onChange={(e) => setAcc(e.target.value)} disabled={!from.length}>{from.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>
       <Field label="Paid on"><input type="date" className={input} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
       <button type="button" disabled={busy || !acc} onClick={() => onPay(acc, date)} className={`${primary} w-full`}>{busy ? "Saving…" : "Mark as paid"}</button>
     </div>
@@ -198,7 +198,7 @@ export function PayslipView({ d, month, company }: { d: SlipData; month: string;
       </div>
       <div className="grid grid-cols-2 text-sm">
         <div className="border-r border-border/60 p-4"><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Earnings</p>
-          {Array.from({ length: rows }, (_, i) => d.earnings[i]).filter(Boolean).map((e) => <p key={e.name} className="flex justify-between gap-2 py-0.5"><span className="truncate">{e.name}</span><span className="tabular-nums">{inr(e.amount)}</span></p>)}
+          {Array.from({ length: rows }, (_, i) => d.earnings[i]).filter(Boolean).map((e, i) => <p key={i} className="flex justify-between gap-2 py-0.5"><span className="truncate">{e.name}</span><span className="tabular-nums">{inr(e.amount)}</span></p>)}
           <p className="mt-2 flex justify-between border-t border-border/60 pt-2 font-semibold"><span>Gross</span><span className="tabular-nums">{inr(d.gross)}</span></p>
         </div>
         <div className="p-4"><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Deductions</p>
