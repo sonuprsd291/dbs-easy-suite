@@ -1,72 +1,98 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CheckCircle2 } from "lucide-react";
-import { AI_PROVIDERS, type AiProvider } from "@/lib/ai-providers";
+import { ArrowDown, ArrowUp, CheckCircle2, Plus, Trash2 } from "lucide-react";
+import { AI_MAX_SLOTS, AI_PROVIDERS, aiProvider, type AiProvider } from "@/lib/ai-providers";
 import { SelectField } from "@/components/ui/select-field";
 
 const inp = "w-full rounded-lg border bg-background px-3 py-2 text-sm";
-const MASK = "••••••••";
+type Row = { key: string; from: number | null; provider: AiProvider; model: string; baseUrl: string; apiKey: string; hasKey: boolean };
+type Saved = { slot: number; provider: AiProvider; model: string; baseUrl: string; hasKey: boolean };
+type Note = { ok: boolean; text: string } | null;
+let seq = 0;
+const fromSaved = (s: Saved): Row => ({ key: `r${seq++}`, from: s.slot, provider: s.provider, model: s.model === aiProvider(s.provider).model ? "" : s.model, baseUrl: s.baseUrl === aiProvider(s.provider).baseUrl ? "" : s.baseUrl, apiKey: "", hasKey: s.hasKey });
+const blank = (p: AiProvider = "gemini"): Row => ({ key: `r${seq++}`, from: null, provider: p, model: "", baseUrl: "", apiKey: "", hasKey: false });
 
-/** Settings → AI: the provider, key and model the suite's AI features use. */
+/** Settings → AI: the models the suite's AI features use, tried in order (free, local, paid…). */
 export function AiKeyCard() {
-  const [f, setF] = useState({ provider: "gemini" as AiProvider, apiKey: "", model: "", baseUrl: "" });
-  const [hasKey, setHasKey] = useState(false);
+  const [rows, setRows] = useState<Row[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
-  useEffect(() => {
-    fetch("/api/settings", { cache: "no-store" }).then((r) => r.json()).then((s: Record<string, string>) => {
-      setF({ provider: (s["ai.provider"] as AiProvider) || "gemini", apiKey: "", model: s["ai.model"] ?? "", baseUrl: s["ai.baseUrl"] ?? "" });
-      setHasKey(s["ai.apiKey"] === MASK);
-    }).catch(() => {});
-  }, []);
-  const p = AI_PROVIDERS.find((x) => x.id === f.provider) ?? AI_PROVIDERS[0];
-  async function save() {
+  const [note, setNote] = useState<Note>(null);
+  const [tests, setTests] = useState<Record<string, Note>>({});
+  const apply = (slots: Saved[]) => { setRows(slots.length ? slots.map(fromSaved) : [blank()]); setDirty(false); setLoaded(true); };
+  useEffect(() => { fetch("/api/ai", { cache: "no-store" }).then((r) => r.json()).then((j) => apply(j.slots ?? [])).catch(() => setLoaded(true)); }, []);
+
+  const change = (i: number, p: Partial<Row>) => { setRows(rows.map((r, j) => (j === i ? { ...r, ...p } : r))); setDirty(true); };
+  const move = (i: number, d: -1 | 1) => { const n = [...rows]; [n[i], n[i + d]] = [n[i + d], n[i]]; setRows(n); setDirty(true); };
+  async function save(): Promise<boolean> {
     setBusy(true); setNote(null);
-    const body: Record<string, string> = { "ai.provider": f.provider, "ai.model": f.model, "ai.baseUrl": f.provider === "custom" ? f.baseUrl : "" };
-    if (f.apiKey.trim()) body["ai.apiKey"] = f.apiKey.trim();
-    const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const body = { slots: rows.map((r) => { const info = aiProvider(r.provider); return { from: r.from, provider: r.provider, model: r.model.trim() || info.model, baseUrl: r.baseUrl.trim() || info.baseUrl || "", apiKey: r.apiKey.trim() }; }) };
+    const res = await fetch("/api/ai", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     setBusy(false);
-    if (r.ok) { if (f.apiKey.trim()) setHasKey(true); setF({ ...f, apiKey: "" }); setNote({ ok: true, text: "Saved" }); } else setNote({ ok: false, text: "Couldn't save" });
+    if (!res.ok) { setNote({ ok: false, text: "Couldn't save" }); return false; }
+    apply((await res.json()).slots ?? []); setTests({}); setNote({ ok: true, text: "Saved" });
+    return true;
   }
-  async function test() {
-    setBusy(true); setNote(null);
-    const r = await fetch("/api/ai/test", { method: "POST" });
+  async function test(i: number) {
+    if (dirty && !(await save())) return;
+    const slot = i + 1, k = `s${slot}`;
+    setTests((t) => ({ ...t, [k]: { ok: true, text: "Testing…" } }));
+    const r = await fetch("/api/ai/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slot }) });
     const j = await r.json().catch(() => ({}));
-    setBusy(false);
-    setNote(r.ok ? { ok: true, text: `Connected. The model replied: ${j.reply || "(empty)"}` } : { ok: false, text: j.error ?? "Test failed" });
+    setTests((t) => ({ ...t, [k]: r.ok ? { ok: true, text: `Works. It replied: ${j.reply || "(empty)"}` } : { ok: false, text: j.error ?? "Test failed" } }));
   }
-  async function remove() {
-    setBusy(true); setNote(null);
-    const r = await fetch("/api/ai/key", { method: "DELETE" });
-    setBusy(false);
-    if (r.ok) { setHasKey(false); setNote({ ok: true, text: "Key removed" }); }
-  }
+
+  if (!loaded) return <div className="skeleton h-64 rounded-xl" />;
   return (
     <section className="rounded-xl border bg-card p-5 space-y-4">
       <div>
-        <h2 className="font-semibold">AI</h2>
-        <p className="text-sm text-muted-foreground">The AI model the suite uses for features such as reading bills from a photo or PDF. Bring your own key from any provider; what you send goes to that provider.</p>
+        <h2 className="font-semibold">AI models</h2>
+        <p className="text-sm text-muted-foreground">Used for features such as reading bills from a photo or PDF. Add one or more: they&apos;re tried in this order, and if one fails (no answer, free quota used up, can&apos;t read the file) the next one is used. A common setup: a free model first, a local one next, a paid one last. What you send goes to that provider.</p>
       </div>
-      <div className="grid sm:grid-cols-2 gap-3">
-        <label className="block space-y-1"><span className="text-xs text-muted-foreground">Provider</span>
-          <SelectField className={inp} value={f.provider} onChange={(e) => setF({ ...f, provider: e.target.value as AiProvider, model: "" })}>{AI_PROVIDERS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</SelectField></label>
-        <label className="block space-y-1"><span className="text-xs text-muted-foreground">API key{f.provider === "custom" ? " (if the service needs one)" : ""}</span>
-          <input className={inp} type="password" autoComplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore value={f.apiKey} placeholder={hasKey ? "Saved (type to replace)" : "Paste your key"} onChange={(e) => setF({ ...f, apiKey: e.target.value })} /></label>
-        {f.provider === "custom" && (
-          <label className="block space-y-1"><span className="text-xs text-muted-foreground">Base URL</span>
-            <input className={inp} value={f.baseUrl} placeholder="https://openrouter.ai/api/v1" onChange={(e) => setF({ ...f, baseUrl: e.target.value })} /></label>
-        )}
-        <label className="block space-y-1"><span className="text-xs text-muted-foreground">Model</span>
-          <input className={inp} value={f.model} placeholder={p.model ? `${p.model} (default)` : "Model name"} onChange={(e) => setF({ ...f, model: e.target.value })} /></label>
+      <ol className="space-y-3">
+        {rows.map((r, i) => {
+          const info = aiProvider(r.provider), t = tests[`s${i + 1}`];
+          return (
+            <li key={r.key} className="rounded-xl border p-3 space-y-3">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium">{i === 0 ? "1. First choice" : `${i + 1}. If the one above fails`}</span>
+                {info.tag && <span className={`text-[11px] rounded-full px-2 py-0.5 ${info.tag === "Paid" ? "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300" : "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300"}`}>{info.tag}</span>}
+                <span className="ml-auto flex items-center">
+                  <button type="button" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)} className="p-1.5 rounded hover:bg-muted disabled:opacity-30"><ArrowUp className="w-4 h-4" /></button>
+                  <button type="button" aria-label="Move down" disabled={i === rows.length - 1} onClick={() => move(i, 1)} className="p-1.5 rounded hover:bg-muted disabled:opacity-30"><ArrowDown className="w-4 h-4" /></button>
+                  <button type="button" aria-label="Remove this model" onClick={() => { setRows(rows.length === 1 ? [blank()] : rows.filter((_, j) => j !== i)); setDirty(true); }} className="p-1.5 rounded hover:bg-muted text-red-600"><Trash2 className="w-4 h-4" /></button>
+                </span>
+              </div>
+              <div className="grid sm:grid-cols-2 gap-3">
+                <label className="block space-y-1"><span className="text-xs text-muted-foreground">Provider</span>
+                  <SelectField className={inp} value={r.provider} onChange={(e) => change(i, { provider: e.target.value as AiProvider, model: "", baseUrl: "", apiKey: "", hasKey: false })}>
+                    {AI_PROVIDERS.map((x) => <option key={x.id} value={x.id}>{x.label}{x.tag ? ` · ${x.tag}` : ""}</option>)}</SelectField></label>
+                <label className="block space-y-1"><span className="text-xs text-muted-foreground">API key{info.needsKey ? "" : " (if it needs one)"}</span>
+                  <input className={inp} type="password" autoComplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore value={r.apiKey}
+                    placeholder={r.hasKey ? "Saved (type to replace)" : info.needsKey ? "Paste your key" : "Not needed for most"} onChange={(e) => change(i, { apiKey: e.target.value })} /></label>
+                {(info.needsUrl || info.id === "custom") && (
+                  <label className="block space-y-1"><span className="text-xs text-muted-foreground">Address (base URL)</span>
+                    <input className={inp} value={r.baseUrl} placeholder={info.baseUrl ?? "https://api.example.com/v1"} onChange={(e) => change(i, { baseUrl: e.target.value })} /></label>
+                )}
+                <label className="block space-y-1"><span className="text-xs text-muted-foreground">Model</span>
+                  <input className={inp} value={r.model} placeholder={info.model ? `${info.model} (default)` : info.modelHint ?? "Model name"} onChange={(e) => change(i, { model: e.target.value })} /></label>
+              </div>
+              <p className="text-xs text-muted-foreground">{info.hint} {info.site && <a href={info.site} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline">{info.id === "ollama" ? "Vision models" : "Get a key"}</a>}</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" className="rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-50" disabled={busy || t?.text === "Testing…"} onClick={() => test(i)}>{dirty ? "Save and test" : "Test"}</button>
+                {t && <span role={t.ok ? "status" : "alert"} className={`text-sm flex items-center gap-1 ${t.ok ? "text-green-600" : "text-red-500"}`}>{t.ok && t.text !== "Testing…" && <CheckCircle2 className="w-4 h-4" />}{t.text}</span>}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      <div className="flex flex-wrap items-center gap-2">
+        {rows.length < AI_MAX_SLOTS && <button type="button" className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium hover:bg-muted" onClick={() => { setRows([...rows, blank(rows.some((r) => r.provider === "ollama") ? "anthropic" : "ollama")]); setDirty(true); }}><Plus className="w-4 h-4" /> Add a fallback model</button>}
+        <button className="rounded-lg bg-indigo-600 text-white px-3 py-2 text-sm font-medium hover:bg-indigo-700 disabled:opacity-50" disabled={busy || !dirty} onClick={save}>Save</button>
+        {note && <span role={note.ok ? "status" : "alert"} className={`text-sm ${note.ok ? "text-green-600" : "text-red-500"}`}>{note.text}</span>}
       </div>
-      <p className="text-xs text-muted-foreground">{p.hint} {p.site && <a href={p.site} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline">Get a key</a>}</p>
-      <div className="flex flex-wrap gap-2">
-        <button className="rounded-lg bg-indigo-600 text-white px-3 py-2 text-sm font-medium hover:bg-indigo-700 disabled:opacity-50" disabled={busy} onClick={save}>Save</button>
-        <button className="rounded-lg border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50" disabled={busy || (!hasKey && f.provider !== "custom")} onClick={test}>Test</button>
-        {hasKey && <button className="rounded-lg px-3 py-2 text-sm text-red-600 hover:bg-red-50 disabled:opacity-50" disabled={busy} onClick={remove}>Remove key</button>}
-      </div>
-      {note && <p role={note.ok ? "status" : "alert"} className={`text-sm flex items-center gap-1.5 ${note.ok ? "text-green-600" : "text-red-500"}`}>{note.ok && <CheckCircle2 className="w-4 h-4" />}{note.text}</p>}
     </section>
   );
 }
