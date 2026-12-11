@@ -4,11 +4,12 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, ChevronRight, Phone, UsersRound, X } from "lucide-react";
+import { Award, Cake, Check, ChevronRight, Phone, Plane, UsersRound, X } from "lucide-react";
 import { useCurrentUser } from "@/components/auth/use-current-user";
-import { api, Empty, Initials, Notice, Page, StatePill, STATE, Title, dateRange, fmtTime, todayIst, fmtDay, type Board, type LeaveRow, type TodayRow } from "./shared";
+import { api, Empty, Initials, Notice, Page, StatePill, STATE, Title, dateRange, fmtTime, todayIst, fmtDay, waLink, type Board, type LeaveRow, type TodayRow } from "./shared";
 
-type Data = Board & { pending: LeaveRow[] };
+type Coming = { id: string; name: string; phone?: string | null; kind: "birthday" | "anniversary" | "leave"; date: string; years?: number; leaveName?: string; toDate?: string; half?: boolean };
+type Data = Board & { pending: LeaveRow[]; coming: Coming[] };
 
 export function HrToday() {
   const router = useRouter();
@@ -100,6 +101,12 @@ export function HrToday() {
           <ul className="phone-card divide-y divide-border/60 overflow-hidden">{away.map((r) => <PersonRow key={r.id} r={r} />)}</ul>
         </section>
       )}
+      {!!d?.coming?.length && (
+        <section>
+          <h2 className="m-group-label">Coming up this week</h2>
+          <ul className="phone-card divide-y divide-border/60 overflow-hidden">{d.coming.map((x) => <ComingRow key={`${x.kind}-${x.id}-${x.date}`} x={x} />)}</ul>
+        </section>
+      )}
       {!d && <div className="space-y-3">{[0, 1, 2].map((i) => <div key={i} className="phone-card h-20 animate-pulse" />)}</div>}
       <Notice msg={msg} onClose={() => setMsg(null)} />
     </Page>
@@ -123,6 +130,30 @@ function PersonRow({ r, call }: { r: TodayRow; call?: boolean }) {
         </span>
       </Link>
       {call && r.phone ? <a href={`tel:${r.phone}`} aria-label={`Call ${r.name}`} className="m-press grid size-10 shrink-0 place-items-center rounded-full bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300"><Phone className="w-[18px] h-[18px]" /></a> : <StatePill s={r.state} />}
+    </li>
+  );
+}
+
+const COMING = {
+  birthday: { icon: Cake, cls: "bg-pink-50 text-pink-600 dark:bg-pink-500/15 dark:text-pink-300" },
+  anniversary: { icon: Award, cls: "bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300" },
+  leave: { icon: Plane, cls: "bg-sky-50 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300" },
+};
+function ComingRow({ x }: { x: Coming }) {
+  const today = todayIst(), { icon: Icon, cls } = COMING[x.kind];
+  const when = x.date === today ? "Today" : fmtDay(x.date);
+  const what = x.kind === "birthday" ? `Birthday · ${when}` : x.kind === "anniversary" ? `${x.years} year${x.years === 1 ? "" : "s"} with you · ${when}` : `${x.leaveName} · ${dateRange(x.date, x.toDate ?? x.date, x.half)}`;
+  const wish = x.kind === "birthday" ? `Happy birthday, ${x.name.split(" ")[0]}!` : x.kind === "anniversary" ? `Congratulations on ${x.years} year${x.years === 1 ? "" : "s"} with us, ${x.name.split(" ")[0]}!` : null;
+  return (
+    <li className="flex items-center gap-3 px-3.5 py-3">
+      <Link href={`/hr/staff/${x.id}`} className="flex min-w-0 flex-1 items-center gap-3">
+        <span className={`grid size-10 shrink-0 place-items-center rounded-full ${cls}`}><Icon className="w-[18px] h-[18px]" /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[15px] font-semibold">{x.name}</span>
+          <span className={`block truncate text-[13px] ${x.date === today && x.kind !== "leave" ? "font-semibold text-pink-600 dark:text-pink-300" : "text-muted-foreground"}`}>{what}</span>
+        </span>
+      </Link>
+      {wish && x.date === today && x.phone && <a href={waLink(x.phone, wish)} target="_blank" rel="noopener noreferrer" className="m-press inline-flex h-9 shrink-0 items-center rounded-full bg-emerald-600 px-3.5 text-[13px] font-semibold text-white">Wish</a>}
     </li>
   );
 }

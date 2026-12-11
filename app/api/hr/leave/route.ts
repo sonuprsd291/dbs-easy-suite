@@ -24,9 +24,9 @@ export async function POST(req: NextRequest) {
   const manager = auth.role === "manager";
   const e = manager && b.employeeId ? staff.get(String(b.employeeId)) : staff.byUser(auth.user.id);
   if (!e) return bad(manager ? "Pick someone" : "You aren't set up in HR yet. Ask HR to add you.");
-  const r = checkLeave(b, e.id);
-  if ("error" in r) return bad(r.error);
   const forOther = manager && e.userId !== auth.user.id;
+  const r = checkLeave(b, e.id, !forOther);
+  if ("error" in r) return bad(r.error);
   const l = leave.create({ ...r.value, employeeId: e.id, createdBy: auth.user.id, ...(forOther ? { status: "approved" as const, decidedBy: auth.user.id } : {}) });
   audit(auth.user.id, "hr.leave.create", `${e.name} ${l.fromDate}–${l.toDate}`);
   if (!forOther) tellLeave(l, "new", auth.user.id);

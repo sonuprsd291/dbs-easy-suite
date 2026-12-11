@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import { audit } from "@/lib/audit";
-import { attendance, monthDays, monthKinds, staff, hrSettings } from "@/lib/hr-db";
+import { attendance, hrDb, monthDays, monthKinds, staff, hrSettings, todayIst } from "@/lib/hr-db";
 import { dayBoard, shapeAtt } from "@/lib/hr-views";
 import { bad, isDate, isMonth, notFound, requireHr } from "@/lib/hr-api";
 
@@ -21,11 +21,24 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(dayBoard(isDate(d) ? d : undefined), { headers: { "Cache-Control": "private, no-store" } });
 }
 
-/** A manager sets someone's day by hand: { employeeId, date, status, inTime?, outTime?, note? } or { clear: true }. */
+/**
+ * A manager sets someone's day by hand: { employeeId, date, status, inTime?, outTime?, note? } or { clear: true }.
+ * Several people at once: { employeeIds: [...], date, status } (no times).
+ */
 export async function POST(req: NextRequest) {
   const auth = requireHr(req, "manage");
   if ("error" in auth) return auth.error;
   const b = await req.json().catch(() => ({}));
+  if (Array.isArray(b.employeeIds)) {
+    if (!isDate(b.date)) return bad("Pick a date");
+    if (b.date > todayIst()) return bad("That day hasn't come yet");
+    if (!["present", "half", "absent"].includes(b.status)) return bad("Pick present, half day or absent");
+    const people = [...new Set((b.employeeIds as unknown[]).map(String))].slice(0, 500).map((id) => staff.get(id)).filter((e): e is NonNullable<typeof e> => !!e);
+    if (!people.length) return bad("Pick someone");
+    hrDb().transaction(() => { for (const e of people) attendance.mark(e.id, b.date, { status: b.status }, auth.user.id); })();
+    audit(auth.user.id, "hr.attendance.mark", `${people.length} people ${b.date} ${b.status}`);
+    return NextResponse.json({ marked: people.length });
+  }
   const e = typeof b.employeeId === "string" ? staff.get(b.employeeId) : null;
   if (!e) return bad("Pick someone");
   if (!isDate(b.date)) return bad("Pick a date");

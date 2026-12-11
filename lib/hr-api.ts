@@ -145,15 +145,26 @@ export function tellLeave(l: Leave, kind: "new" | "decided", byId?: string | nul
 }
 const fmt = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 
-/** Leave request fields from a body, checked against the calendar and their other leave. */
-export function checkLeave(b: Record<string, unknown>, employeeId: string): { error: string } | { value: { typeId: string; fromDate: string; toDate: string; half: boolean; reason: string | null } } {
+/**
+ * Leave request fields from a body, checked against the calendar and their other leave.
+ * `ownRequest`: someone asking for themselves can't ask for more than they have left (a manager recording leave can).
+ */
+export function checkLeave(b: Record<string, unknown>, employeeId: string, ownRequest = true): { error: string } | { value: { typeId: string; fromDate: string; toDate: string; half: boolean; reason: string | null } } {
   const s = hrSettings();
-  if (!s.leaveTypes.some((t) => t.id === b.typeId)) return { error: "Pick a kind of leave" };
+  const type = s.leaveTypes.find((t) => t.id === b.typeId);
+  if (!type) return { error: "Pick a kind of leave" };
   if (!isDate(b.fromDate)) return { error: "Pick the first day" };
   const toDate = b.half ? b.fromDate : isDate(b.toDate) ? b.toDate : b.fromDate;
   if (toDate < b.fromDate) return { error: "The last day is before the first" };
   if ((Date.parse(toDate) - Date.parse(b.fromDate)) / 864e5 > 90) return { error: "Leave can be up to 90 days at a time" };
   if (leave.overlaps(employeeId, b.fromDate, toDate)) return { error: "There's already leave on those days" };
+  const days = leave.daysFor(employeeId, b.fromDate, toDate, !!b.half);
+  if (!days) return { error: "Those days are already off (weekly off or holiday)" };
+  if (ownRequest && type.perYear) {
+    const bal = leave.balances(employeeId, b.fromDate.slice(0, 4)).find((x) => x.id === type.id);
+    const avail = bal?.available ?? 0;
+    if (days > avail) return { error: avail ? `You have ${avail} day${avail === 1 ? "" : "s"} of ${type.name.toLowerCase()} left${bal?.pending ? " (counting requests waiting)" : ""}. Ask for ${avail} or fewer, or pick unpaid leave.` : `No ${type.name.toLowerCase()} left this year${bal?.pending ? " after the requests waiting" : ""}. Pick another kind of leave.` };
+  }
   return { value: { typeId: String(b.typeId), fromDate: b.fromDate, toDate, half: !!b.half, reason: typeof b.reason === "string" ? b.reason.trim().slice(0, 300) || null : null } };
 }
 

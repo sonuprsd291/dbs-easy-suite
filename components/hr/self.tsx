@@ -19,7 +19,7 @@ type View = {
   rules: { selfie: boolean; wifi: boolean; onSite: boolean; sites: { name: string; lat: number; lng: number; radius: number }[] };
   today: Att | null;
   month: { month: string; days: string[]; present: number; late: number; absent: number; leave: number; records: Att[] };
-  leaveTypes: { id: string; name: string; paid: boolean }[]; balances: { id: string; name: string; left: number | null; used: number; perYear: number }[];
+  leaveTypes: { id: string; name: string; paid: boolean }[]; balances: { id: string; name: string; left: number | null; available?: number | null; pending?: number; used: number; perYear: number }[];
   leaves: { id: string; typeId: string; fromDate: string; toDate: string; half: boolean; days: number; status: string; reason: string | null }[];
   holidays: { date: string; name: string }[]; payslips: { id: string; month: string; net: number; gross: number }[];
 };
@@ -134,7 +134,7 @@ export function SelfService({ base, publicLink }: { base: string; publicLink?: b
 
       {sheet === "leave" && (
         <PhoneSheet title="Ask for leave" onClose={() => setSheet(null)}>
-          <LeaveForm busy={busy} types={v.leaveTypes.map((t) => ({ id: t.id, name: t.name, left: v.balances.find((b) => b.id === t.id && b.perYear)?.left ?? null }))}
+          <LeaveForm busy={busy} types={v.leaveTypes.map((t) => ({ id: t.id, name: t.name, left: (() => { const b = v.balances.find((x) => x.id === t.id && x.perYear); return b ? b.available ?? b.left : null; })() }))}
             onSubmit={async (b) => {
               setBusy(true);
               const r = publicLink ? await api(base, { method: "POST", body: JSON.stringify({ action: "leave", ...b }) }) : await api("/api/hr/leave", { method: "POST", body: JSON.stringify(b) });
