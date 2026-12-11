@@ -1,6 +1,7 @@
 "use client";
 
 import { w } from "@/lib/words";
+import { userHasApp } from "@/lib/apps";
 import { celebrate } from "@/lib/celebrate";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -32,6 +33,7 @@ import { parseEntries, LABELS, type Entry } from "@/lib/lead-contacts";
 import { ChatPanel } from "@/components/inbox/chat-panel";
 import { LostReasonPrompt } from "@/components/pipeline/lost-reason";
 import { WhatsAppMenu } from "@/components/leads/whatsapp-menu";
+import { LeadAi } from "@/components/leads/lead-ai";
 import { DateTimeField, formatDue } from "@/components/ui/datetime-field";
 import { SelectField } from "@/components/ui/select-field";
 import { PhoneSheet } from "@/components/mobile/ui";
@@ -49,8 +51,12 @@ type Tab = "activity" | "details" | "whatsapp" | "email" | "tasks" | "files" | `
 
 export function LeadPage({ id }: { id: string }) {
   const router = useRouter();
-  const { isAdmin } = useCurrentUser();
+  const { isAdmin, user: me } = useCurrentUser();
   const { modules, features } = usePublicConfig();
+  // Quotes and invoices only for people who can open Billing
+  const canBill = moduleOn(modules, "invoice") && userHasApp(me, "invoice");
+  // A repair business bills from the job: no Quote button, just Invoice
+  const canQuote = canBill && !moduleOn(modules, "repair");
   const [lead, setLead] = useState<FullLead | null>(null);
   const [stages, setStages] = useState<StageRow[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "missing">("loading");
@@ -91,11 +97,9 @@ export function LeadPage({ id }: { id: string }) {
   }, [id]);
 
   const refreshCounts = useCallback(async () => {
-    const [t, f] = await Promise.all([
-      fetch(`/api/tasks?leadId=${id}&status=open`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
-      fetch(`/api/leads/${id}/attachments`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
-    ]);
-    setCounts({ tasks: t.length, files: f.length });
+    const get = (u: string) => fetch(u, { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])).catch(() => []);
+    const [t, f, d] = await Promise.all([get(`/api/tasks?leadId=${id}&status=open`), get(`/api/leads/${id}/attachments`), get(`/api/leads/${id}/documents`)]);
+    setCounts({ tasks: t.length, files: f.length + (Array.isArray(d) ? d.length : 0) });
   }, [id]);
   useEffect(() => { refreshCounts(); }, [refreshCounts]);
   useEffect(() => {
@@ -168,6 +172,9 @@ export function LeadPage({ id }: { id: string }) {
     finally { setSaving(false); }
   }
 
+  // No single owner but in a branch: the branch team has it ("Delhi team"), not nobody
+  const branchName = branches.find((b) => b.id === lead?.branchId)?.name;
+  const noOwner = branchName ? `${branchName} team` : "Unassigned";
   async function changeBranch(branchId: string) {
     try { await patch({ branchId: branchId || null }); setActivityKey((k) => k + 1); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not change the branch"); }
@@ -306,17 +313,17 @@ export function LeadPage({ id }: { id: string }) {
           </div>
           <div className="px-2 py-3 min-w-0">
             <p className="text-[11px] text-muted-foreground">Owner</p>
-            <Dropdown size="sm" aria-label="Owner" value={lead.assignedTo ?? ""} onChange={changeOwner} placeholder="Unassigned" menuWidth="content" className="!h-7 !border-0 !bg-transparent !px-0 !justify-center !text-[15px] !font-bold"
-              options={[{ value: "", label: "Unassigned" }, ...team.map((t) => ({ value: t.id, label: t.name.split(" ")[0] }))]} />
+            <Dropdown size="sm" aria-label="Owner" value={lead.assignedTo ?? ""} onChange={changeOwner} placeholder={noOwner} menuWidth="content" className="!h-7 !border-0 !bg-transparent !px-0 !justify-center !text-[15px] !font-bold"
+              options={[{ value: "", label: noOwner }, ...team.filter((t) => t.canAssign !== false || t.id === lead.assignedTo).map((t) => ({ value: t.id, label: t.name.split(" ")[0] }))]} />
           </div>
           <a href="#follow-up" className="px-2 py-3 min-w-0">
             <p className="text-[11px] text-muted-foreground">Follow-up</p>
             <p className={`mt-0.5 truncate text-[15px] font-bold ${overdue ? "text-red-600 dark:text-red-400" : follow ? "" : "text-indigo-600 dark:text-indigo-400"}`}>{follow ? formatDue(follow, { withDate: true }) : "Set"}</p>
           </a>
         </div>
-        {moduleOn(modules, "invoice") && (
-          <div className="grid grid-cols-2 gap-2">
-            {(["quote", "invoice"] as const).map((k) => features?.quickInvoice
+        {canBill && (
+          <div className={`grid gap-2 ${canQuote ? "grid-cols-2" : "grid-cols-1"}`}>
+            {(canQuote ? ["quote", "invoice"] as const : ["invoice"] as const).map((k) => features?.quickInvoice
               ? <button key={k} type="button" onClick={() => setQuick(k)} className="m-press flex h-11 items-center justify-center gap-2 rounded-2xl border border-border/60 bg-card text-sm font-semibold">{k === "quote" ? <FileText className="w-4 h-4 text-muted-foreground" /> : <ReceiptText className="w-4 h-4 text-muted-foreground" />}{k === "quote" ? "Quote" : "Invoice"}</button>
               : <Link key={k} href={`/invoicing/invoices/new?type=${k}&leadId=${lead.id}`} className="m-press flex h-11 items-center justify-center gap-2 rounded-2xl border border-border/60 bg-card text-sm font-semibold">{k === "quote" ? <FileText className="w-4 h-4 text-muted-foreground" /> : <ReceiptText className="w-4 h-4 text-muted-foreground" />}{k === "quote" ? "Quote" : "Invoice"}</Link>)}
           </div>
@@ -360,7 +367,7 @@ export function LeadPage({ id }: { id: string }) {
               <div className="mt-1 flex items-center gap-x-2 gap-y-1 text-sm text-muted-foreground flex-wrap max-sm:justify-center">
                 {lead.company && <span className="inline-flex items-center gap-1"><Building2 className="w-3.5 h-3.5" />{lead.company}</span>}
                 <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded-full ${SOURCE_COLORS[lead.source] ?? SOURCE_COLORS.manual}`}>{SOURCE_LABELS[lead.source] ?? lead.source}</span>
-                <span>Added {new Date(lead.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</span>
+                <span>Added {new Date(lead.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}, {new Date(lead.createdAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}</span>
                 {packs.map((p) => p.leadHeader && <p.leadHeader key={p.id} lead={slotLead} />)}
               </div>
               {tags.length > 0 && (
@@ -371,13 +378,13 @@ export function LeadPage({ id }: { id: string }) {
               {lead.phone && <a href={`tel:${lead.phone}`} className={tile}><Phone className="w-4 h-4 text-indigo-600" /> <span>Call</span></a>}
               {convId && <button type="button" onClick={() => setTab("whatsapp")} className={tile}><MessageCircle className="w-4 h-4 text-green-600" /> <span>WhatsApp</span></button>}
               {lead.email && <button type="button" onClick={() => { setMailTo(null); setTab("email"); }} className={tile}><Mail className="w-4 h-4 text-indigo-600" /> <span>Email</span></button>}
-              {moduleOn(modules, "invoice") && (
+              {canBill && (
                 <>
                   {features?.quickInvoice ? <>
-                    <button type="button" onClick={() => setQuick("quote")} className={tile}><FileText className="w-4 h-4 text-muted-foreground" /> <span>Quote</span></button>
+                    {canQuote && <button type="button" onClick={() => setQuick("quote")} className={tile}><FileText className="w-4 h-4 text-muted-foreground" /> <span>Quote</span></button>}
                     <button type="button" onClick={() => setQuick("invoice")} className={tile}><ReceiptText className="w-4 h-4 text-muted-foreground" /> <span>Invoice</span></button>
                   </> : <>
-                    <Link href={`/invoicing/invoices/new?type=quote&leadId=${lead.id}`} className={tile}><FileText className="w-4 h-4 text-muted-foreground" /> <span>Quote</span></Link>
+                    {canQuote && <Link href={`/invoicing/invoices/new?type=quote&leadId=${lead.id}`} className={tile}><FileText className="w-4 h-4 text-muted-foreground" /> <span>Quote</span></Link>}
                     <Link href={`/invoicing/invoices/new?type=invoice&leadId=${lead.id}`} className={tile}><ReceiptText className="w-4 h-4 text-muted-foreground" /> <span>Invoice</span></Link>
                   </>}
                 </>
@@ -463,8 +470,8 @@ export function LeadPage({ id }: { id: string }) {
             </div>
             <div className="rounded-xl bg-muted/50 px-3 py-2.5 min-w-0">
               <dt className="text-[11px] text-muted-foreground flex items-center gap-1"><UserRound className="w-3 h-3" /> Owner</dt>
-              <dd className="mt-0.5"><Dropdown size="sm" aria-label="Owner" value={lead.assignedTo ?? ""} onChange={changeOwner} placeholder="Unassigned" menuWidth="content"
-                options={[{ value: "", label: "Unassigned" }, ...team.map((t) => ({ value: t.id, label: t.name }))]} /></dd>
+              <dd className="mt-0.5"><Dropdown size="sm" aria-label="Owner" value={lead.assignedTo ?? ""} onChange={changeOwner} placeholder={noOwner} menuWidth="content"
+                options={[{ value: "", label: noOwner }, ...team.filter((t) => t.canAssign !== false || t.id === lead.assignedTo).map((t) => ({ value: t.id, label: t.name }))]} /></dd>
               {multiOwner && lead.assignedTo && (
                 <dd className="mt-1.5 flex flex-wrap items-center gap-1">
                   {coOwners.map((uid) => {
@@ -610,6 +617,7 @@ export function LeadPage({ id }: { id: string }) {
             ))}
           </div>
           <div key={tab} className="p-4 md:p-5 fade-in-fast">
+            {tab === "activity" && <LeadAi leadId={id} phone={digits || undefined} className="mb-4" />}
             {tab === "activity" && <LeadActivity leadId={id} refreshKey={activityKey} />}
             {tab === "details" && <LeadCustomFields layout="tab" lead={lead} onSaved={(u) => setLead(u as FullLead)} />}
             {tab === "whatsapp" && convId && (

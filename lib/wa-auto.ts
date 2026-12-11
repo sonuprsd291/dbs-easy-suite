@@ -40,7 +40,7 @@ function recentlySent(conversationId: string, body: string) {
   )[0];
 }
 
-export async function runAutoReplies(conv: { id: string; phone: string; leadId?: string | null }, o: { text: string | null; name: string | null; leadId: string | null; firstMessage: boolean }): Promise<"optout" | "optin" | "flow" | "keyword" | "welcome" | "away" | null> {
+export async function runAutoReplies(conv: { id: string; phone: string; leadId?: string | null }, o: { text: string | null; name: string | null; leadId: string | null; firstMessage: boolean; heldBack?: boolean }): Promise<"optout" | "optin" | "flow" | "keyword" | "welcome" | "away" | null> {
   try {
     const c = autoConfig();
     const leadId = o.leadId ?? conv.leadId ?? undefined;
@@ -61,7 +61,9 @@ export async function runAutoReplies(conv: { id: string; phone: string; leadId?:
     }
     // The question flow (PIN, email…) runs before keyword replies and takes the place of the welcome
     const welcome = c.welcome && o.firstMessage ? fillAuto(c.welcomeText, o.name, c.business) : null;
-    if (await handleFlow(conv, { text: o.text, leadId: leadId ?? null, firstMessage: o.firstMessage, welcome })) return "flow";
+    if (await handleFlow(conv, { text: o.text, leadId: leadId ?? null, firstMessage: o.firstMessage, welcome, heldBack: o.heldBack })) return "flow";
+    // WhatsApp held their message back: it doesn't open the 24-hour window, so typed replies wouldn't be delivered
+    if (o.heldBack) return null;
     const rule = o.text ? matchRule(o.text, c.rules) : null;
     if (rule) {
       const body = fillAuto(rule.reply, o.name, c.business);

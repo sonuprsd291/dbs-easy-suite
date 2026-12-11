@@ -10,6 +10,7 @@
  * - Every other app requires a licence. After expiry and a 7-day grace period, app data is retained.
  */
 import crypto from "crypto";
+import { appUrl } from "@/lib/app-url";
 import db, { getDb } from "./db";
 import { MODULES, parseEnabled, type ModuleId } from "./modules";
 
@@ -208,7 +209,7 @@ export function refreshLicenceStatus(licenceKey = db.settings.get(LICENCE_KEY)):
 
 function installHost(): string {
   try {
-    const url = new URL(process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || db.settings.get("app.url") || "");
+    const url = new URL(appUrl() || "");
     return url.protocol === "https:" || url.protocol === "http:" ? url.hostname.toLowerCase().replace(/\.$/, "") : "";
   } catch { return ""; }
 }

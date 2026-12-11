@@ -1,4 +1,5 @@
 import db from "@/lib/db";
+import { appUrl } from "@/lib/app-url";
 import { escapeHtml, isMailConfigured, sendMail } from "@/lib/mailer";
 import { getBrand } from "@/lib/config";
 
@@ -33,7 +34,7 @@ export async function emailTeam(
     const to = db.user.findAll().filter((u) => u.active && getEmailPrefs(u.id)[event]).map((u) => u.email);
     if (to.length === 0) return;
 
-    const base = (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/$/, "");
+    const base = appUrl();
     const link = base && msg.path ? `${base}${msg.path}` : "";
     const brand = getBrand().name;
     const text = [...msg.lines, ...(link ? ["", `Open: ${link}`] : []), "", `— ${brand}`].join("\n");

@@ -32,10 +32,13 @@ export interface WAMessage {
     button_reply?: { id: string; title: string };
     list_reply?: { id: string; title: string; description?: string };
     nfm_reply?: { name?: string; body?: string; response_json?: string };
+    call_permission_reply?: { response?: string };
   };
   order?: { catalog_id?: string; text?: string; product_items?: { product_retailer_id?: string; quantity?: number | string; item_price?: number | string; currency?: string }[] };
   system?: { body?: string; type?: string };
-  errors?: { title?: string; message?: string }[];
+  errors?: { code?: number; title?: string; message?: string; error_data?: { details?: string } }[];
+  /** What WhatsApp couldn't pass on (type "unsupported"): poll_creation, gif, pin, group_invite… */
+  unsupported?: { type?: string };
   referral?: Referral;
 }
 
@@ -49,6 +52,21 @@ export interface WAStatus {
   recipient_id: string;
   status: "sent" | "delivered" | "read" | "failed";
   timestamp: string;
+}
+
+/** What WhatsApp holds back from business apps, in words a teammate understands. */
+const UNSUPPORTED: Record<string, string> = {
+  poll_creation: "a poll", poll_update: "a poll vote", gif: "a GIF", group_invite: "a group invite link", pin: "a pinned message",
+  keep_in_chat: "a kept disappearing message", link_preview: "a link preview", media_placeholder: "a photo or file that hasn't finished sending",
+  hsm: "a template message", list: "a list", product: "a product", view_once: "a view-once photo or video", edit: "an edited message",
+  image: "a photo", location: "a live location", interactive: "an interactive message", order: "an order", reaction: "a reaction", errors: "a message",
+};
+function unsupportedText(msg: WAMessage): string {
+  const e = msg.errors?.[0];
+  // 131060: the first messages to a number that was moved over from the WhatsApp Business app
+  if (e?.code === 131060) return "⚠️ WhatsApp didn't pass this message on (it may have been sent before the number moved to the API). Ask them to send it again.";
+  const what = UNSUPPORTED[msg.unsupported?.type ?? ""];
+  return `⚠️ They sent ${what ?? "a kind of message"} that WhatsApp doesn't pass on to business apps. Ask them to send it as text, a photo or a voice note.`;
 }
 
 export function parseContent(msg: WAMessage): { type: string; text: string | null; mediaId: string | null; mediaMime: string | null; mediaName: string | null } {
@@ -94,6 +112,8 @@ export function parseContent(msg: WAMessage): { type: string; text: string | nul
         let answers = "";
         try { answers = Object.entries(JSON.parse(i.nfm_reply.response_json ?? "{}") as Record<string, unknown>).filter(([k]) => k !== "flow_token").map(([k, v]) => `${k.replace(/_/g, " ")}: ${Array.isArray(v) ? v.join(", ") : String(v)}`).join("\n"); } catch { /* not JSON */ }
         text = ["📝 Form submitted", answers || i.nfm_reply.body].filter(Boolean).join("\n");
+      } else if (i?.call_permission_reply) {
+        text = `📞 ${i.call_permission_reply.response === "accept" ? "Allowed WhatsApp calls from you" : "Didn't allow WhatsApp calls from you"}`;
       } else text = i?.button_reply?.title ?? (i?.list_reply ? [i.list_reply.title, i.list_reply.description].filter(Boolean).join(" · ") : null);
       type = "text";
       break;
@@ -108,8 +128,14 @@ export function parseContent(msg: WAMessage): { type: string; text: string | nul
     case "system":
       text = `ℹ️ ${msg.system?.body ?? "The customer's WhatsApp details changed"}`; type = "text";
       break;
+    case "request_welcome":
+      text = "👋 Opened a chat with you"; type = "text";
+      break;
+    case "unsupported":
+      text = unsupportedText(msg); type = "text";
+      break;
     default:
-      text = `This kind of message (${msg.errors?.[0]?.title ?? msg.type}) can't be shown here yet. Open WhatsApp on your phone to see it.`; type = "text";
+      text = `They sent a kind of message (${msg.type}) WhatsApp doesn't pass on to business apps. Ask them to send it as text, a photo or a voice note.`; type = "text";
   }
   return { type, text, mediaId, mediaMime, mediaName };
 }

@@ -54,6 +54,8 @@ Or with Docker (`docker compose up -d` in this folder). Put it behind HTTPS at `
 Installs use `https://connect.marketingwithdbs.com` by default. Override per install with the `META_CONNECT_URL`
 environment variable or the `meta.connectUrl` setting.
 
+The one-click buttons are hidden unless the install's `.env` has `EASY_CONNECT=on`. Connections made earlier keep working.
+
 ## Meta app (once, by DBS)
 
 1. **Business verification** of the DBS business portfolio (Business Settings → Security centre).

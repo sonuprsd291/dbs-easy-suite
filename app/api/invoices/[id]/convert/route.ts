@@ -12,10 +12,10 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const { id } = await params;
   const q = getInvoice(id);
   if (!q || !canSeeInvoice(auth.user, q)) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  if (q.type !== "quote") return NextResponse.json({ error: "Only a quote can be converted" }, { status: 400 });
+  if (q.type !== "quote" && q.type !== "proforma") return NextResponse.json({ error: "Only a quote or proforma can be converted" }, { status: 400 });
   const inv = convertQuote(id, auth.user.id);
   if (!inv) return NextResponse.json({ error: "Could not convert" }, { status: 500 });
-  audit(auth.user.id, "quote.convert", `${q.number} → ${inv.number}`);
+  audit(auth.user.id, `${q.type}.convert`, `${q.number} → ${inv.number}`);
   logOnLead(q, auth.user.id, `turned into invoice ${inv.number}`);
   return NextResponse.json(inv, { status: 201 });
 }

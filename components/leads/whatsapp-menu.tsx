@@ -60,7 +60,7 @@ export function WhatsAppMenu({ lead, digits, onSent }: { lead: L; digits: string
           {whatsappEnabled && (
             <div className="border-t pt-2 space-y-1.5">
               <p className="px-1 text-[11px] uppercase tracking-wide text-muted-foreground">Send approved template (no app needed)</p>
-              <WaTemplateFields field={field} value={tpl} onChange={setTpl} />
+              <WaTemplateFields field={field} value={tpl} onChange={setTpl} quick="lead" />
               <button onClick={sendTemplate} disabled={busy || !tplReady(tpl)} className="w-full rounded-md bg-green-600 text-white py-1.5 text-xs font-medium disabled:opacity-50">{busy ? "Sending…" : "Send template"}</button>
               {msg && <p className={`text-xs ${msg.ok ? "text-green-600" : "text-red-500"}`}>{msg.text}</p>}
             </div>

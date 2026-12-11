@@ -1,6 +1,6 @@
 /** DBS Easy HR: the shapes the screens read (today board, someone's own view). */
 import { attendance, hrSettings, leave, monthDays, monthKinds, offKind, payroll, shiftOf, staff, todayIst, istMinutes, type Attendance, type Employee } from "@/lib/hr-db";
-import { hm } from "@/lib/hr-pay";
+import { hm, type DayKind } from "@/lib/hr-pay";
 
 export type TodayState = "in" | "out" | "late" | "leave" | "off" | "absent" | "notyet" | "half";
 export type TodayRow = {
@@ -65,3 +65,82 @@ export function selfView(e: Employee) {
 export const shapeAtt = (a: Attendance) => ({
   date: a.date, status: a.status, inAt: a.inAt, outAt: a.outAt, lateMins: a.lateMins, workMins: a.workMins, otMins: a.otMins, site: a.site, source: a.source, note: a.note,
 });
+
+// ── the month's register (muster roll) ───────────────────────────────────────
+
+/** What a day shows in the register; "upcoming" for working days still to come. */
+export type RegisterCell = DayKind | "upcoming";
+export type RegisterRow = {
+  id: string; name: string; code: string | null; designation: string | null; status: Employee["status"];
+  days: RegisterCell[]; late: number[]; missedOut: number[];
+  totals: { present: number; half: number; absent: number; leave: number; unpaid: number; off: number; paidDays: number; lateDays: number; otMins: number; workMins: number };
+};
+/** Short codes for the register and its spreadsheet */
+export const REGISTER_CODE: Record<RegisterCell, string> = {
+  present: "P", half: "HD", absent: "A", leave: "L", unpaid: "LOP", holiday: "H", weekoff: "WO", notjoined: "", upcoming: "",
+};
+
+/** Everyone's days for a month, with totals (counted up to today for the month in progress). */
+export function monthRegister(month: string) {
+  const s = hrSettings(), n = monthDays(month), today = todayIst();
+  const from = `${month}-01`, to = `${month}-${String(n).padStart(2, "0")}`;
+  const atts = attendance.rangeAll(from, to), leaves = leave.approvedIn(from, to);
+  const people = staff.list(true).filter((e) => (!e.joinedOn || e.joinedOn <= to) && (!e.leftOn || e.leftOn >= from) && (e.status === "active" || !!e.leftOn));
+  const rows: RegisterRow[] = people.map((e) => {
+    const a = atts.filter((x) => x.employeeId === e.id);
+    const kinds = monthKinds(e, month, s, a, leaves.filter((l) => l.employeeId === e.id));
+    // Days still to come (and today, until they punch) show what's planned: leave, holidays and offs, else blank
+    const ahead = kinds.map((_, i) => { const d = `${month}-${String(i + 1).padStart(2, "0")}`; return d > today || (d === today && !a.some((x) => x.date === d)); });
+    const days: RegisterCell[] = kinds.map((k, i) => (ahead[i] && (k === "present" || k === "absent") ? "upcoming" : k));
+    const t = { present: 0, half: 0, absent: 0, leave: 0, unpaid: 0, off: 0, paidDays: 0, lateDays: 0, otMins: 0, workMins: 0 };
+    let counted = 0, lop = 0;
+    for (const [i, k] of days.entries()) {
+      if (ahead[i]) continue;
+      counted++;
+      if (k === "present") t.present++;
+      else if (k === "half") { t.half++; lop += 0.5; }
+      else if (k === "absent") { t.absent++; lop++; }
+      else if (k === "leave") t.leave++;
+      else if (k === "unpaid") { t.unpaid++; lop++; }
+      else if (k === "holiday" || k === "weekoff") t.off++;
+      else lop++; // before joining / after leaving
+    }
+    t.paidDays = counted - lop;
+    const late = a.filter((x) => x.lateMins > 0).map((x) => Number(x.date.slice(8)));
+    const missedOut = a.filter((x) => x.inAt && !x.outAt && x.date < today && (x.status === "present" || x.status === "half")).map((x) => Number(x.date.slice(8)));
+    t.lateDays = late.length; t.otMins = a.reduce((m, x) => m + (x.otMins || 0), 0); t.workMins = a.reduce((m, x) => m + (x.workMins || 0), 0);
+    return { id: e.id, name: e.name, code: e.code, designation: e.designation, status: e.status, days, late, missedOut, totals: t };
+  });
+  return {
+    month, daysInMonth: n, firstDow: new Date(from + "T00:00:00Z").getUTCDay(), inProgress: from <= today && today <= to,
+    holidays: s.holidays.filter((h) => h.date >= from && h.date <= to), rows,
+  };
+}
+
+// ── coming up: birthdays, work anniversaries, leave ──────────────────────────
+
+export type ComingUp = { id: string; name: string; phone?: string | null; kind: "birthday" | "anniversary" | "leave"; date: string; years?: number; leaveName?: string; toDate?: string; half?: boolean };
+
+/** The next `days` days (today included) of birthdays and work anniversaries, and leave starting after today. */
+export function comingUp(date = todayIst(), days = 7): ComingUp[] {
+  const s = hrSettings(), people = staff.list();
+  const isLeap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  const dates = Array.from({ length: days }, (_, i) => { const d = new Date(date + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + i); return d.toISOString().slice(0, 10); });
+  // 29 Feb birthdays are kept on 28 Feb in other years
+  const onDay = (iso: string | null, y: number) => { if (!iso) return null; const md = iso.slice(5); return md === "02-29" && !isLeap(y) ? "02-28" : md; };
+  const out: ComingUp[] = [];
+  for (const d of dates) {
+    const y = Number(d.slice(0, 4)), md = d.slice(5);
+    for (const e of people) {
+      if (onDay(e.dob, y) === md && e.dob! < d) out.push({ id: e.id, name: e.name, phone: e.phone, kind: "birthday", date: d });
+      const yrs = e.joinedOn ? y - Number(e.joinedOn.slice(0, 4)) : 0;
+      if (yrs >= 1 && onDay(e.joinedOn, y) === md) out.push({ id: e.id, name: e.name, phone: e.phone, kind: "anniversary", date: d, years: yrs });
+    }
+  }
+  const names = new Map(people.map((e) => [e.id, e.name])), types = new Map(s.leaveTypes.map((t) => [t.id, t.name]));
+  for (const l of leave.startingIn(dates[1] ?? date, dates[dates.length - 1])) {
+    const name = names.get(l.employeeId);
+    if (name) out.push({ id: l.employeeId, name, kind: "leave", date: l.fromDate, toDate: l.toDate, half: l.half, leaveName: types.get(l.typeId) ?? "Leave" });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind));
+}

@@ -3,6 +3,8 @@
  * Used by the Send button, recurring invoices and automations, so all three say the same thing.
  */
 import { getBrand, getWAConfig } from "@/lib/config";
+import { enabledModules } from "@/lib/licence";
+import { appUrl } from "@/lib/app-url";
 import db, { getDb } from "@/lib/db";
 import { getInvoice, getInvoiceDefaults } from "@/lib/invoice-db";
 import { notify } from "@/lib/notifications";
@@ -13,18 +15,36 @@ import { formatINR } from "@/lib/gst";
 import type { InvoiceFull } from "@/lib/invoice-db";
 import { renderInvoicePdf } from "@/lib/invoice-pdf";
 import { escapeHtml, isMailConfigured, sendMail } from "@/lib/mailer";
-import { sendWhatsAppText, waNumber } from "@/lib/whatsapp";
+import { sendWhatsAppDocument, sendWhatsAppText, waNumber } from "@/lib/whatsapp";
 
-export const appBase = () => (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/$/, "");
+export const appBase = () => appUrl();
 export const publicLink = (inv: InvoiceFull, base = appBase()) => `${base}/i/${inv.publicToken}`;
+
+/** 2026-12-22 → 22 Dec 2026 */
+const niceDate = (d: string) => { const t = Date.parse(`${d}T00:00:00Z`); return Number.isNaN(t) ? d : new Date(t).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }); };
 
 function lines(inv: InvoiceFull) {
   const isQuote = inv.type === "quote";
-  const label = isQuote ? "Quotation" : "Invoice";
+  const label = isQuote ? "Quotation" : inv.type === "proforma" ? "Proforma invoice" : inv.type === "receipt" ? "Receipt" : "Invoice";
   const from = inv.seller.name || getBrand().name;
   const due = Math.max(0, inv.total - inv.paid);
-  const amountLine = isQuote ? `Total: ${formatINR(inv.total)}` : `Amount due: ${formatINR(due)}${inv.dueDate ? ` by ${inv.dueDate}` : ""}`;
+  const amountLine = isQuote ? `Total: ${formatINR(inv.total)}`
+    : inv.type === "receipt" ? `Advance received: ${formatINR(inv.total)}. Thank you!`
+    : `Amount ${inv.type === "proforma" ? "payable" : "due"}: ${formatINR(due)}${inv.dueDate && inv.type !== "proforma" ? ` by ${niceDate(inv.dueDate)}` : ""}`;
   return { label, from, amountLine };
+}
+
+/** The business's own WhatsApp wording from Billing settings, filled in (null = use the built-in one) */
+function waText(inv: InvoiceFull, link: string): string | null {
+  const d = getInvoiceDefaults();
+  // Their own wording is for invoices and quotes; proforma and receipts use the built-in one
+  if (inv.type === "proforma" || inv.type === "receipt") return null;
+  const raw = (inv.type === "quote" ? d.waTextQuote : d.waText).trim();
+  if (!raw) return null;
+  const due = Math.max(0, inv.total - inv.paid);
+  const fill: Record<string, string> = { customer: inv.customerName, name: inv.customerName.split(/\s+/)[0] ?? "", number: inv.number, amount: formatINR(inv.type === "quote" ? inv.total : due), total: formatINR(inv.total), due: inv.dueDate ? niceDate(inv.dueDate) : "", link, business: inv.seller.name || getBrand().name };
+  const out = raw.replace(/\{\{\s*(\w+)\s*\}\}/g, (_x, k: string) => fill[k] ?? "");
+  return raw.includes("{{link}}") ? out : `${out}\n${link}`;
 }
 
 /** The exact email and WhatsApp text a customer gets, for the Send dialog's preview. */
@@ -34,7 +54,7 @@ export function documentMessages(inv: InvoiceFull, base?: string) {
   return {
     link,
     email: { subject: `${label} ${inv.number} from ${from}`, text: `Hello ${inv.customerName},\n\nPlease find ${label.toLowerCase()} ${inv.number} from ${from} attached.\n${amountLine}\n\nView online: ${link}\n\nThank you,\n${from}` },
-    whatsapp: { text: `Hello ${inv.customerName}, here is your ${label.toLowerCase()} ${inv.number} from ${from.replace(/\.$/, "")}.\n${amountLine}\n${link}` },
+    whatsapp: { text: waText(inv, link) ?? `Hello ${inv.customerName}, here is your ${label.toLowerCase()} ${inv.number} from ${from.replace(/\.$/, "")}.\n${amountLine}\n${link}` },
   };
 }
 
@@ -70,7 +90,7 @@ export async function emailDocument(inv: InvoiceFull, to?: string | RecipientInp
 function replyWindowOpen(waId: string): boolean {
   const conv = db.conversation.findByWaId(waId);
   if (!conv) return false;
-  const last = getDb().prepare("SELECT createdAt FROM Message WHERE conversationId = ? AND direction = 'inbound' ORDER BY createdAt DESC LIMIT 1").get(conv.id) as { createdAt: string } | undefined;
+  const last = getDb().prepare("SELECT createdAt FROM Message WHERE conversationId = ? AND direction = 'inbound' AND COALESCE(sentBy, '') <> 'held' ORDER BY createdAt DESC LIMIT 1").get(conv.id) as { createdAt: string } | undefined;
   return !!last && Date.now() - Date.parse(last.createdAt) < 24 * 36e5 - 60_000;
 }
 
@@ -107,6 +127,7 @@ export function invoiceWaStatus(waMessageId: string, status: string, reason?: st
  * variables filled: a ready-made template by its own variables, any other in order customer, number, amount, link, business.
  */
 async function windowTemplate(inv: InvoiceFull, link: string): Promise<NonNullable<Parameters<typeof sendWhatsAppText>[2]> | { error: string }> {
+  if (inv.type === "invoice") { const r = await repairTemplate(inv); if (r) return r; }
   const d = getInvoiceDefaults();
   const [name, language = "en"] = (inv.type === "quote" ? d.waTemplateQuote : d.waTemplate).split("|");
   if (!name || name === "-") return { error: NOT_IN_WINDOW };
@@ -120,6 +141,32 @@ async function windowTemplate(inv: InvoiceFull, link: string): Promise<NonNullab
   const params = await fitParams(name, language, values);
   const document = tpl.headerFormat === "DOCUMENT" ? { buf: await renderInvoicePdf(inv, { color: getBrand().color }), name: `${inv.number.replace(/[^\w.-]+/g, "-")}.pdf` } : undefined;
   return { name, language, params, document };
+}
+
+/**
+ * A repair business already picked its invoice / paid-invoice templates (Settings → Repair jobs → PDFs on WhatsApp):
+ * use the same one here, so "Send on WhatsApp" on the invoice works like Send on the job. Null when there isn't one.
+ */
+async function repairTemplate(inv: InvoiceFull): Promise<NonNullable<Parameters<typeof sendWhatsAppText>[2]> | null> {
+  if (!(enabledModules() as string[]).includes("repair")) return null;
+  const { repairSettings } = await import("@/lib/packs/repair/settings");
+  const { DEFAULT_DOC_VALUES, deviceName } = await import("@/lib/packs/repair/shared");
+  const { repairDb } = await import("@/lib/packs/repair/db");
+  const paid = inv.total > 0 && inv.paid >= inv.total;
+  const cfg = repairSettings().docs[paid ? "paid" : "invoice"];
+  if (!cfg?.template) return null;
+  const tpl = (await listWaTemplates().catch(() => [])).find((t) => t.name === cfg.template && t.language === cfg.lang);
+  if (!tpl || tpl.status !== "APPROVED") return null;
+  const lead = inv.leadId ? db.lead.findById(inv.leadId) : null;
+  const jobs = inv.leadId ? repairDb.list({ leadId: inv.leadId }).filter((j) => j.invoiceId === inv.id) : [];
+  const vals: Record<string, string> = {
+    name: ((lead?.name || inv.customerName || "").trim().split(/\s+/)[0]) || "there", ref: inv.number,
+    amount: formatINR(paid ? inv.total : Math.max(0, inv.total - inv.paid)), code: jobs.map((j) => j.code).join(", "), device: jobs.map((j) => deviceName(j)).join(", "), branch: "",
+  };
+  const order = cfg.params?.length ? cfg.params : DEFAULT_DOC_VALUES;
+  const params = await fitParams(cfg.template, cfg.lang, order.map((k) => vals[k] || "-"));
+  const document = tpl.headerFormat === "DOCUMENT" ? { buf: await renderInvoicePdf(inv, { color: getBrand().color }), name: `${inv.number.replace(/[^\w.-]+/g, "-")}.pdf` } : undefined;
+  return { name: cfg.template, language: cfg.lang, params, document };
 }
 
 const NOT_IN_WINDOW_SHORT = "This customer hasn't messaged your WhatsApp number in the last 24 hours, so WhatsApp won't deliver a typed message.";
@@ -144,7 +191,10 @@ export async function whatsappDocument(inv: InvoiceFull, to?: string | null, bas
     if ("error" in picked) return { ok: false, error: picked.error, waLink };
     template = picked;
   }
-  const r = await sendWhatsAppText(phone, text, template, inv.leadId ?? undefined, opts.userId ?? undefined);
+  // Inside the reply window: the PDF itself, with the message (and its link) as the caption
+  const r = !template && getWAConfig().phoneNumberId
+    ? await sendWhatsAppDocument(phone, text, { buf: await renderInvoicePdf(inv, { color: getBrand().color }), name: `${inv.number.replace(/[^\w.-]+/g, "-")}.pdf` }, inv.leadId ?? undefined, opts.userId ?? undefined)
+    : await sendWhatsAppText(phone, text, template, inv.leadId ?? undefined, opts.userId ?? undefined);
   if (!r.ok) return { ok: false, error: r.error ?? "WhatsApp failed", waLink };
   if (r.waMessageId) {
     track().prepare("INSERT OR REPLACE INTO InvoiceWaSend (waMessageId, invoiceId, userId, phone, createdAt) VALUES (?,?,?,?,?)").run(r.waMessageId, inv.id, opts.userId ?? null, phone, new Date().toISOString());

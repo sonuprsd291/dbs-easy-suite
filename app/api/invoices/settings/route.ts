@@ -6,11 +6,20 @@ import db from "@/lib/db";
 import { getInvoiceAssets, getInvoiceDefaults, getSeller, INVOICE_SETTING_KEYS, peekNextNumber, setNextNumber } from "@/lib/invoice-db";
 import { GST_STATES, stateFromGstin, validGstin } from "@/lib/gst";
 
+/** Settings plus the next number of each series (shown in the forms) */
+function defaultsOut() {
+  const def = getInvoiceDefaults();
+  return {
+    ...def, nextInvoiceNumber: peekNextNumber("invoice").n, nextQuoteNumber: peekNextNumber("quote").n, nextInvoicePreview: peekNextNumber("invoice").number, nextQuotePreview: peekNextNumber("quote").number,
+    ...(def.advances ? { nextProformaPreview: peekNextNumber("proforma").number, nextReceiptPreview: peekNextNumber("receipt").number } : {}),
+  };
+}
+
 /** Business details printed on every document. Any user may read them (the form needs the state); only admins change them. */
 export async function GET(req: NextRequest) {
   const auth = requireInvoiceUser(req);
   if ("error" in auth) return auth.error;
-  return NextResponse.json({ seller: getSeller(), defaults: { ...getInvoiceDefaults(), nextInvoiceNumber: peekNextNumber("invoice").n, nextQuoteNumber: peekNextNumber("quote").n, nextInvoicePreview: peekNextNumber("invoice").number, nextQuotePreview: peekNextNumber("quote").number }, assets: getInvoiceAssets() });
+  return NextResponse.json({ seller: getSeller(), defaults: defaultsOut(), assets: getInvoiceAssets() });
 }
 
 export async function PUT(req: NextRequest) {
@@ -22,7 +31,7 @@ export async function PUT(req: NextRequest) {
     const short = key.replace(/^inv\./, "");
     if (body[short] === undefined) continue;
     const img = key === "inv.logo" || key === "inv.signature" || key === "inv.upiQr";
-    const v = typeof body[short] === "boolean" ? (body[short] ? "1" : "0") : String(body[short]).trim().slice(0, img ? 600_000 : key === "inv.terms" || key === "inv.notes" || key === "inv.upiQrLink" ? 2000 : 300);
+    const v = typeof body[short] === "boolean" ? (body[short] ? "1" : "0") : String(body[short]).trim().slice(0, img ? 600_000 : key === "inv.terms" || key === "inv.notes" || key === "inv.upiQrLink" || key === "inv.waText" || key === "inv.waTextQuote" ? 2000 : 300);
     if (img && v && !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(v)) return NextResponse.json({ error: "Logo, signature and QR code must be a PNG or JPG image under 400 KB" }, { status: 400 });
     if (key === "inv.upiQrLink" && v && !/^upi:\/\/pay\?\S*\bpa=[^&\s]+/i.test(v)) return NextResponse.json({ error: "That QR code isn't a UPI payment code" }, { status: 400 });
     data[key] = v;
@@ -36,8 +45,9 @@ export async function PUT(req: NextRequest) {
   const style = (data["inv.numberStyle"] ?? getInvoiceDefaults().numberStyle) === "continuous" ? "continuous" : "fy";
   if (data["inv.numberStyle"] !== undefined) data["inv.numberStyle"] = style;
   const maxPrefix = style === "continuous" ? 10 : 4; // + 6 digits, or + 2026-27/ + 4 digits = 16
-  for (const k of ["inv.prefixInvoice", "inv.prefixQuote"]) {
-    const v = data[k] ?? (k === "inv.prefixInvoice" ? getInvoiceDefaults().prefixInvoice : getInvoiceDefaults().prefixQuote);
+  const cur = getInvoiceDefaults();
+  for (const [k, now] of [["inv.prefixInvoice", cur.prefixInvoice], ["inv.prefixQuote", cur.prefixQuote], ["inv.prefixProforma", cur.prefixProforma], ["inv.prefixReceipt", cur.prefixReceipt]]) {
+    const v = data[k] ?? now;
     if (!new RegExp(`^[A-Za-z0-9/-]{0,${maxPrefix}}$`).test(v)) return NextResponse.json({ error: `Number prefixes can be up to ${maxPrefix} letters, numbers, “-” or “/” with this numbering (GST invoice numbers are at most 16 characters)` }, { status: 400 });
   }
   if (data["inv.state"] && !GST_STATES.some((s) => s.code === data["inv.state"])) return NextResponse.json({ error: "Unknown state" }, { status: 400 });
@@ -49,8 +59,13 @@ export async function PUT(req: NextRequest) {
     if (body[k] === undefined || body[k] === "") continue;
     const n = Number(body[k]);
     if (!Number.isInteger(n) || n < 1 || n > 9_999_999) return NextResponse.json({ error: "Next number must be a whole number" }, { status: 400 });
-    if (n !== peekNextNumber(type).n) setNextNumber(type, n);
+    if (n !== peekNextNumber(type).n) {
+      setNextNumber(type, n);
+      // Numbers already used can't be given out again
+      const now = peekNextNumber(type);
+      if (now.n !== n) return NextResponse.json({ error: `${type === "invoice" ? "Invoices" : "Quotes"} up to ${now.n - 1} already exist, so the next number can't be lower than ${now.n}.` }, { status: 400 });
+    }
   }
   audit(auth.user.id, "invoice.settings");
-  return NextResponse.json({ seller: getSeller(), defaults: { ...getInvoiceDefaults(), nextInvoiceNumber: peekNextNumber("invoice").n, nextQuoteNumber: peekNextNumber("quote").n, nextInvoicePreview: peekNextNumber("invoice").number, nextQuotePreview: peekNextNumber("quote").number }, assets: getInvoiceAssets() });
+  return NextResponse.json({ seller: getSeller(), defaults: defaultsOut(), assets: getInvoiceAssets() });
 }

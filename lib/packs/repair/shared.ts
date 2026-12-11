@@ -101,10 +101,23 @@ export const MESSAGE_VALUES = [
   { id: "branch", label: "Branch" }, { id: "review", label: "Google review link" },
 ] as const;
 export const DEFAULT_VALUES = ["name", "code", "device", "link"];
+/** Values a PDF template's {{n}} can carry */
+export const DOC_VALUES = [
+  { id: "name", label: "Customer's first name" }, { id: "ref", label: "Job or invoice number" }, { id: "amount", label: "Amount" },
+  { id: "code", label: "Job number" }, { id: "device", label: "Device" }, { id: "branch", label: "Branch" },
+] as const;
+export const DEFAULT_DOC_VALUES = ["ref", "name", "amount"];
+/** The message that goes with the PDF when there's no template (inside the 24-hour window). {{name}} {{ref}} {{amount}} {{business}} */
+export const DOC_TEXT: Record<"receipt" | "invoice" | "paid", string> = {
+  receipt: "Hi {{name}}, here is your device receipt ({{ref}}) from {{business}}. Please keep it for collection.",
+  invoice: "Hi {{name}}, your repair is complete. Here is your invoice {{ref}} for {{amount}}.",
+  paid: "Hi {{name}}, thank you for your payment. Here is your paid invoice {{ref}} for {{amount}}.",
+};
+
 
 /** Defaults only: each business sets its own lists in Settings → Repair jobs */
 export const DEVICE_TYPES = ["Laptop", "Desktop", "MacBook", "Printer", "Monitor", "Tablet", "Phone", "Other"] as const;
-export const DEFAULT_BRANDS = ["Dell", "HP", "Lenovo", "Apple", "Asus", "Acer", "MSI", "Samsung", "Canon", "Epson", "Brother"];
+export const DEFAULT_BRANDS = ["Dell", "HP", "Lenovo", "Apple", "Asus", "Acer", "MSI", "Microsoft", "Samsung", "Canon", "Epson", "Brother"];
 /** "Laptop, Desktop\nPrinter" → ["Laptop", "Desktop", "Printer"] */
 export const listOf = (v: unknown, max = 80): string[] =>
   [...new Set((Array.isArray(v) ? v.join("\n") : typeof v === "string" ? v : "").split(/[\n,]+/).map((x) => x.trim().slice(0, 40)).filter(Boolean))].slice(0, max);
@@ -119,11 +132,16 @@ export const SERVICE_TYPES = [{ id: "store", label: "Store visit" }, { id: "pick
 export const TIME_SLOTS = ["09:00–12:00", "12:00–15:00", "15:00–18:00", "18:00–21:00"] as const;
 export const POWER = [{ id: "", label: "Not checked" }, { id: "on", label: "Powers on" }, { id: "none", label: "No power" }, { id: "intermittent", label: "Intermittent" }] as const;
 export const PAYMENT_MODES = ["Cash", "UPI", "Card", "Bank transfer", "Other"] as const;
+/** On the job: one way, or "Split" (part cash, part UPI/card…) */
+export const JOB_PAYMENT_MODES = [...PAYMENT_MODES, "Split"] as const;
 /** Repair warranty given on delivery, in days (0 = none) */
-export const WARRANTY_DAYS = [{ d: 0, label: "No warranty" }, { d: 7, label: "7 days" }, { d: 15, label: "15 days" }, { d: 30, label: "1 month" }, { d: 90, label: "3 months" }, { d: 180, label: "6 months" }, { d: 365, label: "1 year" }] as const;
-export const warrantyLabel = (d: number) => WARRANTY_DAYS.find((w) => w.d === d)?.label ?? `${d} days`;
+export const WARRANTY_DAYS = [{ d: 0, label: "No warranty" }, { d: 7, label: "7 days" }, { d: 15, label: "15 days" }, { d: 30, label: "1 month" }, { d: 90, label: "3 months" }, { d: 180, label: "6 months" }, { d: 365, label: "1 year" }, { d: 730, label: "2 years" }, { d: 1095, label: "3 years" }] as const;
+export const warrantyLabel = (d: number) => WARRANTY_DAYS.find((w) => w.d === d)?.label
+  ?? (d % 365 === 0 ? `${d / 365} years` : d % 30 === 0 ? `${d / 30} months` : `${d} days`);
 
-export type JobPart = { id: string; kind: "part" | "service"; name: string; qty: number; rate: number };
+export type JobPart = { id: string; kind: "part" | "service"; name: string; qty: number; rate: number; /** warranty on this line, days (0 = none) */ warrantyDays?: number };
+/** "Display (Warranty: 3 months)" for the invoice and job sheet */
+export const partLabel = (p: Pick<JobPart, "name" | "warrantyDays">) => (p.warrantyDays ? `${p.name} (Warranty: ${warrantyLabel(p.warrantyDays)})` : p.name);
 
 export type RepairJob = {
   id: string; number: number; code: string; leadId: string;

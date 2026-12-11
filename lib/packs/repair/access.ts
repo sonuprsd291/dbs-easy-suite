@@ -5,6 +5,8 @@
  * - Sales: jobs on leads they can see (their own leads).
  */
 import db, { parseAppRoles, type AppRoles } from "@/lib/db";
+import { canAssignTo } from "@/lib/access";
+import { userBranchIds } from "@/lib/branches";
 import { canSeeLead, seesAllLeads } from "@/lib/access";
 import type { RepairJob } from "./shared";
 
@@ -28,8 +30,9 @@ export function canSeeJob(u: Who, job: Pick<RepairJob, "technicianId" | "leadId"
 export const TECH_FIELDS = ["status", "diagnosis", "parts", "accessories", "condition", "serial", "work", "power", "liquid", "physical", "photoId"] as const;
 
 /** People who can be given repair work: Technicians, plus branch managers, managers and admins who fix things too. */
-export function technicians() {
-  return db.user.findAll().filter((u) => u.active).map((u) => ({ u, roles: parseAppRoles(u.appRoles) }))
+export function technicians(forUser?: Parameters<typeof canAssignTo>[0]) {
+  // A branch manager picks from the people in their own branches, plus technicians not tied to any branch
+  return db.user.findAll().filter((u) => !forUser || canAssignTo(forUser, u.id) || !userBranchIds(u.id).length).filter((u) => u.active).map((u) => ({ u, roles: parseAppRoles(u.appRoles) }))
     .filter(({ u, roles }) => roles.crm === "technician" || roles.crm === "branch" || u.role === "admin" || roles.crm === "manager")
     .map(({ u, roles }) => ({ id: u.id, name: u.name, technician: roles.crm === "technician", role: roles.crm === "branch" ? "branch manager" : roles.crm === "technician" ? "" : "manager" }));
 }

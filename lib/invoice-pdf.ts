@@ -29,10 +29,11 @@ const dataImage = (u: string) => { const m = u.match(/^data:image\/(png|jpeg);ba
 export async function renderInvoicePdf(inv: InvoiceFull, opts: { color?: string } = {}): Promise<Buffer> {
   const accent = /^#[0-9a-fA-F]{6}$/.test(opts.color ?? "") ? (opts.color as string) : "#2563eb";
   const isQuote = inv.type === "quote";
+  const isProforma = inv.type === "proforma", isReceipt = inv.type === "receipt";
   const s = inv.seller;
   const gstOn = !!s.registered && inv.taxMode !== "none";
   const intra = inv.taxMode === "intra";
-  const title = isQuote ? "QUOTATION" : gstOn && s.gstin ? "TAX INVOICE" : s.gstin ? "BILL OF SUPPLY" : "INVOICE";
+  const title = isQuote ? "QUOTATION" : isProforma ? "PROFORMA INVOICE" : isReceipt ? "RECEIPT VOUCHER" : gstOn && s.gstin ? "TAX INVOICE" : s.gstin ? "BILL OF SUPPLY" : "INVOICE";
   const assets = getInvoiceAssets();
   const logo = assets.logo ? dataImage(assets.logo) : null;
   const sign = s.stamp ? dataImage(s.stamp) : assets.signature ? dataImage(assets.signature) : null;
@@ -84,8 +85,8 @@ export async function renderInvoicePdf(inv: InvoiceFull, opts: { color?: string 
   t(`# ${inv.number}`, R - 220, y + 24, { size: 9.5, bold: true, color: INK, w: 220, align: "right" });
   let ry = y + 40;
   if (!isQuote && inv.status !== "cancelled") {
-    label("Balance due", R - 220, ry, 220, "right");
-    t(money(due), R - 220, ry + 9, { size: 12, bold: true, color: INK, w: 220, align: "right" });
+    label(isReceipt ? "Advance received" : isProforma ? "Amount payable" : "Balance due", R - 220, ry, 220, "right");
+    t(money(isReceipt ? inv.total : due), R - 220, ry + 9, { size: 12, bold: true, color: INK, w: 220, align: "right" });
     ry += 28;
   }
   if (inv.status === "cancelled") { t("CANCELLED", R - 220, ry, { size: 10, bold: true, color: "#dc2626", w: 220, align: "right" }); ry += 16; }
@@ -93,15 +94,18 @@ export async function renderInvoicePdf(inv: InvoiceFull, opts: { color?: string 
   rule(y); y += SECTION;
 
   // ── Bill to / ship to / details
-  const meta: [string, string][] = [[isQuote ? "Quote date" : "Invoice date", fmtDate(inv.issueDate)]];
-  if (inv.dueDate) {
+  const meta: [string, string][] = [[isQuote ? "Quote date" : isProforma ? "Proforma date" : isReceipt ? "Receipt date" : "Invoice date", fmtDate(inv.issueDate)]];
+  if (inv.dueDate && !isReceipt) {
     const n = Math.round((Date.parse(inv.dueDate) - Date.parse(inv.issueDate)) / 864e5);
-    meta.push(["Terms", n <= 0 ? "Due on receipt" : `Net ${n}`], [isQuote ? "Valid until" : "Due date", fmtDate(inv.dueDate)]);
+    if (isQuote || isProforma) meta.push(["Valid until", fmtDate(inv.dueDate)]);
+    else meta.push(["Terms", n <= 0 ? "Due on receipt" : `Net ${n}`], ["Due date", fmtDate(inv.dueDate)]);
   }
   if (inv.poNumber) meta.push(["P.O. number", inv.poNumber]);
   if (inv.placeOfSupply) meta.push(["Place of supply", `${stateName(inv.placeOfSupply)} (${inv.placeOfSupply})`]);
-  if (!isQuote && gstOn) meta.push(["Reverse charge", inv.reverseCharge ? "Yes" : "No"]);
-  if (!isQuote && inv.status !== "draft" && inv.status !== "cancelled") meta.push(["Status", due > 0 ? `Outstanding ${money(due)}` : "Paid"]);
+  if (!isQuote && !isProforma && gstOn) meta.push(["Reverse charge", inv.reverseCharge ? "Yes" : "No"]);
+  const got = isReceipt ? inv.payments[0] : undefined;
+  if (got) meta.push(["Received on", fmtDate(got.paidOn)], ...(got.method ? [["Mode", `${got.method}${got.reference ? ` · ${got.reference}` : ""}`] as [string, string]] : []));
+  if (!isQuote && !isProforma && !isReceipt && inv.status !== "draft" && inv.status !== "cancelled") meta.push(["Status", due > 0 ? `Outstanding ${money(due)}` : "Paid"]);
   const metaW = 190, colW = inv.shipTo ? (W - metaW - 20) / 2 - 8 : W - metaW - 20;
   const partyBlock = (heading: string, x: number, lines: string[]) => {
     label(heading, x, y, colW);
@@ -205,8 +209,14 @@ export async function renderInvoicePdf(inv: InvoiceFull, opts: { color?: string 
   for (const [k, v, kind] of rows) { t(k, tx, y, { size: 8.5, color: MUTED, w: 130 }); t(v, tx + 100, y, { size: 8.5, color: kind === "red" ? "#dc2626" : INK, w: 130, align: "right" }); y += 15; }
   rule(y + 1, "#94a3b8", tx, R, 0.8); y += 8;
   t("Total", tx, y, { size: 10.5, bold: true, color: INK, w: 130 }); t(money(inv.total), tx + 100, y, { size: 10.5, bold: true, color: INK, w: 130, align: "right" }); y += 18;
-  if (!isQuote && inv.paid > 0) {
-    t("Payment made", tx, y, { size: 8.5, color: MUTED, w: 130 }); t(`(−) ${money(inv.paid)}`, tx + 100, y, { size: 8.5, color: "#dc2626", w: 130, align: "right" }); y += 15;
+  if (!isQuote && !isReceipt && inv.paid > 0) {
+    // Advances set off (receipt voucher numbers), then other payments
+    let advanced = 0;
+    for (const p of inv.payments.filter((p) => p.receiptId)) {
+      advanced += p.amount;
+      t(`Advance received (${p.reference ?? ""})`, tx, y, { size: 8.5, color: MUTED, w: 150 }); t(`(−) ${money(p.amount)}`, tx + 100, y, { size: 8.5, color: "#dc2626", w: 130, align: "right" }); y += 15;
+    }
+    if (inv.paid - advanced > 0) { t("Payment made", tx, y, { size: 8.5, color: MUTED, w: 130 }); t(`(−) ${money(inv.paid - advanced)}`, tx + 100, y, { size: 8.5, color: "#dc2626", w: 130, align: "right" }); y += 15; }
     doc.rect(tx - 4, y - 3, 234, 18).fill("#f1f5f9");
     t("Balance due", tx, y + 1, { size: 9.5, bold: true, color: INK, w: 130 }); t(money(due), tx + 100, y + 1, { size: 9.5, bold: true, color: INK, w: 130, align: "right" }); y += 20;
   }
@@ -240,20 +250,33 @@ export async function renderInvoicePdf(inv: InvoiceFull, opts: { color?: string 
   }
 
   // ── Payment details and QR (left), signature (right), terms
-  const link = isQuote || inv.status === "cancelled" ? null : upiLink(inv);
+  const link = isQuote || isReceipt || inv.status === "cancelled" ? null : upiLink(inv);
   const qrImage = s.upiQr || assets.upiQr;
-  const qr = link ? await QRCode.toBuffer(link, { margin: 0, width: 220 }) : !isQuote && due > 0 && qrImage ? dataImage(qrImage) : null;
+  const qr = link ? await QRCode.toBuffer(link, { margin: 0, width: 220 }) : !isQuote && !isReceipt && due > 0 && qrImage ? dataImage(qrImage) : null;
   const payee = s.upi || (link ? upiPayee(link) : "");
-  const bank = !isQuote && inv.status !== "cancelled" ? [s.accountNo && (s.accountName || s.name), s.accountNo && `${s.bankName} · A/c ${s.accountNo}`, s.ifsc && `IFSC ${s.ifsc}`, s.bankBranch && `Branch ${s.bankBranch}`, payee && `UPI ${payee}`].filter(Boolean) as string[] : [];
-  const termsH = inv.terms ? h(inv.terms, W - 210, 7.5) + 14 : 0;
-  const blockH = Math.max(bank.length || qr ? 80 : 0, isQuote ? 0 : 76) + termsH;
-  if (y + blockH > BOTTOM) y = newPage();
+  const bank = !isQuote && !isReceipt && inv.status !== "cancelled" ? [s.accountNo && (s.accountName || s.name), s.accountNo && `${s.bankName} · A/c ${s.accountNo}`, s.ifsc && `IFSC ${s.ifsc}`, s.bankBranch && `Branch ${s.bankBranch}`, payee && `UPI ${payee}`].filter(Boolean) as string[] : [];
+  // Payment details and the signature stay together; long terms flow on to the next page instead of
+  // pushing the whole block over (which left most of page one empty)
+  const headH = Math.max(bank.length || qr ? 80 : 0, isQuote ? 0 : 76);
+  if (y + headH + (inv.terms ? 40 : 0) > BOTTOM) y = newPage();
   const by = y;
   let px = L;
   if (qr) { try { doc.image(qr, L, y, { fit: [66, 66] }); } catch { /* unreadable image */ } t("Scan to pay", L, y + 69, { size: 6.5, color: MUTED, w: 66, align: "center" }); px = L + 80; }
   if (bank.length) { label("Payment details", px, y); t(bank.join("\n"), px, y + 12, { size: 8, w: W - 210 - (px - L) }); }
   let py = by + (bank.length || qr ? 80 + SECTION : 0);
-  if (inv.terms) { label("Terms & conditions", L, py); t(inv.terms, L, py + 12, { size: 7.5, color: MUTED, w: W - 210 }); py += termsH; }
+  let movedOn = false;
+  if (inv.terms) {
+    label("Terms & conditions", L, py); py += 12;
+    for (const line of inv.terms.split("\n")) {
+      // Beside the signature the terms keep clear of it; below it (or on a new page) they use the full width
+      const tw = !movedOn && py < by + 95 ? W - 210 : W;
+      const lh = h(line || " ", tw, 7.5);
+      if (py + lh > BOTTOM) { py = newPage(); movedOn = true; }
+      t(line, L, py, { size: 7.5, color: MUTED, w: !movedOn && py < by + 95 ? W - 210 : W });
+      py += lh + 1;
+    }
+    py += 13;
+  }
   if (!isQuote) {
     const sx2 = R - 180;
     t(`For ${s.name || "the business"}`, sx2, by, { size: 8, w: 180, align: "right" });
@@ -262,10 +285,13 @@ export async function renderInvoicePdf(inv: InvoiceFull, opts: { color?: string 
     t(s.signatory || "Authorised signatory", sx2, by + 65, { size: 8, bold: true, color: INK, w: 180, align: "right" });
     if (s.designation) t(s.designation, sx2, by + 77, { size: 7, color: MUTED, w: 180, align: "right" });
   }
-  y = Math.max(py, by + (isQuote ? 0 : 90)) + SECTION;
+  y = (movedOn ? py : Math.max(py, by + (isQuote ? 0 : 90))) + SECTION;
 
   // ── Closing lines: keep-this note, review link, the branch's own line
-  const closing = [ex?.note, !isQuote && s.reviewUrl ? `Happy with our service? Rate us on Google: ${s.reviewUrl}` : "", s.footer].filter(Boolean) as string[];
+  const closing = [ex?.note,
+    isProforma ? "This is a proforma invoice, not a tax invoice. The tax invoice follows on supply, with any advance paid set off." : "",
+    isReceipt ? "Advance received against a future supply. It will be adjusted in the tax invoice for that supply." : "",
+    !isQuote && s.reviewUrl ? `Happy with our service? Rate us on Google: ${s.reviewUrl}` : "", s.footer].filter(Boolean) as string[];
   if (closing.length) {
     const ct = closing.join("\n");
     if (y + h(ct, W, 7.5) + 20 > BOTTOM) y = newPage();

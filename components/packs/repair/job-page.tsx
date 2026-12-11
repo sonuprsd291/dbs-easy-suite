@@ -1,26 +1,32 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { userHasApp } from "@/lib/apps";
+import { useCurrentUser } from "@/components/auth/use-current-user";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Camera, Check, Copy, Download, ExternalLink, FileText, Loader2, MessageCircle, Phone, Plus, Printer, Send, Trash2, User, Wrench, X } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { usePublicConfig } from "@/components/auth/use-public-config";
-import { flowFor, isOpen, PAYMENT_MODES, POWER, SERVICE_TYPES, WARRANTY_DAYS, deviceName, partsTotal, statusOf, WARRANTY } from "@/lib/packs/repair/shared";
+import { flowFor, isOpen, JOB_PAYMENT_MODES, PAYMENT_MODES, POWER, SERVICE_TYPES, WARRANTY_DAYS, deviceName, partsTotal, statusOf, WARRANTY } from "@/lib/packs/repair/shared";
 import { useEasyMode } from "@/components/packs/registry";
 import { InvoicePreview } from "@/components/invoices/invoice-preview";
 import { createDraft, type QuickLead } from "@/components/invoices/quick-invoice";
 import { billableLines, useRepairConfig, DeviceFields, IntakeFields, StatusChip, api, bodyOf, btn, btnPrimary, draftOf, inp, lbl, rupees, shortDate, type JobDraft, type JobPart, type JobView, type Tech } from "./common";
 import { SelectField } from "@/components/ui/select-field";
+import { JobMessage } from "./job-message";
 
 type DocStates = Partial<Record<"receipt" | "invoice" | "paid", { status: string; error: string | null; at: string }>>;
 type Resp = { job: JobView; role: "manager" | "technician" | "sales"; technicians: Tech[]; customerToken?: string | null };
-const newPart = (kind: JobPart["kind"] = "part"): JobPart => ({ id: Math.random().toString(36).slice(2, 10), kind, name: "", qty: 1, rate: 0 });
+const newPart = (kind: JobPart["kind"] = "part"): JobPart => ({ id: Math.random().toString(36).slice(2, 10), kind, name: "", qty: 1, rate: 0, warrantyDays: 0 });
 
 /** One repair job: what came in, who's on it, the work and parts, and moving it along. */
 export function RepairJobPage({ id }: { id: string }) {
   const router = useRouter();
   const { modules } = usePublicConfig();
+  const { user: me } = useCurrentUser();
+  // Invoices only for people who can open Billing
+  const canBill = modules.includes("invoice") && userHasApp(me, "invoice");
   const [data, setData] = useState<Resp | null>(null);
   const [missing, setMissing] = useState(false);
   const [draft, setDraft] = useState<JobDraft | null>(null);
@@ -41,16 +47,15 @@ export function RepairJobPage({ id }: { id: string }) {
     try { await navigator.clipboard.writeText(statusUrl); setCopied(true); setTimeout(() => setCopied(false), 2000); }
     catch { const el = document.querySelector<HTMLInputElement>('input[aria-label="Status page link"]'); el?.focus(); el?.select(); try { document.execCommand("copy"); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* selected for a manual copy */ } }
   }
-  const [hand, setHand] = useState({ work: "", warrantyDays: "0", paymentMode: "" });
+  const [hand, setHand] = useState({ work: "", paymentMode: "" });
   const [photoV, setPhotoV] = useState(0);
-  const [customW, setCustomW] = useState(false);
   const [docs, setDocs] = useState<DocStates>({});
 
   const load = useCallback(async () => {
     const r = await api<Resp>(`/api/repair/jobs/${id}`);
     if (!r.ok) { setMissing(true); return; }
     setData(r.data); setDraft(draftOf(r.data.job)); setParts(r.data.job.parts); setDiagnosis(r.data.job.diagnosis ?? ""); setDirty(false);
-    setHand({ work: r.data.job.work ?? "", warrantyDays: String(r.data.job.warrantyDays ?? 0), paymentMode: r.data.job.paymentMode ?? "" });
+    setHand({ work: r.data.job.work ?? "", paymentMode: r.data.job.paymentMode ?? "" });
   }, [id]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { void api<DocStates>(`/api/repair/jobs/${id}/docs`).then((r) => r.ok && setDocs(r.data)); }, [id, data]);
@@ -76,9 +81,35 @@ export function RepairJobPage({ id }: { id: string }) {
     await load();
     return true;
   }
-  const handBody = () => ({ work: hand.work, ...(tech ? {} : { warrantyDays: Number(hand.warrantyDays) || 0, paymentMode: hand.paymentMode || null }) });
+  const handBody = () => ({ work: hand.work, ...(tech ? {} : { paymentMode: hand.paymentMode || null }) });
   const saveAll = () => patch({ ...(tech ? {} : bodyOf(draft!)), ...(tech ? { serial: draft!.serial, accessories: draft!.accessories, condition: draft!.condition, power: draft!.power, liquid: draft!.liquid === "1", physical: draft!.physical === "1" } : {}), diagnosis, parts: parts.filter((p) => p.name.trim()), ...handBody() }, "save");
   const setStatus = (status: string) => patch({ status, ...(dirty ? { diagnosis, parts: parts.filter((p) => p.name.trim()) } : {}) }, status);
+  // Moving to "Payment received" with money still due on the invoice: record the payment on the invoice too
+  // One line per way they paid: half cash, half UPI is two lines
+  const [pay, setPay] = useState<{ status: string; due: number; lines: { amount: string; method: string }[] } | null>(null);
+  const changeStatus = (status: string) => {
+    const due = data?.job?.invoice ? Math.round((data.job.invoice.total - data.job.invoice.paid) * 100) / 100 : 0;
+    if (statusOf(status, statuses).kind === "paid" && canBill && data?.job?.invoice && due > 0 && data.role !== "technician") { setPay({ status, due, lines: [{ amount: String(due), method: "UPI" }] }); return; }
+    void setStatus(status);
+  };
+  async function confirmPay(record: boolean) {
+    if (!pay || !data?.job?.invoice) return;
+    let mode: string | null = null;
+    if (record) {
+      const lines = pay.lines.map((l) => ({ amount: Math.round(Number(l.amount) * 100), method: l.method })).filter((l) => l.amount > 0);
+      if (!lines.length) { setErr("Enter the amount received"); return; }
+      setSaving("pay"); setErr("");
+      for (const l of lines) {
+        const r = await api(`/api/invoices/${data.job.invoice.id}/payments`, { method: "POST", body: JSON.stringify(l) });
+        if (!r.ok) { setSaving(""); setErr(r.error); await load(); return; }
+      }
+      setSaving("");
+      mode = new Set(lines.map((l) => l.method)).size > 1 ? "Split" : lines[0].method;
+    }
+    const to = pay.status; setPay(null);
+    if (mode) await patch({ status: to, paymentMode: mode, ...(dirty ? { diagnosis, parts: parts.filter((p) => p.name.trim()) } : {}) }, to);
+    else await setStatus(to);
+  }
 
   /** One invoice for every device this customer has in that isn't billed yet (this one first). Billing links them back once saved. */
   /**
@@ -163,8 +194,8 @@ export function RepairJobPage({ id }: { id: string }) {
             </div>
             <div className="flex flex-wrap gap-2">
               <a href={`/api/repair/jobs/${job.id}/docs?pdf=receipt`} target="_blank" rel="noreferrer" className={btn}><Printer className="w-4 h-4" /> Print receipt</a>
-              {!tech && modules.includes("invoice") && !job.invoice && <button className={btn} onClick={() => void makeInvoice()} disabled={saving === "invoice"}>{saving === "invoice" ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />} Make invoice</button>}
-              {!tech && job.invoice && <button className={btn} onClick={() => setPreview({ id: job.invoice!.id, number: job.invoice!.number, status: job.invoice!.status, token: job.invoice!.token })}><FileText className="w-4 h-4" /> Invoice</button>}
+              {!tech && canBill && !job.invoice && <button className={btn} onClick={() => void makeInvoice()} disabled={saving === "invoice"}>{saving === "invoice" ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />} Make invoice</button>}
+              {!tech && canBill && job.invoice && <button className={btn} onClick={() => setPreview({ id: job.invoice!.id, number: job.invoice!.number, status: job.invoice!.status, token: job.invoice!.token })}><FileText className="w-4 h-4" /> Invoice</button>}
               {data!.role === "manager" && (
                 <button className={`${btn} ${confirmDelete ? "border-red-300 text-red-600" : "text-muted-foreground"}`} onClick={remove} onBlur={() => setConfirmDelete(false)} aria-label="Delete job">
                   <Trash2 className="w-4 h-4" />{confirmDelete && " Delete?"}
@@ -175,11 +206,11 @@ export function RepairJobPage({ id }: { id: string }) {
 
           {/* Status: one click forward, or pick any */}
           <div className="flex flex-wrap items-center gap-2">
-            <SelectField aria-label="Status" value={job.status} onChange={(e) => void setStatus(e.target.value)} className={`${inp} w-full sm:w-60`} disabled={!!saving}>
+            <SelectField aria-label="Status" value={job.status} onChange={(e) => changeStatus(e.target.value)} className={`${inp} w-full sm:w-60`} disabled={!!saving}>
               {statuses.filter((s) => s.on || s.id === job.status).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
             </SelectField>
             {next && (
-              <button className={btnPrimary + " h-10"} onClick={() => void setStatus(next.id)} disabled={!!saving}>
+              <button className={btnPrimary + " h-10"} onClick={() => changeStatus(next.id)} disabled={!!saving}>
                 {saving === next.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowRight className="w-4 h-4" />} Mark {next.label.toLowerCase()}
               </button>
             )}
@@ -193,6 +224,41 @@ export function RepairJobPage({ id }: { id: string }) {
         </div>
       </header>
 
+      {pay && job.invoice && (
+        <section className="rounded-2xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/20 p-4 space-y-3" aria-label="Payment received">
+          <p className="font-semibold">Payment for invoice {job.invoice.number}</p>
+          {pay.lines.map((l, i) => {
+            const set = (x: Partial<typeof l>) => setPay({ ...pay, lines: pay.lines.map((y, j) => (j === i ? { ...y, ...x } : y)) });
+            return (
+              <div key={i} className="flex flex-wrap items-end gap-3">
+                <div><label htmlFor={`pay-amt-${i}`} className={lbl}>{pay.lines.length > 1 ? `Amount ${i + 1} (₹)` : "Amount received (₹)"}</label>
+                  <input id={`pay-amt-${i}`} inputMode="decimal" value={l.amount} onChange={(e) => set({ amount: e.target.value.replace(/[^\d.]/g, "") })} className={`${inp} w-40 tabular-nums`} /></div>
+                <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={`Paid by (${i + 1})`}>
+                  {PAYMENT_MODES.map((m) => (
+                    <button key={m} type="button" role="radio" aria-checked={l.method === m} onClick={() => set({ method: m })}
+                      className={`h-10 px-3 rounded-lg border text-sm ${l.method === m ? "bg-emerald-600 text-white border-emerald-600" : "bg-card hover:bg-muted"}`}>{m}</button>
+                  ))}
+                </div>
+                {pay.lines.length > 1 && <button type="button" aria-label="Remove this part" onClick={() => setPay({ ...pay, lines: pay.lines.filter((_, j) => j !== i) })} className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-red-500 hover:bg-muted"><X className="w-4 h-4" /></button>}
+              </div>
+            );
+          })}
+          {(() => {
+            const got = pay.lines.reduce((s, l) => s + (Number(l.amount) || 0), 0), left = Math.round((pay.due - got) * 100) / 100;
+            return (
+              <div className="flex flex-wrap items-center gap-3 text-sm">
+                {pay.lines.length < 4 && <button type="button" className={btn} onClick={() => setPay({ ...pay, lines: [...pay.lines, { amount: left > 0 ? String(left) : "", method: pay.lines.some((l) => l.method === "Cash") ? "UPI" : "Cash" }] })}><Plus className="w-4 h-4" /> Split payment (e.g. part cash, part UPI)</button>}
+                <span className="tabular-nums text-muted-foreground">Total ₹{got.toLocaleString("en-IN")} of ₹{pay.due.toLocaleString("en-IN")}{left > 0 ? ` · ₹${left.toLocaleString("en-IN")} still due` : left < 0 ? " · more than the balance" : ""}</span>
+              </div>
+            );
+          })()}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={btnPrimary} onClick={() => void confirmPay(true)} disabled={!!saving}>{saving === "pay" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Record payment</button>
+            <button type="button" className={btn} onClick={() => void confirmPay(false)} disabled={!!saving}>Change status only</button>
+            <button type="button" className={btn} onClick={() => setPay(null)} disabled={!!saving}>Cancel</button>
+          </div>
+        </section>
+      )}
       {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
 
       <div className="grid gap-5 lg:grid-cols-[20rem_minmax(0,1fr)] items-start">
@@ -210,7 +276,8 @@ export function RepairJobPage({ id }: { id: string }) {
               </div>
             ) : <p className="text-sm text-muted-foreground">The lead was deleted.</p>}
           </section>
-          {job.invoice && (
+          {job.customer?.phone && <JobMessage jobId={job.id} />}
+          {job.invoice && canBill && (
             <section className="rounded-2xl border bg-card p-4 text-sm space-y-2">
               <h2 className="text-sm font-semibold flex items-center gap-2"><FileText className="w-4 h-4 text-indigo-600" /> Invoice {job.invoice.number}</h2>
               <p className="flex justify-between"><span className="text-muted-foreground">Total</span><b className="tabular-nums">{rupees(job.invoice.total)}</b></p>
@@ -222,7 +289,8 @@ export function RepairJobPage({ id }: { id: string }) {
               </div>
             </section>
           )}
-          {!tech && !easy && (
+          {/* Simple mode too: branch managers resend the receipt and invoice from here */}
+          {!tech && (
             <section className="rounded-2xl border bg-card p-4 text-sm space-y-2">
               <h2 className="text-sm font-semibold flex items-center gap-2"><Send className="w-4 h-4 text-green-600" /> PDFs on WhatsApp</h2>
               {(["receipt", "invoice", "paid"] as const).filter((k) => k === "receipt" || (job.invoice && (k === "invoice" || job.invoice.paid >= job.invoice.total))).map((k) => {
@@ -231,7 +299,7 @@ export function RepairJobPage({ id }: { id: string }) {
                   <div key={k} className="flex items-center gap-2">
                     <span className="flex-1 min-w-0">{{ receipt: `${itemLabel} receipt`, invoice: "Invoice", paid: "Paid invoice" }[k]}
                       <span className={`block text-xs ${d?.status === "failed" ? "text-red-600" : "text-muted-foreground"}`}>{!d ? "Not sent" : d.status === "sent" ? `Sent ${shortDate(d.at)}` : d.status === "queued" ? `Sending… ${d.error ? `(retrying: ${d.error})` : ""}` : `Failed: ${d.error ?? ""}`}</span></span>
-                    <a className={btn} href={k === "receipt" ? `/api/repair/jobs/${job.id}/docs?pdf=receipt` : `/api/invoices/${job.invoice!.id}/pdf`} target="_blank" rel="noreferrer" aria-label={`Download ${k} PDF`}><Download className="w-4 h-4" /></a>
+                    <a className={btn} href={k === "receipt" ? `/api/repair/jobs/${job.id}/docs?pdf=receipt&download=1` : `/api/invoices/${job.invoice!.id}/pdf?download=1`} download aria-label={`Download ${k} PDF`}><Download className="w-4 h-4" /></a>
                     <button className={btn} onClick={() => void sendDoc(k)} disabled={saving === `doc-${k}`}>{saving === `doc-${k}` ? <Loader2 className="w-4 h-4 animate-spin" /> : null}{d ? "Resend" : "Send"}</button>
                   </div>
                 );
@@ -280,8 +348,8 @@ export function RepairJobPage({ id }: { id: string }) {
             ) : <DeviceFields v={draft} set={(k, val) => { setDraft({ ...draft, [k]: val }); setDirty(true); }} techs={data!.technicians} />}
           </section>
 
-          <details open={!easy} className="rounded-2xl border bg-card p-4 md:p-5 group">
-            <summary className="font-semibold cursor-pointer list-none flex items-center gap-2"><span className="group-open:rotate-90 transition-transform text-muted-foreground">›</span> Booking and condition</summary>
+          <details className="rounded-2xl border bg-card p-4 md:p-5 group">
+            <summary className="font-semibold cursor-pointer list-none flex items-center gap-2"><span className="group-open:rotate-90 transition-transform text-muted-foreground">›</span> Intake details</summary>
             <div className="pt-4">
             {tech ? (
               <div className="grid gap-3 sm:grid-cols-3 text-sm">
@@ -304,8 +372,8 @@ export function RepairJobPage({ id }: { id: string }) {
             <div className="space-y-2">
               <h3 className="font-semibold">Parts and services</h3>
               <div className="overflow-x-auto -mx-1">
-                <table className="w-full text-sm min-w-[520px]">
-                  <thead><tr className="text-xs text-muted-foreground text-left"><th className="font-medium px-1 pb-1 w-28">Type</th><th className="font-medium px-1 pb-1">Item</th><th className="font-medium px-1 pb-1 w-20">Qty</th><th className="font-medium px-1 pb-1 w-28">Rate (₹)</th><th className="font-medium px-1 pb-1 w-24 text-right">Amount</th><th className="w-8" /></tr></thead>
+                <table className="w-full text-sm min-w-[740px]">
+                  <thead><tr className="text-xs text-muted-foreground text-left"><th className="font-medium px-1 pb-1 w-28">Type</th><th className="font-medium px-1 pb-1">Item</th><th className="font-medium px-1 pb-1 w-20">Qty</th><th className="font-medium px-1 pb-1 w-28">Rate (₹)</th><th className="font-medium px-1 pb-1 w-48">Warranty</th><th className="font-medium px-1 pb-1 w-24 text-right">Amount</th><th className="w-8" /></tr></thead>
                   <tbody>
                     {parts.map((p, i) => {
                       const upd = (patch: Partial<JobPart>) => { setParts((l) => l.map((x, j) => (j === i ? { ...x, ...patch } : x))); setDirty(true); };
@@ -318,6 +386,7 @@ export function RepairJobPage({ id }: { id: string }) {
                             {p.kind === "part" && (() => { const sp = stockParts.find((x) => x.name.toLowerCase() === p.name.trim().toLowerCase()); return sp ? <span className={`block text-[11px] mt-0.5 ${sp.qty <= 0 ? "text-red-600" : "text-muted-foreground"}`}>{sp.serial ? "Pick its serial number in Inventory → Record stock" : `${sp.qty} ${sp.unit ?? ""} in stock · comes out of stock when saved`}</span> : null; })()}</td>
                           <td className="p-1"><input aria-label="Qty" inputMode="decimal" value={p.qty} onChange={(e) => upd({ qty: Number(e.target.value.replace(/[^\d.]/g, "")) || 0 })} className={`${inp} h-9 tabular-nums`} /></td>
                           <td className="p-1"><input aria-label="Rate" inputMode="decimal" value={p.rate || ""} onChange={(e) => upd({ rate: Number(e.target.value.replace(/[^\d.]/g, "")) || 0 })} className={`${inp} h-9 tabular-nums`} /></td>
+                          <td className="p-1"><WarrantyPick days={p.warrantyDays ?? 0} onChange={(d) => upd({ warrantyDays: d })} inp={inp} /></td>
                           <td className="p-1 text-right tabular-nums">{rupees(p.qty * p.rate)}</td>
                           <td className="p-1"><button aria-label="Remove line" onClick={() => { setParts((l) => l.filter((_, j) => j !== i)); setDirty(true); }} className="p-1.5 rounded text-muted-foreground hover:text-red-500 hover:bg-muted"><X className="w-4 h-4" /></button></td>
                         </tr>
@@ -341,18 +410,10 @@ export function RepairJobPage({ id }: { id: string }) {
               <textarea id="j-work" value={hand.work} onChange={(e) => { setHand({ ...hand, work: e.target.value }); setDirty(true); }} rows={3} maxLength={3000}
                 placeholder="What was done, and how it was tested" className={`${inp} h-auto py-2 resize-y`} /></div>
             {!tech && (
-              <div className="grid gap-4 sm:grid-cols-3">
-                <div><label htmlFor="j-warrantyDays" className={lbl}>Repair warranty</label>
-                  <div className="flex gap-2">
-                    <SelectField id="j-warrantyDays" value={WARRANTY_DAYS.some((w) => String(w.d) === hand.warrantyDays) && !customW ? hand.warrantyDays : "custom"} onChange={(e) => { if (e.target.value === "custom") setCustomW(true); else { setCustomW(false); setHand({ ...hand, warrantyDays: e.target.value }); } setDirty(true); }} className={inp}>
-                      {WARRANTY_DAYS.map((w) => <option key={w.d} value={w.d}>{w.label}</option>)}
-                      <option value="custom">Custom…</option>
-                    </SelectField>
-                    {(customW || !WARRANTY_DAYS.some((w) => String(w.d) === hand.warrantyDays)) && <input aria-label="Warranty days" inputMode="numeric" value={hand.warrantyDays} onChange={(e) => { setHand({ ...hand, warrantyDays: e.target.value.replace(/\D/g, "").slice(0, 4) }); setDirty(true); }} className={`${inp} w-24 tabular-nums`} placeholder="days" />}
-                  </div></div>
+              <div className="grid gap-4 sm:grid-cols-2">
                 <div><label htmlFor="j-paymentMode" className={lbl}>Payment mode</label>
                   <SelectField id="j-paymentMode" value={hand.paymentMode} onChange={(e) => { setHand({ ...hand, paymentMode: e.target.value }); setDirty(true); }} className={inp}>
-                    <option value="">Not paid yet</option>{PAYMENT_MODES.map((m) => <option key={m}>{m}</option>)}
+                    <option value="">Not paid yet</option>{JOB_PAYMENT_MODES.map((m) => <option key={m} value={m}>{m === "Split" ? "Split (e.g. part cash, part UPI)" : m}</option>)}
                   </SelectField></div>
                 <div><span className={lbl}>Payment screenshot</span>
                   <div className="flex items-center gap-2">
@@ -375,6 +436,38 @@ export function RepairJobPage({ id }: { id: string }) {
           <button className={btnPrimary} onClick={() => void saveAll()} disabled={saving === "save"}>{saving === "save" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Save</button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Warranty on a line: a ready-made period, or Custom (a number of days, months or years) */
+function WarrantyPick({ days, onChange, inp }: { days: number; onChange: (d: number) => void; inp: string }) {
+  const preset = WARRANTY_DAYS.some((w) => w.d === days);
+  const [custom, setCustom] = useState(!preset);
+  const unit = days % 365 === 0 ? 365 : days % 30 === 0 ? 30 : 1;
+  const [n, setN] = useState(preset ? "" : String(days / unit));
+  const [u, setU] = useState(preset ? 30 : unit);
+  if (!custom) {
+    return (
+      <SelectField aria-label="Warranty" value={String(days)} onChange={(e) => {
+        if (e.target.value === "custom") { setCustom(true); setN(""); setU(30); return; }
+        onChange(Number(e.target.value));
+      }} className={`${inp} h-9 px-2`}>
+        {WARRANTY_DAYS.map((w) => <option key={w.d} value={w.d}>{w.label}</option>)}
+        <option value="custom">Custom…</option>
+      </SelectField>
+    );
+  }
+  const set = (nn: string, uu: number) => { setN(nn); setU(uu); onChange(Math.min(3650, Math.max(0, Math.round((Number(nn) || 0) * uu)))); };
+  return (
+    <div className="flex gap-1">
+      <input aria-label="Warranty length" inputMode="numeric" value={n} placeholder="0" onChange={(e) => set(e.target.value.replace(/\D/g, "").slice(0, 4), u)} className={`${inp} h-9 px-2 w-12 tabular-nums`} />
+      <SelectField aria-label="Warranty unit" value={String(u)} onChange={(e) => {
+        if (e.target.value === "list") { setCustom(false); onChange(0); return; }
+        set(n, Number(e.target.value));
+      }} className={`${inp} h-9 px-1.5 min-w-[6.5rem]`}>
+        <option value="1">days</option><option value="30">months</option><option value="365">years</option><option value="list">Back to list</option>
+      </SelectField>
     </div>
   );
 }

@@ -3,6 +3,7 @@
  * Signs: an account's balance is debit minus credit; reports flip it for credit-nature accounts so
  * every figure shows as a positive "normal" amount.
  */
+import { getInvoice } from "@/lib/invoice-db";
 import { accounts, acDb, acToday, debitNature, fyRange, type Account, type AcType, type LineIn, journals } from "@/lib/accounts-db";
 
 type Bal = { accountId: string; debit: number; credit: number };
@@ -319,6 +320,8 @@ export function paymentsReceived(from?: string, to?: string) {
   const where: string[] = [], args: string[] = [];
   if (from) { where.push("p.paidOn >= ?"); args.push(from); }
   if (to) { where.push("p.paidOn <= ?"); args.push(to); }
+  // Advances set off against invoices aren't money received (the advance receipt itself is)
+  try { getInvoice("__none__"); where.push("p.receiptId IS NULL"); } catch { /* Invoicing not used */ }
   try {
     const rows = acDb().prepare(`SELECT p.id, p.paidOn AS date, p.amount, p.tds, p.method, p.reference, p.accountId, i.id AS invoiceId, i.number, i.customerName
       FROM InvoicePayment p JOIN Invoice i ON i.id = p.invoiceId ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY p.paidOn DESC, p.createdAt DESC LIMIT 1000`).all(...args) as

@@ -13,6 +13,6 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   if (!inv || !canSeeInvoice(auth.user, inv)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const pdf = await renderInvoicePdf(inv, { color: getBrand().color });
   return new NextResponse(new Uint8Array(pdf), {
-    headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${inv.number.replace(/[^\w.-]+/g, "-")}.pdf"`, "Cache-Control": "private, no-store" },
+    headers: { "Content-Type": "application/pdf", "Content-Disposition": `${req.nextUrl.searchParams.get("download") ? "attachment" : "inline"}; filename="${inv.number.replace(/[^\w.-]+/g, "-")}.pdf"`, "Cache-Control": "private, no-store" },
   });
 }

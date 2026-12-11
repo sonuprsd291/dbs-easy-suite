@@ -758,7 +758,7 @@ function addPaymentRow(b: Bill, p: { date: string; accountId: string; amount: nu
 
 type InvSync = {
   id: string; number: string; status: string; updatedAt: string; issueDate: string; customerName: string; contactId: string | null; companyId: string | null;
-  taxable: number; cgst: number; sgst: number; igst: number; total: number; opening: number;
+  taxable: number; cgst: number; sgst: number; igst: number; total: number; opening: number; type: string;
 };
 type PaySync = { id: string; invoiceId: string; amount: number; paidOn: string; method: string | null; reference: string | null; tds: number; accountId: string | null };
 
@@ -773,11 +773,12 @@ export function syncSales(force = false) {
   const g = acDb();
   try { getInvoice("__none__"); } catch { return; } // makes sure Invoicing's tables (and their newer columns) exist
   // Nothing changed in Invoicing since last time (any edit or payment moves updatedAt): skip
-  const st = g.prepare("SELECT COUNT(*) n, MAX(updatedAt) u FROM Invoice WHERE type = 'invoice'").get() as { n: number; u: string | null };
+  // Tax invoices, and advance receipts (money received before the invoice)
+  const st = g.prepare("SELECT COUNT(*) n, MAX(updatedAt) u FROM Invoice WHERE type IN ('invoice','receipt')").get() as { n: number; u: string | null };
   const stamp = `${st.n}|${st.u}|${acSettings().depositAccountId}`;
   if (!force && stamp === lastStamp) return;
   lastStamp = stamp;
-  const rows = g.prepare(`SELECT id, number, status, updatedAt, issueDate, customerName, contactId, companyId, taxable, cgst, sgst, igst, total, COALESCE(opening, 0) AS opening FROM Invoice WHERE type = 'invoice'`).all() as InvSync[];
+  const rows = g.prepare(`SELECT id, type, number, status, updatedAt, issueDate, customerName, contactId, companyId, taxable, cgst, sgst, igst, total, COALESCE(opening, 0) AS opening FROM Invoice WHERE type IN ('invoice','receipt')`).all() as InvSync[];
   const seen = new Map((g.prepare("SELECT ref, sig FROM AcSync WHERE ref LIKE 'inv%'").all() as { ref: string; sig: string }[]).map((r) => [r.ref, r.sig]));
   const deposit = acSettings().depositAccountId || "";
   const outer = (r: InvSync) => `${r.updatedAt}|${r.status}|${deposit}`;
@@ -788,7 +789,8 @@ export function syncSales(force = false) {
   const orphans = (g.prepare(`SELECT DISTINCT src FROM AcJournal WHERE (src LIKE 'inv:%' AND substr(src, 5) NOT IN (SELECT id FROM Invoice))
     OR (src LIKE 'invpay:%' AND substr(src, 8) NOT IN (SELECT id FROM InvoicePayment))`).all() as { src: string }[]).map((r) => r.src);
   if (!changed.length && !gone.length && !orphans.length) return;
-  const pays = g.prepare("SELECT id, invoiceId, amount, paidOn, method, reference, tds, accountId FROM InvoicePayment WHERE invoiceId = ?");
+  // An advance set off against an invoice brought no new money: the advance receipt was posted when it came in
+  const pays = g.prepare("SELECT id, invoiceId, amount, paidOn, method, reference, tds, accountId FROM InvoicePayment WHERE invoiceId = ? AND receiptId IS NULL");
   const cash = accounts.sys("cash").id, bank = deposit && accounts.get(deposit) ? deposit : accounts.sys("bank").id;
   const setSig = g.prepare("INSERT INTO AcSync (ref, sig) VALUES (?, ?) ON CONFLICT(ref) DO UPDATE SET sig = excluded.sig");
   const dropSig = g.prepare("DELETE FROM AcSync WHERE ref = ?");
@@ -804,7 +806,9 @@ export function syncSales(force = false) {
       if (r.status === "draft" || r.status === "cancelled" || r.total <= 0) { dropAll(r.id); setSig.run(`inv:${r.id}`, outer(r)); continue; }
       const party = { partyType: "customer" as const, partyId: r.companyId || r.contactId, partyName: r.customerName };
       const jsig = [r.number, r.issueDate, r.customerName, party.partyId, r.taxable, r.cgst, r.sgst, r.igst, r.total, r.opening].join("|");
-      if (seen.get(`invj:${r.id}`) !== jsig && r.opening) {
+      if (r.type === "receipt") {
+        // An advance receipt: only its money is posted (to the customer's account, which stays in credit until invoiced)
+      } else if (seen.get(`invj:${r.id}`) !== jsig && r.opening) {
         // Carried over unpaid from the old books: what they owe, against opening balances (not this year's sales)
         replaceSrc(`inv:${r.id}`, { date: r.issueDate, kind: "opening", number: r.number, refType: "invoice", refId: r.id, narration: `Opening balance: ${r.customerName} · ${r.number}` }, [
           { accountId: accounts.sys("ar").id, debit: r.total, ...party },
@@ -831,7 +835,7 @@ export function syncSales(force = false) {
         const psig = [into, p.amount, p.tds, p.paidOn, r.customerName, party.partyId].join("|");
         if (seen.get(`invpay:${r.id}:${p.id}`) === psig) continue;
         replaceSrc(`invpay:${p.id}`, { date: p.paidOn, kind: "receipt", number: r.number, refType: "invoice", refId: r.id,
-          narration: `Received from ${r.customerName}${p.method ? ` · ${p.method}` : ""}${p.reference ? ` · ${p.reference}` : ""}` }, [
+          narration: `${r.type === "receipt" ? "Advance received from" : "Received from"} ${r.customerName}${p.method ? ` · ${p.method}` : ""}${p.reference ? ` · ${p.reference}` : ""}` }, [
           { accountId: into, debit: p.amount },
           { accountId: accounts.sys("tds_recv").id, debit: p.tds || 0, ...party, memo: p.tds ? "TDS deducted by customer" : null },
           { accountId: accounts.sys("ar").id, credit: p.amount + (p.tds || 0), ...party },

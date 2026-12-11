@@ -5,12 +5,12 @@ import { canSeeLead } from "@/lib/access";
 import { notify } from "@/lib/notifications";
 import { repairDb } from "./db";
 import { canSeeJob, repairRole, TECH_FIELDS, technicians } from "./access";
-import { DEFAULT_VALUES, PAYMENT_MODES, POWER, SERVICE_TYPES, TIME_SLOTS, WARRANTY, deviceName, isStatus, statusOf, type JobPart, type JobView, type RepairJob } from "./shared";
+import { DEFAULT_VALUES, JOB_PAYMENT_MODES, POWER, SERVICE_TYPES, TIME_SLOTS, WARRANTY, deviceName, isStatus, statusOf, type JobPart, type JobView, type RepairJob } from "./shared";
 import { repairSettings } from "./settings";
 import { getInvoice } from "@/lib/invoice-db";
 import { getBranch } from "@/lib/branches";
-import { sendWhatsAppText } from "@/lib/whatsapp";
-import { fitParams } from "@/lib/wa-templates";
+import { replyWindowOpen, sendWhatsAppText } from "@/lib/whatsapp";
+import { fitParams, templatePlainText } from "@/lib/wa-templates";
 import { appBase, publicLink } from "@/lib/invoice-send";
 import { followRepairs } from "./pipeline";
 
@@ -24,7 +24,8 @@ function cleanParts(v: unknown): JobPart[] | undefined {
     const name = str((p as JobPart)?.name, 120);
     if (!name) return [];
     return [{ id: typeof p.id === "string" && p.id.length <= 40 ? p.id : createId(), kind: p.kind === "service" ? "service" : "part", name,
-      qty: Math.min(9999, Math.max(0, Number(p.qty) || 0)), rate: money(p.rate) } as JobPart];
+      qty: Math.min(9999, Math.max(0, Number(p.qty) || 0)), rate: money(p.rate),
+      warrantyDays: Math.min(3650, Math.max(0, Math.round(Number(p.warrantyDays) || 0))) } as JobPart];
   });
 }
 
@@ -47,7 +48,9 @@ export function cleanJobInput(body: Record<string, unknown>, who: PublicUser, cr
   set("issue", str(body.issue, 2000) ?? ""); set("accessories", str(body.accessories, 300)); set("condition", str(body.condition, 300));
   set("warranty", WARRANTY.some((w) => w.id === body.warranty) ? (body.warranty as string) : undefined);
   set("estimate", "estimate" in body ? money(body.estimate) : undefined);
-  set("diagnosis", str(body.diagnosis, 3000)); set("parts", cleanParts(body.parts)); set("promisedAt", isoOrNull(body.promisedAt));
+  set("diagnosis", str(body.diagnosis, 3000)); set("parts", cleanParts(body.parts));
+  // The job's warranty is the longest one on its parts and services (shown on the status page and after delivery)
+  { const ps = cleanParts(body.parts); if (ps && "parts" in body) out.warrantyDays = Math.max(0, ...ps.map((p) => p.warrantyDays ?? 0)); } set("promisedAt", isoOrNull(body.promisedAt));
   // Booking, intake, hand-over
   set("serviceType", SERVICE_TYPES.some((x) => x.id === body.serviceType) ? (body.serviceType as string) : undefined);
   set("slotDate", typeof body.slotDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.slotDate) ? body.slotDate : "slotDate" in body ? null : undefined);
@@ -57,7 +60,7 @@ export function cleanJobInput(body: Record<string, unknown>, who: PublicUser, cr
   set("diagCharge", "diagCharge" in body ? money(body.diagCharge) : undefined);
   set("work", str(body.work, 3000)); set("errorMsg", str(body.errorMsg, 300));
   set("warrantyDays", "warrantyDays" in body ? Math.min(3650, Math.max(0, Math.round(Number(body.warrantyDays) || 0))) : undefined);
-  set("paymentMode", (PAYMENT_MODES as readonly string[]).includes(body.paymentMode as string) ? (body.paymentMode as string) : "paymentMode" in body ? null : undefined);
+  set("paymentMode", (JOB_PAYMENT_MODES as readonly string[]).includes(body.paymentMode as string) ? (body.paymentMode as string) : "paymentMode" in body ? null : undefined);
   for (const k of ["photoId", "paymentProofId"] as const) set(k, typeof body[k] === "string" && (body[k] as string).length <= 40 ? (body[k] as string) || null : body[k] === null ? null : undefined);
   if ("status" in body) { if (!isStatus(body.status, repairSettings().statuses)) return { error: "Unknown status" }; out.status = body.status; }
   if ("technicianId" in body) {
@@ -170,23 +173,30 @@ export async function tellCustomer(jobs: RepairJob[], lead: ReturnType<typeof db
     const cfg = repairSettings();
     const m = cfg.messages[job.status];
     const codes = jobs.map((j) => j.code).join(", ");
-    if (m?.template) {
-      const keys = m.params?.length ? m.params : DEFAULT_VALUES;
+    // Free-form inside the customer's 24-hour reply window; the template is the fallback once it has closed
+    const open = replyWindowOpen(lead.phone);
+    const keys = m?.params?.length ? m.params : DEFAULT_VALUES;
+    const plain = m?.text?.trim() ? m.text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_x, k: string) => messageValue(k, jobs, lead))
+      : open && m?.template ? await templatePlainText(m.template, m.lang, keys.map((k) => messageValue(k, jobs, lead))) : null;
+    if (m?.template && !(open && plain)) {
       const params = await fitParams(m.template, m.lang, keys.map((k) => messageValue(k, jobs, lead)));
       const r = await sendWhatsAppText(lead.phone, "", { name: m.template, language: m.lang, params }, lead.id, "auto");
       db.leadNote.add(lead.id, null, r.ok ? `WhatsApp sent: ${codes} ${statusOf(job.status, cfg.statuses).label}` : `WhatsApp for ${codes} failed: ${r.error}`, "system");
-    } else if (m?.text) {
-      const body = m.text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_x, k: string) => messageValue(k, jobs, lead));
-      const r = await sendWhatsAppText(lead.phone, body, undefined, lead.id, "auto");
-      if (!r.ok) db.leadNote.add(lead.id, null, `WhatsApp for ${codes} failed: ${r.error}`, "system");
+    } else if (plain) {
+      const r = await sendWhatsAppText(lead.phone, plain, undefined, lead.id, "auto");
+      db.leadNote.add(lead.id, null, r.ok ? `WhatsApp sent: ${codes} ${statusOf(job.status, cfg.statuses).label}` : `WhatsApp for ${codes} failed: ${r.error}`, "system");
     }
-    // In with us: one receipt PDF for everything received together
-    if (job.status === "received" && cfg.docs.receipt.auto && cfg.docs.receipt.template) await (await import("./docs")).queueReceipt(jobs);
+    // In with us: one receipt PDF for everything received together. Also when the job moved on within the minute
+    // before this went out (booked and straight into repair): the receipt is still owed; ones already sent are skipped.
+    const justIn = jobs.filter((j) => j.status === "received" || Date.now() - Date.parse(j.receivedAt) < 3 * 3600e3);
+    if (cfg.docs.receipt.auto && justIn.length && !["cancelled", "visit", "picked"].includes(job.status)) await (await import("./docs")).queueReceipt(justIn);
     // Delivered: ask for a review once everything is back with the customer
     const reviewUrl = messageValue("review", jobs, lead);
     if (job.status === "delivered" && cfg.review.template && reviewUrl && !repairDb.openForLeads([lead.id]).length && !reviewedRecently(lead.id)) {
-      const params = await fitParams(cfg.review.template, cfg.review.lang, [messageValue("name", jobs, lead), reviewUrl]);
-      const r = await sendWhatsAppText(lead.phone, "", { name: cfg.review.template, language: cfg.review.lang, params }, lead.id, "auto");
+      const vals = [messageValue("name", jobs, lead), reviewUrl];
+      const plain = replyWindowOpen(lead.phone) ? await templatePlainText(cfg.review.template, cfg.review.lang, vals) : null;
+      const r = plain ? await sendWhatsAppText(lead.phone, plain, undefined, lead.id, "auto")
+        : await sendWhatsAppText(lead.phone, "", { name: cfg.review.template, language: cfg.review.lang, params: await fitParams(cfg.review.template, cfg.review.lang, vals) }, lead.id, "auto");
       db.leadNote.add(lead.id, null, r.ok ? "Asked for a Google review on WhatsApp" : `Review request failed: ${r.error}`, "system");
     }
   } catch (e) { console.warn("[repair] tellCustomer", e); }

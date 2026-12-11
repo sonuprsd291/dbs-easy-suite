@@ -35,7 +35,7 @@ export function PlantPortal({ token }: { token: string }) {
 
         <section className="space-y-2">
           <div className="flex items-center gap-2"><h2 className="font-semibold flex items-center gap-1.5 mr-auto"><Package className="w-4 h-4" /> Orders</h2>
-            <div className="inline-flex rounded-lg border p-0.5 text-sm bg-card">{(["open", "all"] as const).map((t) => <button key={t} onClick={() => setTab(t)} className={`px-3 h-7 rounded-md ${tab === t ? "bg-foreground text-background" : ""}`}>{t === "open" ? "Open" : "All"}</button>)}</div></div>
+            <div className="inline-flex rounded-lg border p-0.5 text-sm bg-card">{(["open", "all"] as const).map((t) => <button key={t} onClick={() => setTab(t)} className={`px-3 h-7 rounded-md ${tab === t ? "bg-indigo-600 text-white" : ""}`}>{t === "open" ? "Open" : "All"}</button>)}</div></div>
           {os.length === 0 ? <p className={`${card} p-4 text-sm text-muted-foreground`}>{tab === "open" ? "No open orders." : "No orders yet."}</p> : (
             <ul className="space-y-2">{os.map((o) => {
               const pct = (x: number) => (o.boxes ? Math.min(100, Math.round((x / o.boxes) * 100)) : 0);

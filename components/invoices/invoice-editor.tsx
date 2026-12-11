@@ -1,6 +1,8 @@
 "use client";
 
+import { InvoiceAi } from "@/components/invoices/invoice-ai";
 import { rememberRecordOrder, useShortcutActions } from "@/components/shortcuts/shortcuts";
+import { localToday } from "@/lib/business-date";
 import { GstinField, gstAddressText } from "@/components/ui/gst-fetch";
 import { checkInvoice } from "@/lib/invoice-compliance";
 import { upiLink } from "@/lib/upi";
@@ -17,13 +19,14 @@ import {
 } from "lucide-react";
 import { GST_STATES, OLD_GST_RATES, rateChoices, amountInWords, calcDoc, formatINR, parseRupees, stateFromGstin, stateName, taxMode, type TaxMode } from "@/lib/gst";
 import type { Seller } from "@/lib/invoice-db";
+import { docLabel, gstNumbered, isDocType, isEstimate, takesPayment, type DocType } from "@/lib/invoice-types";
 import { StatusBadge, fmtDate, api, btnGhost, btnPrimary, field, useInvoiceRole, useConfirm, Toast, Portal, type Doc } from "./shared";
 import { UNITS, cleanUnit } from "@/lib/units";
 import { SelectField } from "@/components/ui/select-field";
 
 type Item = { description: string; hsn: string; qty: string; unit: string; rate: string; discountPct: string; gstRate: string };
 const blankItem = (gst = "18"): Item => ({ description: "", hsn: "", qty: "1", unit: "", rate: "", discountPct: "", gstRate: gst });
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => localToday();
 const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 const METHODS = ["UPI", "Bank transfer", "Cash", "Cheque", "Card", "Other"];
 /** Payment terms as in Zoho, so moved-over customers keep the same choices. */
@@ -59,7 +62,13 @@ export function InvoiceEditor({ id }: { id?: string }) {
   const [ready, setReady] = useState(false);
 
   // form state
-  const [type, setType] = useState<"invoice" | "quote">(sp.get("type") === "quote" ? "quote" : "invoice");
+  const typeParam = (): DocType => { const t = sp.get("type"); return isDocType(t) ? t : "invoice"; };
+  const [type, setType] = useState<DocType>(typeParam);
+  // Advance receipt made against a proforma or quote (?type=receipt&from=…)
+  const [againstId, setAgainstId] = useState<string | null>(null);
+  const [advOn, setAdvOn] = useState(false);
+  // Advance receipt: what the customer paid, GST included; the line's price is worked out from it
+  const [received, setReceived] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [customerGstin, setCustomerGstin] = useState("");
   const [customerAddress, setCustomerAddress] = useState("");
@@ -85,7 +94,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
   useEffect(() => { fetch("/api/branches").then((r) => (r.ok ? r.json() : { branches: [] })).then((d) => setBranches(d.branches ?? [])).catch(() => {}); }, []);
   const [number, setNumber] = useState("");
   const [discOn, setDiscOn] = useState(false);
-  const [nextNo, setNextNo] = useState<{ invoice: string; quote: string }>({ invoice: "", quote: "" });
+  const [nextNo, setNextNo] = useState<Record<DocType, string>>({ invoice: "", quote: "", proforma: "", receipt: "" });
   const [reverseCharge, setReverseCharge] = useState(false);
   const [einv, setEinv] = useState({ irn: "", ackNo: "", ackDate: "", einvoiceQr: "" });
   const [assets, setAssets] = useState<InvoiceAssets>({ logo: "", signature: "" });
@@ -112,29 +121,37 @@ export function InvoiceEditor({ id }: { id?: string }) {
   useEffect(() => {
     setReady(false); // don't snapshot "saved" until the form is filled again
     (async () => {
-      const s = await api<{ seller: Seller; defaults: { dueDays: number; quoteDays: number; terms: string; notes: string; nextInvoicePreview?: string; nextQuotePreview?: string }; assets: InvoiceAssets }>("/api/invoices/settings");
+      const s = await api<{ seller: Seller; defaults: { dueDays: number; quoteDays: number; terms: string; notes: string; nextInvoicePreview?: string; nextQuotePreview?: string; nextProformaPreview?: string; nextReceiptPreview?: string; advances?: boolean }; assets: InvoiceAssets }>("/api/invoices/settings");
       if (!s.ok) { setLoadErr(s.data.error ?? "Could not load"); setReady(true); return; }
       setSeller(s.data.seller); if (s.data.assets) setAssets(s.data.assets); setView("edit");
-      setNextNo({ invoice: s.data.defaults.nextInvoicePreview ?? "", quote: s.data.defaults.nextQuotePreview ?? "" });
+      setNextNo({ invoice: s.data.defaults.nextInvoicePreview ?? "", quote: s.data.defaults.nextQuotePreview ?? "", proforma: s.data.defaults.nextProformaPreview ?? "", receipt: s.data.defaults.nextReceiptPreview ?? "" });
+      setAdvOn(!!s.data.defaults.advances); setReceived(""); setAgainstId(null);
       setSaved(""); setMsg(null); setSendOpen(false); setEditNotes(false);
       if (id) {
         const d = await api<Doc>(`/api/invoices/${id}`);
         if (!d.ok) setLoadErr(d.data.error ?? "Not found"); else { setLoadErr(""); setDoc(d.data); fill(d.data); }
       } else {
         // Next keeps visited pages alive, so a "new" form must start clean every time it's opened
-        const t = sp.get("type") === "quote" ? "quote" : "invoice";
+        const t = typeParam();
+        const dueFrom = (base: string) => (t === "receipt" ? "" : addDays(base, isEstimate(t) ? s.data.defaults.quoteDays : s.data.defaults.dueDays));
         setDoc(null); setType(t); setCustomerName(""); setCustomerGstin(""); setCustomerAddress(""); setCustomerPhone(""); setCustomerEmail("");
         setContactId(null); setCompanyId(null); setKind("person"); setLeadId(sp.get("leadId")); setIssueDate(today()); setItems([blankItem()]);
         setShipTo(""); setOtherShip(false); setPoNumber(""); setNumber(""); setReverseCharge(false); setEinv({ irn: "", ackNo: "", ackDate: "", einvoiceQr: "" });
         setPlace(s.data.seller.state); setTerms(s.data.defaults.terms); setNotes(s.data.defaults.notes);
-        setDueDate(addDays(today(), t === "quote" ? s.data.defaults.quoteDays : s.data.defaults.dueDays));
+        setDueDate(dueFrom(today()));
         const from = sp.get("from");
         if (from) {
           // Duplicate: same customer and items, fresh dates
           const d = await api<Doc>(`/api/invoices/${from}`);
           if (d.ok) {
             fill(d.data); setType(t); setIssueDate(today());
-            setDueDate(addDays(today(), t === "quote" ? s.data.defaults.quoteDays : s.data.defaults.dueDays));
+            setDueDate(dueFrom(today()));
+            if (t === "receipt" && isEstimate(d.data.type)) {
+              // Advance against a proforma / quote: one line for the advance, at the first item's SAC and GST rate
+              setAgainstId(d.data.id); setNumber("");
+              const first = d.data.items[0];
+              setItems([{ ...blankItem(String(first?.gstRate ?? 18)), description: `Advance against ${d.data.type === "proforma" ? "proforma invoice" : "quote"} ${d.data.number}`, hsn: first?.hsn ?? "" }]);
+            }
           }
         }
         const pid = sp.get("project");
@@ -220,7 +237,8 @@ export function InvoiceEditor({ id }: { id?: string }) {
     type, contactId, companyId, customerKind: kind, leadId, customerName, customerGstin, customerAddress, customerPhone, customerEmail, placeOfSupply, issueDate, dueDate: dueDate || null, notes, terms,
     items: items.map((i) => ({ description: i.description, hsn: i.hsn, qty: Number(i.qty), unit: i.unit, rate: parseRupees(i.rate) ?? 0, discountPct: Number(i.discountPct) || 0, gstRate: Number(i.gstRate) || 0 })),
     shipTo: otherShip ? shipTo : "", poNumber, reverseCharge, ...einv, number: number.trim(), branchId: branchId || null,
-  }), [branchId, number, type, contactId, companyId, kind, leadId, customerName, customerGstin, customerAddress, customerPhone, customerEmail, placeOfSupply, issueDate, dueDate, notes, terms, items, otherShip, shipTo, poNumber, reverseCharge, einv]);
+    ...(againstId && !id ? { againstId } : {}),
+  }), [id, againstId, branchId, number, type, contactId, companyId, kind, leadId, customerName, customerGstin, customerAddress, customerPhone, customerEmail, placeOfSupply, issueDate, dueDate, notes, terms, items, otherShip, shipTo, poNumber, reverseCharge, einv]);
 
   // Unsaved changes: compare with what was last loaded or saved
   const snapshot = JSON.stringify(body());
@@ -280,8 +298,9 @@ export function InvoiceEditor({ id }: { id?: string }) {
     router.push("/invoicing/invoices");
   }
   async function cancelDoc() {
-    if (!(await confirm({ title: `Cancel ${doc?.number}?`, body: "It stays on record as cancelled and can't be paid. To bill again, duplicate it.", action: "Cancel invoice", danger: true }))) return;
-    await post("/status", { status: "cancelled" }, "Invoice cancelled");
+    const rv = doc?.type === "receipt";
+    if (!(await confirm({ title: `Cancel ${doc?.number}?`, body: rv ? "It stays on record as cancelled. If you return the advance, record the refund in your books." : "It stays on record as cancelled and can't be paid. To bill again, duplicate it.", action: rv ? "Cancel receipt" : "Cancel invoice", danger: true }))) return;
+    await post("/status", { status: "cancelled" }, rv ? "Receipt cancelled" : "Invoice cancelled");
   }
   // BUSY keys: F2 save, F8 delete, Alt+X cancel, F12 duplicate, Alt+P print, Alt+M edit, F6 invoice ↔ quote, F11 quote → invoice
   useShortcutActions({
@@ -289,7 +308,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
     new: () => router.push(`/invoicing/invoices/new?type=${type}`),
     list: () => router.push("/invoicing/invoices"),
     delete: () => { if (doc && (doc.status === "draft" || isAdmin)) void remove(); },
-    cancel: () => { if (doc && doc.type === "invoice" && !["draft", "cancelled"].includes(doc.status)) void cancelDoc(); },
+    cancel: () => { if (doc && takesPayment(doc.type) && !["draft", "cancelled"].includes(doc.status) && !doc.adjustments?.length) void cancelDoc(); },
     duplicate: () => { if (doc) router.push(`/invoicing/invoices/new?type=${doc.type}&from=${doc.id}`); },
     print: () => { if (doc) window.open(`/api/invoices/${doc.id}/pdf`, "_blank"); else setView("preview"); },
     edit: () => { if (doc?.status === "sent" && doc.type === "invoice" && !doc.payments.length) void post("/status", { status: "draft" }, "Back to draft. You can edit it again."); else if (locked) setEditNotes(true); else setView("edit"); },
@@ -308,12 +327,24 @@ export function InvoiceEditor({ id }: { id?: string }) {
   if (!ready) return <div className="p-8"><div className="skeleton h-64 rounded-xl max-w-6xl mx-auto" /></div>;
   if (loadErr) return <div className="p-8 max-w-4xl mx-auto space-y-2"><p role="alert" className="text-sm text-red-500">{loadErr}</p><Link href="/invoicing/invoices" className="text-sm text-indigo-600 hover:underline">Back to invoices</Link></div>;
 
-  const label = type === "quote" ? "Quote" : "Invoice";
+  const label = docLabel(type);
   const due = doc ? Math.max(0, doc.total - doc.paid) : 0;
-  const isQuote = type === "quote";
+  const isQuote = isEstimate(type);
+  const isReceipt = type === "receipt";
   const canEdit = !locked;
   const canConvert = role === "accountant" || role === "branch";
   const showBalance = !!doc && doc.type === "invoice" && doc.paid > 0 && doc.status !== "cancelled";
+  /** Advance receipt: set the line's price so that price + GST = the amount received */
+  const setReceivedAmount = (v: string) => {
+    setReceived(v);
+    const paise = parseRupees(v);
+    if (paise == null) return;
+    setItems((xs) => {
+      const it = xs[0] ?? blankItem();
+      const rate = mode === "none" ? 0 : Number(it.gstRate) || 0;
+      return [{ ...it, qty: "1", discountPct: "", rate: String(Math.round((paise * 100) / (100 + rate)) / 100) }];
+    });
+  };
 
   return (
     <div className="page flex-1 overflow-y-auto [&_input:disabled::placeholder]:text-transparent [&_textarea:disabled::placeholder]:text-transparent">
@@ -327,7 +358,11 @@ export function InvoiceEditor({ id }: { id?: string }) {
           {doc && <ShareInChat kind="invoice" id={doc.id} />}
           {dirty && <span className="text-xs rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 px-2 py-0.5">Unsaved changes</span>}
           {doc?.convertedToId && <p className="basis-full text-sm text-muted-foreground">Turned into an invoice. <Link className="text-indigo-600 hover:underline" href={`/invoicing/invoices/${doc.convertedToId}`}>Open the invoice</Link></p>}
-          {doc?.convertedFromId && <p className="basis-full text-sm text-muted-foreground">Made from a quote. <Link className="text-indigo-600 hover:underline" href={`/invoicing/invoices/${doc.convertedFromId}`}>Open the quote</Link></p>}
+          {doc?.convertedFromId && <p className="basis-full text-sm text-muted-foreground">{doc.type === "receipt" ? "Advance against a proforma or quote." : "Made from a quote or proforma."} <Link className="text-indigo-600 hover:underline" href={`/invoicing/invoices/${doc.convertedFromId}`}>Open it</Link></p>}
+          {doc?.type === "receipt" && doc.status === "paid" && <p className="basis-full text-sm text-muted-foreground">
+            {doc.adjustments?.length ? <>Adjusted against {doc.adjustments.map((a, i) => <span key={a.paymentId}>{i ? ", " : ""}<Link className="text-indigo-600 hover:underline" href={`/invoicing/invoices/${a.invoiceId}`}>{a.number}</Link> ({formatINR(a.amount)})</span>)}. </> : null}
+            {doc.total - (doc.adjusted ?? 0) > 0 ? `${formatINR(doc.total - (doc.adjusted ?? 0))} not adjusted yet: it's set off when you issue the tax invoice${doc.convertedFromId ? " made from the proforma" : ", from the invoice's Payments"}.` : "Fully adjusted."}
+          </p>}
         </header>
 
         {/* Phones, issued documents: who, how much, and the next step before the printed copy */}
@@ -337,15 +372,15 @@ export function InvoiceEditor({ id }: { id?: string }) {
             <p className="text-[13px] text-[#b6c3df]">{fmtShortDate(doc.issueDate)}{doc.dueDate && !isQuote ? ` · due ${fmtShortDate(doc.dueDate)}` : ""}</p>
             <div className="mt-3 flex items-end justify-between gap-3">
               <div>
-                <p className="text-[13px] text-[#b6c3df]">{doc.status === "paid" ? "Paid in full" : showBalance ? "Balance due" : isQuote ? "Quote total" : "Total"}</p>
+                <p className="text-[13px] text-[#b6c3df]">{doc.type === "receipt" ? (doc.status === "paid" ? "Advance received" : "Advance") : doc.status === "paid" ? "Paid in full" : showBalance ? "Balance due" : isQuote ? `${label} total` : "Total"}</p>
                 <p className={`font-heading text-[32px] font-extrabold leading-tight tabular-nums ${doc.displayStatus === "overdue" ? "text-red-300" : doc.status === "paid" ? "text-emerald-300" : ""}`}>{formatINR(showBalance && doc.status !== "paid" ? due : doc.total)}</p>
               </div>
               {showBalance && <p className="pb-1 text-right text-xs text-[#b6c3df]">of {formatINR(doc.total)}<br />{formatINR(doc.paid)} received</p>}
             </div>
             <div className="mt-3 grid grid-cols-3 gap-2">
               {!viewer && doc.status !== "cancelled" && <button type="button" onClick={() => void openSend()} className="m-press flex h-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-white/[.08] text-xs font-semibold"><Send className="w-4 h-4" />{doc.displayStatus === "overdue" ? "Remind" : "Send"}</button>}
-              <a href={`/api/invoices/${doc.id}/pdf`} target="_blank" rel="noreferrer" className="m-press flex h-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-white/[.08] text-xs font-semibold"><Download className="w-4 h-4" />PDF</a>
-              {!viewer && !isQuote && due > 0 && doc.status !== "cancelled" && <button type="button" onClick={() => payRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })} className="m-press flex h-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-white text-[#0b1b3a] text-xs font-bold"><Receipt className="w-4 h-4" />Record payment</button>}
+              <a href={`/api/invoices/${doc.id}/pdf?download=1`} download className="m-press flex h-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-white/[.08] text-xs font-semibold"><Download className="w-4 h-4" />PDF</a>
+              {!viewer && !isQuote && due > 0 && doc.status !== "cancelled" && <button type="button" onClick={() => payRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })} className="m-press flex h-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-white text-[#0b1b3a] text-xs font-bold"><Receipt className="w-4 h-4" />{isReceipt ? "Record money" : "Record payment"}</button>}
               {isQuote && !doc.convertedToId && (role === "accountant" || role === "branch") && doc.status !== "rejected" && <button type="button" onClick={() => void convert()} className="m-press flex h-14 flex-col items-center justify-center gap-0.5 rounded-2xl bg-white text-[#0b1b3a] text-xs font-bold"><Receipt className="w-4 h-4" />Make invoice</button>}
             </div>
           </section>
@@ -405,7 +440,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
                   <L label="Phone"><input className={field} type="tel" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} placeholder="Mobile, with country code" /></L>
                   <L label="Email"><input className={field} type="email" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} placeholder="Where to email invoices" /></L>
                   <L label="Billing address" wide><textarea className={field + " resize-y"} rows={3} value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} maxLength={500} /></L>
-                  {!isQuote && <label className="sm:col-span-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={otherShip} onChange={(e) => setOtherShip(e.target.checked)} /> Deliver to a different address (ship to)</label>}
+                  {!isQuote && !isReceipt && <label className="sm:col-span-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={otherShip} onChange={(e) => setOtherShip(e.target.checked)} /> Deliver to a different address (ship to)</label>}
                   {!isQuote && otherShip && <L label="Ship-to (delivery) address" wide><textarea className={field + " resize-y"} rows={2} value={shipTo} onChange={(e) => setShipTo(e.target.value)} maxLength={500} placeholder="Where the goods or services are delivered" /></L>}
                 </div>
               </Card>
@@ -414,21 +449,21 @@ export function InvoiceEditor({ id }: { id?: string }) {
               <div className="max-md:order-last"><Card title={`${label} details`}>
                 {!doc && role !== "sales" && (
                   <div role="tablist" aria-label="Document type" className="inline-flex rounded-lg border p-0.5">
-                    {([["invoice", "Tax invoice"], ["quote", "Quote"]] as const).map(([t, l]) => (
+                    {([["invoice", "Tax invoice"], ["quote", "Quote"], ...(advOn ? [["proforma", "Proforma"], ["receipt", "Advance receipt"]] : [])] as [DocType, string][]).map(([t, l]) => (
                       <button key={t} type="button" role="tab" aria-selected={type === t} onClick={() => setType(t)}
                         className={`px-3 py-1 rounded-md text-sm ${type === t ? "bg-foreground text-background font-medium" : "text-muted-foreground"}`}>{l}</button>
                     ))}
                   </div>
                 )}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <L label={isQuote ? "Quote number" : "Invoice number"}><input className={field} value={number} onChange={(e) => setNumber(e.target.value.replace(/\s/g, ""))} maxLength={isQuote ? 40 : 16}
-                    placeholder={nextNo[type] || "Automatic"} aria-label={isQuote ? "Quote number" : "Invoice number"} title={doc ? undefined : "Leave blank to use the next number"} /></L>
-                  <L label={isQuote ? "Quote date" : "Invoice date"}><input type="date" className={field} value={issueDate} onChange={(e) => setIssueDate(e.target.value)} /></L>
-                  {!isQuote && <L label="Terms">
+                  <L label={`${label} number`}><input className={field} value={number} onChange={(e) => setNumber(e.target.value.replace(/\s/g, ""))} maxLength={gstNumbered(type) ? 16 : 40}
+                    placeholder={nextNo[type] || "Automatic"} aria-label={`${label} number`} title={doc ? undefined : "Leave blank to use the next number"} /></L>
+                  <L label={isReceipt ? "Receipt date" : `${label} date`}><input type="date" className={field} value={issueDate} onChange={(e) => setIssueDate(e.target.value)} /></L>
+                  {!isQuote && !isReceipt && <L label="Terms">
                     <SelectField className={field} value={termsFor(issueDate, dueDate)} onChange={(e) => { const d = dueFor(issueDate, e.target.value); if (d) setDueDate(d); }}>
                       {PAY_TERMS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}<option value="custom">Custom</option>
                     </SelectField></L>}
-                  <L label={isQuote ? "Valid until" : "Due date"}><input type="date" className={field} value={dueDate} min={issueDate} onChange={(e) => setDueDate(e.target.value)} /></L>
+                  {!isReceipt && <L label={isQuote ? "Valid until" : "Due date"}><input type="date" className={field} value={dueDate} min={issueDate} onChange={(e) => setDueDate(e.target.value)} /></L>}
                   <L label="Place of supply">
                     <SelectField className={field} value={placeOfSupply} onChange={(e) => setPlace(e.target.value)}>
                       <option value="">{seller?.state ? `Same as mine (${stateName(seller.state)})` : "Same as mine"}</option>
@@ -451,7 +486,11 @@ export function InvoiceEditor({ id }: { id?: string }) {
                 )}
               </Card></div>
 
-              <Card title="Items">
+              <Card title={isReceipt ? "Advance received" : "Items"}>
+                {isReceipt && canEdit && <div className="grid sm:grid-cols-2 gap-3 rounded-lg bg-muted/40 p-3">
+                  <L label="Amount received, GST included (₹)" hint="The price below is worked out so that price + GST = this amount"><input className={field} inputMode="decimal" value={received} onChange={(e) => setReceivedAmount(e.target.value)} placeholder="e.g. 11800" aria-label="Amount received, GST included" /></L>
+                  <p className="text-xs text-muted-foreground self-center">A GST receipt voucher: GST is due on an advance for services when it&apos;s received. Use the SAC and GST rate of the work it&apos;s for. The tax invoice later shows the full bill, with this advance set off.</p>
+                </div>}
                 <ul className="space-y-3">
                   {items.map((it, i) => {
                     const line = calc.lines[i];
@@ -496,8 +535,8 @@ export function InvoiceEditor({ id }: { id?: string }) {
                   })}
                 </ul>
                 {canEdit && <div className="flex flex-wrap items-center gap-3">
-                  <button type="button" className={btnGhost} onClick={() => setItems((xs) => [...xs, blankItem(xs[xs.length - 1]?.gstRate ?? "18")])}><Plus className="w-4 h-4" /> Add item</button>
-                  {!showDisc && <button type="button" className="text-sm text-indigo-600 hover:underline" onClick={() => setDiscOn(true)}>+ Give a discount</button>}
+                  {!isReceipt && <button type="button" className={btnGhost} onClick={() => setItems((xs) => [...xs, blankItem(xs[xs.length - 1]?.gstRate ?? "18")])}><Plus className="w-4 h-4" /> Add item</button>}
+                  {!showDisc && !isReceipt && <button type="button" className="text-sm text-indigo-600 hover:underline" onClick={() => setDiscOn(true)}>+ Give a discount</button>}
                 </div>}
                 <datalist id="invoice-units">{UNITS.map((u) => <option key={u} value={u} />)}</datalist>
               </Card>
@@ -532,8 +571,11 @@ export function InvoiceEditor({ id }: { id?: string }) {
               </Card>
             )}
 
-            {doc && doc.type === "invoice" && doc.status !== "draft" && (
+            {doc && takesPayment(doc.type) && (doc.status !== "draft" || doc.type === "receipt") && (
               <div ref={payRef}><Payments doc={doc} act={act} busy={busy} readOnly={viewer} confirm={confirm} /></div>
+            )}
+            {doc && !viewer && ((doc.type === "invoice" && (doc.status === "sent" || doc.status === "partial") && due > 0) || (doc.type === "quote" && doc.status === "sent")) && (
+              <InvoiceAi id={doc.id} quote={doc.type === "quote"} overdue={doc.displayStatus === "overdue"} phone={doc.customerPhone} />
             )}
             {doc && <p className="text-xs text-muted-foreground">Created {fmtDate(doc.createdAt.slice(0, 10))}{doc.sentAt ? ` · first sent ${fmtDate(doc.sentAt.slice(0, 10))}` : ""}.</p>}
           </div>
@@ -549,6 +591,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
               {totals.roundOff !== 0 && <Row k="Round off" v={(totals.roundOff < 0 ? "−" : "+") + formatINR(Math.abs(totals.roundOff))} />}
               <div className={`flex justify-between items-baseline font-semibold ${totals.subtotal > 0 ? "border-t pt-2 mt-1" : ""}`}><span>Total</span><span className="text-xl tabular-nums">{formatINR(totals.total)}</span></div>
               {totals.total > 0 && <p className="text-xs text-muted-foreground">{amountInWords(totals.total)}</p>}
+              {doc && doc.type === "receipt" && doc.paid > 0 && <Row k="Received" v={formatINR(doc.paid)} />}
               {doc && doc.type === "invoice" && doc.paid > 0 && (
                 <>
                   <Row k="Paid" v={"−" + formatINR(doc.paid)} />
@@ -562,7 +605,7 @@ export function InvoiceEditor({ id }: { id?: string }) {
               <div className="rounded-xl border bg-card p-3 space-y-2 hidden lg:block">
                 <ActionList
                   doc={doc} isNew={!id} label={label} busy={busy} dirty={dirty} due={due} canConvert={canConvert}
-                  onSave={save} onSend={openSend} post={post} onConvert={convert} onDelete={remove} onCancel={cancelDoc} isAdmin={isAdmin}
+                  onSave={save} onSend={openSend} post={post} onConvert={convert} onDelete={remove} onCancel={cancelDoc} isAdmin={isAdmin} advOn={advOn}
                   onPay={() => payRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })}
                   onDuplicate={() => router.push(`/invoicing/invoices/new?type=${doc?.type}&from=${doc?.id}`)} onRecur={role === "accountant" ? () => router.push(`/invoicing/recurring/new?from=${doc?.id}`) : undefined}
                 />
@@ -576,11 +619,11 @@ export function InvoiceEditor({ id }: { id?: string }) {
       {!viewer && (
         <Portal><div className="invoice-mobile-actions lg:hidden fixed inset-x-0 bottom-[var(--mobile-nav-h,0px)] md:bottom-0 z-30 border-t bg-background/95 backdrop-blur px-4 py-2.5 flex items-center gap-2">
           <div className="mr-auto min-w-0">
-            <p className="text-xs text-muted-foreground leading-none">{doc?.status === "paid" ? "Paid in full" : showBalance ? "Balance due" : doc?.status === "cancelled" ? "Cancelled" : "Total"}</p>
+            <p className="text-xs text-muted-foreground leading-none">{doc?.type === "receipt" ? (doc.status === "paid" ? "Advance received" : "Advance") : doc?.status === "paid" ? "Paid in full" : showBalance ? "Balance due" : doc?.status === "cancelled" ? "Cancelled" : "Total"}</p>
             <p className={`font-semibold tabular-nums ${doc?.status === "paid" ? "text-green-600" : ""}`}>{formatINR(showBalance && doc?.status !== "paid" ? due : totals.total)}</p>
           </div>
           <MobileActions doc={doc} isNew={!id} label={label} busy={busy} dirty={dirty} due={due} canConvert={canConvert}
-            onSave={save} onSend={openSend} post={post} onConvert={convert} onDelete={remove} onCancel={cancelDoc} isAdmin={isAdmin}
+            onSave={save} onSend={openSend} post={post} onConvert={convert} onDelete={remove} onCancel={cancelDoc} isAdmin={isAdmin} advOn={advOn}
             onPay={() => payRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })}
             onDuplicate={() => router.push(`/invoicing/invoices/new?type=${doc?.type}&from=${doc?.id}`)} onRecur={role === "accountant" ? () => router.push(`/invoicing/recurring/new?from=${doc?.id}`) : undefined} />
         </div></Portal>
@@ -635,41 +678,49 @@ type ActProps = {
   onSave: () => Promise<Doc | null>; onSend: () => void; post: (path: string, payload: unknown, ok?: string) => Promise<unknown>;
   onConvert: () => void; onDelete: () => void; onCancel: () => void; onPay: () => void; onDuplicate: () => void; onRecur?: () => void;
   isAdmin: boolean;
+  /** Advance payments are switched on (proforma and advance receipts) */
+  advOn?: boolean;
 };
 
 type A = { key: string; label: string; icon: React.ElementType; run: () => void; primary?: boolean; danger?: boolean; href?: string };
 
 /** Every action that applies to the document right now, in order of importance. */
 function actionsFor(p: ActProps): A[] {
-  const { doc, isNew, label, dirty, due, canConvert, post } = p;
+  const { doc, isNew, label, dirty, canConvert, post } = p;
+  // An advance receipt is "due" until the money is recorded
+  const due = doc?.type === "receipt" ? Math.max(0, doc.total - doc.paid) : p.due;
   const out: A[] = [];
   if (isNew || !doc) return [{ key: "create", label: `Create ${label.toLowerCase()}`, icon: CheckCircle2, run: () => { void p.onSave(); }, primary: true }];
-  const isQuote = doc.type === "quote";
+  const isQuote = isEstimate(doc.type), isReceipt = doc.type === "receipt";
   if (doc.status === "draft") {
     if (dirty) out.push({ key: "save", label: "Save draft", icon: CheckCircle2, run: () => { void p.onSave(); }, primary: true });
-    out.push({ key: "send", label: dirty ? "Save and send" : "Send to customer", icon: Send, run: p.onSend, primary: !dirty });
+    // An advance receipt is issued by recording the money received
+    if (isReceipt && !dirty) out.push({ key: "pay", label: "Record money received", icon: Receipt, run: p.onPay, primary: true });
+    out.push({ key: "send", label: dirty ? "Save and send" : "Send to customer", icon: Send, run: p.onSend, primary: !dirty && !isReceipt });
     out.push({ key: "sent", label: "Mark as sent", icon: CheckCircle2, run: () => { void post("/status", { status: "sent" }, "Marked as sent"); } });
   } else if (doc.status !== "cancelled") {
-    if (!isQuote && due > 0) out.push({ key: "pay", label: "Record payment", icon: Receipt, run: p.onPay, primary: true });
+    if (!isQuote && due > 0) out.push({ key: "pay", label: isReceipt ? "Record money received" : "Record payment", icon: Receipt, run: p.onPay, primary: true });
+    // Advance received against a proforma / quote: a GST receipt voucher for it
+    if (isQuote && p.advOn && canConvert && !doc.convertedToId && doc.status !== "rejected") out.push({ key: "adv", label: "Record advance received", icon: Receipt, run: () => {}, href: `/invoicing/invoices/new?type=receipt&from=${doc.id}`, primary: doc.type === "proforma" });
     if (isQuote && doc.status === "sent") {
       out.push({ key: "acc", label: "Mark accepted", icon: CheckCircle2, run: () => { void post("/status", { status: "accepted" }, "Marked accepted"); }, primary: true });
       out.push({ key: "rej", label: "Mark declined", icon: Ban, run: () => { void post("/status", { status: "rejected" }, "Marked declined"); } });
     }
-    if (isQuote && canConvert && !doc.convertedToId && doc.status !== "rejected") out.push({ key: "conv", label: "Turn into invoice", icon: ArrowRightCircle, run: p.onConvert, primary: doc.status === "accepted" });
+    if (isQuote && canConvert && !doc.convertedToId && doc.status !== "rejected") out.push({ key: "conv", label: "Turn into invoice", icon: ArrowRightCircle, run: p.onConvert, primary: doc.status === "accepted" && doc.type === "quote" });
     out.push({ key: "send", label: "Send again", icon: Send, run: p.onSend });
   }
-  out.push({ key: "pdf", label: "Download PDF", icon: Download, run: () => {}, href: `/api/invoices/${doc.id}/pdf` });
-  out.push({ key: "dup", label: "Duplicate", icon: Copy, run: p.onDuplicate });
-  if (!isQuote && p.onRecur && !doc.recurringId) out.push({ key: "recur", label: "Make recurring", icon: Repeat, run: p.onRecur });
+  out.push({ key: "pdf", label: "Download PDF", icon: Download, run: () => {}, href: `/api/invoices/${doc.id}/pdf?download=1` });
+  if (!isReceipt) out.push({ key: "dup", label: "Duplicate", icon: Copy, run: p.onDuplicate });
+  if (!isQuote && !isReceipt && p.onRecur && !doc.recurringId) out.push({ key: "recur", label: "Make recurring", icon: Repeat, run: p.onRecur });
   if (!isQuote && doc.status === "sent" && doc.payments.length === 0) out.push({ key: "edit", label: "Edit again", icon: Undo2, run: () => { void post("/status", { status: "draft" }, "Back to draft. You can edit it again."); } });
-  if (!isQuote && !["draft", "cancelled", "paid"].includes(doc.status)) out.push({ key: "cancel", label: "Cancel invoice", icon: Ban, run: p.onCancel, danger: true });
+  if (!isQuote && !["draft", "cancelled"].includes(doc.status) && (isReceipt ? !doc.adjustments?.length : doc.status !== "paid")) out.push({ key: "cancel", label: isReceipt ? "Cancel receipt" : "Cancel invoice", icon: Ban, run: p.onCancel, danger: true });
   // Archive hides a finished document from the lists; anything still owed must be paid or cancelled first
-  const owed = !isQuote && ["sent", "partial", "overdue"].includes(doc.displayStatus);
+  const owed = (doc.type === "invoice" && ["sent", "partial", "overdue"].includes(doc.displayStatus)) || (isReceipt && doc.displayStatus === "received");
   if (doc.archivedAt) out.push({ key: "unarch", label: "Unarchive", icon: ArchiveRestore, run: () => { void post("/archive", { archived: false }, "Back in the list"); } });
   else if (!owed) out.push({ key: "arch", label: "Archive", icon: Archive, run: () => { void post("/archive", { archived: true }, "Archived. Find it under Status → Archived."); } });
   // Delete: drafts; for admins also quotes and cancelled invoices without payments
-  const canDelete = doc.status === "draft" || (p.isAdmin && doc.payments.length === 0 && (isQuote || doc.status === "cancelled"));
-  if (canDelete) out.push({ key: "del", label: doc.status === "draft" ? "Delete draft" : `Delete ${isQuote ? "quote" : "invoice"}`, icon: Trash2, run: p.onDelete, danger: true });
+  const canDelete = !doc.adjustments?.length && (doc.status === "draft" || (p.isAdmin && doc.payments.length === 0 && (isQuote || doc.status === "cancelled")));
+  if (canDelete) out.push({ key: "del", label: doc.status === "draft" ? "Delete draft" : `Delete ${label.toLowerCase()}`, icon: Trash2, run: p.onDelete, danger: true });
   return out;
 }
 
@@ -677,7 +728,7 @@ function ActionButton({ a, busy, full }: { a: A; busy: boolean; full?: boolean }
   const cls = `${a.primary ? btnPrimary : btnGhost} ${full ? "w-full justify-start" : ""} ${a.danger ? "text-red-600 dark:text-red-400" : ""}`;
   const inner = <>{busy && a.primary ? <Loader2 className="w-4 h-4 animate-spin" /> : <a.icon className="w-4 h-4" />} {a.label}</>;
   return a.href
-    ? <a className={cls} href={a.href} target="_blank" rel="noreferrer">{inner}</a>
+    ? <a className={cls} href={a.href} {...(a.href.startsWith("/api/") ? { target: "_blank", rel: "noreferrer" } : {})}>{inner}</a>
     : <button type="button" className={cls} disabled={busy} onClick={a.run}>{inner}</button>;
 }
 
@@ -819,7 +870,7 @@ function SendDialog({ doc, onClose, act }: { doc: Doc; onClose: () => void; act:
   const [phone, setPhone] = useState(doc.customerPhone ?? "");
   const [busy, setBusy] = useState<"" | "email" | "whatsapp" | "link">("");
   const [out, setOut] = useState<{ ok: boolean; text: string; link?: string; waLink?: string; email?: boolean } | null>(null);
-  const label = doc.type === "quote" ? "quote" : "invoice";
+  const label = docLabel(doc.type).toLowerCase();
   const [preview, setPreview] = useState<Messages | null>(null);
 
   // The exact text the customer gets (refreshed after a send: the amount due can change)
@@ -962,13 +1013,24 @@ function Payments({ doc, act, busy, readOnly, confirm }: {
 }) {
   const due = Math.max(0, doc.total - doc.paid);
   const [amount, setAmount] = useState("");
-  const [paidOn, setPaidOn] = useState(new Date().toISOString().slice(0, 10));
+  const [paidOn, setPaidOn] = useState(localToday());
   const [method, setMethod] = useState("UPI");
   const [reference, setReference] = useState("");
   const [tds, setTds] = useState("");
   const [into, setInto] = useState("");
   const [deposit, setDeposit] = useState<{ id: string; name: string; sub: string }[]>([]);
   const canPay = !readOnly && doc.status !== "cancelled" && due > 0;
+  const rv = doc.type === "receipt";
+  // The customer's advance receipts not yet adjusted (tax invoices)
+  const [advances, setAdvances] = useState<{ id: string; number: string; issueDate: string; total: number; left: number }[]>([]);
+  useEffect(() => {
+    if (!canPay || rv) return;
+    api<{ advances: typeof advances }>(`/api/invoices/${doc.id}/advances`).then((r) => { if (r.ok) setAdvances(r.data.advances); });
+  }, [canPay, rv, doc.id, doc.paid]);
+  async function adjust(a: { id: string; number: string; left: number }) {
+    const amt = Math.min(a.left, due);
+    await act("/advances", { method: "POST", body: JSON.stringify({ receiptId: a.id }) }, `Advance ${a.number} of ${formatINR(amt)} adjusted`);
+  }
   useEffect(() => {
     if (!canPay) return;
     api<{ accounts: { id: string; name: string; sub: string }[]; defaultId: string }>("/api/invoices/deposit-accounts").then((r) => { if (r.ok) { setDeposit(r.data.accounts); setInto(r.data.defaultId); } });
@@ -979,7 +1041,7 @@ function Payments({ doc, act, busy, readOnly, confirm }: {
     const t = tds.trim() ? parseRupees(tds) ?? 0 : 0;
     const p = amount.trim() ? parseRupees(amount) : due - t;
     if (!p || p <= 0) return;
-    const r = await act("/payments", { method: "POST", body: JSON.stringify({ amount: p, paidOn, method, reference, tds: t, accountId: into || undefined }) }, p + t >= due ? "Paid in full" : `Payment of ${formatINR(p)} recorded`);
+    const r = await act("/payments", { method: "POST", body: JSON.stringify({ amount: p, paidOn, method, reference, tds: t, accountId: into || undefined }) }, rv ? `Advance of ${formatINR(p)} received` : p + t >= due ? "Paid in full" : `Payment of ${formatINR(p)} recorded`);
     if (r.ok) { setAmount(""); setReference(""); setTds(""); }
   }
   async function removePayment(id: string, amt: number) {
@@ -988,30 +1050,45 @@ function Payments({ doc, act, busy, readOnly, confirm }: {
   }
   return (
     <section className="rounded-xl border bg-card p-4 md:p-5 space-y-3">
-      <h2 className="font-semibold flex items-center gap-2"><Receipt className="w-4 h-4" /> Payments</h2>
-      {doc.payments.length === 0 ? <p className="text-sm text-muted-foreground">No payments recorded yet.</p> : (
+      <h2 className="font-semibold flex items-center gap-2"><Receipt className="w-4 h-4" /> {rv ? "Money received" : "Payments"}</h2>
+      {doc.payments.length === 0 ? <p className="text-sm text-muted-foreground">{rv ? "Record the advance when it reaches you: that issues the receipt." : "No payments recorded yet."}</p> : (
         <ul className="divide-y text-sm rounded-lg border">
           {doc.payments.map((p) => (
             <li key={p.id} className="px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="font-medium tabular-nums">{formatINR(p.amount)}{p.tds ? <span className="text-muted-foreground font-normal"> + {formatINR(p.tds)} TDS</span> : null}</span>
-              <span className="text-muted-foreground">{fmtDate(p.paidOn)}{p.method ? ` · ${p.method}` : ""}{p.reference ? ` · ${p.reference}` : ""}</span>
+              <span className="text-muted-foreground">{fmtDate(p.paidOn)}{p.method ? ` · ${p.method}` : ""}{p.reference ? <> · {p.receiptId ? <Link className="text-indigo-600 hover:underline" href={`/invoicing/invoices/${p.receiptId}`}>{p.reference}</Link> : p.reference}</> : ""}{p.receiptId ? " (advance adjusted)" : ""}</span>
               {!readOnly && <button type="button" className="ml-auto text-xs text-muted-foreground hover:text-red-500" disabled={busy} onClick={() => removePayment(p.id, p.amount)}>Remove</button>}
             </li>
           ))}
         </ul>
       )}
+      {canPay && !rv && advances.length > 0 && (
+        <div className="rounded-lg border border-indigo-500/30 bg-indigo-500/5 p-3 space-y-2">
+          <p className="text-sm font-medium">Advance received from this customer</p>
+          <p className="text-xs text-muted-foreground">Set it off against this invoice. It shows as paid by advance; no new money is recorded.</p>
+          <ul className="space-y-1.5">
+            {advances.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                <Link className="font-medium text-indigo-600 hover:underline" href={`/invoicing/invoices/${a.id}`}>{a.number}</Link>
+                <span className="text-muted-foreground">{fmtDate(a.issueDate)} · {formatINR(a.left)} left{a.left < a.total ? ` of ${formatINR(a.total)}` : ""}</span>
+                <button type="button" className={btnGhost + " ml-auto !py-1"} disabled={busy} onClick={() => adjust(a)}>Adjust {formatINR(Math.min(a.left, due))}</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {canPay && (
         <div className="rounded-lg bg-muted/40 p-3 space-y-3">
-          <p className="text-sm font-medium">Record a payment</p>
+          <p className="text-sm font-medium">{rv ? "Record the advance received" : "Record a payment"}</p>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
             <L label="Amount (₹)" hint={`Leave blank for the full ${formatINR(due)}`}><input className={field} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={String(due / 100)} /></L>
-            <L label="Received on"><input type="date" className={field} value={paidOn} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setPaidOn(e.target.value)} /></L>
+            <L label="Received on"><input type="date" className={field} value={paidOn} max={localToday()} onChange={(e) => setPaidOn(e.target.value)} /></L>
             <L label="Method"><SelectField className={field} value={method} onChange={(e) => setMethod(e.target.value)}>{METHODS.map((m) => <option key={m}>{m}</option>)}</SelectField></L>
             <L label="Reference"><input className={field} value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UTR / cheque no." maxLength={100} /></L>
-            <L label="TDS deducted (₹)" hint="If the customer held back TDS"><input className={field} inputMode="decimal" value={tds} onChange={(e) => setTds(e.target.value)} placeholder="0" /></L>
+            {!rv && <L label="TDS deducted (₹)" hint="If the customer held back TDS"><input className={field} inputMode="decimal" value={tds} onChange={(e) => setTds(e.target.value)} placeholder="0" /></L>}
             {deposit.length > 0 && <L label="Received into"><SelectField className={field} value={into} onChange={(e) => setInto(e.target.value)}>{deposit.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</SelectField></L>}
           </div>
-          <button type="button" className={btnPrimary} disabled={busy} onClick={add}><Receipt className="w-4 h-4" /> {amount.trim() ? "Record payment" : `Record full payment (${formatINR(due - (tds.trim() ? parseRupees(tds) ?? 0 : 0))}${tds.trim() ? " + TDS" : ""})`}</button>
+          <button type="button" className={btnPrimary} disabled={busy} onClick={add}><Receipt className="w-4 h-4" /> {rv ? `Record ${formatINR(amount.trim() ? parseRupees(amount) ?? 0 : due)} received` : amount.trim() ? "Record payment" : `Record full payment (${formatINR(due - (tds.trim() ? parseRupees(tds) ?? 0 : 0))}${tds.trim() ? " + TDS" : ""})`}</button>
         </div>
       )}
     </section>

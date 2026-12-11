@@ -137,7 +137,7 @@ export function WhatsAppFlowCard() {
               <div><p className="text-sm mb-1">Welcome template</p><WaTemplateSelect label="Welcome template" name={cfg.invite.template} language={cfg.invite.lang} onChange={(n, l) => set({ invite: { ...cfg.invite, template: n, lang: l } })} /></div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div><p className="text-sm mb-1">Its {"{{1}}"}</p><input aria-label="Welcome value 1" className={field + " w-full"} value={cfg.invite.value1} onChange={(e) => set({ invite: { ...cfg.invite, value1: e.target.value } })} placeholder="{{name}}" />
-                  <p className="text-xs text-muted-foreground mt-1">{"{{name}}"} for their first name, or a field: {"{{brand}} Service Center"}.</p></div>
+                  <p className="text-xs text-muted-foreground mt-1">{"{{name}}"} for their first name, a field or form field, or {"{{brand}} Service Center"}: the brand comes from the form&apos;s website (lenovo… → Lenovo).</p></div>
                 <div><p className="text-sm mb-1">If that field is empty</p><input aria-label="Welcome value fallback" className={field + " w-full"} value={cfg.invite.fallback} onChange={(e) => set({ invite: { ...cfg.invite, fallback: e.target.value } })} placeholder="our Service Center" /></div>
               </div>
               <div><p className="text-sm mb-1">Their reply to the welcome answers</p>

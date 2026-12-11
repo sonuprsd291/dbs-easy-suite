@@ -21,6 +21,9 @@ export function termsLabel(issue: string, due: string | null) {
 /** What the document is called: a registered seller charging GST issues a Tax Invoice; otherwise a Bill of Supply (Rule 49). */
 export function docTitle(d: Pick<Doc, "type" | "taxMode" | "seller">) {
   if (d.type === "quote") return "Quotation";
+  if (d.type === "proforma") return "Proforma Invoice";
+  // Rule 50: a receipt voucher for an advance received
+  if (d.type === "receipt") return "Receipt Voucher";
   return d.seller.registered && d.seller.gstin && d.taxMode !== "none" ? "Tax Invoice" : d.seller.gstin ? "Bill of Supply" : "Invoice";
 }
 
@@ -48,9 +51,12 @@ function useQr(text: string | null | undefined) {
 export function InvoiceDocument({ doc, assets, upi, ribbon = true, accent = "#2563eb" }: { doc: Doc; assets?: InvoiceAssets; upi?: string | null; ribbon?: boolean; accent?: string }) {
   const s = doc.seller;
   const isQuote = doc.type === "quote";
+  const isProforma = doc.type === "proforma", isReceipt = doc.type === "receipt";
   const gstOn = doc.taxMode !== "none" && s.registered;
   const intra = doc.taxMode === "intra";
   const due = Math.max(0, doc.total - doc.paid);
+  // Advances set off against this invoice are shown on their own line, with the receipt voucher number
+  const advanced = (doc.payments ?? []).reduce((s, p) => s + (p.receiptId ? p.amount : 0), 0);
   const title = docTitle(doc);
   const lines = doc.items.map((it) => ({ it, t: calcLine(it, doc.taxMode) }));
   const hsnRows = [...lines.reduce((m, { it, t }) => {
@@ -58,19 +64,20 @@ export function InvoiceDocument({ doc, assets, upi, ribbon = true, accent = "#25
     const r = m.get(k) ?? { hsn: it.hsn ?? "", rate: it.gstRate, taxable: 0, cgst: 0, sgst: 0, igst: 0 };
     r.taxable += t.taxable; r.cgst += t.cgst; r.sgst += t.sgst; r.igst += t.igst; m.set(k, r); return m;
   }, new Map<string, { hsn: string; rate: number; taxable: number; cgst: number; sgst: number; igst: number }>()).values()];
-  const upiQr = useQr(!isQuote && due > 0 ? upi : null);
+  const upiQr = useQr(!isQuote && !isReceipt && due > 0 ? upi : null);
   // An uploaded QR code (branch, else business) when no payment link could be made from it
   const qrImage = s.upiQr || assets?.upiQr || "";
   const payee = s.upi || (upi ? upiPayee(upi) : "");
   const irnQr = useQr(doc.einvoiceQr || null);
   const rib = RIBBON[doc.displayStatus];
   const meta: [string, string][] = [
-    [isQuote ? "Quote date" : "Invoice date", fmt(doc.issueDate)],
-    ...(doc.dueDate ? [["Terms", termsLabel(doc.issueDate, doc.dueDate)], [isQuote ? "Valid until" : "Due date", fmt(doc.dueDate)]] as [string, string][] : []),
+    [isQuote ? "Quote date" : isProforma ? "Proforma date" : isReceipt ? "Receipt date" : "Invoice date", fmt(doc.issueDate)],
+    ...(doc.dueDate && !isReceipt ? (isQuote || isProforma ? [["Valid until", fmt(doc.dueDate)]] : [["Terms", termsLabel(doc.issueDate, doc.dueDate)], ["Due date", fmt(doc.dueDate)]]) as [string, string][] : []),
     ...(doc.poNumber ? [["P.O. number", doc.poNumber]] as [string, string][] : []),
     ...(doc.placeOfSupply ? [["Place of supply", `${stateName(doc.placeOfSupply)} (${doc.placeOfSupply})`]] as [string, string][] : []),
-    ...(!isQuote && gstOn ? [["Reverse charge", doc.reverseCharge ? "Yes" : "No"]] as [string, string][] : []),
-    ...(!isQuote && doc.status !== "draft" && doc.status !== "cancelled" ? [["Status", due > 0 ? `Outstanding ${formatINR(due)}` : "Paid"]] as [string, string][] : []),
+    ...(!isQuote && !isProforma && gstOn ? [["Reverse charge", doc.reverseCharge ? "Yes" : "No"]] as [string, string][] : []),
+    ...(isReceipt && doc.payments[0] ? [["Received on", fmt(doc.payments[0].paidOn)], ...(doc.payments[0].method ? [["Mode", `${doc.payments[0].method}${doc.payments[0].reference ? ` · ${doc.payments[0].reference}` : ""}`]] : [])] as [string, string][] : []),
+    ...(!isQuote && !isProforma && !isReceipt && doc.status !== "draft" && doc.status !== "cancelled" ? [["Status", due > 0 ? `Outstanding ${formatINR(due)}` : "Paid"]] as [string, string][] : []),
   ];
   const ex = doc.extras;
   const sign = s.stamp || assets?.signature;
@@ -110,7 +117,7 @@ export function InvoiceDocument({ doc, assets, upi, ribbon = true, accent = "#25
           <div className="text-left sm:text-right space-y-1">
             <p className="text-2xl sm:text-[28px] font-light tracking-wide uppercase" style={{ color: accent }}>{title}</p>
             <p className="font-semibold text-slate-900"># {doc.number}</p>
-            {!isQuote && doc.status !== "cancelled" && <div className="pt-1"><p className="text-[11px] uppercase tracking-wider text-slate-500">Balance due</p><p className="text-lg font-bold text-slate-900 tabular-nums">{formatINR(due)}</p></div>}
+            {!isQuote && doc.status !== "cancelled" && <div className="pt-1"><p className="text-[11px] uppercase tracking-wider text-slate-500">{isReceipt ? "Advance received" : isProforma ? "Amount payable" : "Balance due"}</p><p className="text-lg font-bold text-slate-900 tabular-nums">{formatINR(isReceipt ? doc.total : due)}</p></div>}
           </div>
         </header>
 
@@ -189,8 +196,9 @@ export function InvoiceDocument({ doc, assets, upi, ribbon = true, accent = "#25
               : [...new Set(hsnRows.map((r) => r.rate))].map((rate) => rate ? <TRow key={rate} k={`IGST (${rate}%)`} v={formatINR(hsnRows.filter((r) => r.rate === rate).reduce((x, r) => x + r.igst, 0))} /> : null))}
             {doc.roundOff !== 0 && <TRow k="Rounding" v={`${doc.roundOff < 0 ? "−" : "+"}${formatINR(Math.abs(doc.roundOff))}`} />}
             <div className="flex justify-between border-t border-slate-300 pt-2 text-[15px] font-bold text-slate-900"><span>Total</span><span className="tabular-nums">{formatINR(doc.total)}</span></div>
-            {!isQuote && doc.paid > 0 && <>
-              <TRow k="Payment made" v={`(−) ${formatINR(doc.paid)}`} red />
+            {!isQuote && !isReceipt && doc.paid > 0 && <>
+              {doc.payments.filter((p) => p.receiptId).map((p) => <TRow key={p.id} k={`Advance received (${p.reference})`} v={`(−) ${formatINR(p.amount)}`} red />)}
+              {doc.paid - advanced > 0 && <TRow k="Payment made" v={`(−) ${formatINR(doc.paid - advanced)}`} red />}
               <div className="flex justify-between rounded-md px-2 py-1.5 -mx-2 font-bold text-slate-900" style={{ background: `${accent}14` }}><span>Balance due</span><span className="tabular-nums">{formatINR(due)}</span></div>
             </>}
           </div>
@@ -218,7 +226,9 @@ export function InvoiceDocument({ doc, assets, upi, ribbon = true, accent = "#25
         {/* Payment, terms, signature */}
         <div className="grid gap-6 sm:grid-cols-[1fr_auto] items-end border-t border-slate-200 pt-5">
           <div className="space-y-4 min-w-0">
-            {!isQuote && (s.accountNo || payee || qrImage) && doc.status !== "cancelled" && (
+            {isProforma && <p className="text-[12px] text-slate-600">This is a proforma invoice, not a tax invoice. The tax invoice follows on supply, with any advance paid set off.</p>}
+            {isReceipt && <p className="text-[12px] text-slate-600">Advance received against a future supply. It will be adjusted in the tax invoice for that supply.</p>}
+            {!isQuote && !isReceipt && (s.accountNo || payee || qrImage) && doc.status !== "cancelled" && (
               <div className="flex gap-4 items-start">
                 {(upiQr || (due > 0 && qrImage)) && <img src={upiQr || qrImage} alt="UPI QR code to pay" className="w-24 h-24 shrink-0 rounded border border-slate-200 p-1 object-contain" />}
                 <div className="min-w-0 space-y-0.5 text-[12.5px]">

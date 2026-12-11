@@ -263,3 +263,65 @@ test("hr: office Wi-Fi addresses compare IPv4 exactly and IPv6 by /64", async ()
   assert.equal(netKey("999.1.1.1"), null);
   assert.equal(netKey("local"), null);
 });
+
+test("hr: half-day leave pays the half not worked; register totals; leave balance and days off are checked", async () => {
+  const { staff, leave, attendance, monthKinds, saveHrSettings, DEFAULT_SETTINGS } = await import("../lib/hr-db");
+  const { monthRegister, comingUp } = await import("../lib/hr-views");
+  const { checkLeave } = await import("../lib/hr-api");
+  saveHrSettings({ ...DEFAULT_SETTINGS, weeklyOff: [0], holidays: [{ date: "2026-10-02", name: "Gandhi Jayanti" }] });
+  const e = staff.create({ name: "Asha Rao", track: false, joinedOn: "2025-01-01", dob: "1990-10-05", salary: { basic: 10000_00, hra: 0, allowances: [] } });
+  // 5 Oct 2026 (Mon): paid half-day leave and a half day worked → a full paid day; 6 Oct: half-day leave, didn't come → half day
+  leave.create({ employeeId: e.id, typeId: "cl", fromDate: "2026-10-05", toDate: "2026-10-05", half: true, reason: null, createdBy: null, status: "approved" });
+  leave.create({ employeeId: e.id, typeId: "cl", fromDate: "2026-10-06", toDate: "2026-10-06", half: true, reason: null, createdBy: null, status: "approved" });
+  attendance.mark(e.id, "2026-10-05", { status: "half", inTime: "09:30", outTime: "13:00" }, "t");
+  attendance.mark(e.id, "2026-10-06", { status: "absent" }, "t");
+  attendance.mark(e.id, "2026-10-07", { status: "present", inTime: "10:00" }, "t"); // late, and never punched out
+  const k = monthKinds(e, "2026-10");
+  assert.equal(k[1], "holiday"); assert.equal(k[3], "weekoff"); assert.equal(k[4], "present"); assert.equal(k[5], "half");
+  const row = monthRegister("2026-10").rows.find((r) => r.id === e.id)!;
+  assert.equal(row.days.length, 31);
+  assert.equal(row.totals.paidDays, 31 - 0.5 - 0); // only the half day on the 6th is unpaid
+  assert.deepEqual(row.late, [7]); assert.deepEqual(row.missedOut, [7]);
+  // Days off aren't leave; asking for more than is left is refused for themselves, allowed for a manager recording it
+  assert.match((checkLeave({ typeId: "cl", fromDate: "2026-10-04", toDate: "2026-10-04" }, e.id) as { error: string }).error, /already off/);
+  const long = { typeId: "sl", fromDate: "2026-11-02", toDate: "2026-11-10" }; // 8 working days, 6 a year
+  assert.match((checkLeave(long, e.id) as { error: string }).error, /6 days of sick leave left/);
+  assert.ok("value" in checkLeave(long, e.id, false));
+  assert.ok("value" in checkLeave({ typeId: "lop", fromDate: "2026-11-02", toDate: "2026-11-10" }, e.id));
+  // Coming up: her birthday on 5 Oct, from 1 Oct
+  assert.ok(comingUp("2026-10-01").some((x) => x.id === e.id && x.kind === "birthday" && x.date === "2026-10-05"));
+  assert.ok(comingUp("2026-10-01").some((x) => x.id === e.id && x.kind === "leave" && x.date === "2026-10-05"));
+});
+
+test("WhatsApp: messages WhatsApp holds back are explained, not shown as a bot answer", async () => {
+  const { parseContent } = await import("../lib/wa-sync");
+  const poll = parseContent({ id: "x", from: "91", timestamp: "1", type: "unsupported", unsupported: { type: "poll_creation" }, errors: [{ code: 131051, title: "Message type unknown" }] });
+  assert.equal(poll.type, "text");
+  assert.match(poll.text ?? "", /a poll/);
+  const moved = parseContent({ id: "y", from: "91", timestamp: "1", type: "unsupported", errors: [{ code: 131060, title: "This message is currently unavailable." }] });
+  assert.match(moved.text ?? "", /send it again/);
+  assert.match(parseContent({ id: "z", from: "91", timestamp: "1", type: "request_welcome" }).text ?? "", /Opened a chat/);
+  assert.match(parseContent({ id: "w", from: "91", timestamp: "1", type: "interactive", interactive: { call_permission_reply: { response: "accept" } } }).text ?? "", /Allowed WhatsApp calls/);
+});
+
+test("email quote trimming keeps only what was newly written", async () => {
+  const { trimQuotedText } = await import("../lib/email-trim");
+  const gmail = "Sounds good, send it over.\n\nOn Thu, 10 Dec 2026 at 16:02, Sonu Prasad <\ncontact@example.com> wrote:\n> Here is the plan\n> Thanks";
+  assert.deepEqual(trimQuotedText(gmail), { text: "Sounds good, send it over.", trimmed: true });
+  const outlook = "Approved.\n\nRegards\nAmit\n________________________________\nFrom: Sonu <contact@example.com>\nSent: Thursday, December 10, 2026 4:02 PM\nTo: Amit\nSubject: Quote";
+  assert.equal(trimQuotedText(outlook).text, "Approved.\n\nRegards\nAmit");
+  const desktop = "Yes please.\n\nFrom: Sonu Prasad\nSent: 10 December 2026 16:02\nTo: Amit\n\nOld text";
+  assert.equal(trimQuotedText(desktop).text, "Yes please.");
+  assert.equal(trimQuotedText("Ok\n-----Original Message-----\nold").text, "Ok");
+  assert.equal(trimQuotedText("Merci\n\nLe jeu. 10 déc. 2026 à 16:02, Sonu a écrit :\n> x").text, "Merci");
+  // inline replies keep their interleaved quotes
+  const inline = "> Can you do Friday?\nYes, Friday works.\n> And the price?\n₹12,000";
+  assert.deepEqual(trimQuotedText(inline), { text: inline, trimmed: false });
+  // nothing new written (bare forward or quote-only): keep everything
+  const bare = "On Thu, 10 Dec 2026, Sonu wrote:\n> hello";
+  assert.deepEqual(trimQuotedText(bare), { text: bare, trimmed: false });
+  assert.equal(trimQuotedText("Fwd below\n---------- Forwarded message ---------\nFrom: X").trimmed, false);
+  // a body that merely mentions a sender isn't cut
+  assert.equal(trimQuotedText("From: the warehouse team, all is ready.\nThanks").trimmed, false);
+  assert.equal(trimQuotedText(null).text, "");
+});

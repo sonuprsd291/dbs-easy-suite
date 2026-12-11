@@ -7,6 +7,7 @@
  * times out instead of blocking the others.
  */
 import { createId } from "@paralleldrive/cuid2";
+import { appUrl } from "@/lib/app-url";
 import db, { getDb } from "@/lib/db";
 import { getBrand } from "@/lib/config";
 import { enabledModules } from "@/lib/licence";
@@ -275,7 +276,7 @@ function findEvents(r: Rule): Ev[] {
 // ── running ──────────────────────────────────────────────────────────────────
 
 type Step = { ok: boolean | "skip"; msg: string };
-const base = () => (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/$/, "");
+const base = () => appUrl();
 
 function render(tpl: string, inv: InvoiceFull | null, lead: { name: string; company: string | null; stageId: string } | null): string {
   const vars: Record<string, string> = {

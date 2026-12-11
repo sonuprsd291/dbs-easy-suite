@@ -8,10 +8,10 @@ import { featureOn } from "@/lib/features";
 import db, { getDb, type FullLead } from "@/lib/db";
 import { getBrand, getSetting } from "@/lib/config";
 import { sendWhatsAppText, waNumber } from "@/lib/whatsapp";
-import { fitParams } from "@/lib/wa-templates";
+import { fitParams, sendTemplateOrText } from "@/lib/wa-templates";
 import { branchForPin, getBranch, leadValue, listBranches, pinRoutingOn, routeBranch } from "@/lib/branches";
 import { notify, leadAudience } from "@/lib/notifications";
-import { askText, checkAnswer, fillFlow, inviteValue, loosePin, parseFlow, type FlowConfig, type FlowStep } from "@/lib/wa-flow-rules";
+import { askText, checkAnswer, fillFlow, flowField, inviteValue, loosePin, parseFlow, type FlowConfig, type FlowStep } from "@/lib/wa-flow-rules";
 
 type FlowRow = { conversationId: string; leadId: string; step: number; tries: number; status: "active" | "invited" | "done" | "stalled" | "human"; askedAt: string; nudges: number; startedAt: string };
 
@@ -33,6 +33,7 @@ export const flowConfig = (): FlowConfig => { const c = parseFlow(getSetting("wa
 const get = (convId: string) => (d().prepare("SELECT * FROM WaFlow WHERE conversationId = ?").get(convId) as FlowRow | undefined) ?? null;
 const put = (r: FlowRow) => d().prepare(`INSERT INTO WaFlow (conversationId, leadId, step, tries, status, askedAt, nudges, startedAt) VALUES (@conversationId, @leadId, @step, @tries, @status, @askedAt, @nudges, @startedAt)
   ON CONFLICT(conversationId) DO UPDATE SET leadId=@leadId, step=@step, tries=@tries, status=@status, askedAt=@askedAt, nudges=@nudges`).run(r);
+const del = (convId: string) => d().prepare("DELETE FROM WaFlow WHERE conversationId = ?").run(convId);
 
 /** The value a step would fill, if the lead already has it. */
 function current(lead: FullLead, s: FlowStep): string | null {
@@ -73,11 +74,24 @@ function closing(cfg: FlowConfig, lead: FullLead) {
 const humanJoined = (convId: string, since: string) => !!db.query<{ x: number }>(
   "SELECT 1 AS x FROM Message WHERE conversationId = ? AND direction = 'outbound' AND sentBy IS NOT NULL AND sentBy NOT IN ('auto', 'broadcast') AND createdAt > ? LIMIT 1", convId, since)[0];
 
+/** The customer already has a device in for repair (any of their leads): they're not a new enquiry, so no questions. */
+const inForRepair = (phone: string) => {
+  const tail = phone.replace(/\D/g, "").slice(-10);
+  if (tail.length < 10) return false;
+  try {
+    return !!db.query<{ x: number }>("SELECT 1 AS x FROM RepairJob j JOIN Lead l ON l.id = j.leadId WHERE j.status NOT IN ('delivered', 'cancelled') AND replace(replace(replace(l.phone, '+', ''), ' ', ''), '-', '') LIKE ? LIMIT 1", `%${tail}`)[0];
+  } catch { return false; } // repair pack not set up
+};
+
+/** Something other than the question was sent after it (a job update, a team member): stop asking. The question itself goes out within seconds of askedAt. */
+const otherSince = (convId: string, askedAt: string) => !!db.query<{ x: number }>(
+  "SELECT 1 AS x FROM Message WHERE conversationId = ? AND direction = 'outbound' AND createdAt > ? LIMIT 1", convId, new Date(Date.parse(askedAt) + 15_000).toISOString())[0];
+
 /**
  * Called by the auto-replies for every customer text. Returns true when the flow handled the message
  * (so no other auto-reply goes out).
  */
-export async function handleFlow(conv: { id: string; phone: string }, o: { text: string | null; leadId: string | null; firstMessage: boolean; welcome?: string | null }): Promise<boolean> {
+export async function handleFlow(conv: { id: string; phone: string }, o: { text: string | null; leadId: string | null; firstMessage: boolean; welcome?: string | null; heldBack?: boolean }): Promise<boolean> {
   const cfg = flowConfig();
   if (!o.leadId) return false;
   const lead = db.lead.findById(o.leadId);
@@ -85,15 +99,33 @@ export async function handleFlow(conv: { id: string; phone: string }, o: { text:
   const send = (body: string) => sendWhatsAppText(conv.phone, body, undefined, lead!.id, "auto");
   const now = () => new Date().toISOString();
   let row = get(conv.id);
+  // The chat's earlier lead was deleted and they came back as a new lead: start fresh for this one
+  if (row && row.leadId !== lead.id) { del(conv.id); row = null; }
 
   if (row?.status === "active" && humanJoined(conv.id, row.startedAt)) { put({ ...row, status: "human" }); return false; }
 
+  // WhatsApp held their first message back (e.g. a type it doesn't pass on): that doesn't open the 24-hour
+  // window, so a typed question would fail. Greet them with the approved welcome template instead; their reply opens it.
+  if (!row && o.heldBack) {
+    if (!cfg.on || !cfg.invite.template || !(o.firstMessage || cfg.who === "unanswered")) return true;
+    const v1 = inviteValue(cfg.invite.value1, lead.name, (k) => flowField(lead as unknown as Record<string, unknown>, k, (x) => leadValue(lead as unknown as Record<string, unknown>, x)), cfg.invite.fallback);
+    const r = await sendWhatsAppText(conv.phone, "", { name: cfg.invite.template, language: cfg.invite.lang || "en", params: await fitParams(cfg.invite.template, cfg.invite.lang || "en", [v1]) }, lead.id, "auto");
+    if (!r.ok) { db.leadNote.add(lead.id, null, `Could not send the WhatsApp welcome: ${r.error}`, "system"); return true; }
+    // step -1: their reply opens the window; then the questions start from the first one
+    put({ conversationId: conv.id, leadId: lead.id, step: -1, tries: 0, status: "invited", askedAt: now(), nudges: 0, startedAt: now() });
+    db.leadNote.add(lead.id, null, "Sent the WhatsApp welcome template (their first message didn't come through)", "system");
+    return true;
+  }
+  if (o.heldBack && row?.status !== "active") return true;
   // Start: someone new (or, if set, a known lead with a question still unanswered)
   if (!row) {
     if (!cfg.on || !cfg.steps.length || !(o.firstMessage || cfg.who === "unanswered")) return pinFix(cfg, conv, lead, o.text, row, send);
+    if (inForRepair(conv.phone)) return false;
     const i = nextStep(cfg, lead, 0);
     if (i < 0) return pinFix(cfg, conv, lead, o.text, row, send);
-    const ask = fillFlow(askText(cfg.steps[i]), { name: lead.name, business: getBrand().name || "us" });
+    let ask = fillFlow(askText(cfg.steps[i]), { name: lead.name, business: getBrand().name || "us" });
+    // A returning customer whose first answers we already have: greet them before skipping ahead
+    if (i > 0 && !o.welcome) ask = `Welcome back${/^\+?\d[\d\s]+$/.test(lead.name) ? "" : `, ${lead.name.split(" ")[0]}`}! 👋\n\n${ask}`;
     put({ conversationId: conv.id, leadId: lead.id, step: i, tries: 0, status: "active", askedAt: now(), nudges: 0, startedAt: now() });
     db.leadNote.add(lead.id, null, "Started the WhatsApp questions", "system");
     await send(o.welcome ? `${o.welcome}\n\n${ask}` : ask);
@@ -104,7 +136,7 @@ export async function handleFlow(conv: { id: string; phone: string }, o: { text:
   if (row.status === "invited") {
     if (!cfg.on) return false;
     // The welcome asked a question itself (e.g. "what's the problem?"): their reply is that answer
-    const ans = cfg.invite.answers ? cfg.steps.findIndex((s) => s.id === cfg.invite.answers) : -1;
+    const ans = cfg.invite.answers && row.step !== -1 ? cfg.steps.findIndex((s) => s.id === cfg.invite.answers) : -1;
     if (ans >= 0 && o.text && !current(lead, cfg.steps[ans])) {
       row = { ...row, step: ans, tries: 0, status: "active" };
       put(row);
@@ -176,8 +208,8 @@ export async function inviteToFlow(lead: FullLead) {
   const badPin = pinStep >= 0 && !/^\d{6}$/.test(String(lead.zip ?? "").trim());
   const template = badPin && inv.pinTemplate ? inv.pinTemplate : inv.template;
   if (!template) return;
-  const v1 = template === inv.template ? inviteValue(inv.value1, lead.name, (k) => leadValue(lead as unknown as Record<string, unknown>, k), inv.fallback) : (lead.name ?? "").trim().split(/\s+/)[0] || "there";
-  const r = await sendWhatsAppText(lead.phone, "", { name: template, language: inv.lang || "en", params: await fitParams(template, inv.lang || "en", [v1]) }, lead.id, "auto");
+  const v1 = template === inv.template ? inviteValue(inv.value1, lead.name, (k) => flowField(lead as unknown as Record<string, unknown>, k, (x) => leadValue(lead as unknown as Record<string, unknown>, x)), inv.fallback) : (lead.name ?? "").trim().split(/\s+/)[0] || "there";
+  const r = await sendTemplateOrText(lead.phone, { name: template, language: inv.lang || "en", params: [v1] }, lead.id, "auto");
   if (!r.ok) { db.leadNote.add(lead.id, null, `Could not send the WhatsApp welcome: ${r.error}`, "system"); return; }
   const conv = db.conversation.findByWaId(waId);
   if (!conv) return;
@@ -217,7 +249,7 @@ export async function runFlowNudges() {
       const lead = db.lead.findById(row.leadId);
       const step = cfg.steps[row.step];
       if (!conv || !lead || !step) { put({ ...row, status: "done" }); continue; }
-      if (humanJoined(conv.id, row.startedAt)) { put({ ...row, status: "human" }); continue; }
+      if (humanJoined(conv.id, row.startedAt) || otherSince(conv.id, row.askedAt) || inForRepair(conv.phone)) { put({ ...row, status: "human" }); continue; }
       // WhatsApp only allows free text within 24 hours of the customer's last message
       const open = conv.lastInboundAt && Date.now() - Date.parse(conv.lastInboundAt) < 23.5 * 3600e3;
       if (cfg.nudge.on && open && row.nudges < Math.max(0, Number(cfg.nudge.max) || 0)) {

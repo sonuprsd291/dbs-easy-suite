@@ -5,7 +5,7 @@ import { REPORT_SECTIONS, gstReport, reportCsv, type ReportSection } from "@/lib
 
 const isDate = (v: string | null): v is string => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v));
 
-/** ?from=&to= (yyyy-mm-dd) → the GST summary as JSON; add &format=csv&section=register|b2b|b2cl|b2cs|hsn|docs for a download. */
+/** ?from=&to= (yyyy-mm-dd) → the GST summary as JSON; add &format=csv&section=register|b2b|b2cl|b2cs|hsn|docs|advances for a download. */
 export async function GET(req: NextRequest) {
   await connection();
   const auth = requireInvoiceUser(req);

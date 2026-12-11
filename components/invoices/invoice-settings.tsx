@@ -110,8 +110,24 @@ export function InvoiceSettings({ part }: { part?: "business" | "numbering" } = 
           <L label="Default terms & conditions" wide><textarea className={field + " resize-y"} rows={3} value={s("terms")} onChange={(e) => set("terms", e.target.value)} /></L>
           <L label="Default customer notes" wide><textarea className={field + " resize-y"} rows={2} value={s("notes")} onChange={(e) => set("notes", e.target.value)} /></L>
         </div>
+        <div className="border-t pt-4 space-y-3">
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" role="switch" className="switch mt-0.5" checked={f.advances === true} onChange={(e) => set("advances", e.target.checked)} />
+            <span><b>Advance payments</b><br /><span className="text-muted-foreground">Proforma invoices to ask for an advance, and GST receipt vouchers when it arrives. The tax invoice later sets the advance off.</span></span></label>
+          {f.advances === true && <div className="grid sm:grid-cols-4 gap-3">
+            <L label="Proforma prefix"><input className={field} value={s("prefixProforma")} onChange={(e) => set("prefixProforma", e.target.value)} maxLength={s("numberStyle") === "continuous" ? 10 : 4} /></L>
+            <L label="Advance receipt prefix" hint="Receipt vouchers follow the 16-character GST rule too"><input className={field} value={s("prefixReceipt")} onChange={(e) => set("prefixReceipt", e.target.value)} maxLength={s("numberStyle") === "continuous" ? 10 : 4} /></L>
+          </div>}
+        </div>
       </section>
       <WaTemplates invoice={s("waTemplate")} quote={s("waTemplateQuote")} onChange={(k, v) => set(k, v)} />
+      <section className="rounded-xl border bg-card p-6 space-y-4">
+        <div><h2 className="text-base font-semibold">WhatsApp message with the PDF</h2>
+          <p className="text-sm text-muted-foreground">Sent with the PDF when the customer has written in the last 24 hours. Leave empty for the built-in wording. You can use {"{{customer}}"}, {"{{name}}"} (first name), {"{{number}}"}, {"{{amount}}"}, {"{{due}}"} (due date), {"{{link}}"} and {"{{business}}"}; the link is added at the end if you leave it out.</p></div>
+        <div className="grid sm:grid-cols-2 gap-4">
+          <L label="Invoices"><textarea className={`${field} h-auto py-2`} rows={4} maxLength={2000} value={s("waText")} onChange={(e) => set("waText", e.target.value)} placeholder={"Hello {{customer}}, here is your invoice {{number}} from {{business}}.\nAmount due: {{amount}} by {{due}}"} /></L>
+          <L label="Quotes"><textarea className={`${field} h-auto py-2`} rows={4} maxLength={2000} value={s("waTextQuote")} onChange={(e) => set("waTextQuote", e.target.value)} placeholder={"Hello {{customer}}, here is your quotation {{number}} from {{business}}.\nTotal: {{amount}}"} /></L>
+        </div>
+      </section>
       </>}
 
       <div className="save-bar flex items-center gap-3">

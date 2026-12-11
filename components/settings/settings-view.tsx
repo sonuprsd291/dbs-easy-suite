@@ -16,6 +16,7 @@ import { ModulesCard } from "@/components/settings/modules-card";
 import { LicenceCard } from "@/components/settings/licence-card";
 import { SoundCard } from "@/components/settings/sound-card";
 import { GstLookupCard } from "./gst-lookup-card";
+import { AiKeyCard } from "./ai-key-card";
 import { usePacks } from "@/components/packs/registry";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { BranchesCard } from "./branches-card";
@@ -53,7 +54,7 @@ interface FieldDef {
   hint?: string;
 }
 
-type TabId = `pack:${string}` | "overview" | "mobilemenu" | "team" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "automations" | "gst" | "signin" | "social" | "projects" | "inventory" | "accounts" | "hr" | "linkedin";
+type TabId = `pack:${string}` | "overview" | "mobilemenu" | "team" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "automations" | "gst" | "ai" | "signin" | "social" | "projects" | "inventory" | "accounts" | "hr" | "linkedin";
 
 type Item = { id: TabId; label: string; keywords?: string; module?: string };
 type Group = { id: string; label: string; blurb: string; module?: string; items: Item[] };
@@ -98,6 +99,7 @@ const HUB: Group[] = [
     { id: "signin", label: "Google sign-in", keywords: "oauth login sso" },
     { id: "linkedin", label: "LinkedIn", keywords: "linkedin connect company page" },
     { id: "gst", label: "GST lookup", keywords: "gstin api" },
+    { id: "ai", label: "AI", keywords: "ai api key gemini claude openai model" },
   ] },
   { id: "data", label: "Data", blurb: "Backups, import/export and logs", items: [{ id: "data", label: "Data & logs", keywords: "backup restore import export csv audit log demo templates" }] },
 ];
@@ -479,6 +481,7 @@ export function SettingsView() {
         {tab === "meta" && sub === "forms" && <><MetaMappingCard /><MetaSyncCard /></>}
         {tab === "automations" && <RulesPage app="core" embedded />}
         {tab === "gst" && <GstLookupCard />}
+        {tab === "ai" && <AiKeyCard />}
         {tab === "whatsapp" && sub === "connection" && <><WhatsAppConnectCard /><WhatsAppProfileCard /></>}
         {tab === "whatsapp" && sub === "replies" && <WhatsAppAutoRepliesCard />}
         {tab === "whatsapp" && sub === "flow" && <WhatsAppFlowCard />}

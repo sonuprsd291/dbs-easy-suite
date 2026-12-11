@@ -5,7 +5,7 @@ import { announceWin } from "@/lib/game";
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { coOwnersOf, visibleLead } from "@/lib/access";
+import { canAssignTo, coOwnersOf, visibleLead } from "@/lib/access";
 import { requireAdmin, requireUser } from "@/lib/auth";
 import { fireStageConversions } from "@/lib/conversions";
 import { notify } from "@/lib/notifications";
@@ -33,6 +33,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (body.assignedTo) {
     const u = db.user.findById(String(body.assignedTo));
     if (!u || !u.active) return NextResponse.json({ error: "That teammate isn't available" }, { status: 400 });
+    if (u.id !== before.assignedTo && !canAssignTo(auth.user, u.id)) return NextResponse.json({ error: `${u.name} isn't in your branches` }, { status: 403 });
     assignee = u.id;
   }
   // Extra owners (only when "More than one owner per lead" is on): active teammates, never the main owner

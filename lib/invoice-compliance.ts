@@ -6,7 +6,7 @@ import { GST_2_DATE, OLD_GST_RATES } from "@/lib/gst";
 
 export type ComplianceSeller = { name: string; gstin: string; state: string; address: string; registered: boolean; bigTurnover?: boolean; einvoice?: boolean };
 export type ComplianceDoc = {
-  type: "invoice" | "quote"; number?: string | null; issueDate: string; customerName: string; customerGstin?: string | null; customerAddress?: string | null;
+  type: string; number?: string | null; issueDate: string; customerName: string; customerGstin?: string | null; customerAddress?: string | null;
   placeOfSupply?: string | null; irn?: string | null; total: number; taxable: number;
   items: { description: string; hsn?: string | null; gstRate: number; qty: number; unit?: string | null }[];
 };

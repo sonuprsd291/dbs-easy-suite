@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { useEasyMode } from "@/components/packs/registry";
-import { DEFAULT_BRANDS, DEFAULT_STATUSES, DEVICE_TYPES, POWER, SERVICE_TYPES, TIME_SLOTS, WARRANTY, statusOf, type JobPart, type JobView, type StatusDef } from "@/lib/packs/repair/shared";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, ChevronDown } from "lucide-react";
+import { DEFAULT_BRANDS, DEFAULT_STATUSES, DEVICE_TYPES, POWER, SERVICE_TYPES, TIME_SLOTS, WARRANTY, statusOf, partLabel, type JobPart, type JobView, type StatusDef } from "@/lib/packs/repair/shared";
 import { SelectField } from "@/components/ui/select-field";
 
 export type Tech = { id: string; name: string; technician: boolean; role?: string };
@@ -72,7 +72,7 @@ export function billableLines(jobs: JobView[], partsOf: (j: JobView) => JobPart[
   for (const j of jobs) {
     const ps = partsOf(j).filter((x) => x.name.trim());
     const tag = jobs.length > 1 ? ` (${j.code})` : "";
-    for (const p of ps) lines.push({ description: `${p.name}${tag}`, qty: p.qty || 1, rate: p.rate });
+    for (const p of ps) lines.push({ description: `${partLabel(p)}${tag}`, qty: p.qty || 1, rate: p.rate });
     if (!ps.length && j.estimate) lines.push({ description: `Repair: ${[j.brand, j.model].filter(Boolean).join(" ") || j.deviceType} (${j.code})`, qty: 1, rate: j.estimate });
     if (j.diagCharge && !ps.length && !j.estimate) lines.push({ description: `Diagnostic charges: ${[j.brand, j.model].filter(Boolean).join(" ") || j.deviceType}${tag}`, qty: 1, rate: j.diagCharge });
   }
@@ -97,6 +97,53 @@ export type JobDraft = {
 };
 export const EMPTY_DRAFT: JobDraft = { deviceType: "", brand: "", model: "", serial: "", issue: "", accessories: "", condition: "", warranty: "none", technicianId: "", estimate: "", promisedAt: "",
   serviceType: "store", slotDate: "", slot: "", urgent: "", power: "", liquid: "", physical: "", diagCharge: "", onsiteAgreed: "", errorMsg: "" };
+
+/** A text box with our own suggestion list (the browser's datalist popup looks different everywhere): type anything, or pick one. */
+function SuggestInput({ id, value, onChange, options, placeholder, maxLength, disabled }: { id: string; value: string; onChange: (v: string) => void; options: string[]; placeholder?: string; maxLength?: number; disabled?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const [typed, setTyped] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const q = value.trim().toLowerCase();
+  // Filter while typing; after picking (or on first open) show the whole list
+  const shown = typed && q ? options.filter((o) => o.toLowerCase().includes(q)) : options;
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [open]);
+  const pick = (o: string) => { onChange(o); setTyped(false); setOpen(false); setActive(-1); };
+  return (
+    <div ref={box} className="relative">
+      <input id={id} disabled={disabled} value={value} placeholder={placeholder} maxLength={maxLength} autoComplete="off"
+        role="combobox" aria-expanded={open && shown.length > 0} aria-controls={`${id}-list`} aria-autocomplete="list"
+        onChange={(e) => { onChange(e.target.value); setTyped(true); setOpen(true); setActive(-1); }}
+        onFocus={() => setOpen(true)} onClick={() => setOpen(true)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setOpen(true); const n = shown.length; if (n) setActive((a) => (e.key === "ArrowDown" ? (a + 1) % n : (a <= 0 ? n - 1 : a - 1))); }
+          else if (e.key === "Enter" && open && active >= 0 && shown[active]) { e.preventDefault(); pick(shown[active]); }
+          else if (e.key === "Escape" || e.key === "Tab") setOpen(false);
+        }}
+        className={`${inp} pr-9`} />
+      <button type="button" tabIndex={-1} disabled={disabled} aria-label="Show brands" onClick={() => { setTyped(false); setOpen((o) => !o); }}
+        className="absolute right-1 top-1/2 -translate-y-1/2 h-8 w-8 grid place-items-center text-muted-foreground hover:text-foreground">
+        <ChevronDown className={`w-4 h-4 transition-transform duration-150 ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && !disabled && shown.length > 0 && (
+        <ul id={`${id}-list`} role="listbox" className="absolute z-50 left-0 right-0 mt-1 max-h-64 overflow-y-auto overscroll-contain rounded-xl border bg-popover text-popover-foreground shadow-lg p-1 text-sm">
+          {shown.map((o, i) => (
+            <li key={o} role="option" aria-selected={o === value} onPointerDown={(e) => { e.preventDefault(); pick(o); }} onMouseEnter={() => setActive(i)}
+              className={`flex items-center gap-2 rounded-md px-2.5 py-1.5 min-h-8 cursor-pointer select-none ${i === active ? "bg-accent text-accent-foreground" : ""} ${o === value ? "font-medium" : ""}`}>
+              <span className="flex-1 truncate">{o}</span>
+              {o === value && <Check className="w-4 h-4 text-indigo-600 dark:text-indigo-400" strokeWidth={2.5} />}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 /** How the device reaches us, when, and what state it's in. Shared by "Book in a device" and the job page. */
 export function IntakeFields({ v, set, disabled, idPrefix = "j" }: { v: JobDraft; set: (k: keyof JobDraft, val: string) => void; disabled?: boolean; idPrefix?: string }) {
@@ -124,8 +171,6 @@ export function IntakeFields({ v, set, disabled, idPrefix = "j" }: { v: JobDraft
         </SelectField></div>
       <div className="sm:col-span-2"><label htmlFor={f("errorMsg")} className={lbl}>Error shown</label>
         <input id={f("errorMsg")} disabled={disabled} value={v.errorMsg} onChange={(e) => set("errorMsg", e.target.value)} placeholder="BIOS beep, 3 short" maxLength={300} className={inp} /></div>
-      <div className="sm:col-span-2"><label htmlFor={f("diagCharge")} className={lbl}>Diagnostic charges (₹)</label>
-        <input id={f("diagCharge")} disabled={disabled} inputMode="decimal" value={v.diagCharge} onChange={(e) => set("diagCharge", e.target.value.replace(/[^\d.]/g, ""))} placeholder="0" className={`${inp} tabular-nums`} /></div>
       <div className="sm:col-span-6 flex flex-wrap gap-x-6 gap-y-2">
         {tick("urgent", "Urgent")}{tick("liquid", "Liquid damage")}{tick("physical", "Physical damage")}
         {v.serviceType === "onsite" && tick("onsiteAgreed", "Customer agreed to onsite checking charges")}
@@ -140,10 +185,9 @@ export function DeviceFields({ v, set, techs, disabled, idPrefix = "j" }: { v: J
   const cfg = useRepairConfig();
   // Keep an old value that's no longer in the list, so editing a job doesn't change it silently
   const types = cfg.deviceTypes.includes(v.deviceType) || !v.deviceType ? cfg.deviceTypes : [v.deviceType, ...cfg.deviceTypes];
-  // Easy mode: the essentials first; warranty, accessories, condition, estimate and dates behind "More details"
-  const easy = useEasyMode();
+  // The essentials always show; warranty, accessories, condition, estimate and dates sit under "More details"
   const [more, setMore] = useState(false);
-  const extra = !easy || more || !!(v.accessories || v.condition || v.estimate || v.promisedAt || v.warranty !== "none");
+  const filled = [v.accessories, v.condition, v.estimate, v.promisedAt, v.warranty !== "none" ? "1" : ""].filter(Boolean).length;
   return (
     <div className="grid gap-4 sm:grid-cols-6">
       <div className="sm:col-span-2"><label htmlFor={f("deviceType")} className={lbl}>{cfg.itemLabel}</label>
@@ -158,34 +202,42 @@ export function DeviceFields({ v, set, techs, disabled, idPrefix = "j" }: { v: J
             {cfg.brands.map((b) => <option key={b}>{b}</option>)}
           </SelectField>
         ) : (<>
-          <input id={f("brand")} disabled={disabled} list={`${idPrefix}-brands`} value={v.brand} onChange={(e) => set("brand", e.target.value)} placeholder={cfg.brands[0] ?? "Brand"} maxLength={60} className={inp} />
-          <datalist id={`${idPrefix}-brands`}>{cfg.brands.map((b) => <option key={b} value={b} />)}</datalist>
+          <SuggestInput id={f("brand")} disabled={disabled} value={v.brand} onChange={(x) => set("brand", x)} options={cfg.brands} placeholder={cfg.brands[0] ?? "Brand"} maxLength={60} />
         </>)}</div>
       <div className="sm:col-span-2"><label htmlFor={f("model")} className={lbl}>Model</label>
         <input id={f("model")} disabled={disabled} value={v.model} onChange={(e) => set("model", e.target.value)} placeholder="Model" maxLength={80} className={inp} /></div>
       <div className="sm:col-span-6"><label htmlFor={f("issue")} className={lbl}>Problem <span className="text-red-500">*</span></label>
         <textarea id={f("issue")} disabled={disabled} value={v.issue} onChange={(e) => set("issue", e.target.value)} rows={3} maxLength={2000}
           placeholder="What's wrong, in the customer's words" className={`${inp} h-auto py-2 resize-y`} /></div>
-      <div className="sm:col-span-3"><label htmlFor={f("serial")} className={lbl}>Serial / service tag</label>
+      <div className="sm:col-span-2"><label htmlFor={f("serial")} className={lbl}>Serial / service tag</label>
         <input id={f("serial")} disabled={disabled} value={v.serial} onChange={(e) => set("serial", e.target.value)} placeholder="Serial number" maxLength={80} className={inp} /></div>
-      {extra && <div className="sm:col-span-3"><label htmlFor={f("warranty")} className={lbl}>Warranty</label>
-        <SelectField id={f("warranty")} disabled={disabled} value={v.warranty} onChange={(e) => set("warranty", e.target.value)} className={inp}>
-          {WARRANTY.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}
-        </SelectField></div>}
-      {extra && <div className="sm:col-span-3"><label htmlFor={f("accessories")} className={lbl}>Received with</label>
-        <input id={f("accessories")} disabled={disabled} value={v.accessories} onChange={(e) => set("accessories", e.target.value)} placeholder="Accessories, cables, cover" maxLength={300} className={inp} /></div>}
-      {extra && <div className="sm:col-span-3"><label htmlFor={f("condition")} className={lbl}>Condition</label>
-        <input id={f("condition")} disabled={disabled} value={v.condition} onChange={(e) => set("condition", e.target.value)} placeholder="Marks, damage, missing parts" maxLength={300} className={inp} /></div>}
+      <div className="sm:col-span-2"><label htmlFor={f("diagCharge")} className={lbl}>Diagnostic charges (₹)</label>
+        <input id={f("diagCharge")} disabled={disabled} inputMode="decimal" value={v.diagCharge} onChange={(e) => set("diagCharge", e.target.value.replace(/[^\d.]/g, ""))} placeholder="0" className={`${inp} tabular-nums`} /></div>
       <div className="sm:col-span-2"><label htmlFor={f("technicianId")} className={lbl}>Technician</label>
         <SelectField id={f("technicianId")} disabled={disabled} value={v.technicianId} onChange={(e) => set("technicianId", e.target.value)} className={inp}>
           <option value="">Not given yet</option>
           {techs.map((t) => <option key={t.id} value={t.id}>{t.name}{t.role ? ` (${t.role})` : t.technician ? "" : " (manager)"}</option>)}
         </SelectField></div>
-      {extra && <div className="sm:col-span-2"><label htmlFor={f("estimate")} className={lbl}>Estimate (₹)</label>
-        <input id={f("estimate")} disabled={disabled} inputMode="decimal" value={v.estimate} onChange={(e) => set("estimate", e.target.value.replace(/[^\d.]/g, ""))} placeholder="2500" className={`${inp} tabular-nums`} /></div>}
-      {extra && <div className="sm:col-span-2"><label htmlFor={f("promisedAt")} className={lbl}>Promised by</label>
-        <input id={f("promisedAt")} disabled={disabled} type="date" value={v.promisedAt} onChange={(e) => set("promisedAt", e.target.value)} className={inp} /></div>}
-      {!extra && <div className="sm:col-span-4 flex items-end"><button type="button" onClick={() => setMore(true)} className="text-sm text-indigo-600 hover:underline h-10">+ More details (warranty, estimate, condition…)</button></div>}
+      <div className="sm:col-span-6">
+        <button type="button" onClick={() => setMore((m) => !m)} aria-expanded={more} className="flex items-center gap-1.5 text-sm font-medium text-indigo-600 hover:underline">
+          <ChevronDown className={`w-4 h-4 transition-transform ${more ? "" : "-rotate-90"}`} /> More details{filled ? ` · ${filled} filled` : ""}
+          {!more && <span className="font-normal text-muted-foreground">(warranty, estimate, condition…)</span>}
+        </button>
+      </div>
+      {more && (<>
+        <div className="sm:col-span-3"><label htmlFor={f("warranty")} className={lbl}>Warranty</label>
+          <SelectField id={f("warranty")} disabled={disabled} value={v.warranty} onChange={(e) => set("warranty", e.target.value)} className={inp}>
+            {WARRANTY.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}
+          </SelectField></div>
+        <div className="sm:col-span-3"><label htmlFor={f("accessories")} className={lbl}>Received with</label>
+          <input id={f("accessories")} disabled={disabled} value={v.accessories} onChange={(e) => set("accessories", e.target.value)} placeholder="Accessories, cables, cover" maxLength={300} className={inp} /></div>
+        <div className="sm:col-span-2"><label htmlFor={f("condition")} className={lbl}>Condition</label>
+          <input id={f("condition")} disabled={disabled} value={v.condition} onChange={(e) => set("condition", e.target.value)} placeholder="Marks, damage, missing parts" maxLength={300} className={inp} /></div>
+        <div className="sm:col-span-2"><label htmlFor={f("estimate")} className={lbl}>Estimate (₹)</label>
+          <input id={f("estimate")} disabled={disabled} inputMode="decimal" value={v.estimate} onChange={(e) => set("estimate", e.target.value.replace(/[^\d.]/g, ""))} placeholder="2500" className={`${inp} tabular-nums`} /></div>
+        <div className="sm:col-span-2"><label htmlFor={f("promisedAt")} className={lbl}>Promised by</label>
+          <input id={f("promisedAt")} disabled={disabled} type="date" value={v.promisedAt} onChange={(e) => set("promisedAt", e.target.value)} className={inp} /></div>
+      </>)}
     </div>
   );
 }

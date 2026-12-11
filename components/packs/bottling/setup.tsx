@@ -91,7 +91,7 @@ function SimpleLists({ meta, post }: P) {
   return (
     <Sec id="lists" title="Sizes, caps and boxes" sub={plant ? "This plant's own rules. Leave a box empty to use the all-plants rule (shown in grey)." : "The choices every entry picks from. If a plant works differently, pick it and set its own."}>
       {plants.length > 1 && <div role="tablist" aria-label="Rules for" className="flex flex-wrap gap-1.5">
-        {[{ id: "", name: "All plants" }, ...plants].map((p) => <button key={p.id} role="tab" aria-selected={plant === p.id} onClick={() => { setPlant(p.id); setF(of(p.id)); }} className={`h-8 px-3 rounded-full border text-sm ${plant === p.id ? "bg-foreground text-background border-foreground" : "bg-card hover:bg-muted"}`}>{p.name}{p.id && s.plantRules?.[p.id] ? " •" : ""}</button>)}
+        {[{ id: "", name: "All plants" }, ...plants].map((p) => <button key={p.id} role="tab" aria-selected={plant === p.id} onClick={() => { setPlant(p.id); setF(of(p.id)); }} className={`h-8 px-3 rounded-full border text-sm ${plant === p.id ? "bg-indigo-600 text-white border-indigo-600" : "bg-card hover:bg-muted"}`}>{p.name}{p.id && s.plantRules?.[p.id] ? " •" : ""}</button>)}
       </div>}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <L label={`Sizes (${T.sizeUnit})`} className="col-span-2"><input className={field} value={f.sizes} placeholder={ph?.sizes} onChange={(e) => setF({ ...f, sizes: e.target.value })} /></L>

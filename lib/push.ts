@@ -1,6 +1,7 @@
 import webpush from "web-push";
 import db from "@/lib/db";
 import { isPushEndpoint } from "@/lib/push-endpoint";
+import { pushIcons } from "@/lib/brand-icon";
 import { ensurePushKeys, getPushConfig } from "@/lib/config";
 
 let _configured = false;
@@ -25,7 +26,7 @@ export async function sendPushToAll(payload: { title: string; body: string; url?
     .filter((sub) => isPushEndpoint(sub.endpoint));
   if (subs.length === 0) return;
 
-  const json = JSON.stringify(payload);
+  const json = JSON.stringify({ ...payload, ...pushIcons() });
 
   await Promise.allSettled(
     subs.map(async (sub) => {

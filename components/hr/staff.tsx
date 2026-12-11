@@ -1,6 +1,7 @@
 "use client";
 
 /** Staff: the list, someone's page (month calendar, leave, advances, payslips, punch link) and the add / edit form. */
+import { HrLetterAi } from "@/components/hr/hr-ai";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -173,6 +174,8 @@ export function HrPerson({ id }: { id: string }) {
         <p className="mt-2 break-all rounded-xl bg-muted/60 px-3 py-2 font-mono text-xs">{link}</p>
         <button type="button" onClick={newLink} className="mt-2 inline-flex items-center gap-1.5 text-[13px] font-semibold text-muted-foreground"><RefreshCw className="w-3.5 h-3.5" /> Make a new link (stops the old one)</button>
       </section>
+
+      <HrLetterAi id={id} />
 
       {giving && <GiveAdvance id={id} onClose={() => setGiving(false)} onDone={() => { setGiving(false); setMsg({ ok: true, text: "Advance added" }); load(); }} onError={(t) => setMsg({ ok: false, text: t })} />}
       <Notice msg={msg} onClose={() => setMsg(null)} />

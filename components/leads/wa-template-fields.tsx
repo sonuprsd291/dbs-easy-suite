@@ -29,7 +29,13 @@ export type WaTpl = { name: string; language: string; params: string[] };
 export const tplReady = (t: WaTpl) => !!t.name && t.params.every((p) => p.trim() !== "");
 
 /** Pick an approved WhatsApp template and fill its values. Falls back to typing the name if the list can't be loaded. */
-export function WaTemplateFields({ value, onChange, field, hint, presetScope }: { value: WaTpl; onChange: (v: WaTpl) => void; field: string; hint?: string; presetScope?: WaPresetScope }) {
+/** One-click values for a template's {{n}}: filled in for each customer when it's sent */
+const QUICK = [
+  { label: "First name", v: "{{first_name}}" }, { label: "Full name", v: "{{name}}" }, { label: "Business name", v: "{{business}}" },
+  { label: "Branch", v: "{{branch}}", lead: true }, { label: "Phone", v: "{{phone}}" }, { label: "Company", v: "{{company}}" }, { label: "Your name", v: "{{my_name}}", lead: true },
+];
+
+export function WaTemplateFields({ value, onChange, field, hint, presetScope, quick }: { value: WaTpl; onChange: (v: WaTpl) => void; field: string; hint?: string; presetScope?: WaPresetScope; quick?: "lead" | "broadcast" }) {
   const [list, setList] = useState<WaTemplate[] | null | undefined>(undefined);
   const [why, setWhy] = useState("");
   const [retrying, setRetrying] = useState(false);
@@ -72,10 +78,23 @@ export function WaTemplateFields({ value, onChange, field, hint, presetScope }: 
           )}
         </div>
       )}
-      {(cur ? setParams(cur.vars) : value.params).map((pv, k) => (
-        <input key={k} value={pv} onChange={(e) => onChange({ ...value, params: (cur ? setParams(cur.vars) : value.params).map((x, j) => (j === k ? e.target.value : x)) })}
-          placeholder={`Value for {{${k + 1}}} — e.g. {{first_name}}`} aria-label={`Template value ${k + 1}`} className={field} />
-      ))}
+      {(cur ? setParams(cur.vars) : value.params).map((pv, k) => {
+        const put = (v: string) => onChange({ ...value, params: (cur ? setParams(cur.vars) : value.params).map((x, j) => (j === k ? v : x)) });
+        return (
+          <div key={k} className="space-y-1">
+            <input value={pv} onChange={(e) => put(e.target.value)}
+              placeholder={`Value for {{${k + 1}}} — e.g. {{first_name}}`} aria-label={`Template value ${k + 1}`} className={field} />
+            {quick && (
+              <div className="flex flex-wrap gap-1" role="group" aria-label={`Quick values for {{${k + 1}}}`}>
+                {QUICK.filter((q) => quick === "lead" || !q.lead).map((q) => (
+                  <button key={q.v} type="button" onClick={() => put(q.v)} aria-pressed={pv === q.v}
+                    className={`rounded-full border px-2 py-0.5 text-[11px] ${pv === q.v ? "bg-indigo-600 text-white border-indigo-600" : "text-muted-foreground hover:text-foreground hover:bg-muted"}`}>{q.label}</button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
       {!cur && (approved.length === 0 || missingSelection) && (
         <button type="button" onClick={() => onChange({ ...value, params: [...value.params, ""] })} className="text-xs text-indigo-500 hover:underline">+ Add value</button>
       )}

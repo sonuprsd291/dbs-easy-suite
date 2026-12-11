@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
   let views = jobs.map((j) => toView(j, u));
   const q = (sp.get("q") ?? "").trim().toLowerCase();
   if (q) views = views.filter((j) => [j.code, deviceName(j), j.serial, j.issue, j.customer?.name, j.customer?.phone, j.customer?.company].some((x) => x?.toLowerCase().includes(q)));
-  return NextResponse.json({ jobs: views.slice(0, 500), role, technicians: role === "technician" ? [] : technicians() });
+  return NextResponse.json({ jobs: views.slice(0, 500), role, technicians: role === "technician" ? [] : technicians(auth.user) });
 }
 
 export async function POST(req: NextRequest) {

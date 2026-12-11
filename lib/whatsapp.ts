@@ -3,7 +3,7 @@ import path from "path";
 import { autoAssign } from "./assign";
 import { applyFieldRules } from "./field-rules";
 import { isClosed, oneOpenLeadOn, openLeadForPhone } from "./one-open-lead";
-import db, { UPLOAD_DIR, type Conversation, type FullLead } from "./db";
+import db, { getDb, UPLOAD_DIR, type Conversation, type FullLead } from "./db";
 import { DEFAULT_COUNTRY_CODE, getWAConfig, META_GRAPH_VERSION } from "./config";
 import { buildTemplateSend } from "./wa-templates";
 
@@ -80,6 +80,16 @@ export interface Referral { source_url?: string; source_id?: string; headline?: 
  * messages lands in that lead's WhatsApp tab). If a lead with the same phone
  * number already exists, the chat is linked to it instead of creating a duplicate.
  */
+/** Details that stay true between visits. The device, the problem and the deal are new each time. */
+function carryOver(lead: FullLead, previous: FullLead): FullLead {
+  const keep: Record<string, string> = {};
+  for (const k of ["email", "zip", "company"] as const) {
+    const v = (previous as unknown as Record<string, unknown>)[k];
+    if (typeof v === "string" && v.trim() && !(lead as unknown as Record<string, unknown>)[k]) keep[k] = v;
+  }
+  return Object.keys(keep).length ? db.lead.update(lead.id, keep as never) ?? lead : lead;
+}
+
 export function ensureLeadForConversation(
   conv: Conversation,
   opts: { name?: string | null; referral?: Referral | null; text?: string | null } = {}
@@ -102,8 +112,9 @@ export function ensureLeadForConversation(
   const stage = db.stage.first();
   if (!stage) return null;
   const ref = opts.referral;
-  const lead = autoAssign(applyFieldRules(db.lead.create({
-    name: (opts.name ?? "").trim() || `+${conv.phone.replace(/\D/g, "")}`,
+  const created = db.lead.create({
+    // A returning customer keeps the name we know them by (their WhatsApp profile name can be a business or a nickname)
+    name: previous?.name || (opts.name ?? "").trim() || `+${conv.phone.replace(/\D/g, "")}`,
     phone: `+${conv.phone.replace(/\D/g, "")}`,
     source: "whatsapp",
     stageId: stage.id,
@@ -115,7 +126,10 @@ export function ensureLeadForConversation(
       landingPage: ref.source_url ?? null,
       extra: JSON.stringify({ ctwa_clid: ref.ctwa_clid, ad_id: ref.source_id, ad_headline: ref.headline }),
     } : {}),
-  })));
+  });
+  // A returning customer: keep what they told us last time (PIN, email, company), so the bot only asks about the new job
+  const carried = previous ? carryOver(created, previous) : created;
+  const lead = autoAssign(applyFieldRules(carried));
   db.conversation.linkLead(conv.id, lead.id);
   db.leadNote.add(lead.id, null, ref?.headline ? `Started a WhatsApp chat from the ad “${ref.headline}”` : "Started a WhatsApp chat", "system");
   if (previous) db.leadNote.add(lead.id, null, `Returning customer. Previous lead: ${previous.name} (${db.stage.findById(previous.stageId)?.name ?? "closed"})`, "system");
@@ -180,6 +194,35 @@ export async function sendWhatsAppText(phone: string, text: string, template?: {
   });
   if (media) { fs.mkdirSync(path.dirname(waMediaPath(msg.id)), { recursive: true }); fs.writeFileSync(waMediaPath(msg.id), media.buf); }
   return error ? { ok: false, error, beforeMessageRequest } : { ok: true, waMessageId };
+}
+
+/** True while the customer wrote to us in the last 24 hours (free-form messages and files are allowed). */
+export function replyWindowOpen(phone: string): boolean {
+  const conv = db.conversation.findByWaId(waNumber(phone));
+  if (!conv) return false;
+  const last = getDb().prepare("SELECT MAX(createdAt) AS t FROM Message WHERE conversationId = ? AND direction = 'inbound' AND COALESCE(sentBy, '') <> 'held'").get(conv.id) as { t: string | null } | undefined;
+  return !!last?.t && Date.now() - Date.parse(last.t) < 23.5 * 3600e3;
+}
+
+/** A PDF (or other file) as a normal WhatsApp message, with a caption. Only works inside the 24-hour reply window. */
+export async function sendWhatsAppDocument(phone: string, caption: string, doc: { buf: Buffer; name: string; mime?: string }, leadId?: string, sentBy?: string): Promise<{ ok: true; waMessageId: string | null } | { ok: false; error: string }> {
+  const waId = waNumber(phone);
+  if (waId.length < 8) return { ok: false, error: "No valid phone number" };
+  const conv = db.conversation.upsertByWaId({ waId, phone: waId });
+  if (!conv.leadId && leadId) db.conversation.linkLead(conv.id, leadId);
+  const mime = doc.mime ?? "application/pdf";
+  let waMessageId: string | null = null, error: string | null = null;
+  try {
+    const id = await uploadMedia(doc.buf, mime, doc.name);
+    const r = await waPost({ to: waId, type: "document", document: { id, filename: doc.name, caption: caption.slice(0, 1000) } });
+    if (r.ok) waMessageId = r.id; else error = r.error;
+  } catch (e) { error = e instanceof Error && e.message ? e.message : "Could not reach WhatsApp"; }
+  const msg = db.message.create({
+    conversationId: conv.id, waMessageId, direction: "outbound", type: "document", body: caption, status: error ? "failed" : "sent", sentBy: sentBy ?? null,
+    mediaMime: mime, mediaName: doc.name, mediaSize: doc.buf.length, mediaState: "ready",
+  });
+  fs.mkdirSync(path.dirname(waMediaPath(msg.id)), { recursive: true }); fs.writeFileSync(waMediaPath(msg.id), doc.buf);
+  return error ? { ok: false, error } : { ok: true, waMessageId };
 }
 
 /** POST a raw message payload to the Cloud API. Returns the new message id. */

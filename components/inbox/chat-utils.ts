@@ -1,6 +1,8 @@
-export interface InboxLead { id: string; name: string; company: string | null; phone?: string | null; assignedTo?: string | null }
+export interface InboxLead { id: string; name: string; company: string | null; phone?: string | null; assignedTo?: string | null; branchId?: string | null }
 
 export interface InboxMessage {
+  /** Why WhatsApp didn't deliver it */
+  error?: string | null;
   id: string;
   waMessageId?: string | null;
   replyToWaId?: string | null;
@@ -77,7 +79,8 @@ export function dayKey(iso: string): string {
 
 /** WhatsApp only allows free-form replies for 24h after the customer's last message. */
 export function replyWindow(messages: InboxMessage[], lastInboundAt?: string | null): { open: boolean; msLeft: number } {
-  const lastIn = lastInboundAt ?? [...messages].reverse().find((m) => m.direction === "inbound")?.createdAt;
+  // The server's lastInboundAt leaves out messages that don't open the window (null = none that do)
+  const lastIn = lastInboundAt !== undefined ? lastInboundAt : [...messages].reverse().find((m) => m.direction === "inbound")?.createdAt;
   if (!lastIn) return { open: false, msLeft: 0 };
   const msLeft = new Date(lastIn).getTime() + 24 * 3600 * 1000 - Date.now();
   return { open: msLeft > 0, msLeft: Math.max(0, msLeft) };

@@ -32,13 +32,13 @@ export function OrdersPage() {
     <Page wide>
       <PageHead title="Sales orders" sub="What clients ordered, whether the material is there, and how far it's got">
         {meta.can.order && <button className={btnGhost} onClick={() => setLinks((x) => !x)}><Link2 className="w-4 h-4" /> Client links</button>}
-        {meta.can.order && <button data-phone-action="New order" className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "New order"}</button>}
+        {meta.can.order && <button data-phone-action={adding ? undefined : "New order"} className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "New order"}</button>}
       </PageHead>
       {links && <PortalLinks onMsg={setMsg} />}
       {adding && <OrderForm meta={meta} onDone={(id, t) => { void refresh(); setMsg({ ok: true, text: t }); router.push(`/inventory/plant/orders/${id}`); }} onCancel={() => setAdding(false)} />}
       <div role="tablist" className="flex flex-wrap gap-1.5">
         {[["open", "Open"], ["draft", "Draft"], ["dispatched", "Dispatched"], ["closed", "Closed"], ["", "All"]].map(([id, label]) => (
-          <button key={id} role="tab" aria-selected={status === id} onClick={() => setStatus(id)} className={`h-8 px-3 rounded-full border text-sm ${status === id ? "bg-foreground text-background border-foreground" : "bg-card hover:bg-muted"}`}>{label}</button>
+          <button key={id} role="tab" aria-selected={status === id} onClick={() => setStatus(id)} className={`h-8 px-3 rounded-full border text-sm ${status === id ? "bg-indigo-600 text-white border-indigo-600" : "bg-card hover:bg-muted"}`}>{label}</button>
         ))}
       </div>
       {rows === null ? <div className="skeleton h-64 rounded-2xl" /> : rows.length === 0 ? (
@@ -89,7 +89,7 @@ function OrderForm({ meta, initial, onDone, onCancel }: { meta: Meta; initial?: 
     onDone(r.data.order.id, [`${r.data.order.ref} saved`, r.data.order.status === "ready" ? "material ready" : r.data.order.status === "confirmed" ? "material short" : "", pu?.made.length ? `draft ${pu.made.join(", ")} for the shortfall` : "", r.data.warning].filter(Boolean).join(" · "));
   }
   return (
-    <section className={`${card} p-4 md:p-5 space-y-4`}>
+    <section data-phone-nofab className={`${card} p-4 md:p-5 space-y-4`}>
       <h2 className="font-semibold">{initial ? `Edit ${initial.ref}` : "New sales order"}</h2>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {!initial && meta.plants.length > 1 && <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Plant</span><PlantSelect meta={meta} value={plant} onChange={setPlant} /></label>}

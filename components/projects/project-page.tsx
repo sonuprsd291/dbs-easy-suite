@@ -1,5 +1,6 @@
 "use client";
 
+import { ProjectAi } from "@/components/projects/project-ai";
 import Link from "next/link";
 import { ShareInChat } from "@/components/team-chat/share-in-chat";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -208,6 +209,7 @@ export function ProjectPage({ id }: { id: string }) {
               <option value="">Any due date</option><option value="overdue">Overdue</option><option value="week">Due in 7 days</option><option value="none">No due date</option>
             </SelectField>
             {filtered && <button className="text-sm text-indigo-600 hover:underline" onClick={() => setFilter(NO_FILTER)}>Clear ({shown.length} of {tasks.length})</button>}
+            <ProjectAi projectId={p.id} onAdd={(v) => addTask(v as Partial<Task>)} />
           </div>
         )}
 

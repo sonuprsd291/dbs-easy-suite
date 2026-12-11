@@ -5,6 +5,7 @@ import db from "@/lib/db";
 import { canSeeConversation, visibleLead } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 import { getWAConfig, META_GRAPH_VERSION } from "@/lib/config";
+import { fillBusiness } from "@/lib/wa-tokens";
 import { buildTemplateSend } from "@/lib/wa-templates";
 import { waNumber } from "@/lib/broadcast";
 import { MAX_WA_FILE_BYTES, uploadMedia, waKindForFile, waMediaPath } from "@/lib/whatsapp";
@@ -66,6 +67,11 @@ export async function POST(req: NextRequest) {
   }
   const conv = conversationId ? db.conversation.findById(conversationId) : null;
   if (!conv || !conversationId || !canSeeConversation(auth.user, conv)) return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
+  // {{business}} and {{branch}} in template values: the lead's branch name and the name it trades under
+  if (template) {
+    template = { ...template, params: fillBusiness(template.params, (conv.lead as { branchId?: string | null } | null)?.branchId) };
+    if (template.params.some((p) => !p.trim())) return NextResponse.json({ error: "Fill in every value in the template. This lead has no branch for {{branch}}." }, { status: 400 });
+  }
 
   // Instagram / Messenger chats: text replies through the Facebook Page
   const ch = channelOf(conv);

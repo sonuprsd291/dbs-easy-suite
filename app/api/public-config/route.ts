@@ -4,6 +4,7 @@ import db from "@/lib/db";
 import { parseMobileMenus } from "@/lib/mobile-menu";
 import { featureStates } from "@/lib/features";
 import { googleLoginOn } from "@/lib/google-login";
+import { aiConfigured } from "@/lib/ai";
 import { easyRoles } from "@/lib/packs/hooks";
 import { ensurePushKeys, getBrand, getPushConfig, getWAConfig } from "@/lib/config";
 
@@ -32,6 +33,8 @@ export async function GET() {
     /** "Sign in with Google" button on the login page */
     googleLogin: googleLoginOn(),
     /** Plant pack in simple mode: the stock pages it replaces are hidden for admins too */
+    /** An AI model is set up (Settings → AI): AI buttons show only then */
+    ai: aiConfigured(),
     plantSimple: enabledModules().includes("bottling") && db.settings.get("bottling.simple") !== "0",
   });
 }

@@ -9,13 +9,25 @@ import { aOr, useRepairConfig, DeviceFields, IntakeFields, EMPTY_DRAFT, StatusCh
 
 /** Lead page → Devices tab: the customer's devices and "Book in a device". */
 export function LeadDevicesTab({ lead, onChanged }: { lead: SlotLead; onChanged: () => void }) {
-  const lc = useRepairConfig().itemLabel.toLowerCase();
+  const cfg = useRepairConfig();
+  const lc = cfg.itemLabel.toLowerCase();
   const { data, error } = useJobs(`leadId=${encodeURIComponent(lead.id)}&status=all`);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState<JobDraft>(EMPTY_DRAFT);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
   const canBook = data && data.role !== "technician";
+  // Start with the device type the customer already gave (WhatsApp questions or the website form)
+  async function startBooking() {
+    setAdding(true);
+    const r = await api<{ custom?: string | null; lead?: { custom?: string | null } }>(`/api/leads/${lead.id}`);
+    if (!r.ok) return;
+    let custom: Record<string, unknown> = {};
+    try { custom = JSON.parse((r.data.lead?.custom ?? r.data.custom) || "{}"); } catch { /* none */ }
+    const said = Object.values(custom).map((v) => String(v ?? "").trim().toLowerCase());
+    const match = cfg.deviceTypes.find((t) => said.includes(t.toLowerCase()));
+    if (match) setDraft((d) => (d.deviceType ? d : { ...d, deviceType: match }));
+  }
 
   async function save() {
     if (!draft.issue.trim()) { setErr("Describe the problem"); document.getElementById("d-issue")?.focus(); return; }
@@ -32,14 +44,14 @@ export function LeadDevicesTab({ lead, onChanged }: { lead: SlotLead; onChanged:
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <p className="mr-auto text-sm text-muted-foreground">{data.jobs.length ? `${data.jobs.length} ${lc}${data.jobs.length === 1 ? "" : "s"} from ${lead.name}` : "No devices booked in for this customer yet."}</p>
-        {canBook && !adding && <button className={btnPrimary} onClick={() => setAdding(true)}><Plus className="w-4 h-4" /> Book in {aOr(lc)} {lc}</button>}
+        {canBook && !adding && <button className={btnPrimary} onClick={() => void startBooking()}><Plus className="w-4 h-4" /> Book in {aOr(lc)} {lc}</button>}
       </div>
 
       {adding && (
         <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="rounded-xl border bg-muted/20 p-4 space-y-4">
           <h3 className="font-semibold flex items-center gap-2"><Wrench className="w-4 h-4 text-indigo-600" /> Book in {aOr(lc)} {lc}</h3>
           <DeviceFields v={draft} set={(k, val) => setDraft((d) => ({ ...d, [k]: val }))} techs={data.technicians} idPrefix="d" />
-          <details className="rounded-lg border px-3 py-2"><summary className="text-sm font-medium cursor-pointer">Booking and condition</summary><div className="pt-3"><IntakeFields v={draft} set={(k, val) => setDraft((d) => ({ ...d, [k]: val }))} idPrefix="di" /></div></details>
+          <details className="rounded-lg border px-3 py-2"><summary className="text-sm font-medium cursor-pointer">Intake details</summary><div className="pt-3"><IntakeFields v={draft} set={(k, val) => setDraft((d) => ({ ...d, [k]: val }))} idPrefix="di" /></div></details>
           {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
           <div className="flex justify-end gap-2">
             <button type="button" className={btn} onClick={() => { setAdding(false); setErr(""); }}>Cancel</button>

@@ -4,7 +4,7 @@ import { w } from "@/lib/words";
 import { useState, useEffect, useCallback, useDeferredValue, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Search, Phone, MessageSquare, ArrowLeft, ExternalLink, EyeOff, MailOpen, PanelRight, CheckCircle2, RotateCcw, Megaphone, UserRound, UserPlus } from "lucide-react";
+import { Search, Phone, MessageSquare, ArrowLeft, ExternalLink, EyeOff, MailOpen, PanelRight, Trash2, CheckCircle2, RotateCcw, Megaphone, UserRound, UserPlus } from "lucide-react";
 import { useTeam } from "@/components/auth/use-team";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { toast } from "@/lib/toast";
@@ -59,6 +59,7 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [listLoading, setListLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [confirmDel, setConfirmDel] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("open");
   const { features, whatsappEnabled } = usePublicConfig();
@@ -80,6 +81,10 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
   const defaulted = useRef(false);
   useEffect(() => { if (!me || defaulted.current) return; defaulted.current = true; if (!isAdmin && me.appRoles?.crm !== "manager") setFilter("mine"); }, [me, isAdmin]);
   const ownerName = (id?: string | null) => (id ? team.find((t) => t.id === id)?.name ?? null : null);
+  // A chat on a branch lead with no single owner belongs to that branch's team, not to nobody
+  const [branchNames, setBranchNames] = useState<Record<string, string>>({});
+  useEffect(() => { fetch("/api/branches").then((r) => (r.ok ? r.json() : null)).then((d: { branches?: { id: string; name: string }[] } | null) => setBranchNames(Object.fromEntries((d?.branches ?? []).map((b) => [b.id, b.name])))).catch(() => {}); }, []);
+  const teamOf = (c: Conversation) => (!c.lead?.assignedTo && c.lead?.branchId ? branchNames[c.lead.branchId] ?? null : null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [leadFormFor, setLeadFormFor] = useState<string | null>(null);
   useEffect(() => {
@@ -149,10 +154,10 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
     if (f === "closed") return closed;
     if (closed) return false;
     if (f === "mine") return !!me && c.lead?.assignedTo === me.id;
-    if (f === "unassigned") return !c.lead?.assignedTo;
+    if (f === "unassigned") return !c.lead?.assignedTo && !(c.lead?.branchId && branchNames[c.lead.branchId]);
     if (f === "unread") return c.unread > 0;
     return true;
-  }, [me]);
+  }, [me, branchNames]);
   const deferredSearch = useDeferredValue(search);
   const filtered = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
@@ -313,8 +318,8 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
                     </div>
                     <span className="flex items-center gap-2 mt-0.5 min-w-0">
                       {conv.lead && <span className="text-[11px] text-indigo-600 dark:text-indigo-400 truncate">● {conv.lead.name}</span>}
-                      <span className={`text-[11px] shrink-0 ml-auto inline-flex items-center gap-1 ${conv.lead?.assignedTo ? "text-muted-foreground" : "text-amber-600 dark:text-amber-400"}`}>
-                        <UserRound className="w-3 h-3" />{conv.lead?.assignedTo ? (conv.lead.assignedTo === me?.id ? "You" : ownerName(conv.lead.assignedTo)?.split(" ")[0] ?? "Owner") : "Unassigned"}
+                      <span className={`text-[11px] shrink-0 ml-auto inline-flex items-center gap-1 ${conv.lead?.assignedTo || teamOf(conv) ? "text-muted-foreground" : "text-amber-600 dark:text-amber-400"}`}>
+                        <UserRound className="w-3 h-3" />{conv.lead?.assignedTo ? (conv.lead.assignedTo === me?.id ? "You" : ownerName(conv.lead.assignedTo)?.split(" ")[0] ?? "Owner") : teamOf(conv) ? `${teamOf(conv)} team` : "Unassigned"}
                       </span>
                     </span>
                   </div>
@@ -444,6 +449,23 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
                       className="h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground">
                       <Phone className="w-4 h-4" />
                     </a>}
+                    {isAdmin && (confirmDel === conv.id ? (
+                      <span className="inline-flex items-center gap-1 text-xs">
+                        <span className="hidden sm:inline text-muted-foreground">Delete chat?</span>
+                        <button onClick={async () => {
+                          const r = await fetch(`/api/whatsapp/conversations/${conv.id}`, { method: "DELETE" }).catch(() => null);
+                          setConfirmDel(null);
+                          if (!r?.ok) { toast("Couldn't delete the chat"); return; }
+                          toast("Chat deleted"); closeChat(); await fetchConversations();
+                        }} className="h-8 px-2.5 rounded-lg bg-red-600 text-white font-medium">Delete</button>
+                        <button onClick={() => setConfirmDel(null)} className="h-8 px-2.5 rounded-lg border font-medium hover:bg-muted">Keep</button>
+                      </span>
+                    ) : (
+                      <button onClick={() => setConfirmDel(conv.id)} title="Delete chat (removes its messages from the CRM)" aria-label="Delete chat"
+                        className="h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-muted text-muted-foreground hover:text-red-600">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    ))}
                   </div>
                 </div>
               );

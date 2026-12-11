@@ -70,7 +70,7 @@ function ChatWindow({ selection, open, started, launch, heading, show, minimize,
   // Pages with their own action bar at the bottom on phones
   const hasActionBar = pathname === "/crm/leads/new";
   // The inbox has its own message box in the bottom-right corner; Team Chat stays in the sidebar there
-  const ownComposer = pathname.startsWith("/crm/inbox") || pathname.startsWith("/crm/social");
+  const ownComposer = pathname.startsWith("/crm/inbox") || pathname.startsWith("/crm/social") || pathname === "/email";
   const visible = open && !isFullPage;
   const panel = useRef<HTMLElement>(null);
   useChatViewport(panel, visible);

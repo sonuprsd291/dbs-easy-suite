@@ -22,7 +22,7 @@ const SPECIAL: FieldDef[] = [
 ];
 /** Only offered when the business has branches */
 const BRANCH_COL: FieldDef = { key: "branch", label: "Branch", type: "text" };
-const DEFAULT_COLS = ["stage", "value", "source", "owner", "contact", "utmCampaign", "createdAt"];
+const DEFAULT_COLS = ["stage", "value", "source", "owner", "contact", "utmCampaign", "createdAt", "updatedAt"];
 const COLS_KEY = "crm-list-columns";
 
 interface Props {
@@ -53,7 +53,15 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead, onChanged, is
 
   const [cols, setCols] = useState<string[]>(DEFAULT_COLS);
   useEffect(() => {
-    try { const raw = JSON.parse(localStorage.getItem(COLS_KEY) || "null"); if (Array.isArray(raw)) setCols(raw); } catch {}
+    try {
+      const raw = JSON.parse(localStorage.getItem(COLS_KEY) || "null");
+      if (Array.isArray(raw)) {
+        // "Last updated" is new: add it once to a saved column choice
+        if (!raw.includes("updatedAt") && !localStorage.getItem(`${COLS_KEY}.updatedAt`)) { raw.push("updatedAt"); localStorage.setItem(COLS_KEY, JSON.stringify(raw)); }
+        localStorage.setItem(`${COLS_KEY}.updatedAt`, "1");
+        setCols(raw);
+      }
+    } catch {}
   }, []);
   function saveCols(next: string[]) {
     setCols(next);
@@ -148,7 +156,7 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead, onChanged, is
           </td>
         );
       case "owner":
-        return <td key={key} className="px-3 py-2.5 text-xs whitespace-nowrap">{ownerName(r.assignedTo) ? [r.assignedTo, ...coOwnerIds(r)].map((u) => ownerName(u)).filter(Boolean).join(", ") : <span className="text-amber-600 dark:text-amber-400">Unassigned</span>}</td>;
+        return <td key={key} className="px-3 py-2.5 text-xs whitespace-nowrap">{ownerName(r.assignedTo) ? [r.assignedTo, ...coOwnerIds(r)].map((u) => ownerName(u)).filter(Boolean).join(", ") : branchName(r.branchId) ? <span className="text-muted-foreground">{branchName(r.branchId)} team</span> : <span className="text-amber-600 dark:text-amber-400">Unassigned</span>}</td>;
       case "branch":
         return <td key={key} className="px-3 py-2.5 text-xs whitespace-nowrap">{branchName(r.branchId)}</td>;
       case "contact":
@@ -167,7 +175,10 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead, onChanged, is
     const d = defOf(key);
     const v = getValue(r, key);
     if (d?.type === "date" && v) {
-      return <td key={key} className="px-3 py-2.5 text-muted-foreground whitespace-nowrap tabular-nums">{new Date(v).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "2-digit" })}</td>;
+      const t = new Date(v);
+      // Last updated: the time instead of the date when it's today. Date added: always the time too
+      const today = key === "updatedAt" && t.toDateString() === new Date().toDateString();
+      return <td key={key} className="px-3 py-2.5 text-muted-foreground whitespace-nowrap tabular-nums" title={t.toLocaleString("en-IN")}>{today ? t.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : t.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "2-digit" })}{key === "createdAt" && <span className="text-muted-foreground/70">, {t.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}</span>}</td>;
     }
     return <td key={key} className={`px-3 py-2.5 text-muted-foreground truncate max-w-44 ${d?.type === "number" ? "tabular-nums text-right" : ""}`} title={v}>{v || "—"}</td>;
   }
@@ -204,7 +215,7 @@ export function LeadList({ stages, search, onOpenLead, onMoveLead, onChanged, is
             </div>
             <div className="w-40">
               <Dropdown size="sm" aria-label="Assign selected to" placeholder="Assign to…" disabled={busy} value="" onChange={(v) => bulk({ action: "update", assignedTo: v === "__none" ? null : v })}
-                options={[{ value: "__none", label: "Unassigned" }, ...team.map((t) => ({ value: t.id, label: t.name }))]} menuWidth="content" />
+                options={[{ value: "__none", label: "Unassigned" }, ...team.filter((t) => t.canAssign !== false).map((t) => ({ value: t.id, label: t.name }))]} menuWidth="content" />
             </div>
             {isAdmin && (
               <button onClick={() => setConfirmDel(true)} disabled={busy} className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-50">

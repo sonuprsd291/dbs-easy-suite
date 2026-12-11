@@ -41,7 +41,7 @@ export function InwardPage() {
     <Page wide>
       <PageHead title="Goods inward" sub={`${plural(T.sleeve)}, ${plural(T.cap).toLowerCase()}, ${plural(T.box).toLowerCase()} and other material arriving from suppliers (GRN). Received by is whoever enters it.`}>
         <button data-phone-hide className={btnGhost} disabled={!rows?.length} onClick={() => downloadCsv("grn-register.csv", [["GRN", "Date", "Supplier", "Invoice", "Material", "Received", "Rejected", "Lot", "By", "Status"], ...(rows ?? []).flatMap((g) => g.lines.map((l) => [g.ref, g.date, g.vendorName, g.invoiceNo, l.name, l.received, l.rejected, l.lot, g.by, g.status]))])}>CSV</button>
-        {meta.can.grn && <button data-phone-action="Goods receipt" className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "Goods receipt"}</button>}
+        {meta.can.grn && <button data-phone-action={adding || editing ? undefined : "Goods receipt"} className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} {adding ? "Close" : "Goods receipt"}</button>}
       </PageHead>
       {editing && <GrnForm key={editing.id} meta={meta} initial={editing} onDone={(t) => { setEditing(null); setMsg({ ok: true, text: t }); void load(); void refresh(); }} onCancel={() => setEditing(null)} />}
       {adding && <GrnForm meta={meta} onDone={(t) => { setAdding(false); setMsg({ ok: true, text: t }); void load(); void refresh(); }} onCancel={() => setAdding(false)} />}
@@ -107,10 +107,10 @@ function GrnForm({ meta, initial, onDone, onCancel }: { meta: Meta; initial?: Gr
     onDone(initial ? `${r.data.grn.ref} changed: stock corrected` : `${r.data.grn.ref} saved: stock updated${failed ? ` (${failed} photo${failed > 1 ? "s" : ""} didn't upload: add again from the list)` : ""}`);
   }
   return (
-    <section className={`${card} p-4 md:p-5 space-y-4`}>
+    <section data-phone-nofab className={`${card} p-4 md:p-5 space-y-4`}>
       <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold mr-auto">{initial ? `Edit ${initial.ref}` : "Goods receipt"}</h2>
         {!initial && meta.materials.some((m) => m.clientSupplied) && <div role="radiogroup" aria-label="From" className="inline-flex rounded-lg border p-0.5 text-sm">
-          {([["Supplier", null], ["Client's material", ""]] as const).map(([l, v]) => <button key={l} role="radio" aria-checked={(client === null) === (v === null)} className={`px-3 h-8 rounded-md ${(client === null) === (v === null) ? "bg-foreground text-background" : ""}`} onClick={() => { setClient(v); setPoId(""); setLines([{ ...NEW_LINE }]); }}>{l}</button>)}
+          {([["Supplier", null], ["Client's material", ""]] as const).map(([l, v]) => <button key={l} role="radio" aria-checked={(client === null) === (v === null)} className={`px-3 h-8 rounded-md ${(client === null) === (v === null) ? "bg-indigo-600 text-white" : ""}`} onClick={() => { setClient(v); setPoId(""); setLines([{ ...NEW_LINE }]); }}>{l}</button>)}
         </div>}</div>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {meta.plants.length > 1 && !initial && <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Plant</span><PlantSelect meta={meta} value={plant} onChange={setPlant} /></label>}
@@ -194,7 +194,7 @@ export function DispatchPage() {
     <Page wide>
       <PageHead title="Dispatch" sub={`${up(T.packs)} going out against an order. Never more than finished stock; oldest batches first.`}>
         <button data-phone-hide className={btnGhost} disabled={!rows?.length} onClick={() => downloadCsv("dispatch-register.csv", [["Challan", "Date", "Order", "Party", "Product", up(T.packs), up(T.units), `Replacement ${T.packs}`, "Vehicle", "Driver", "Deliver to", "Invoice", "Status"], ...(rows ?? []).map((x) => [x.challan, x.date, x.order, x.party, x.product, x.boxes, x.boxes * x.perBox, x.damaged, x.vehicle, x.driver, x.deliverTo, x.invoiceNo, x.status])])}>CSV</button>
-        {meta.can.dispatch && <button data-phone-action="New dispatch" className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Truck className="w-4 h-4" />} {adding ? "Close" : "New dispatch"}</button>}
+        {meta.can.dispatch && <button data-phone-action={adding || editing ? undefined : "New dispatch"} className={btnPrimary} onClick={() => setAdding((a) => !a)}>{adding ? <X className="w-4 h-4" /> : <Truck className="w-4 h-4" />} {adding ? "Close" : "New dispatch"}</button>}
       </PageHead>
       {adding && <DispatchForm meta={meta} orderId={sp.get("order") ?? ""} onDone={(t) => { setAdding(false); setMsg({ ok: true, text: t }); router.replace("/inventory/plant/dispatch"); void load(); }} onCancel={() => setAdding(false)} />}
       {rows === null ? <div className="skeleton h-64 rounded-2xl" /> : rows.length === 0 ? <div className={card}><EmptyState icon={Truck} title="No dispatches yet" text="Each truck gets a delivery challan number automatically." /></div> : (
@@ -202,7 +202,7 @@ export function DispatchPage() {
           {rows.map((x) => (
             <li key={x.id} className={`px-4 py-3 ${x.status === "reversed" ? "opacity-60" : ""}`}>
               <div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{x.challan}</span>{x.status === "reversed" && <span className="text-xs text-muted-foreground">reversed</span>}
-                <span className="text-sm mr-auto">{x.party ?? ""} · {x.product}</span><span className="tabular-nums font-medium">{x.boxes} {T.packs}</span>{x.damaged ? <span className="text-xs text-muted-foreground">+{x.damaged} replacement</span> : null}</div>
+                <span className="text-sm mr-auto">{x.party ?? ""} · {x.product}</span><span className="tabular-nums font-medium">{x.boxes} {x.boxes === 1 ? T.pack : T.packs}</span>{x.damaged ? <span className="text-xs text-muted-foreground">+{x.damaged} replacement</span> : null}</div>
               <p className="text-xs text-muted-foreground mt-0.5">{fmtDate(x.date)}{x.order ? <> · <Link className="hover:underline" href={`/inventory/plant/orders/${x.orderId}`}>{x.order}</Link></> : null}{x.vehicle ? ` · ${x.vehicle}` : ""}{x.driver ? ` · ${x.driver}` : ""}{x.deliverTo ? ` · ${x.deliverTo}` : ""}</p>
               <div className="flex flex-wrap gap-3 mt-1.5 text-sm">
                 {x.invoiceId ? <Link href={`/invoicing/invoices/${x.invoiceId}`} className="inline-flex items-center gap-1 text-indigo-600 hover:underline"><FileText className="w-3.5 h-3.5" /> {x.invoiceNo}</Link> : x.invoiceNo ? <span className="text-muted-foreground">Invoice {x.invoiceNo}</span> : null}
@@ -261,7 +261,7 @@ function DispatchForm({ meta, orderId, onDone, onCancel }: { meta: Meta; orderId
     onDone(`Dispatched: challan ${r.data.dispatch.challan}${failed ? ` (${failed} photo${failed > 1 ? "s" : ""} didn't upload: add again from the list)` : ""}`);
   }
   return (
-    <section className={`${card} p-4 md:p-5 space-y-4`}>
+    <section data-phone-nofab className={`${card} p-4 md:p-5 space-y-4`}>
       <h2 className="font-semibold">New dispatch</h2>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {meta.plants.length > 1 && <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Plant</span><PlantSelect meta={meta} value={plant} onChange={setPlant} /></label>}
@@ -308,7 +308,7 @@ function DispatchEdit({ meta, x, onDone, onCancel }: { meta: Meta; x: Disp; onDo
   }
   const unit = simple ? T.units : T.packs;
   return (
-    <div className="mt-3 rounded-xl border p-3 space-y-3">
+    <div data-phone-nofab className="mt-3 rounded-xl border p-3 space-y-3">
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <label className="block text-sm"><span className="block text-xs font-medium text-muted-foreground mb-1">Date</span><input type="date" className={`${field} h-11`} value={f.date} max={today()} onChange={(e) => set("date")(e.target.value)} /></label>
         <NumField label={`${up(unit)} dispatched`} value={f.out} onChange={set("out")} hint={simple ? (Number.isInteger(boxes) ? `= ${boxes} ${T.packs}` : <span className="text-red-600">Not whole {T.packs} of {per}</span>) : undefined} />

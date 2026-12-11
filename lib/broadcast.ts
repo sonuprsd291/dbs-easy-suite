@@ -4,6 +4,8 @@
  * and a reply within three days counts as "replied". People who replied STOP are always left out.
  */
 import { createId } from "@paralleldrive/cuid2";
+import { getBrand } from "@/lib/config";
+import { getSeller } from "@/lib/invoice-db";
 import db, { getDb, type FullLead } from "./db";
 import { DEFAULT_COUNTRY_CODE } from "./config";
 import { parseTags } from "./tags";
@@ -68,9 +70,9 @@ export function resolveAudience(a: Audience, visible: (l: FullLead) => boolean) 
   return { recipients: out, skipped };
 }
 
-/** {{name}}, {{first_name}}, {{company}}, {{phone}} in a template value, for one lead. */
+/** {{name}}, {{first_name}}, {{company}}, {{phone}}, {{business}} in a template value, for one lead. */
 export function fillFor(text: string, lead: { name: string; company?: string | null; phone?: string | null }) {
-  const vars: Record<string, string> = { name: lead.name, first_name: lead.name.trim().split(/\s+/)[0] ?? "", company: lead.company ?? "", phone: lead.phone ?? "" };
+  const vars: Record<string, string> = { name: lead.name, first_name: lead.name.trim().split(/\s+/)[0] ?? "", company: lead.company ?? "", phone: lead.phone ?? "", business: getSeller().name || getBrand().name };
   return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k: string) => (k in vars ? vars[k] : m));
 }
 

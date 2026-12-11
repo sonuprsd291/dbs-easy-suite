@@ -1,16 +1,28 @@
 import { NextResponse, connection } from "next/server";
 import db from "@/lib/db";
 import { getBrand } from "@/lib/config";
+import { brandIconVersion } from "@/lib/brand-icon";
+
+/** Android shows about 12 characters of the app name: cut at a whole word ("DBS Easy Business Suite" → "DBS Easy"), never mid-word. */
+function shortName(name: string) {
+  const n = name.trim();
+  if (n.length <= 12) return n;
+  let out = "";
+  for (const w of n.split(/\s+/)) { if ((out ? out.length + 1 : 0) + w.length > 12) break; out = out ? `${out} ${w}` : w; }
+  return out || n.slice(0, 12);
+}
 
 /** PWA manifest built from Settings → Company profile, so the installed app uses your name, colour and logo. */
 export async function GET() {
   await connection();
   const b = getBrand();
-  const mime = db.settings.get("logo.mime") || "image/png";
-  const icons = b.logoUrl
+  // An uploaded logo becomes a proper square app icon (white tile, safe margin for round masks); otherwise the built-in one
+  const v = brandIconVersion();
+  const icons = db.settings.get("logo.data")
     ? [
-        { src: b.logoUrl, sizes: "any", type: mime, purpose: "any" },
-        { src: b.logoUrl, sizes: "512x512", type: mime, purpose: "maskable" },
+        { src: `/api/brand/icon?k=icon&s=192&v=${v}`, sizes: "192x192", type: "image/png", purpose: "any" },
+        { src: `/api/brand/icon?k=icon&s=512&v=${v}`, sizes: "512x512", type: "image/png", purpose: "any" },
+        { src: `/api/brand/icon?k=maskable&s=512&v=${v}`, sizes: "512x512", type: "image/png", purpose: "maskable" },
       ]
     : [
         { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any maskable" },
@@ -19,7 +31,7 @@ export async function GET() {
   return new NextResponse(
     JSON.stringify({
       name: b.name,
-      short_name: b.name.length > 12 ? b.name.slice(0, 12) : b.name,
+      short_name: shortName(b.name),
       description: "Manage leads and conversations",
       start_url: "/",
       display: "standalone",

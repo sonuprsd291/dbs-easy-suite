@@ -355,7 +355,9 @@ function migrate(d: Database.Database) {
     if (!convCols.includes(c)) d.exec(`ALTER TABLE Conversation ADD COLUMN ${c} ${t}`);
   }
   const msgCols2 = cols("Message");
-  for (const c of ["sentBy", "reaction", "theirReaction"]) if (!msgCols2.includes(c)) d.exec(`ALTER TABLE Message ADD COLUMN ${c} TEXT`);
+  for (const c of ["sentBy", "reaction", "theirReaction", "error"]) if (!msgCols2.includes(c)) d.exec(`ALTER TABLE Message ADD COLUMN ${c} TEXT`);
+  // Held-back messages and system notices saved before they were marked: they don't open the reply window
+  d.exec("UPDATE Message SET sentBy = 'held' WHERE direction = 'inbound' AND sentBy IS NULL AND (body LIKE '⚠️ They sent %' OR body LIKE '⚠️ WhatsApp didn''t pass%' OR body LIKE 'They sent a kind of message%' OR body LIKE 'ℹ️ %')");
   d.exec(`CREATE INDEX IF NOT EXISTS idx_message_outbound_reply_date ON Message(createdAt, conversationId, sentBy)
     WHERE direction = 'outbound' AND sentBy IS NOT NULL AND status IN ('sent', 'delivered', 'read');`);
   d.exec(`CREATE TABLE IF NOT EXISTS Broadcast (
@@ -496,6 +498,8 @@ export interface Message {
   id: string;
   conversationId: string;
   waMessageId: string | null;
+  /** Why WhatsApp didn't deliver it (from Meta's failed status) */
+  error?: string | null;
   /** note = a private team note, never sent to the customer */
   direction: "inbound" | "outbound" | "note";
   type: string;
@@ -999,6 +1003,15 @@ export const lead = {
 // --------------- Conversation ---------------
 
 export const conversation = {
+  /** Remove a chat and all its messages and notes (WhatsApp keeps its own copy on the phones). */
+  delete(id: string) {
+    const d = getDb();
+    d.transaction(() => {
+      d.prepare("DELETE FROM Message WHERE conversationId = ?").run(id);
+      try { d.prepare("DELETE FROM WaFlow WHERE conversationId = ?").run(id); } catch { /* no bot table yet */ }
+      d.prepare("DELETE FROM Conversation WHERE id = ?").run(id);
+    })();
+  },
   findMany(filter: { leadId?: string } = {}): (Conversation & { lead: Lead | null })[] {
     const db = getDb();
     const convs = (filter.leadId
@@ -1045,7 +1058,7 @@ export const conversation = {
         .all(id) as Message[];
     }
     const lastIn = db
-      .prepare("SELECT createdAt FROM Message WHERE conversationId = ? AND direction = 'inbound' ORDER BY createdAt DESC LIMIT 1")
+      .prepare("SELECT createdAt FROM Message WHERE conversationId = ? AND direction = 'inbound' AND COALESCE(sentBy, '') <> 'held' ORDER BY createdAt DESC LIMIT 1")
       .get(id) as { createdAt: string } | undefined;
     const leadRow = conv.leadId
       ? (db.prepare("SELECT * FROM Lead WHERE id = ?").get(conv.leadId) as Lead)
@@ -1178,6 +1191,8 @@ export const message = {
     db.prepare(
       `UPDATE Conversation SET lastMsg = ?, lastMsgAt = ?, unread = unread + ?, updatedAt = ? WHERE id = ? AND (lastMsgAt IS NULL OR lastMsgAt <= ?)`
     ).run(data.type === "contacts" && data.body ? `👤 ${data.body.split("\n")[0].split(" · ")[0]}` : data.type === "location" ? `📍 ${data.body && !/^https?:/.test(data.body) ? data.body.split("\n")[0] : "Location"}` : data.body || MEDIA_LABELS[data.type ?? "text"] || "Message", now, incUnread, now, data.conversationId, now);
+    // The lead's "last updated" follows its chat too
+    if (!data.quiet) db.prepare("UPDATE Lead SET updatedAt = ? WHERE id = (SELECT leadId FROM Conversation WHERE id = ?) AND (updatedAt IS NULL OR updatedAt < ?)").run(now, data.conversationId, now);
     return db.prepare("SELECT * FROM Message WHERE id = ?").get(id) as Message;
   },
 
@@ -1225,8 +1240,9 @@ export const message = {
       .all(conversationId) as Message[];
   },
 
-  updateStatusByWaId(waMessageId: string, status: string) {
-    getDb().prepare("UPDATE Message SET status = ? WHERE waMessageId = ?").run(status, waMessageId);
+  updateStatusByWaId(waMessageId: string, status: string, error?: string | null) {
+    if (error) getDb().prepare("UPDATE Message SET status = ?, error = ? WHERE waMessageId = ?").run(status, error.slice(0, 300), waMessageId);
+    else getDb().prepare("UPDATE Message SET status = ? WHERE waMessageId = ?").run(status, waMessageId);
   },
 
   existsByWaId(waMessageId: string): boolean {
@@ -1458,7 +1474,7 @@ export interface User {
   updatedAt: string;
 }
 
-export type AppRoles = { crm?: "manager" | "branch" | "sales" | "technician"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member"; accounts?: "accountant" | "staff" | "viewer"; hr?: "manager" | "member"; inventory?: "manager" | "staff" | "viewer" | "head" | "supervisor" | "qc" | "store" | "dispatch" | "sales" | "procurement" | "accounts" | "auditor" };
+export type AppRoles = { crm?: "manager" | "branch" | "sales" | "technician"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member"; accounts?: "accountant" | "staff" | "viewer"; hr?: "manager" | "member"; email?: "manager" | "member"; inventory?: "manager" | "staff" | "viewer" | "head" | "supervisor" | "qc" | "store" | "dispatch" | "sales" | "procurement" | "accounts" | "auditor" };
 export type PublicUser = Omit<User, "passwordHash" | "sessionVersion" | "active" | "totpSecret" | "totpEnabled" | "apps" | "appRoles" | "isOwner"> & {
   active: boolean; totpEnabled: boolean; apps: string[] | null; appRoles: AppRoles; owner: boolean;
 };
@@ -1467,6 +1483,7 @@ export const CRM_ROLES = ["manager", "branch", "sales", "technician"] as const;
 export const INVOICE_ROLES = ["accountant", "sales", "viewer"] as const;
 export const PROJECT_ROLES = ["manager", "member"] as const;
 export const HR_ROLES = ["manager", "member"] as const;
+export const EMAIL_ROLES = ["manager", "member"] as const;
 export const INVENTORY_ROLES = ["manager", "staff", "viewer", "head", "supervisor", "qc", "store", "dispatch", "sales", "procurement", "accounts", "auditor"] as const;
 export const ACCOUNTS_ROLES = ["accountant", "staff", "viewer"] as const;
 
@@ -1488,6 +1505,7 @@ export function parseAppRoles(raw: string | null | undefined): AppRoles {
     accounts: (ACCOUNTS_ROLES as readonly string[]).includes(o.accounts as string) ? (o.accounts as AppRoles["accounts"]) : "staff",
     inventory: (INVENTORY_ROLES as readonly string[]).includes(o.inventory as string) ? (o.inventory as AppRoles["inventory"]) : "staff",
     hr: (HR_ROLES as readonly string[]).includes(o.hr as string) ? (o.hr as AppRoles["hr"]) : "member",
+    email: (EMAIL_ROLES as readonly string[]).includes(o.email as string) ? (o.email as AppRoles["email"]) : "member",
   };
 }
 
@@ -1618,6 +1636,8 @@ export const leadNote = {
     const id = createId();
     getDb().prepare("INSERT INTO LeadNote (id, leadId, userId, kind, body, createdAt) VALUES (?, ?, ?, ?, ?, ?)")
       .run(id, leadId, userId, kind, body, new Date().toISOString());
+    // Any activity on the lead counts as an update (the list's "Last updated")
+    getDb().prepare("UPDATE Lead SET updatedAt = ? WHERE id = ?").run(new Date().toISOString(), leadId);
     return getDb().prepare("SELECT n.*, u.name AS userName FROM LeadNote n LEFT JOIN User u ON u.id = n.userId WHERE n.id = ?").get(id) as LeadNote;
   },
   remove(id: string) { getDb().prepare("DELETE FROM LeadNote WHERE id = ?").run(id); },

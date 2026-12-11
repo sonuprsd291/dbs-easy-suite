@@ -1,5 +1,6 @@
 "use client";
 
+import { AiReplies } from "@/components/inbox/ai-replies";
 import { ChatSkeleton } from "@/components/ui/skeletons";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { TemplatePicker, fillTemplate, loadTemplates, type Template } from "@/components/leads/template-picker";
@@ -250,7 +251,7 @@ export function ChatPanel({
     try {
       const res = await fetch("/api/whatsapp/send", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conversationId: conv.id, template: { ...tpl, params: tpl.params.map((p) => fillTemplate(p, who)) } }),
+        body: JSON.stringify({ conversationId: conv.id, template: { ...tpl, params: tpl.params.map((p) => fillTemplate(p, who, me?.name ?? "")) } }),
       });
       if (!res.ok) setError((await res.json().catch(() => ({}))).error || "Template not delivered");
       else { setTplOpen(false); setTpl({ name: "", language: "en", params: [] }); }
@@ -402,7 +403,7 @@ export function ChatPanel({
         {tplOpen && mode === "reply" && (
           <div className="mb-2 rounded-xl border bg-card p-3 space-y-2">
             <p className="text-xs font-medium">Send an approved template <span className="text-muted-foreground font-normal">· works even after the 24-hour window</span></p>
-            <WaTemplateFields field="w-full rounded-md border bg-background px-2 py-1.5 text-sm" value={tpl} onChange={setTpl} />
+            <WaTemplateFields field="w-full rounded-md border bg-background px-2 py-1.5 text-sm" value={tpl} onChange={setTpl} quick="lead" />
             <div className="flex gap-2">
               <button onClick={sendTemplate} disabled={!tplReady(tpl) || sending} className="rounded-lg bg-green-600 text-white px-3 py-1.5 text-sm font-medium disabled:opacity-50">{sending ? "Sending…" : "Send template"}</button>
               <button onClick={() => setTplOpen(false)} className="rounded-lg border px-3 py-1.5 text-sm hover:bg-muted">Cancel</button>
@@ -437,6 +438,7 @@ export function ChatPanel({
                 </button>}
                 <TemplatePicker channel="whatsapp" lead={{ name: conv?.lead?.name ?? conv?.name ?? "", company: conv?.lead?.company, phone: conv?.phone }}
                   onPick={(t) => { setText(t.body); setTimeout(() => taRef.current?.focus(), 0); }} />
+                <AiReplies conversationId={conv.id} onPick={(t) => { setText(t); setTimeout(() => taRef.current?.focus(), 0); }} />
               </div>
             )}
             {mode === "reply" && replyTo && (
@@ -775,7 +777,7 @@ function Bubble({ msg, first, onOpenImage, onMediaLoad, quoted, who, onReply, on
           {out && <Ticks status={msg.status} />}
         </div>
         <div className="clear-both" />
-        {out && msg.status === "failed" && <p className="text-[11px] text-red-600 dark:text-red-400 pb-0.5 px-1">Not delivered</p>}
+        {out && msg.status === "failed" && <p className="text-[11px] text-red-600 dark:text-red-400 pb-0.5 px-1">Not delivered{msg.error ? `: ${msg.error}` : ""}</p>}
         {(msg.reaction || msg.theirReaction) && (
           <div className={`absolute -bottom-3 ${out ? "right-2" : "left-2"} flex gap-0.5`}>
             {[...new Set([msg.theirReaction, msg.reaction].filter(Boolean))].map((e) => (

@@ -1,5 +1,6 @@
 "use client";
 
+import { AiHsnButton } from "@/components/ui/ai-box";
 import { useShortcutActions } from "@/components/shortcuts/shortcuts";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -77,6 +78,7 @@ export function ItemsPage() {
               <L label="Unit" wide={2}><input className={field} value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} maxLength={20} placeholder="nos, hrs, months" list="item-units" /><datalist id="item-units">{UNITS.map((u) => <option key={u} value={u} />)}</datalist></L>
               <L label="GST" wide={2}><SelectField className={field} value={form.gstRate} onChange={(e) => setForm({ ...form, gstRate: e.target.value })}>{GST_RATES.map((r) => <option key={r} value={r}>{r}%</option>)}</SelectField></L>
             </div>
+            <AiHsnButton name={form.name} onPick={(x) => setForm((cur) => cur && ({ ...cur, hsn: x.hsn, ...(x.gstRate != null && GST_RATES.map(String).includes(String(x.gstRate)) && { gstRate: String(x.gstRate) }), ...(x.unit && !cur.unit && { unit: x.unit }) }))} />
             <div className="flex gap-2"><button className={btnPrimary} disabled={busy || !form.name.trim()} onClick={save}>{form.id ? "Save changes" : "Save item"}</button><button className={btnGhost} onClick={() => setForm(null)}>Cancel</button></div>
           </section>
         )}

@@ -38,8 +38,9 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title || "New notification", {
       body: data.body || "",
-      icon: "/icon-192.png",
-      badge: "/icon-192.png",
+      // The company logo, like a native app; the badge is the one-colour status-bar shape Android needs
+      icon: data.icon || "/api/brand/icon?k=icon&s=192",
+      badge: data.badge || "/api/brand/icon?k=badge&s=96",
       // one notification per page, so a chat or lead doesn't pile up, while different ones stay separate
       tag: `${data.kind || "alert"}:${url}`,
       renotify: true,

@@ -7,7 +7,7 @@ import type { InvoiceFull, InvoiceRow } from "@/lib/invoice-db";
 import { Sidebar } from "@/components/layout/sidebar";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 
-export type ListItem = InvoiceRow & { displayStatus: string };
+export type ListItem = InvoiceRow & { displayStatus: string; adjusted?: number };
 export type Doc = InvoiceFull;
 
 export const field = "rounded-lg border bg-background px-2.5 py-1.5 text-sm w-full";
@@ -24,6 +24,8 @@ const STATUS: Record<string, { label: string; cls: string }> = {
   accepted: { label: "Accepted", cls: "bg-green-500/10 text-green-600 dark:text-green-400" },
   rejected: { label: "Declined", cls: "bg-red-500/10 text-red-600 dark:text-red-400" },
   expired: { label: "Expired", cls: "bg-muted text-muted-foreground" },
+  received: { label: "Received", cls: "bg-amber-500/10 text-amber-600 dark:text-amber-400" },
+  adjusted: { label: "Adjusted", cls: "bg-green-500/10 text-green-600 dark:text-green-400" },
 };
 
 export function StatusBadge({ status }: { status: string }) {

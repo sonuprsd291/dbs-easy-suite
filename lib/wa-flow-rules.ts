@@ -113,3 +113,35 @@ export function inviteValue(tpl: string, name: string | null | undefined, field:
   }).trim();
   return empty || !out ? fallback || "there" : out;
 }
+
+const BRANDS: [RegExp, string][] = [
+  [/lenovo|thinkpad/, "Lenovo"], [/hp|hewlett/, "HP"], [/dell|alienware/, "Dell"], [/asus/, "ASUS"], [/acer/, "Acer"],
+  [/apple|macbook|imac/, "Apple"], [/samsung/, "Samsung"], [/msi/, "MSI"], [/sony|vaio/, "Sony"], [/toshiba/, "Toshiba"],
+  [/microsoft|surface/, "Microsoft Surface"], [/lg/, "LG"], [/canon/, "Canon"], [/epson/, "Epson"], [/brother/, "Brother"],
+  [/xerox/, "Xerox"], [/ricoh/, "Ricoh"], [/kyocera/, "Kyocera"], [/panasonic/, "Panasonic"], [/fujitsu/, "Fujitsu"], [/gigabyte/, "Gigabyte"],
+];
+
+/** The brand a website is about, from its address: lenovorepair.in → Lenovo. The name has to start the address (or a part of it). */
+export function brandFromSite(site: string | null | undefined): string {
+  if (!site) return "";
+  let host = String(site).trim().toLowerCase();
+  try { host = new URL(/^https?:\/\//.test(host) ? host : `https://${host}`).hostname; } catch { return ""; }
+  host = host.replace(/^www\./, "");
+  for (const part of host.split(/[.-]/)) for (const [re, name] of BRANDS) if (new RegExp(`^(${re.source})`).test(part)) return name;
+  return "";
+}
+
+/** A value for the welcome's {{1}}: a lead field, a form field, or {{brand}} from the website the form was on. */
+export function flowField(lead: Record<string, unknown>, key: string, fromLead: (k: string) => string): string {
+  const v = fromLead(key);
+  if (v) return v;
+  let extra: Record<string, unknown> = {};
+  try { extra = typeof lead.extra === "string" ? JSON.parse(lead.extra) : (lead.extra as Record<string, unknown>) ?? {}; } catch { /* none */ }
+  const hit = Object.entries(extra).find(([k]) => k.toLowerCase().replace(/[\s_-]+/g, "") === key.toLowerCase().replace(/[\s_-]+/g, ""));
+  if (hit && hit[1] != null && hit[1] !== "") return String(hit[1]);
+  if (key.toLowerCase() === "brand") {
+    for (const k of ["Source Website", "site", "source_website", "website"]) { const b = brandFromSite(extra[k] as string); if (b) return b; }
+    return brandFromSite((lead.landingPage as string) || (lead.formUrl as string) || "");
+  }
+  return "";
+}

@@ -3,6 +3,7 @@
  * and Branch managers see every lead in their branches. With no branches set up nothing changes.
  */
 import { featureOn } from "@/lib/features";
+import { appUrl } from "@/lib/app-url";
 import { enabledModules } from "@/lib/licence";
 import { createId } from "@paralleldrive/cuid2";
 import db, { getDb, type FullLead } from "@/lib/db";
@@ -222,11 +223,24 @@ export function routeBranch(lead: FullLead, opts: { branchId?: string | null; by
   return cur;
 }
 
+/** After PIN codes change: open leads with no branch yet that now match one go to it (and its team). Returns how many moved. */
+export function routeUnbranched(by: string | null = null): number {
+  if (!listBranches().length) return 0;
+  const rows = db.query<{ id: string }>(
+    "SELECT l.id FROM Lead l JOIN Stage s ON s.id = l.stageId WHERE (l.branchId IS NULL OR l.branchId = '') AND l.zip IS NOT NULL AND trim(l.zip) <> '' AND s.type IN ('open', 'qualified') LIMIT 2000");
+  let moved = 0;
+  for (const { id } of rows) {
+    const lead = db.lead.findById(id);
+    if (lead && routeBranch(lead, { by }).branchId) moved++;
+  }
+  return moved;
+}
+
 async function tellBranch(b: Branch, lead: FullLead, owner: string | null) {
   const ownerName = owner ? db.user.findById(owner)?.name ?? "a teammate" : `the ${b.name} team`;
   await notify(b.members, { kind: "assigned", title: `New lead for ${b.name}: ${lead.name}`, body: `Given to ${ownerName}${lead.phone ? ` · ${lead.phone}` : ""}`, url: `/crm/leads/${lead.id}` });
   if (!branchSettings().email || !isMailConfigured()) return;
-  const base = (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/$/, "");
+  const base = appUrl();
   const to = b.members.map((id) => db.user.findById(id)).filter((u) => u?.active && u.email && getEmailPrefs(u.id).lead).map((u) => u!.email);
   if (!to.length) return;
   const lines = [`A new lead was routed to the ${b.name} branch and given to ${ownerName}.`, `${lead.name}${lead.phone ? ` · ${lead.phone}` : ""}${lead.zip ? ` · PIN ${lead.zip}` : ""}`];

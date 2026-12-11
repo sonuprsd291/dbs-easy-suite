@@ -15,7 +15,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   // ?pdf=receipt: the device receipt to download or print
   if (req.nextUrl.searchParams.get("pdf") === "receipt") {
     const pdf = await renderReceiptPdf(job);
-    return new NextResponse(new Uint8Array(pdf), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="Receipt-${job.code.replace(/[^\w-]+/g, "-")}.pdf"`, "Cache-Control": "private, no-store" } });
+    return new NextResponse(new Uint8Array(pdf), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `${req.nextUrl.searchParams.get("download") ? "attachment" : "inline"}; filename="Receipt-${job.code.replace(/[^\w-]+/g, "-")}.pdf"`, "Cache-Control": "private, no-store" } });
   }
   return NextResponse.json(docStates(job.id));
 }

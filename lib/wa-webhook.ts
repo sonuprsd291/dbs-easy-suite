@@ -36,13 +36,37 @@ export async function processWhatsAppPayload(body: any): Promise<void> {
       // delivered / read / failed updates for messages we sent
       for (const s of statuses) {
         if (s.id && s.status) {
-          db.message.updateStatusByWaId(s.id, s.status); try { onStatus(s.id, s.status); } catch { /* not a broadcast */ }
+          const why = s.status === "failed" ? (s as { errors?: WAError[] }).errors?.[0] : undefined;
+          db.message.updateStatusByWaId(s.id, s.status, why ? failReason(why) : null); try { onStatus(s.id, s.status); } catch { /* not a broadcast */ }
           // Billing: tell the sender when an invoice message wasn't delivered
-          if (s.status === "failed") { const why = (s as { errors?: { title?: string; message?: string }[] }).errors?.[0]; void import("@/lib/invoice-send").then((m) => m.invoiceWaStatus(s.id, s.status, why?.message || why?.title)).catch(() => {}); }
+          if (s.status === "failed") { void import("@/lib/invoice-send").then((m) => m.invoiceWaStatus(s.id, s.status, why ? failReason(why) : undefined)).catch(() => {}); }
         }
       }
     }
   }
+}
+
+type WAError = { code?: number; title?: string; message?: string; error_data?: { details?: string } };
+/** Meta's reason a message wasn't delivered, in words the team can act on. */
+const FAIL_HINT: Record<number, string> = {
+  131026: "WhatsApp couldn't deliver it (the number may not be on WhatsApp, or their app needs updating)",
+  131047: "More than 24 hours since they last wrote: send a template instead",
+  131049: "Meta held it back to protect the customer from too many business messages. Try again later",
+  131050: "They've stopped marketing messages from you",
+  131051: "WhatsApp doesn't support this kind of message",
+  131030: "This number isn't on the test list while the Meta app is unpublished",
+  131031: "Your WhatsApp Business account is locked",
+  131042: "Payment problem on your WhatsApp Business account",
+  131056: "Too many messages to this person too quickly",
+  130472: "Meta held it back (the customer is in a WhatsApp test group)",
+  130429: "Sending too fast for your WhatsApp limits",
+  132000: "The template's fields don't match", 132001: "The template doesn't exist or isn't approved", 132015: "The template was paused", 132016: "The template was disabled",
+  470: "More than 24 hours since they last wrote: send a template instead",
+};
+function failReason(e: WAError): string {
+  const hint = e.code ? FAIL_HINT[e.code] : undefined;
+  const meta = e.error_data?.details || e.message || e.title || "";
+  return [hint ?? meta, e.code ? `(${e.code})` : ""].filter(Boolean).join(" ") || "WhatsApp didn't say why";
 }
 
 /** True when this WhatsApp number belongs to an active team member (their phone in Team). */
@@ -67,18 +91,22 @@ async function handleInbound(msg: WAMessage, contact?: WAContact) {
   try { onReply(waId); } catch { /* broadcasts not set up */ }
 
   const { type, text, mediaId, mediaMime, mediaName } = parseContent(msg);
+  // What the customer actually typed: a message WhatsApp held back isn't an answer to the bot's question
+  const said = ["unsupported", "request_welcome", "system"].includes(msg.type) ? null : text;
 
   const saved = db.message.create({
     conversationId: conv.id, waMessageId: msg.id, direction: "inbound", type, body: text,
     mediaId, mediaMime, mediaName, mediaState: mediaId ? "pending" : null, status: "delivered",
     replyToWaId: msg.context?.id ?? null,
+    // A message WhatsApp held back (or a system notice) doesn't open the 24-hour reply window
+    sentBy: ["unsupported", "system"].includes(msg.type) ? "held" : null,
   });
 
   // Someone on your own team messaging the business number: keep the chat, but it's not a lead
   if (staffPhone(waId)) { if (mediaId) downloadMedia(saved.id).catch(() => {}); return; }
 
   // The person becomes a lead (or is matched to the lead they already are)
-  const result = ensureLeadForConversation(conv, { name, referral: msg.referral, text });
+  const result = ensureLeadForConversation(conv, { name, referral: msg.referral, text: said });
   const who = result?.lead.name ?? name ?? `+${waId}`;
   const preview = text || ({ image: "📷 Photo", video: "🎥 Video", audio: "🎤 Voice message", document: "📄 Document", sticker: "Sticker" } as Record<string, string>)[type] || "New message";
   if (result?.created) {
@@ -91,7 +119,7 @@ async function handleInbound(msg: WAMessage, contact?: WAContact) {
   }
 
   // STOP/START, keyword replies, welcome, then the out-of-hours reply: at most one
-  runAutoReplies(conv, { text, name: result?.lead.name ?? name, leadId: result?.lead.id ?? null, firstMessage }).catch(() => {});
+  runAutoReplies(conv, { text: said, name: result?.lead.name ?? name, leadId: result?.lead.id ?? null, firstMessage: firstMessage || !!result?.created, heldBack: msg.type === "unsupported" }).catch(() => {});
 
   // Save the file in the background; Meta's download link only lives a few minutes
   if (mediaId) downloadMedia(saved.id).catch(() => {});

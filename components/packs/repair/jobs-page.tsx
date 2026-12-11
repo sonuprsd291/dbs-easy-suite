@@ -251,7 +251,7 @@ function BookInDialog({ techs, onClose, onDone }: { techs: Tech[]; onClose: () =
           </fieldset>
           <fieldset><legend className="text-sm font-semibold mb-2">{L}</legend>
             <DeviceFields v={draft} set={(k, val) => setDraft((d) => ({ ...d, [k]: val }))} techs={techs} idPrefix="b" />
-            <details className="rounded-lg border px-3 py-2"><summary className="text-sm font-medium cursor-pointer">Booking and condition</summary><div className="pt-3"><IntakeFields v={draft} set={(k, val) => setDraft((d) => ({ ...d, [k]: val }))} idPrefix="bi" /></div></details>
+            <details className="rounded-lg border px-3 py-2"><summary className="text-sm font-medium cursor-pointer">Intake details</summary><div className="pt-3"><IntakeFields v={draft} set={(k, val) => setDraft((d) => ({ ...d, [k]: val }))} idPrefix="bi" /></div></details>
           </fieldset>
           {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
           <div className="flex justify-end gap-2">
