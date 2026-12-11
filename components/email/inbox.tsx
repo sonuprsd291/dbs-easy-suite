@@ -6,10 +6,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  ArrowLeft, Check, ChevronDown, Inbox as InboxIcon, Loader2, Mail, Paperclip, PenSquare, RefreshCw, RotateCcw, Search, Send, StickyNote, Trash2, UserPlus, X,
+  AlertCircle, ArrowLeft, Check, CheckCheck, ChevronDown, Clock, Inbox as InboxIcon, Loader2, Lock, Mail, Paperclip, PenSquare, RefreshCw, RotateCcw, Search, Send, StickyNote, Trash2, UserPlus, X,
 } from "lucide-react";
 import { ChipRow, PhoneSheet } from "@/components/mobile/ui";
 import { usePhoneAction } from "@/components/mobile/phone-action";
+import { clockTime, dayKey, dayLabel } from "@/components/inbox/chat-utils";
 import { EmailFrame } from "./editor";
 import { api, Empty, Initials, Notice, fullTime, size, useEmailMeta, when, type Message, type Meta, type Thread } from "./shared";
 
@@ -145,7 +146,14 @@ function ThreadView({ id, meta, onBack, onChanged, setMsg }: { id: string; meta:
   }, [id]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { onChanged(); /* it's read now */ }, [d?.thread.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [d?.messages.length]);
+  // Stay at the newest message while emails finish loading, until the reader scrolls up
+  const body = useRef<HTMLDivElement>(null), stick = useRef(true);
+  useEffect(() => { stick.current = true; end.current?.scrollIntoView({ block: "end" }); }, [d?.messages.length]);
+  useEffect(() => {
+    const el = body.current; if (!el) return;
+    const ro = new ResizeObserver(() => { if (stick.current) end.current?.scrollIntoView({ block: "end" }); });
+    ro.observe(el); return () => ro.disconnect();
+  }, [d !== null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function patch(body: Record<string, unknown>, done?: string) {
     const r = await api<{ thread: Thread }>(`/api/email/threads/${id}`, { method: "PATCH", body: JSON.stringify(body) });
@@ -164,38 +172,58 @@ function ThreadView({ id, meta, onBack, onChanged, setMsg }: { id: string; meta:
   const t = d.thread;
   const people = meta?.users ?? [];
   const leadHref = `/crm/leads/new?${new URLSearchParams({ name: t.peerName || "", email: t.peer, source: "manual" })}`;
+  const name = t.peerName || t.peer;
+  // Group messages by day, and run consecutive ones from the same side together like a chat
+  const items: ({ kind: "day"; key: string; label: string } | { kind: "msg"; m: Message; first: boolean; last: boolean })[] = [];
+  let lastDay = "", lastSide = "";
+  d.messages.forEach((m, i) => {
+    const k = dayKey(m.createdAt);
+    if (k !== lastDay) { items.push({ kind: "day", key: k, label: dayLabel(m.createdAt) }); lastDay = k; lastSide = ""; }
+    const side = m.kind === "note" ? "note" : m.direction === "outbound" ? `out:${m.sentBy ?? ""}` : `in:${m.fromAddr}`;
+    const next = d.messages[i + 1];
+    const nextSide = !next ? "" : next.kind === "note" ? "note" : next.direction === "outbound" ? `out:${next.sentBy ?? ""}` : `in:${next.fromAddr}`;
+    items.push({ kind: "msg", m, first: side !== lastSide, last: side !== nextSide || !next || dayKey(next.createdAt) !== k });
+    lastSide = side;
+  });
+  const chip = "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border bg-background px-3 text-[13px] font-medium hover:bg-muted";
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="border-b px-4 py-3 space-y-2">
-        <div className="flex items-start gap-2">
-          <button type="button" onClick={onBack} aria-label="Back" className="md:hidden -ml-1 grid size-9 place-items-center rounded-lg hover:bg-muted"><ArrowLeft className="w-5 h-5" /></button>
+      <header className="border-b bg-card px-3 py-2.5 md:px-4 space-y-2">
+        <div className="flex items-center gap-2.5">
+          <button type="button" onClick={onBack} aria-label="Back" className="md:hidden -ml-1 grid size-9 shrink-0 place-items-center rounded-full hover:bg-muted"><ArrowLeft className="w-5 h-5" /></button>
+          <Initials name={name} size={40} />
           <div className="min-w-0 flex-1">
-            <h2 className="text-[17px] font-bold leading-snug [overflow-wrap:anywhere]">{t.subject}</h2>
-            <p className="truncate text-sm text-muted-foreground">{t.peerName ? `${t.peerName} · ` : ""}{t.peer}{d.mailbox ? ` · to ${d.mailbox.name}` : ""}</p>
+            <p className="truncate text-[15px] font-semibold leading-tight">{name}</p>
+            <p className="truncate text-xs text-muted-foreground">{t.peerName ? `${t.peer} · ` : ""}{d.mailbox ? `via ${d.mailbox.name}` : ""}</p>
           </div>
-          {meta?.role === "manager" && <button type="button" onClick={remove} title="Remove conversation" aria-label="Remove conversation" className="grid size-9 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-red-600"><Trash2 className="w-4 h-4" /></button>}
+          {meta?.role === "manager" && <button type="button" onClick={remove} title="Remove conversation" aria-label="Remove conversation" className="grid size-9 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-red-600"><Trash2 className="w-4 h-4" /></button>}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="relative">
+        <div className="-mx-3 flex items-center gap-1.5 overflow-x-auto px-3 pb-0.5 md:mx-0 md:flex-wrap md:px-0 [scrollbar-width:none]">
+          <label className="relative shrink-0">
             <span className="sr-only">Assigned to</span>
-            <select value={t.assignedTo ?? ""} onChange={(e) => void patch({ assignedTo: e.target.value || null }, e.target.value ? "Assigned" : "Unassigned")} className="h-9 appearance-none rounded-lg border bg-card pl-3 pr-8 text-sm">
+            <select value={t.assignedTo ?? ""} onChange={(e) => void patch({ assignedTo: e.target.value || null }, e.target.value ? "Assigned" : "Unassigned")} className="h-8 appearance-none rounded-full border bg-background pl-3 pr-7 text-[13px] font-medium">
               <option value="">Unassigned</option>
               {people.map((u) => <option key={u.id} value={u.id}>{u.id === meta?.me.id ? `${u.name} (me)` : u.name}</option>)}
             </select>
-            <ChevronDown className="pointer-events-none absolute right-2 top-1/2 w-4 h-4 -translate-y-1/2 text-muted-foreground" />
+            <ChevronDown className="pointer-events-none absolute right-2 top-1/2 w-3.5 h-3.5 -translate-y-1/2 text-muted-foreground" />
           </label>
           {t.status === "open"
-            ? <button type="button" onClick={() => void patch({ status: "closed" }, "Closed")} className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium hover:bg-muted"><Check className="w-4 h-4 text-emerald-600" /> Close</button>
-            : <button type="button" onClick={() => void patch({ status: "open" }, "Reopened")} className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium hover:bg-muted"><RotateCcw className="w-4 h-4" /> Reopen</button>}
+            ? <button type="button" onClick={() => void patch({ status: "closed" }, "Closed")} className={chip}><Check className="w-3.5 h-3.5 text-emerald-600" /> Close</button>
+            : <button type="button" onClick={() => void patch({ status: "open" }, "Reopened")} className={chip}><RotateCcw className="w-3.5 h-3.5" /> Reopen</button>}
           {meta?.crm && (d.lead
-            ? <Link href={`/crm/leads/${d.lead.id}`} className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium hover:bg-muted">Lead: <span className="max-w-[10rem] truncate">{d.lead.name}</span>{d.lead.stage && <span className="text-muted-foreground">· {d.lead.stage}</span>}</Link>
-            : <Link href={leadHref} className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium hover:bg-muted"><UserPlus className="w-4 h-4" /> Add to CRM</Link>)}
-          {d.others.length > 0 && <span className="text-xs text-muted-foreground">{d.others.length} other conversation{d.others.length === 1 ? "" : "s"} with them</span>}
+            ? <Link href={`/crm/leads/${d.lead.id}`} className={chip}>Lead: <span className="max-w-[10rem] truncate">{d.lead.name}</span>{d.lead.stage && <span className="text-muted-foreground">· {d.lead.stage}</span>}</Link>
+            : <Link href={leadHref} className={chip}><UserPlus className="w-3.5 h-3.5" /> Add to CRM</Link>)}
+          {d.others.length > 0 && <span className="shrink-0 text-xs text-muted-foreground">{d.others.length} other conversation{d.others.length === 1 ? "" : "s"} with them</span>}
         </div>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto bg-muted/30 px-3 py-4 md:px-6">
-        <div className="mx-auto max-w-3xl space-y-3">
-          {d.messages.map((m) => <MessageCard key={m.id} m={m} users={people} />)}
+      <div onScroll={(e) => { const x = e.currentTarget; stick.current = x.scrollHeight - x.scrollTop - x.clientHeight < 80; }} className="min-h-0 flex-1 overflow-y-auto bg-[#eef0f6] px-2 py-3 md:px-6 dark:bg-[#0f1320] [background-image:radial-gradient(rgba(0,0,0,0.04)_1px,transparent_1px)] dark:[background-image:radial-gradient(rgba(255,255,255,0.035)_1px,transparent_1px)] [background-size:18px_18px]">
+        <div ref={body} className="mx-auto flex max-w-3xl flex-col">
+          <div className="my-2 flex justify-center">
+            <span className="max-w-[90%] rounded-lg bg-white/90 px-3 py-1 text-center text-xs font-semibold shadow-sm [overflow-wrap:anywhere] dark:bg-[#1b2133]">{t.subject}</span>
+          </div>
+          {items.map((it) => it.kind === "day"
+            ? <div key={`d-${it.key}`} className="my-3 flex justify-center"><span className="rounded-lg bg-white/90 px-3 py-1 text-[11px] font-medium text-muted-foreground shadow-sm dark:bg-[#1b2133]">{it.label}</span></div>
+            : <Bubble key={it.m.id} m={it.m} first={it.first} last={it.last} users={people} subject={t.subject} />)}
           <div ref={end} />
         </div>
       </div>
@@ -204,43 +232,61 @@ function ThreadView({ id, meta, onBack, onChanged, setMsg }: { id: string; meta:
   );
 }
 
-function MessageCard({ m, users }: { m: Message; users: { id: string; name: string }[] }) {
+const bare = (s: string | null | undefined) => (s ?? "").replace(/^\s*((re|fwd?|aw|sv)\s*:\s*)+/i, "").trim().toLowerCase();
+
+function Bubble({ m, first, last, users, subject }: { m: Message; first: boolean; last: boolean; users: { id: string; name: string }[]; subject: string }) {
   const [full, setFull] = useState(false);
   if (m.kind === "note") {
     return (
-      <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm dark:border-amber-500/30 dark:bg-amber-500/10">
-        <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300"><StickyNote className="w-3.5 h-3.5" /> {m.fromName} · private note · {fullTime(m.createdAt)}</p>
-        <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{m.text}</p>
+      <div className="my-1.5 flex justify-center">
+        <div className="max-w-[85%] rounded-xl border border-amber-300/70 bg-amber-50 px-3 py-2 text-sm text-amber-950 shadow-sm md:max-w-[70%] dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-50">
+          <p className="flex items-center gap-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-300"><Lock className="w-3 h-3" /> Note by {m.fromName ?? "Teammate"} · {clockTime(m.createdAt)}</p>
+          <p className="mt-0.5 whitespace-pre-wrap [overflow-wrap:anywhere]">{m.text}</p>
+        </div>
       </div>
     );
   }
   const out = m.direction === "outbound";
-  const by = out && m.sentBy ? users.find((u) => u.id === m.sentBy)?.name : null;
-  // A reply's quoted history stays folded away
+  const who = out ? (m.sentBy ? users.find((u) => u.id === m.sentBy)?.name : null) ?? m.fromName ?? m.fromAddr : m.fromName || m.fromAddr;
   const html = m.html ?? null;
+  const newSubject = m.subject && bare(m.subject) !== bare(subject) ? m.subject : null;
+  const failed = m.status === "failed";
   return (
-    <article className={`rounded-2xl border px-4 py-3 ${out ? "border-indigo-200 bg-indigo-50/70 dark:border-indigo-500/30 dark:bg-indigo-500/10" : "bg-card"}`}>
-      <header className="mb-2 flex flex-wrap items-baseline gap-x-2 text-sm">
-        <span className="font-semibold">{out ? by ?? m.fromName ?? m.fromAddr : m.fromName || m.fromAddr}</span>
-        {!out && m.fromName && <span className="text-xs text-muted-foreground">{m.fromAddr}</span>}
-        <span className="ml-auto text-xs text-muted-foreground">{fullTime(m.createdAt)}</span>
-        <span className="basis-full text-xs text-muted-foreground">To {m.toAddr}{m.cc ? ` · Cc ${m.cc}` : ""}</span>
-      </header>
-      {html ? (full || html.length < 30000 ? <EmailFrame html={html} /> : <><EmailFrame html={html.slice(0, 30000)} /><button type="button" onClick={() => setFull(true)} className="mt-1 text-xs font-semibold text-indigo-600">Show all</button></>)
-        : <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{m.text}</p>}
-      {m.attachments.length > 0 && (
-        <ul className="mt-2 flex flex-wrap gap-2">
-          {m.attachments.map((a) => (
-            <li key={a.file}>
-              <a href={`/api/email/files/${a.file}`} target="_blank" rel="noreferrer" className="inline-flex max-w-[16rem] items-center gap-1.5 rounded-lg border bg-background px-2.5 py-1.5 text-xs hover:bg-muted">
-                <Paperclip className="w-3.5 h-3.5 shrink-0" /><span className="truncate">{a.name}</span><span className="shrink-0 text-muted-foreground">{size(a.size)}</span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
-      {m.status === "failed" && <p role="alert" className="mt-2 text-xs font-medium text-red-600">Not sent: {m.error}</p>}
-    </article>
+    <div className={`flex items-end gap-2 ${out ? "justify-end" : "justify-start"} ${first ? "mt-3" : "mt-1"}`}>
+      {!out && <span className="hidden w-8 shrink-0 sm:block">{last && <Initials name={who} size={32} />}</span>}
+      <article className={`min-w-0 overflow-hidden px-3 pt-2 pb-1.5 shadow-sm ${html ? "w-full max-w-[92%] sm:max-w-[85%]" : "max-w-[85%] sm:max-w-[75%]"}
+        ${out ? "bg-[#dde3ff] text-slate-900 dark:bg-[#2b3570] dark:text-slate-50" : "bg-white text-slate-900 dark:bg-[#1b2133] dark:text-slate-50"}
+        rounded-2xl ${last ? (out ? "rounded-br-md" : "rounded-bl-md") : ""} ${failed ? "ring-1 ring-red-400" : ""}`}>
+        {first && (
+          <p className="mb-0.5 flex min-w-0 items-baseline gap-1.5 text-[12px]">
+            <span className={`truncate font-semibold ${out ? "text-indigo-700 dark:text-indigo-200" : "text-emerald-700 dark:text-emerald-300"}`}>{out ? `You · ${who}` : who}</span>
+            {!out && m.fromName && <span className="truncate text-muted-foreground">{m.fromAddr}</span>}
+          </p>
+        )}
+        {(m.cc || (out && m.toAddr && first)) && <p className="mb-1 truncate text-[11px] text-muted-foreground">{out && m.toAddr ? `To ${m.toAddr}` : ""}{m.cc ? `${out && m.toAddr ? " · " : ""}Cc ${m.cc}` : ""}</p>}
+        {newSubject && <p className="mb-1 text-[13px] font-semibold [overflow-wrap:anywhere]">{newSubject}</p>}
+        {html
+          ? <div className="-mx-1.5 overflow-hidden rounded-xl">{full || html.length < 30000 ? <EmailFrame html={html} minHeight={40} /> : <><EmailFrame html={html.slice(0, 30000)} minHeight={40} /><button type="button" onClick={() => setFull(true)} className="mt-1 px-1.5 text-xs font-semibold text-indigo-600">Show all</button></>}</div>
+          : <p className="whitespace-pre-wrap text-[14.5px] leading-relaxed [overflow-wrap:anywhere]">{m.text}</p>}
+        {m.attachments.length > 0 && (
+          <ul className="mt-1.5 space-y-1">
+            {m.attachments.map((a) => (
+              <li key={a.file}>
+                <a href={`/api/email/files/${a.file}`} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-xl bg-black/5 px-2.5 py-2 text-xs hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/15">
+                  <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-white text-indigo-600 dark:bg-black/30"><Paperclip className="w-4 h-4" /></span>
+                  <span className="min-w-0 flex-1"><span className="block truncate font-medium">{a.name}</span><span className="text-muted-foreground">{size(a.size)}</span></span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className={`mt-0.5 flex items-center justify-end gap-1 text-[10.5px] ${failed ? "text-red-600" : "text-muted-foreground"}`} title={fullTime(m.createdAt)}>
+          {clockTime(m.createdAt)}
+          {out && (failed ? <AlertCircle className="w-3.5 h-3.5" /> : m.status === "sent" ? <CheckCheck className="w-3.5 h-3.5 text-indigo-500" /> : m.status === "queued" || m.status === "sending" ? <Clock className="w-3 h-3" /> : <Check className="w-3.5 h-3.5" />)}
+        </p>
+        {failed && <p role="alert" className="pb-1 text-xs font-medium text-red-600">Not sent: {m.error}</p>}
+      </article>
+    </div>
   );
 }
 
@@ -252,8 +298,11 @@ function Reply({ thread, mailbox, onSent, setMsg }: { thread: Thread; mailbox: D
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const ta = useRef<HTMLTextAreaElement>(null);
+  // Grow with the text, like a chat box, up to a limit
+  useEffect(() => { const el = ta.current; if (!el) return; el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight, 200)}px`; }, [text]);
   async function send() {
-    if (!text.trim() && !files.length) return;
+    if (busy || (!text.trim() && !files.length)) return;
     setBusy(true);
     const fd = new FormData();
     fd.set("text", text);
@@ -265,32 +314,46 @@ function Reply({ thread, mailbox, onSent, setMsg }: { thread: Thread; mailbox: D
     setText(""); setFiles([]); setCc(""); setShowCc(false);
     onSent(mode === "note" ? "Note added" : "Sent");
   }
+  const note = mode === "note";
+  const can = !busy && (!!text.trim() || (!note && files.length > 0));
   return (
-    <div className="border-t bg-background px-3 py-2.5 md:px-6">
-      <div className="mx-auto max-w-3xl space-y-2">
-        <div className="flex items-center gap-1 text-sm">
-          <button type="button" onClick={() => setMode("reply")} className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 font-medium ${mode === "reply" ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" : "text-muted-foreground hover:bg-muted"}`}><Send className="w-3.5 h-3.5" /> Reply</button>
-          <button type="button" onClick={() => setMode("note")} className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 font-medium ${mode === "note" ? "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300" : "text-muted-foreground hover:bg-muted"}`}><StickyNote className="w-3.5 h-3.5" /> Private note</button>
-          {mode === "reply" && <span className="ml-auto flex min-w-0 items-center gap-1 text-xs text-muted-foreground"><span className="truncate max-sm:hidden">From {mailbox?.address} to {thread.peer}</span>{!showCc && <><span className="max-sm:hidden">·</span><button type="button" onClick={() => setShowCc(true)} className="shrink-0 font-semibold text-indigo-600">Cc</button></>}</span>}
+    <div className={`shrink-0 border-t px-2 py-2 md:px-4 ${note ? "bg-amber-50 dark:bg-amber-950/30" : "bg-card"}`}>
+      <div className="mx-auto max-w-3xl space-y-1.5">
+        <div className="flex items-center gap-1" role="tablist" aria-label="Reply or note">
+          {([["reply", "Reply", Send], ["note", "Private note", StickyNote]] as const).map(([k, label, Icon]) => (
+            <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => { setMode(k); setTimeout(() => ta.current?.focus(), 0); }}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${mode === k
+                ? k === "note" ? "bg-amber-200/80 text-amber-900 dark:bg-amber-900/60 dark:text-amber-100" : "bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200"
+                : "text-muted-foreground hover:bg-muted"}`}>
+              <Icon className="w-3.5 h-3.5" /> {label}
+            </button>
+          ))}
+          {!note && <AiDraftButton url={`/api/ai/email-reply/${thread.id}`} hint={text} onText={setText} />}
+          {!note && <span className="ml-auto flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground"><span className="truncate max-sm:hidden">To {thread.peer}</span>{!showCc && <><span className="max-sm:hidden">·</span><button type="button" onClick={() => setShowCc(true)} className="shrink-0 font-semibold text-indigo-600">Cc</button></>}</span>}
         </div>
-        {mode === "reply" && showCc && <input value={cc} onChange={(e) => setCc(e.target.value)} placeholder="Cc: name@company.com, …" aria-label="Cc" className="h-9 w-full rounded-lg border bg-card px-3 text-sm" />}
-        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} aria-label={mode === "note" ? "Private note" : "Reply"}
-          onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); } }}
-          placeholder={mode === "note" ? "Only your team sees this" : "Write your reply… (the mailbox signature is added)"}
-          className={`block w-full resize-y rounded-xl border px-3 py-2 text-[15px] outline-none focus:ring-2 ${mode === "note" ? "bg-amber-50/60 focus:ring-amber-400 dark:bg-amber-500/5" : "bg-card focus:ring-indigo-500"}`} />
-        {files.length > 0 && (
-          <ul className="flex flex-wrap gap-1.5">{files.map((f, i) => <li key={i} className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs"><Paperclip className="w-3 h-3" />{f.name}<button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><X className="w-3 h-3" /></button></li>)}</ul>
+        {!note && showCc && <input value={cc} onChange={(e) => setCc(e.target.value)} placeholder="Cc: name@company.com, …" aria-label="Cc" className="h-9 w-full rounded-full border bg-background px-4 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />}
+        {!note && files.length > 0 && (
+          <ul className="flex flex-wrap gap-1.5">{files.map((f, i) => <li key={i} className="inline-flex max-w-[14rem] items-center gap-1 rounded-full border bg-background px-2.5 py-1 text-xs"><Paperclip className="w-3 h-3 shrink-0" /><span className="truncate">{f.name}</span><button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><X className="w-3 h-3" /></button></li>)}</ul>
         )}
-        <div className="flex items-center gap-2">
-          {mode === "reply" && <>
+        <div className="flex items-end gap-1.5">
+          {!note && <>
             <input ref={fileRef} type="file" multiple hidden onChange={(e) => { setFiles([...files, ...Array.from(e.target.files ?? [])].slice(0, 10)); e.target.value = ""; }} />
-            <button type="button" onClick={() => fileRef.current?.click()} className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-muted-foreground hover:bg-muted"><Paperclip className="w-4 h-4" /> Attach</button>
-            <AiDraftButton url={`/api/ai/email-reply/${thread.id}`} hint={text} onText={setText} />
+            <button type="button" onClick={() => fileRef.current?.click()} aria-label="Attach files" title="Attach files" className="grid size-10 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"><Paperclip className="w-5 h-5" /></button>
           </>}
-          <button type="button" onClick={send} disabled={busy || (!text.trim() && !files.length)} className={`ml-auto inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50 ${mode === "note" ? "bg-amber-600" : "bg-indigo-600"}`}>
-            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : mode === "note" ? <StickyNote className="w-4 h-4" /> : <Send className="w-4 h-4" />} {mode === "note" ? "Add note" : "Send"}
+          <textarea ref={ta} value={text} onChange={(e) => setText(e.target.value)} rows={1} aria-label={note ? "Private note" : "Reply"}
+            onKeyDown={(e) => {
+              // Enter sends on a keyboard; Shift+Enter (and Enter on a phone) adds a line
+              if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+              if (e.metaKey || e.ctrlKey || (!e.shiftKey && !window.matchMedia("(pointer: coarse)").matches)) { e.preventDefault(); void send(); }
+            }}
+            placeholder={note ? "Note for your team" : "Message (signature added)"}
+            className={`max-h-[200px] min-h-10 flex-1 resize-none rounded-[20px] border px-4 py-2 text-[15px] leading-6 outline-none focus:ring-2 ${note ? "border-amber-300 bg-amber-50 focus:ring-amber-500 dark:border-amber-800 dark:bg-amber-950/40" : "bg-background focus:ring-indigo-500"}`} />
+          <button type="button" onClick={send} disabled={!can} aria-label={note ? "Save note" : "Send"} title={note ? "Save note" : "Send"}
+            className={`grid size-10 shrink-0 place-items-center rounded-full text-white disabled:opacity-40 ${note ? "bg-amber-500 hover:bg-amber-600" : "bg-indigo-600 hover:bg-indigo-700"}`}>
+            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : note ? <Lock className="w-4 h-4" /> : <Send className="w-4 h-4" />}
           </button>
         </div>
+        <p className="hidden pl-1 text-[11px] text-muted-foreground md:block">{note ? "Enter to save · only your team sees notes" : `Enter to send · Shift+Enter for a new line · sent from ${mailbox?.address ?? "the mailbox"}`}</p>
       </div>
     </div>
   );
