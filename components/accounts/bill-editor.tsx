@@ -29,7 +29,18 @@ const blank = (): Line => ({ description: "", accountId: "", amount: "", gstRate
 const lineAccount = (a: AccLite) => a.type === "expense" || (a.type === "asset" && ["fixed", "current"].includes(a.sub));
 const paidFrom = (a: AccLite) => isMoney(a) || a.sysKey === "reimb" || (a.type === "liability" && a.sub === "current") || a.sysKey === "capital";
 
+/**
+ * Pages stay mounted (hidden) after you leave them, so a "New expense" page would come back with
+ * the last entry still filled in. Opening it from a link or after saving starts it fresh; Back/Forward
+ * still restores what was there.
+ */
 export function BillEditor({ id }: { id: string | null }) {
+  const { bfcacheId } = useRouter();
+  const kind = useSearchParams().get("kind") ?? "";
+  return <BillForm key={`${bfcacheId}:${kind}`} id={id} />;
+}
+
+function BillForm({ id }: { id: string | null }) {
   const router = useRouter();
   const sp = useSearchParams();
   const { meta, refresh } = useAcMeta();
