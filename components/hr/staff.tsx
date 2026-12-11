@@ -82,7 +82,7 @@ export function HrPerson({ id }: { id: string }) {
   const count = (k: string[]) => past.filter((d) => k.includes(d)).length + (k.includes("present") ? past.filter((d) => d === "half").length / 2 : 0);
 
   async function copy() { try { await navigator.clipboard.writeText(link); setMsg({ ok: true, text: "Link copied" }); } catch { setMsg({ ok: false, text: link }); } }
-  async function newLink() { const r = await api(`/api/hr/staff/${id}`, { method: "PATCH", body: JSON.stringify({ newLink: true }) }); if (r.ok) { setMsg({ ok: true, text: "New link made. The old one no longer works." }); load(); } }
+  async function newLink() { if (!confirm(`Make a new link for ${e.name}? The link they have now will stop working.`)) return; const r = await api(`/api/hr/staff/${id}`, { method: "PATCH", body: JSON.stringify({ newLink: true }) }); if (r.ok) { setMsg({ ok: true, text: "New link made. The old one no longer works." }); load(); } }
 
   return (
     <Page>
@@ -147,7 +147,7 @@ export function HrPerson({ id }: { id: string }) {
                   <span className="block text-[15px] font-semibold">{inr(a.amount)} {a.kind}</span>
                   <span className="block text-[13px] text-muted-foreground">{fmtDay(a.givenOn, { day: "numeric", month: "short", year: "numeric" })} · {inr(a.monthlyCut)}/month · {a.status === "closed" ? "Repaid" : `${inr(a.amount - a.recovered)} left`}</span>
                 </span>
-                {!a.recovered && <button type="button" aria-label="Delete" onClick={async () => { await api(`/api/hr/advances/${a.id}`, { method: "DELETE" }); load(); }} className="grid size-9 place-items-center rounded-full text-muted-foreground"><Trash2 className="w-4 h-4" /></button>}
+                {!a.recovered && <button type="button" aria-label="Delete" onClick={async () => { if (!confirm(`Delete this ${inr(a.amount)} ${a.kind}?`)) return; const r = await api(`/api/hr/advances/${a.id}`, { method: "DELETE" }); if (!r.ok) setMsg({ ok: false, text: r.data.error ?? "Couldn't delete" }); load(); }} className="grid size-9 place-items-center rounded-full text-muted-foreground"><Trash2 className="w-4 h-4" /></button>}
               </li>
             ))}
           </ul>
@@ -234,6 +234,7 @@ export function HrStaffForm({ id }: { id?: string }) {
     router.push(`/hr/staff/${r.data.employee.id}`);
   }
   async function remove() {
+    if (!confirm(`Delete ${e!.name}? Their attendance, leave and advances are deleted too. If they've left, turn on "Has left" instead.`)) return;
     const r = await api(`/api/hr/staff/${id}`, { method: "DELETE" });
     if (r.ok) router.push("/hr/staff"); else setErr(r.data.error ?? "Couldn't delete");
   }
