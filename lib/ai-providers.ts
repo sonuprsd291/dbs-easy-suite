@@ -19,4 +19,9 @@ export const AI_PROVIDERS: AiProviderInfo[] = [
     hint: "Any service with an OpenAI-style chat API. Give its base URL, e.g. https://api.example.com/v1, and a key if it needs one." },
 ];
 export const AI_MAX_SLOTS = 5;
+/** A model as offered by its provider, with what it can do in this app. */
+export type AiModelInfo = {
+  id: string; name: string; reads: "photos+pdf" | "photos" | "unknown"; tier: "Free" | "Free tier" | "Paid" | "Local" | "";
+  speed: "Fast" | "Balanced" | "Most accurate"; note: string; recommended: boolean; preview: boolean;
+};
 export const aiProvider = (id: string) => AI_PROVIDERS.find((p) => p.id === id) ?? AI_PROVIDERS[0];
