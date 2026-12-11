@@ -210,7 +210,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: man
 .app-shell > main, .app-shell > .page { animation: page-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
 
 @keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
-.sheet-up { animation: sheet-up 0.25s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+/* The curve phones use for sheets: quick to start, long soft landing */
+.sheet-up { animation: sheet-up 0.38s cubic-bezier(0.32, 0.72, 0, 1) backwards; }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 .fade-in-fast { animation: fade 0.18s ease-out both; }
 @keyframes pop-in { from { opacity: 0; transform: scale(0.96) translateY(4px); } to { opacity: 1; transform: none; } }
@@ -328,12 +329,12 @@ h1 { font-weight: 800; letter-spacing: -0.025em; }
 .bg-indigo-600:hover { background-image: linear-gradient(180deg, #2f74ec 0%, #1d4ed8 100%); }
 /* Secondary (outlined) buttons and inputs read as white chips on the grey page */
 .page button.border:not(.bg-indigo-600):not([role=tab]):not([role=radio]), .page a.border:not(.bg-card):not(.bg-indigo-600) { background-color: var(--card); box-shadow: 0 1px 2px rgb(16 24 40 / 0.05); }
-.page input:not([type=checkbox]):not([type=radio]), .page select, .page textarea { background-color: var(--card); }
+.page input:not([type=checkbox]):not([type=radio]):not(.bg-transparent), .page select, .page textarea:not(.bg-transparent) { background-color: var(--card); }
 
 /* Segmented tabs: white pill on a soft track instead of a black block */
 [role=tablist].border { background: var(--muted); border-color: transparent; }
-[role=tablist] [aria-selected=true].bg-foreground { background: var(--card); color: var(--foreground); box-shadow: 0 1px 3px rgb(16 24 40 / 0.12); }
-.dark [role=tablist] [aria-selected=true].bg-foreground { background: #22304a; }
+[role=tablist].border [aria-selected=true].bg-foreground { background: var(--card); color: var(--foreground); box-shadow: 0 1px 3px rgb(16 24 40 / 0.12); }
+.dark [role=tablist].border [aria-selected=true].bg-foreground { background: #22304a; }
 
 /* Sidebar: active item gets a bright edge */
 .sidebar-navy nav a[aria-current=page]::before {
@@ -511,3 +512,42 @@ body:has([role=dialog]) .m-fab, body:has([aria-modal=true]) .m-fab { display: no
 @media (max-width: 767px) { .app-shell .grid > * { min-width: 0; } }
 /* Phones: a page's main button moves to the floating button; desktop-only extras (CSV, import) step aside */
 @media (max-width: 767px) { .app-shell [data-phone-action], .app-shell [data-phone-hide] { display: none !important; } }
+
+/* ── Motion & polish, one system for every app (phones) ───────────────────────
+   Page changes say where you went (every page's content, whatever its layout): deeper slides in from the right, Back from the left,
+   switching tabs fades. Lists settle in, cards and rows press in, the + pops up. */
+:root { --ease-out: cubic-bezier(0.22, 1, 0.36, 1); --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1); }
+@keyframes nav-forward { from { opacity: 0; transform: translateX(36px); } to { opacity: 1; transform: none; } }
+@keyframes nav-back { from { opacity: 0; transform: translateX(-36px); } to { opacity: 1; transform: none; } }
+@keyframes nav-tab { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: none; } }
+@media (max-width: 767px) {
+  html[data-nav=forward] .app-shell > :not(aside) { animation: nav-forward .34s var(--ease-out) backwards; }
+  html[data-nav=back] .app-shell > :not(aside) { animation: nav-back .34s var(--ease-out) backwards; }
+  html[data-nav=tab] .app-shell > :not(aside) { animation: nav-tab .24s var(--ease-out) backwards; }
+
+  /* Lists settle in, a beat apart (first rows only, so long lists stay instant) */
+  @keyframes row-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  ul.phone-card > li, .m-list > .m-row { animation: row-in .32s var(--ease-out) backwards; }
+  ul.phone-card > li:nth-child(2), .m-list > .m-row:nth-child(2) { animation-delay: 25ms; }
+  ul.phone-card > li:nth-child(3), .m-list > .m-row:nth-child(3) { animation-delay: 50ms; }
+  ul.phone-card > li:nth-child(4), .m-list > .m-row:nth-child(4) { animation-delay: 75ms; }
+  ul.phone-card > li:nth-child(5), .m-list > .m-row:nth-child(5) { animation-delay: 100ms; }
+  ul.phone-card > li:nth-child(n+6), .m-list > .m-row:nth-child(n+6) { animation-delay: 120ms; }
+
+  /* Search fields: one look everywhere (soft grey pill, no outline) */
+  .page input.search-input { background-color: var(--muted) !important; border-color: transparent !important; border-radius: 1rem; min-height: 2.75rem; }
+}
+/* Pressing a card or row sinks it slightly, like a native list */
+a.phone-card, button.phone-card, [role=link].phone-card, ul.phone-card > li > a, ul.phone-card > li > button { transition: transform .14s ease, background-color .14s ease; -webkit-tap-highlight-color: transparent; }
+@media (pointer: coarse) {
+  a.phone-card:active, button.phone-card:active, [role=link].phone-card:active { transform: scale(.985); }
+  ul.phone-card > li > a:active, ul.phone-card > li > button:active { background-color: var(--muted); }
+}
+/* Bottom bar: the chosen tab's icon gives a small bounce */
+@keyframes tab-pop { 0% { transform: scale(.82); } 60% { transform: scale(1.1); } 100% { transform: none; } }
+.m-tab-on svg { animation: tab-pop .38s var(--ease-out); }
+/* The floating + rises in */
+@keyframes fab-in { from { opacity: 0; transform: translateY(16px) scale(.9); } to { opacity: 1; transform: none; } }
+.m-fab { animation: fab-in .36s var(--ease-out) .08s backwards; }
+/* Filter chips change colour smoothly */
+[role=radiogroup] > button, [role=tablist] > button { transition: background-color .2s ease, color .2s ease, border-color .2s ease, transform .12s ease; }

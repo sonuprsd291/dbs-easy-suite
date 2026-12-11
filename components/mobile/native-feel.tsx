@@ -9,6 +9,7 @@ import { useEffect } from "react";
  * - press-and-hold on buttons, links, tabs and pictures doesn't bring up the browser's menu or select text
  * - installed on an iPhone (no system Back there): swipe in from the left edge to go back
  * - bottom sheets close when dragged down, like a phone's own sheets
+ * - pages slide in from the right going deeper, from the left going back, and fade between tabs
  * Mounted once in the root layout.
  */
 const OVERLAY = '[role="dialog"],[aria-modal="true"],[data-back-close]';
@@ -85,10 +86,40 @@ export function NativeFeel() {
     const mo = new MutationObserver(sync);
     mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["role", "aria-modal", "hidden", "class", "style", "open"] });
 
+    // ── Page motion that says where you went (CSS reads html[data-nav]) and a light tick on tab changes ──
+    let navTimer: ReturnType<typeof setTimeout> | null = null;
+    const setNav = (k: "forward" | "back" | "tab") => {
+      document.documentElement.dataset.nav = k;
+      if (navTimer) clearTimeout(navTimer);
+      navTimer = setTimeout(() => { delete document.documentElement.dataset.nav; }, 700);
+    };
+    const tick = () => { try { navigator.vibrate?.(8); } catch { /* no vibration */ } };
+    const onNavClick = (e: MouseEvent) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      const a = (e.target as Element | null)?.closest?.<HTMLAnchorElement>("a[href]");
+      if (!a || (a.target && a.target !== "_self") || a.hasAttribute("download")) return;
+      const url = new URL(a.href, location.href);
+      if (url.origin !== location.origin || (url.pathname === location.pathname && url.search === location.search)) return;
+      if (a.closest(".m-bar")) { setNav("tab"); tick(); }
+      else if (a.closest('[role="dialog"]')) setNav("tab"); // from the More sheet: a place, not a step deeper
+      else setNav("forward");
+    };
+    document.addEventListener("click", onNavClick, true); // before the link's own handler (it prevents the default)
+    // Navigations started in code (a tapped card, a form that saves and opens the record) count as going deeper
+    const origPush = history.pushState;
+    history.pushState = function (this: History, data: unknown, unused: string, url?: string | URL | null) {
+      if (url != null) {
+        const to = new URL(String(url), location.href);
+        if (to.pathname !== location.pathname && !document.documentElement.dataset.nav) setNav("forward");
+      }
+      return origPush.call(this, data, unused, url);
+    } as History["pushState"];
+
     const onPop = () => {
       if (skip > 0) { skip--; return; }
       const open = overlays();
       if (open.length && depth > 0) { depth--; close(open[open.length - 1]); return; }
+      setNav("back");
       // Landed on an entry an overlay left behind: keep going back
       if (history.state?.__ov && !open.length) { skip = 0; history.back(); }
       path = location.pathname + location.search;
@@ -207,7 +238,9 @@ export function NativeFeel() {
     }
 
     return () => {
-      mo.disconnect(); cancelAnimationFrame(raf); if (later) clearTimeout(later);
+      mo.disconnect(); cancelAnimationFrame(raf); if (later) clearTimeout(later); if (navTimer) clearTimeout(navTimer);
+      document.removeEventListener("click", onNavClick, true);
+      history.pushState = origPush;
       removeEventListener("popstate", onPop);
       document.removeEventListener("gesturestart", noGesture as EventListener);
       document.removeEventListener("gesturechange", noGesture as EventListener);

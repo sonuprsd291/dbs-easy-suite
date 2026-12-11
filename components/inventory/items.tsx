@@ -4,7 +4,7 @@ import { AiHsnButton } from "@/components/ui/ai-box";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { Boxes, Download, FileUp, Plus, X } from "lucide-react";
+import { Boxes, Download, FileUp, Plus, X, Search } from "lucide-react";
 import { EmptyState } from "@/components/ui/stat-card";
 import { UNITS } from "@/lib/units";
 import {
@@ -76,7 +76,9 @@ export function ItemsList() {
       {panel === "track" && <TrackPanel onDone={(n) => { setPanel(""); setMsg({ ok: true, text: `Tracking ${n} more item${n === 1 ? "" : "s"}. Add their stock with Record stock → Stock count.` }); void reload(); }} onCancel={() => setPanel("")} />}
 
       <div className="flex flex-wrap items-center gap-2">
-        <input aria-label="Search items" className={`${field} !py-2 flex-1 min-w-[200px]`} placeholder="Search name, SKU, barcode or HSN" value={q} onChange={(e) => setQ(e.target.value)} />
+        <label className="relative flex-1 min-w-[200px]"><span className="sr-only">Search items</span>
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+          <input type="search" aria-label="Search items" className={`${field} search-input !py-2 pl-9 w-full`} placeholder="Search name, SKU, barcode or HSN" value={q} onChange={(e) => setQ(e.target.value)} /></label>
         {(meta?.locations.length ?? 0) > 1 && (
           <SelectField aria-label="Location" className="rounded-lg border bg-background px-2.5 py-2 text-sm" value={loc} onChange={(e) => setLoc(e.target.value)}>
             <option value="">All locations</option>{meta!.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}

@@ -4,6 +4,7 @@
  * Tasks on a phone: overdue first, then today, then later. A big tick to finish one, a clock to move it
  * (later today, tomorrow, next week, or a time you pick) and a New task button that asks only for what and when.
  */
+import { EmptyState } from "@/components/ui/stat-card";
 import { useState } from "react";
 import Link from "next/link";
 import { Check, Clock, ListChecks, Plus, Trash2 } from "lucide-react";
@@ -74,11 +75,7 @@ export function PhoneTasks({ tasks, loading, scope, onScope, onDone, onMove, onD
       <div className="space-y-5 px-4">
         {loading ? [0, 1, 2].map((i) => <div key={i} className="phone-card h-16 animate-pulse" />)
           : groups.length === 0 ? (
-            <div className="phone-card px-6 py-10 text-center">
-              <ListChecks className="mx-auto w-8 h-8 text-muted-foreground" />
-              <p className="mt-2 font-semibold">Nothing to do 🎉</p>
-              <p className="mt-1 text-sm text-muted-foreground">Tap New task to add one.</p>
-            </div>
+            <div className="phone-card"><EmptyState icon={ListChecks} title="Nothing to do" text="You're all caught up. Tap New task to add one." /></div>
           ) : groups.map((g) => (
             <section key={g.key}>
               <h2 className={`m-group-label ${g.red ? "!text-red-600 dark:!text-red-400" : ""}`}>{g.title} · {g.items.length}</h2>
