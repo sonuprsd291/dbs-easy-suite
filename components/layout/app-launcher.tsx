@@ -1,5 +1,6 @@
 "use client";
 
+import { InstallableApps } from "@/components/layout/installable-apps";
 import Link from "next/link";
 import { BookOpenCheck, Boxes, CalendarDays, FileText, FolderKanban, Kanban, Mail, MessagesSquare, UsersRound, type LucideIcon } from "lucide-react";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -35,6 +36,7 @@ export function AppLauncher() {
             </Link>
           )}
         </div>
+        {ready && !needsLicence && <InstallableApps />}
         {needsLicence ? (
           <p className="text-sm text-muted-foreground">
             Add a licence key to unlock your apps. {user?.role === "admin" ? <Link href="/settings#licence" className="underline">Open licence settings</Link> : "Ask your workspace admin to activate the licence."}
@@ -42,7 +44,7 @@ export function AppLauncher() {
         ) : ready && apps.length === 0 && user?.role !== "admin" && (
           <p className="text-sm text-muted-foreground">Ask your workspace admin to give you access to an app.</p>
         )}
-        {ready && !needsLicence && user?.role === "admin" && APPS.length > apps.length && <p className="text-xs text-muted-foreground">Manage apps in Settings → Overview → Products.</p>}
+        {ready && !needsLicence && user?.role === "admin" && APPS.length > apps.length && <p className="text-xs text-muted-foreground">Turn apps off in Settings → Overview → Products.</p>}
       </div>
     </div>
   );

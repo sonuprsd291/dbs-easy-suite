@@ -1,5 +1,6 @@
 "use client";
 
+import { InstallableApps } from "@/components/layout/installable-apps";
 import { w } from "@/lib/words";
 import { baseInvRole } from "@/lib/inventory-roles";
 import { useCallback, useEffect, useState } from "react";
@@ -152,6 +153,7 @@ export function HomeDashboard() {
             {isAdmin && <Link href="/settings#licence" className="rounded-lg bg-amber-600 text-white px-3 py-1.5 font-medium hover:bg-amber-700">Open licence settings</Link>}
           </div>
         )}
+        {ready && !needsLicence && <InstallableApps />}
         {ready && apps.length === 0 && !needsLicence && !isAdmin && (
           <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">You don&apos;t have access to any app yet. Ask your workspace admin to give you access.</p>
         )}

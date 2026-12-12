@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Lock } from "lucide-react";
+import { Check, Download, Lock } from "lucide-react";
 import { refreshPublicConfig, usePublicConfig } from "@/components/auth/use-public-config";
 import { MODULES } from "@/lib/modules";
 
@@ -52,7 +52,12 @@ export function ModulesCard() {
               {m.core ? <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Check className="w-3.5 h-3.5" /> Always on</span>
                 : !m.available ? <span className="text-xs rounded-full bg-muted px-2 py-0.5 text-muted-foreground">Coming soon</span>
                 : !inPlan(m.id) ? <a href="#licence" className="inline-flex items-center gap-1 text-xs rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200 px-2 py-0.5 hover:underline"><Lock className="w-3 h-3" /> Not in your plan</a>
-                : (
+                : !on && !m.pack ? (
+                  <button type="button" disabled={busy === m.id} onClick={() => toggle(m.id)}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">
+                    <Download className="w-3.5 h-3.5" />{busy === m.id ? "Installing…" : "Install"}
+                  </button>
+                ) : (
                   <button type="button" role="switch" aria-checked={on} aria-label={m.name} disabled={locked || busy === m.id} onClick={() => toggle(m.id)}
                     className={`relative h-6 w-11 rounded-full transition-colors ${on ? "bg-indigo-600" : "bg-muted-foreground/30"} ${locked ? "opacity-50" : ""}`}>
                     <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${on ? "left-[22px]" : "left-0.5"}`} />
