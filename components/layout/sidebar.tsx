@@ -609,40 +609,85 @@ function MobileNav({
   // Swiping and the floating + only on the bar's own pages, not on a lead, invoice or form inside them
   const onTab = tabs.some((t) => t.href === pathname);
 
-  // Swipe left/right on a page in the bar to go to the next/previous one
+  // Swipe left/right on a page in the bar to go to the next/previous one. The page follows your finger (like a
+  // phone's own tabs); the direction is decided by the first few pixels, so a thumb's natural arc still counts,
+  // and a sideways list (chips, a wide table) scrolls itself instead of changing page.
   useEffect(() => {
     if (!onTab || sheet) return;
-    let x0 = 0, y0 = 0, t0 = 0, ok = false;
-    const scrollsSideways = (el: EventTarget | null) => {
-      if (!(el instanceof Element)) return false;
-      for (let e: Element | null = el; e && e !== document.body; e = e.parentElement) {
+    type G = { x0: number; y0: number; t0: number; lock: "" | "x" | "y"; dx: number; side: { el: Element; left: number }[]; panes: HTMLElement[] };
+    let g: G | null = null;
+    const W = () => window.innerWidth;
+    const here = () => tabs.findIndex((t) => t.href === window.location.pathname);
+    const neighbour = (dx: number) => { const i = here(); return i < 0 ? undefined : tabs[i + (dx < 0 ? 1 : -1)]; };
+    const visibleDialog = () => [...document.querySelectorAll("[role=dialog],[aria-modal=true]")].some((d) => d.getClientRects().length > 0);
+    /** Sideways scrollers under the finger (a chip row, a wide table) — not the page itself, which scrolls up and down */
+    const sideScrollers = (t: Element) => {
+      const out: { el: Element; left: number }[] = [];
+      for (let e: Element | null = t; e && e !== document.body; e = e.parentElement) {
         const cs = getComputedStyle(e);
-        if ((cs.overflowX === "auto" || cs.overflowX === "scroll") && e.scrollWidth > e.clientWidth + 2) return true;
-        if (e.matches("input,textarea,select,[contenteditable=true],[role=slider],[data-no-swipe]")) return true;
+        const sideways = (cs.overflowX === "auto" || cs.overflowX === "scroll") && e.scrollWidth > e.clientWidth + 2;
+        if (sideways && !(e.scrollHeight > e.clientHeight + 2 && e.clientWidth >= W() - 2)) out.push({ el: e, left: e.scrollLeft });
       }
-      return false;
+      return out;
     };
+    const paint = (dx: number, anim = false) => {
+      if (!g) return;
+      for (const el of g.panes) {
+        el.style.transition = anim ? "transform .28s cubic-bezier(.22,1,.36,1), opacity .28s" : "none";
+        el.style.transform = dx ? `translateX(${dx}px)` : "";
+        el.style.opacity = dx ? String(Math.max(0.55, 1 - Math.abs(dx) / (W() * 1.4))) : "";
+      }
+    };
+    const clear = (panes: HTMLElement[]) => setTimeout(() => { for (const el of panes) { el.style.transition = ""; el.style.transform = ""; el.style.opacity = ""; } }, 320);
     const start = (e: TouchEvent) => {
-      const t = e.touches[0];
-      ok = e.touches.length === 1 && t.clientX > 24 && t.clientX < window.innerWidth - 24 && !scrollsSideways(e.target);
-      x0 = t.clientX; y0 = t.clientY; t0 = Date.now();
+      g = null;
+      if (e.touches.length !== 1 || visibleDialog()) return;
+      const t = e.touches[0], target = e.target as Element | null;
+      if (t.clientX < 20 || t.clientX > W() - 20) return; // the phone's own Back gesture lives at the edges
+      if (!target?.closest || target.closest("input,textarea,select,[contenteditable=true],[role=slider],[data-no-swipe]")) return;
+      const panes = [...document.querySelectorAll<HTMLElement>(".app-shell > :not(aside)")];
+      g = { x0: t.clientX, y0: t.clientY, t0: Date.now(), lock: "", dx: 0, side: sideScrollers(target), panes };
     };
-    const end = (e: TouchEvent) => {
-      if (!ok) return;
-      const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
-      if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6 || Date.now() - t0 > 600) return;
-      if (document.querySelector("[role=dialog]")) return;
-      const here = tabs.findIndex((t) => t.href === window.location.pathname);
-      const next = here < 0 ? undefined : tabs[here + (dx < 0 ? 1 : -1)];
-      if (!next) return;
-      document.documentElement.dataset.swipe = dx < 0 ? "next" : "prev";
-      setTimeout(() => { delete document.documentElement.dataset.swipe; }, 450);
-      tap(next.href);
-      router.push(next.href);
+    const move = (e: TouchEvent) => {
+      if (!g || e.touches.length !== 1) return;
+      const t = e.touches[0], dx = t.clientX - g.x0, dy = t.clientY - g.y0;
+      if (!g.lock) {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        g.lock = Math.abs(dx) > Math.abs(dy) * 1.15 ? "x" : "y";
+        if (g.lock === "y") { g = null; return; }
+        // A sideways list that can still scroll this way takes the gesture
+        if (g.side.some(({ el }) => (dx < 0 ? el.scrollLeft < el.scrollWidth - el.clientWidth - 1 : el.scrollLeft > 1))) { g = null; return; }
+      }
+      // Follow the finger; with no page that way, resist like a rubber band
+      g.dx = neighbour(dx) ? dx * 0.9 : dx * 0.25;
+      paint(g.dx);
+    };
+    const end = () => {
+      const s = g; g = null;
+      if (!s || s.lock !== "x") return;
+      const dx = s.dx, ms = Math.max(1, Date.now() - s.t0);
+      const next = neighbour(dx);
+      const far = Math.abs(dx) > Math.min(90, W() * 0.24);
+      const flick = Math.abs(dx) > 40 && Math.abs(dx) / ms > 0.45;
+      if (next && (far || flick)) {
+        try { navigator.vibrate?.(8); } catch { /* no vibration */ }
+        document.documentElement.dataset.swipe = dx < 0 ? "next" : "prev";
+        setTimeout(() => { delete document.documentElement.dataset.swipe; }, 450);
+        tap(next.href);
+        router.push(next.href);
+        clear(s.panes);
+      } else {
+        g = s; paint(0, true); g = null; clear(s.panes);
+      }
     };
     window.addEventListener("touchstart", start, { passive: true });
+    window.addEventListener("touchmove", move, { passive: true });
     window.addEventListener("touchend", end, { passive: true });
-    return () => { window.removeEventListener("touchstart", start); window.removeEventListener("touchend", end); };
+    window.addEventListener("touchcancel", end, { passive: true });
+    return () => {
+      window.removeEventListener("touchstart", start); window.removeEventListener("touchmove", move);
+      window.removeEventListener("touchend", end); window.removeEventListener("touchcancel", end);
+    };
   }, [onTab, sheet, current, tabs, router]);
 
   // The floating + tucks away while you scroll down a list and comes back when you scroll up
