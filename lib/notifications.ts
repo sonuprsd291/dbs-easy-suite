@@ -5,7 +5,7 @@ import { isPushEndpoint } from "@/lib/push-endpoint";
 import { pushIcons } from "@/lib/brand-icon";
 import { ensurePushKeys, getPushConfig } from "@/lib/config";
 
-export type NotifyInput = { kind: "lead" | "message" | "social" | "assigned" | "task" | "team-chat" | "stock" | "email"; title: string; body?: string; url?: string; group?: string };
+export type NotifyInput = { kind: "lead" | "message" | "social" | "assigned" | "task" | "team-chat" | "stock" | "email" | "calendar"; title: string; body?: string; url?: string; group?: string };
 
 /** Who should hear about a lead: its owner if it has one, otherwise the admins (members only see their own leads). */
 export function leadAudience(lead: { assignedTo?: string | null; branchId?: string | null; coOwners?: string | null }): string[] | "all" {

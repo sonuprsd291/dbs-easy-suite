@@ -3,7 +3,7 @@
 import { createRequire } from "node:module"; const { chromium } = createRequire(process.cwd() + "/x.js")("playwright");
 import path from "node:path";
 const root = process.argv[2], out = process.argv[3];
-const apps = { crm: ["handshake", "#4f46e5", "#6366f1"], invoice: ["file-text", "#0f766e", "#14b8a6"], projects: ["folder-kanban", "#b45309", "#f59e0b"], accounts: ["landmark", "#6d28d9", "#8b5cf6"], inventory: ["boxes", "#7e22ce", "#a855f7"], hr: ["users-round", "#be185d", "#ec4899"], email: ["mail", "#0369a1", "#0ea5e9"] };
+const apps = { crm: ["handshake", "#4f46e5", "#6366f1"], invoice: ["file-text", "#0f766e", "#14b8a6"], projects: ["folder-kanban", "#b45309", "#f59e0b"], accounts: ["landmark", "#6d28d9", "#8b5cf6"], inventory: ["boxes", "#7e22ce", "#a855f7"], hr: ["users-round", "#be185d", "#ec4899"], email: ["mail", "#0369a1", "#0ea5e9"], calendar: ["calendar-days", "#0e7490", "#06b6d4"] };
 const br = await chromium.launch();
 const page = await br.newPage();
 for (const [id, [icon, c1, c2]] of Object.entries(apps)) {

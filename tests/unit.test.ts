@@ -341,3 +341,63 @@ test("email quote trimming keeps only what was newly written", async () => {
   assert.equal(trimQuotedText("From: the warehouse team, all is ready.\nThanks").trimmed, false);
   assert.equal(trimQuotedText(null).text, "");
 });
+
+test("calendar: repeats land on the right IST days and skip removed ones", async () => {
+  const { occurrences, span } = await import("../lib/calendar-time");
+  // 11:30 pm – 12:30 am IST from Mon 7 Dec 2026 (6 pm UTC): starts Monday in India, runs into Tuesday
+  const t = { startAt: "2026-12-07T18:00:00.000Z", endAt: "2026-12-07T19:00:00.000Z", allDay: false, repeat: "weekly" as const, repeatUntil: null, exdates: ["2026-12-14T18:00:00.000Z"] };
+  assert.deepEqual(span(t), { startDay: "2026-12-07", endDay: "2026-12-08" });
+  assert.deepEqual(occurrences(t, "2026-12-01", "2026-12-31").map((o) => o.startDay), ["2026-12-07", "2026-12-21", "2026-12-28"]);
+  // Ending exactly at midnight stays on its own day
+  assert.equal(span({ ...t, endAt: "2026-12-07T18:30:00.000Z" }).endDay, "2026-12-07");
+  // Jumps ahead without walking every day; a far-off day also gets the night before, which runs into it
+  const daily = { ...t, repeat: "daily" as const, exdates: [] };
+  assert.deepEqual(occurrences(daily, "2030-01-01", "2030-01-01").map((o) => o.start), ["2029-12-31T18:00:00.000Z", "2030-01-01T18:00:00.000Z"]);
+  // Weekdays skip Sat/Sun; monthly on the 31st skips short months; until stops it
+  const wk = occurrences({ startAt: "2026-12-11", endAt: "2026-12-11", allDay: true, repeat: "weekdays", repeatUntil: null, exdates: [] }, "2026-12-11", "2026-12-15");
+  assert.deepEqual(wk.map((o) => o.startDay), ["2026-12-11", "2026-12-14", "2026-12-15"]);
+  const mo = occurrences({ startAt: "2027-01-31", endAt: "2027-01-31", allDay: true, repeat: "monthly", repeatUntil: "2027-05-31", exdates: [] }, "2027-01-01", "2027-12-31");
+  assert.deepEqual(mo.map((o) => o.startDay), ["2027-01-31", "2027-03-31", "2027-05-31"]);
+  // A two-day all-day event shows on a day it overlaps even when it started before the range
+  assert.equal(occurrences({ startAt: "2027-02-01", endAt: "2027-02-02", allDay: true, repeat: "none", repeatUntil: null, exdates: [] }, "2027-02-02", "2027-02-02").length, 1);
+});
+
+test("calendar: free slots respect working hours, notice, buffers and busy times", async () => {
+  const { freeSlots, istInstant, DEFAULT_HOURS, cleanHours } = await import("../lib/calendar-time");
+  const now = istInstant("2026-12-14", "08:00"); // Monday 8 am IST
+  const rules = { duration: 60, step: 30, buffer: 15, minNoticeMins: 120, maxDays: 30 };
+  const busy = [{ start: istInstant("2026-12-14", "13:00"), end: istInstant("2026-12-14", "14:00") }];
+  const at = (ms: number) => new Date(ms + 330 * 60000).toISOString().slice(11, 16);
+  const slots = freeSlots("2026-12-14", DEFAULT_HOURS, busy, rules, now).map(at);
+  // From 10:00 (2 h notice), last start 17:30 (ends 18:30), nothing touching 12:45–14:15
+  assert.equal(slots[0], "10:00");
+  assert.equal(slots.at(-1), "17:30");
+  assert.ok(!slots.includes("12:00") && !slots.includes("13:30") && slots.includes("11:30") && slots.includes("14:30"));
+  assert.deepEqual(freeSlots("2026-12-13", DEFAULT_HOURS, [], rules, now), []); // Sunday off
+  assert.deepEqual(freeSlots("2027-02-01", DEFAULT_HOURS, [], rules, now), []); // past the booking window
+  assert.equal(cleanHours({ days: [[], [{ start: "10:00", end: "09:00" }], [], [], [], [], []] })?.days[1].length, 0);
+  assert.equal(cleanHours({ days: [] }), null);
+});
+
+test("calendar: events, guests, range queries and booking pages", async () => {
+  const { events, bookingTypes } = await import("../lib/calendar-db");
+  const owner = db.user.create({ name: "Cal Owner", email: "cal-owner@test.local", passwordHash: "x", role: "admin" });
+  const guest = db.user.create({ name: "Cal Guest", email: "cal-guest@test.local", passwordHash: "x", role: "user" });
+  const e = events.create({ title: "Site visit", startAt: "2026-12-15T05:00:00.000Z", endAt: "2026-12-15T06:00:00.000Z", ownerId: owner.id }, [guest.id, owner.id], owner.id, { guestToken: true });
+  assert.equal(e.startDay, "2026-12-15");
+  assert.deepEqual(e.attendees.map((a: any) => a.userId), [guest.id]); // the owner is never their own guest
+  assert.ok(e.guestToken && events.byToken(e.guestToken)?.id === e.id);
+  assert.equal(events.inRange([guest.id], "2026-12-15", "2026-12-15").length, 1);
+  assert.equal(events.inRange([guest.id], "2026-12-16", "2026-12-20").length, 0);
+  events.respond(e.id, guest.id, "yes");
+  // Moving it asks again
+  const moved = events.update(e.id, { startAt: "2026-12-16T05:00:00.000Z", endAt: "2026-12-16T06:00:00.000Z" })!;
+  assert.equal(moved.startDay, "2026-12-16");
+  assert.equal(moved.attendees[0].response, "pending");
+  const t = bookingTypes.save({ name: "Free consultation", slug: bookingTypes.freeSlug("Free consultation"), hosts: [owner.id] }, owner.id);
+  assert.equal(t.slug, "free-consultation");
+  assert.equal(bookingTypes.freeSlug("Free consultation"), "free-consultation-2");
+  assert.equal(bookingTypes.bySlug("free-consultation")?.duration, 30);
+  events.remove(e.id);
+  assert.equal(events.get(e.id), null);
+});

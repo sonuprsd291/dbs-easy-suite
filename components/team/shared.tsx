@@ -1,7 +1,7 @@
 "use client";
 
 /** Team screens: shared types, labels and small pieces. */
-export type AppRoles = { crm?: "manager" | "branch" | "sales" | "technician"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member"; accounts?: "accountant" | "staff" | "viewer"; hr?: "manager" | "member"; email?: "manager" | "member"; inventory?: "manager" | "staff" | "viewer" | "head" | "supervisor" | "store" | "dispatch" | "sales" | "procurement" | "accounts" | "auditor" };
+export type AppRoles = { crm?: "manager" | "branch" | "sales" | "technician"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member"; accounts?: "accountant" | "staff" | "viewer"; hr?: "manager" | "member"; email?: "manager" | "member"; calendar?: "manager" | "member"; inventory?: "manager" | "staff" | "viewer" | "head" | "supervisor" | "store" | "dispatch" | "sales" | "procurement" | "accounts" | "auditor" };
 export type Person = {
   id: string; name: string; email: string; role: "admin" | "user"; owner: boolean; active: boolean; totpEnabled: boolean;
   apps: string[] | null; appRoles: AppRoles; phone: string | null; title: string | null; department: string | null;
@@ -49,6 +49,10 @@ export const APP_ROLES: Record<string, { key: keyof AppRoles; options: { value: 
     { value: "manager", label: "Email manager", hint: "Every mailbox, connects mailboxes, campaigns, lists and automated emails" },
     { value: "member", label: "Inbox", hint: "Reads and replies in the mailboxes they're added to" },
   ] },
+  calendar: { key: "calendar", options: [
+    { value: "manager", label: "Calendar manager", hint: "Sees the team's meetings in full and sets up booking pages for anyone" },
+    { value: "member", label: "Member", hint: "Own calendar, the team's free and busy times, and their own booking pages" },
+  ] },
   invoice: { key: "invoice", options: [
     { value: "accountant", label: "Accountant", hint: "Quotes, invoices, payments and reports" },
     { value: "sales", label: "Sales", hint: "Makes and sends quotes only" },
@@ -59,7 +63,7 @@ export const APP_ROLES: Record<string, { key: keyof AppRoles; options: { value: 
 export const appRoleLabel = (module: string, p: Pick<Person, "role" | "appRoles">) => {
   if (p.role === "admin") return "Full access";
   const def = APP_ROLES[module];
-  const v = def ? p.appRoles[def.key] ?? (def.key === "projects" || def.key === "hr" || def.key === "email" ? "member" : def.key === "accounts" || def.key === "inventory" ? "staff" : "sales") : "";
+  const v = def ? p.appRoles[def.key] ?? (def.key === "projects" || def.key === "hr" || def.key === "email" || def.key === "calendar" ? "member" : def.key === "accounts" || def.key === "inventory" ? "staff" : "sales") : "";
   return def?.options.find((o) => o.value === v)?.label ?? "";
 };
 

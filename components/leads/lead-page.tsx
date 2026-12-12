@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ShareInChat } from "@/components/team-chat/share-in-chat";
 import { useRouter } from "next/navigation";
-import { FileText, ArrowLeft, ArrowRight, CalendarClock, Check, Clock, Copy, History, IndianRupee, ListChecks, Loader2, Mail, MessageCircle, Paperclip, Pencil, Phone, Building2, MapPin, ReceiptText, SlidersHorizontal, Tag as TagIcon, Trash2, Trophy, Plus, UserRound, X, XCircle } from "lucide-react";
+import { FileText, ArrowLeft, ArrowRight, CalendarClock, CalendarPlus, Check, Clock, Copy, History, IndianRupee, ListChecks, Loader2, Mail, MessageCircle, Paperclip, Pencil, Phone, Building2, MapPin, ReceiptText, SlidersHorizontal, Tag as TagIcon, Trash2, Trophy, Plus, UserRound, X, XCircle } from "lucide-react";
 import { parseTags } from "@/lib/tags";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Dropdown } from "@/components/ui/dropdown";
@@ -57,6 +57,7 @@ export function LeadPage({ id }: { id: string }) {
   const canBill = moduleOn(modules, "invoice") && userHasApp(me, "invoice");
   // A repair business bills from the job: no Quote button, just Invoice
   const canQuote = canBill && !moduleOn(modules, "repair");
+  const canMeet = modules.includes("calendar") && userHasApp(me, "calendar");
   const [lead, setLead] = useState<FullLead | null>(null);
   const [stages, setStages] = useState<StageRow[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "missing">("loading");
@@ -378,6 +379,7 @@ export function LeadPage({ id }: { id: string }) {
               {lead.phone && <a href={`tel:${lead.phone}`} className={tile}><Phone className="w-4 h-4 text-indigo-600" /> <span>Call</span></a>}
               {convId && <button type="button" onClick={() => setTab("whatsapp")} className={tile}><MessageCircle className="w-4 h-4 text-green-600" /> <span>WhatsApp</span></button>}
               {lead.email && <button type="button" onClick={() => { setMailTo(null); setTab("email"); }} className={tile}><Mail className="w-4 h-4 text-indigo-600" /> <span>Email</span></button>}
+              {canMeet && <Link href={`/calendar?new=1&leadId=${lead.id}${(lead as { contactId?: string | null }).contactId ? `&contactId=${(lead as { contactId?: string | null }).contactId}` : ""}&title=${encodeURIComponent(`Meeting with ${lead.name}`)}&guestName=${encodeURIComponent(lead.name)}${lead.email ? `&guestEmail=${encodeURIComponent(lead.email)}` : ""}${lead.phone ? `&guestPhone=${encodeURIComponent(lead.phone)}` : ""}`} className={tile}><CalendarPlus className="w-4 h-4 text-cyan-600" /> <span>Meeting</span></Link>}
               {canBill && (
                 <>
                   {features?.quickInvoice ? <>

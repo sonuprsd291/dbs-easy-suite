@@ -1474,7 +1474,7 @@ export interface User {
   updatedAt: string;
 }
 
-export type AppRoles = { crm?: "manager" | "branch" | "sales" | "technician"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member"; accounts?: "accountant" | "staff" | "viewer"; hr?: "manager" | "member"; email?: "manager" | "member"; inventory?: "manager" | "staff" | "viewer" | "head" | "supervisor" | "qc" | "store" | "dispatch" | "sales" | "procurement" | "accounts" | "auditor" };
+export type AppRoles = { crm?: "manager" | "branch" | "sales" | "technician"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member"; accounts?: "accountant" | "staff" | "viewer"; hr?: "manager" | "member"; email?: "manager" | "member"; calendar?: "manager" | "member"; inventory?: "manager" | "staff" | "viewer" | "head" | "supervisor" | "qc" | "store" | "dispatch" | "sales" | "procurement" | "accounts" | "auditor" };
 export type PublicUser = Omit<User, "passwordHash" | "sessionVersion" | "active" | "totpSecret" | "totpEnabled" | "apps" | "appRoles" | "isOwner"> & {
   active: boolean; totpEnabled: boolean; apps: string[] | null; appRoles: AppRoles; owner: boolean;
 };
@@ -1484,6 +1484,7 @@ export const INVOICE_ROLES = ["accountant", "sales", "viewer"] as const;
 export const PROJECT_ROLES = ["manager", "member"] as const;
 export const HR_ROLES = ["manager", "member"] as const;
 export const EMAIL_ROLES = ["manager", "member"] as const;
+export const CALENDAR_ROLES = ["manager", "member"] as const;
 export const INVENTORY_ROLES = ["manager", "staff", "viewer", "head", "supervisor", "qc", "store", "dispatch", "sales", "procurement", "accounts", "auditor"] as const;
 export const ACCOUNTS_ROLES = ["accountant", "staff", "viewer"] as const;
 
@@ -1506,6 +1507,7 @@ export function parseAppRoles(raw: string | null | undefined): AppRoles {
     inventory: (INVENTORY_ROLES as readonly string[]).includes(o.inventory as string) ? (o.inventory as AppRoles["inventory"]) : "staff",
     hr: (HR_ROLES as readonly string[]).includes(o.hr as string) ? (o.hr as AppRoles["hr"]) : "member",
     email: (EMAIL_ROLES as readonly string[]).includes(o.email as string) ? (o.email as AppRoles["email"]) : "member",
+    calendar: (CALENDAR_ROLES as readonly string[]).includes(o.calendar as string) ? (o.calendar as AppRoles["calendar"]) : "member",
   };
 }
 

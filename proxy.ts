@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/lib/session";
 
 // Reachable without signing in
-const PUBLIC_PAGES = ["/login", "/setup", "/form", "/crm-track.js", "/i", "/r", "/p", "/s", "/e", "/.well-known"];
+const PUBLIC_PAGES = ["/login", "/setup", "/form", "/crm-track.js", "/i", "/r", "/p", "/s", "/e", "/b", "/.well-known"];
 const PUBLIC_API = [
   "/api/auth/login",
   "/api/auth/logout",
@@ -25,6 +25,7 @@ const PUBLIC_API = [
   "/api/marketing/leads", // Marketing Hub lead feed: checks its own bearer token
   "/api/pub-plant", // client portal of the Bottling Plant pack (the secret link is the credential; read-only)
   "/api/pub-staff", // a staff member's punch-in link from HR (the secret link is the credential)
+  "/api/pub-book", // Calendar booking pages: customers pick a time (rate-limited; a booking's own secret link manages it)
 ];
 // Signed in, admin role only
 const ADMIN_PAGES = ["/settings", "/users", "/crm/automations", "/crm/settings", "/crm/team-performance", "/invoicing/settings", "/invoicing/automations", "/projects/settings"];

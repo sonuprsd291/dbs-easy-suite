@@ -37,13 +37,16 @@ function fold(line: string) {
 const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 const dateOnly = (iso: string) => iso.slice(0, 10).replace(/-/g, "");
 
-/** An .ics feed of the person's open tasks (their own, plus unassigned ones they created). */
-export function buildFeed(userId: string, brandName: string, baseUrl: string): string {
-  const tasks = db.task.list({ status: "open" }).filter((t) => t.dueAt && (t.assigneeId === userId || (!t.assigneeId && t.createdBy === userId)));
+/**
+ * An .ics feed of the person's open CRM tasks (their own, plus unassigned ones they created) and, with the
+ * Calendar app on, their meetings from a month back to six months ahead (cancelled ones, private ones included).
+ */
+export async function buildFeed(userId: string, brandName: string, baseUrl: string, include: { tasks: boolean; events: boolean } = { tasks: true, events: false }): Promise<string> {
+  const tasks = !include.tasks ? [] : db.task.list({ status: "open" }).filter((t) => t.dueAt && (t.assigneeId === userId || (!t.assigneeId && t.createdBy === userId)));
   const now = stamp(new Date());
   const lines = [
     "BEGIN:VCALENDAR", "VERSION:2.0", `PRODID:-//${esc(brandName)}//Tasks//EN`, "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
-    `X-WR-CALNAME:${esc(brandName)} tasks`, "REFRESH-INTERVAL;VALUE=DURATION:PT1H", "X-PUBLISHED-TTL:PT1H",
+    `X-WR-CALNAME:${esc(brandName)}${include.events ? "" : " tasks"}`, "REFRESH-INTERVAL;VALUE=DURATION:PT1H", "X-PUBLISHED-TTL:PT1H",
   ];
   for (const t of tasks) {
     const timed = t.dueAt!.length > 10;
@@ -59,6 +62,26 @@ export function buildFeed(userId: string, brandName: string, baseUrl: string): s
       "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${esc(t.title)}`, "TRIGGER;VALUE=DATE-TIME:" + stamp(timed ? start : new Date(start.getTime() + 3.5 * 3600000)), "END:VALARM",
       "END:VEVENT"
     );
+  }
+  if (include.events) {
+    const { events, occurrencesOf } = await import("@/lib/calendar-db");
+    const { addDays, todayIst } = await import("@/lib/calendar-time");
+    const from = addDays(todayIst(), -31), to = addDays(todayIst(), 183);
+    const host = new URL(baseUrl).host;
+    for (const e of events.inRange([userId], from, to)) {
+      if (e.ownerId !== userId && e.attendees.find((a) => a.userId === userId)?.response === "no") continue;
+      for (const o of occurrencesOf(e, from, to).slice(0, 400)) {
+        lines.push(
+          "BEGIN:VEVENT", `UID:event-${e.id}-${o.key.replace(/[^0-9A-Za-z]/g, "")}@${host}`, `DTSTAMP:${now}`,
+          ...(e.allDay ? [`DTSTART;VALUE=DATE:${dateOnly(o.startDay)}`, `DTEND;VALUE=DATE:${dateOnly(addDays(o.endDay, 1))}`] : [`DTSTART:${stamp(new Date(o.start))}`, `DTEND:${stamp(new Date(o.end))}`]),
+          `SUMMARY:${esc(e.title)}`, ...(e.location ? [`LOCATION:${esc(e.location)}`] : []),
+          `DESCRIPTION:${esc([e.description, e.link ? `Join: ${e.link}` : "", `Open: ${baseUrl}/calendar?event=${e.id}`].filter(Boolean).join("\n"))}`,
+          ...(e.link ? [`URL:${e.link}`] : []), `TRANSP:${e.busy ? "OPAQUE" : "TRANSPARENT"}`, ...(e.private ? ["CLASS:PRIVATE"] : []),
+          ...(e.remindMins != null && !e.allDay ? ["BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${esc(e.title)}`, `TRIGGER:-PT${e.remindMins}M`, "END:VALARM"] : []),
+          "END:VEVENT",
+        );
+      }
+    }
   }
   lines.push("END:VCALENDAR");
   return lines.map(fold).join("\r\n") + "\r\n";

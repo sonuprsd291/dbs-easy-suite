@@ -93,6 +93,11 @@ export async function register() {
   setTimeout(email, 35_000);
   setInterval(email, 60_000).unref();
 
+  // Calendar: reminders before meetings (each time once)
+  const cal = () => Promise.resolve().then(async () => { if (enabledModules().includes("calendar")) return (await import("@/lib/calendar-api")).runCalendarReminders(); }).catch((e) => console.warn("[calendar] reminders failed:", e));
+  setTimeout(cal, 40_000);
+  setInterval(cal, 60_000).unref();
+
   // Invoicing and Core (cross-app) automations: their own engine, same 30-second rhythm
   const { runSuiteAutomations } = await import("@/lib/suite-automations");
   const suite = () => runSuiteAutomations().catch((e) => console.warn("[suite-automations] run failed:", e));

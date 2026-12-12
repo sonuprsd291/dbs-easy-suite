@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { ClipboardList, Fingerprint, IndianRupee, Plane, UsersRound, FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff, UserRound, AtSign, Plus, ChevronRight, Wrench, Inbox, Send, LayoutTemplate, Workflow, Smartphone } from "lucide-react";
+import { ClipboardList, Fingerprint, IndianRupee, Plane, UsersRound, FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff, UserRound, AtSign, Plus, ChevronRight, Wrench, Inbox, Send, LayoutTemplate, Workflow, Smartphone, CalendarDays, CalendarClock } from "lucide-react";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -85,6 +85,9 @@ const BASE_NAV: NavItem[] = [
   { icon: Workflow, label: "Automated emails", href: "/email/sequences", admin: false, module: "email", app: "email", roles: ["manager"], group: "Marketing" },
   { icon: AtSign, label: "Mailboxes", href: "/email/mailboxes", admin: false, more: true, module: "email", app: "email", roles: ["manager"], group: "Setup" },
   { icon: SlidersHorizontal, label: "Email settings", href: "/email/settings", admin: false, more: true, module: "email", app: "email", roles: ["manager"], group: "Setup" },
+  { icon: CalendarDays, label: "Calendar", href: "/calendar", admin: false, module: "calendar", app: "calendar" },
+  { icon: CalendarClock, label: "Booking pages", href: "/calendar/booking", admin: false, module: "calendar", app: "calendar" },
+  { icon: SlidersHorizontal, label: "Calendar settings", href: "/calendar/settings", admin: false, module: "calendar", app: "calendar", group: "Setup" },
   { icon: SlidersHorizontal, label: "HR settings", href: "/hr/settings", admin: false, notAdmin: true, more: true, module: "hr", app: "hr", roles: ["manager"], group: "Setup" },
   { icon: SlidersHorizontal, label: "Inventory settings", href: "/inventory/settings", admin: false, notAdmin: true, more: true, module: "inventory", app: "inventory", roles: ["manager"], group: "Setup" },
   { icon: Settings, label: "Settings", href: "/settings", admin: true },
@@ -118,11 +121,12 @@ function easyOk(n: NavItem, modules: string[], easy: Record<string, string[]> | 
 }
 
 /** Items limited to some roles inside an app (Accounts, Inventory). Admins get the top role. */
-function roleOk(n: { roles?: string[]; app?: AppId }, user: { role: string; appRoles?: { accounts?: string; inventory?: string; hr?: string; email?: string } } | null | undefined) {
+function roleOk(n: { roles?: string[]; app?: AppId }, user: { role: string; appRoles?: { accounts?: string; inventory?: string; hr?: string; email?: string; calendar?: string } } | null | undefined) {
   if (!n.roles) return true;
   if (!user) return false;
   const r = n.app === "hr" ? (user.role === "admin" || user.appRoles?.hr === "manager" ? "manager" : "member")
     : n.app === "email" ? (user.role === "admin" || user.appRoles?.email === "manager" ? "manager" : "member")
+    : n.app === "calendar" ? (user.role === "admin" || user.appRoles?.calendar === "manager" ? "manager" : "member")
     : n.app === "inventory"
     ? baseInvRole(user.appRoles?.inventory, user.role === "admin")
     : (user.role === "admin" ? "accountant" : user.appRoles?.accounts ?? "staff");
@@ -241,7 +245,7 @@ export function Sidebar() {
   const allItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && packItemOk(n, user as never) && packHidesOk(n.href, modules, user as never, !!plantSimple) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.feature || !!features?.[n.feature]) && (!n.admin || isAdmin) && (!n.notAdmin || !isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   const navItems = [...allItems.filter((n) => !SHARED_HREFS.includes(n.href)), ...allItems.filter((n) => n.href === "/team-chat" || n.href === "/contacts").map((n) => ({ ...n, group: "Workspace" }))];
   const settingsItem = allItems.find((n) => n.href === "/settings");
-  const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/email" || href === "/inventory/plant" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
+  const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/email" || href === "/calendar" || href === "/inventory/plant" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
   const activeIdx = pendingIdx >= 0 ? pendingIdx : navItems.findIndex((n) => isOn(n.href));
   // Section headings (Sales, Purchases…) sit between items when the sidebar is open; the highlight skips over them
@@ -440,9 +444,10 @@ export const PHONE_BAR: Partial<Record<AppId, string[]>> = {
   inventory: ["/inventory", "/inventory/items", "/inventory/stock", "/inventory/purchases"],
   hr: ["/hr", "/hr/attendance", "/hr/payroll", "/hr/staff"],
   email: ["/email", "/email/campaigns", "/email/sequences", "/email/lists"],
+  calendar: ["/calendar", "/calendar/booking", "/calendar/settings"],
 };
 /** Short labels for the phone's bar, where space is tight */
-const PHONE_LABEL: Record<string, string> = { "/crm/inbox": "Inbox", "/crm/repair": "Repairs", "/invoicing": "Overview", "/invoicing/quotes": "Quotes", "/inventory/stock": "Stock", "/inventory/plant": "Plant", "/inventory/plant/production": "Production", "/inventory/plant/inward": "Inward", "/inventory/plant/dispatch": "Dispatch", "/projects/all": "Projects", "/accounts": "Overview", "/hr": "Today", "/hr/me": "Me", "/email": "Inbox", "/email/sequences": "Automated" };
+const PHONE_LABEL: Record<string, string> = { "/crm/inbox": "Inbox", "/crm/repair": "Repairs", "/invoicing": "Overview", "/invoicing/quotes": "Quotes", "/inventory/stock": "Stock", "/inventory/plant": "Plant", "/inventory/plant/production": "Production", "/inventory/plant/inward": "Inward", "/inventory/plant/dispatch": "Dispatch", "/projects/all": "Projects", "/accounts": "Overview", "/hr": "Today", "/hr/me": "Me", "/email": "Inbox", "/email/sequences": "Automated", "/calendar/booking": "Booking", "/calendar/settings": "Settings" };
 
 const APP_TILE: Record<AppId, { icon: typeof Mail; tone: string }> = {
   crm: { icon: Kanban, tone: "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" },
@@ -452,6 +457,7 @@ const APP_TILE: Record<AppId, { icon: typeof Mail; tone: string }> = {
   inventory: { icon: Boxes, tone: "bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300" },
   hr: { icon: UsersRound, tone: "bg-pink-100 text-pink-700 dark:bg-pink-500/15 dark:text-pink-300" },
   email: { icon: Mail, tone: "bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300" },
+  calendar: { icon: CalendarDays, tone: "bg-cyan-100 text-cyan-700 dark:bg-cyan-500/15 dark:text-cyan-300" },
 };
 
 /** What each page is for, and where it sits in the phone's More sheet, so nothing there needs guessing */
@@ -507,6 +513,9 @@ const MORE_INFO: Record<string, { group: MoreGroup; desc: string }> = {
   "/hr/leave": { group: "Daily work", desc: "Requests to approve and who's away" },
   "/hr/me": { group: "Daily work", desc: "Your punches, leave and payslips" },
   "/hr/settings": { group: "Setup", desc: "Shifts, leave, holidays, PF/ESI and workplaces" },
+  // Calendar
+  "/calendar/booking": { group: "Reach customers", desc: "Links customers use to book a meeting" },
+  "/calendar/settings": { group: "Setup", desc: "Working hours and calendar feed" },
 };
 const GROUP_TONE: Record<MoreGroup, string> = {
   "Daily work": "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300",
@@ -605,7 +614,7 @@ function MobileNav({
   const tech = !!packRoleHome(modules, me as never);
   const creates = createActions(modules, me as never, app);
 
-  const isActive = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/email" || href === "/inventory/plant" ? pathname === href : pathname === href || pathname.startsWith(href + "/")) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
+  const isActive = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/email" || href === "/calendar" || href === "/inventory/plant" ? pathname === href : pathname === href || pathname.startsWith(href + "/")) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const current = tabs.findIndex((t) => isActive(t.href));
   const pendingIdx = pending ? tabs.findIndex((t) => t.href === pending) : -1;
   const activeIdx = sheet === "more" && !closing ? -1 : pendingIdx >= 0 ? pendingIdx : current;
@@ -879,6 +888,7 @@ function createActions(modules: string[], user: { role: string; appRoles?: Recor
     { app: "inventory", label: "Stock in/out", href: "/inventory/stock", icon: ArrowLeftRight, tone: purple, show: has("inventory") && invRole !== "viewer" },
     { app: "inventory", label: "Purchase order", href: "/inventory/purchases/new", icon: ShoppingCart, tone: purple, show: has("inventory") && invRole === "manager" },
     { app: "hr", label: "Staff member", href: "/hr/staff/new", icon: UsersRound, tone: "bg-pink-100 text-pink-700 dark:bg-pink-500/15 dark:text-pink-300", show: has("hr") && (user.role === "admin" || user.appRoles?.hr === "manager") },
+    { app: "calendar", label: "Meeting", href: "/calendar?new=1", icon: CalendarDays, tone: APP_TILE.calendar.tone, show: has("calendar") },
     { app: "inventory", label: "Production", href: "/inventory/plant/production?new=1", icon: Factory, tone: orange, show: has("inventory") && moduleOn(modules, "bottling") },
     { app: "crm", label: "Contact", href: "/contacts?new=1", icon: BookUser, tone: "bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200", show: true },
   ];
