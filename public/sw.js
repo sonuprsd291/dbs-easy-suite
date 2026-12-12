@@ -56,11 +56,11 @@ self.addEventListener("notificationclick", (event) => {
   const target = new URL(event.notification.data?.url || "/", self.location.origin).href;
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
-      for (const client of clients) {
-        if (new URL(client.url).origin === self.location.origin && "focus" in client) {
-          return client.focus().then((c) => (c && "navigate" in c ? c.navigate(target) : undefined));
-        }
-      }
+      // Apps can be installed one by one (HR, CRM…): an HR alert opens in the HR window when there is one
+      const section = (u) => new URL(u).pathname.split("/")[1] || "";
+      const mine = clients.filter((c) => new URL(c.url).origin === self.location.origin && "focus" in c);
+      const client = mine.find((c) => section(c.url) === section(target)) || mine[0];
+      if (client) return client.focus().then((c) => (c && "navigate" in c ? c.navigate(target) : undefined));
       return self.clients.openWindow ? self.clients.openWindow(target) : undefined;
     })
   );
