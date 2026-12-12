@@ -72,7 +72,12 @@ ok("outgoing email log is private to admins");
 // duplicates
 const dup = await admin.f("/api/leads", { method: "POST", body: JSON.stringify({ name: "Again", phone: "090000 00001" }) });
 assert.equal(dup.status, 409); ok("creating a duplicate is flagged");
-assert.equal((await admin.f("/api/leads", { method: "POST", body: JSON.stringify({ name: "Again", phone: "090000 00001", force: true }) })).status, 201); ok("duplicate can be forced");
+// One open lead per phone number: a second open lead for the same number is refused even when forced
+const forced = await admin.f("/api/leads", { method: "POST", body: JSON.stringify({ name: "Again", phone: "090000 00001", force: true }) });
+assert.equal(forced.status, 409); assert.equal((await json(forced)).blocked, true); ok("same number can't get a second open lead");
+await admin.f("/api/leads", { method: "POST", body: JSON.stringify({ name: "Mail Person", email: "dup@example.com" }) });
+assert.equal((await admin.f("/api/leads", { method: "POST", body: JSON.stringify({ name: "Mail Person 2", email: "dup@example.com" }) })).status, 409);
+assert.equal((await admin.f("/api/leads", { method: "POST", body: JSON.stringify({ name: "Mail Person 2", email: "dup@example.com", force: true }) })).status, 201); ok("email duplicate warns and can be forced");
 
 // import
 const imp = await json(await admin.f("/api/leads/import", { method: "POST", body: JSON.stringify({ rows: [["Name", "Phone"], ["Imported One", "+91 91111 11111"], ["Imported One Again", "+91 91111 11111"], ["", "1"]], mapping: { name: 0, phone: 1 } }) }));
