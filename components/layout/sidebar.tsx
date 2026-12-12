@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { ClipboardList, Fingerprint, IndianRupee, Plane, UsersRound, FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff, UserRound, AtSign, Plus, ChevronRight, Wrench, Inbox, Send, LayoutTemplate, Workflow, CalendarDays, CalendarClock } from "lucide-react";
+import { ClipboardList, Fingerprint, IndianRupee, Plane, UsersRound, FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff, UserRound, AtSign, Plus, ChevronRight, Wrench, Inbox, Send, LayoutTemplate, Workflow, Smartphone, CalendarDays, CalendarClock } from "lucide-react";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -20,6 +20,7 @@ import { TabTitle } from "@/components/layout/tab-title";
 import { moduleOn } from "@/lib/modules";
 import { arrange } from "@/lib/mobile-menu";
 import { APPS, appOf, appsForUser, userHasApp, type AppId } from "@/lib/apps";
+import { useLockedApp } from "@/components/system/pwa-app";
 import { useRouter } from "next/navigation";
 import { baseInvRole } from "@/lib/inventory-roles";
 import { useCurrentPhoneAction } from "@/components/mobile/phone-action";
@@ -162,10 +163,12 @@ export function navFor(app: AppId) {
 
 /** The app the person is in. On shared pages (contacts, settings) it sticks to the last app they used. */
 function useCurrentApp(pathname: string): AppId {
+  const locked = useLockedApp();
   const [last, setLast] = useState<AppId>("crm");
   useEffect(() => { try { const v = localStorage.getItem("suite.app"); if (APPS.some((a) => a.id === v)) setLast(v as AppId); } catch { /* ignore */ } }, []);
-  const app = appOf(pathname, last);
-  useEffect(() => { try { if (APPS.some((a) => pathname === a.home || a.prefixes.some((p) => pathname.startsWith(p)))) localStorage.setItem("suite.app", app); } catch { /* ignore */ } }, [app, pathname]);
+  // An app installed on its own keeps its own menu on shared pages too
+  const app = appOf(pathname, locked ?? last);
+  useEffect(() => { if (locked) return; try { if (APPS.some((a) => pathname === a.home || a.prefixes.some((p) => pathname.startsWith(p)))) localStorage.setItem("suite.app", app); } catch { /* ignore */ } }, [app, pathname, locked]);
   return app;
 }
 
@@ -181,10 +184,11 @@ function useAppGuard(pathname: string, modules: string[], user: { role: string; 
 
 function AppSwitcher({ app, modules, collapsed }: { app: AppId; modules: string[]; collapsed: boolean }) {
   const [open, setOpen] = useState(false);
+  const locked = useLockedApp();
   const { user } = useCurrentUser();
   const apps = appsForUser(modules, user);
   const cur = APPS.find((a) => a.id === app) ?? APPS[0];
-  if (apps.length < 2) return null;
+  if (apps.length < 2 || locked) return null;
   return (
     <div className="relative px-3 pt-3">
       <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="menu" title={collapsed ? cur.name : "Switch app"}
@@ -236,7 +240,8 @@ export function Sidebar() {
   const app = useCurrentApp(pathname);
   useAppGuard(pathname, modules, loaded ? user : null);
   const chatAvailable = appsForUser(modules, user).length > 0;
-  const multiApp = appsForUser(modules, user).length > 1;
+  const locked = useLockedApp();
+  const multiApp = appsForUser(modules, user).length > 1 && !locked;
   const allItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && packItemOk(n, user as never) && packHidesOk(n.href, modules, user as never, !!plantSimple) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.feature || !!features?.[n.feature]) && (!n.admin || isAdmin) && (!n.notAdmin || !isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   const navItems = [...allItems.filter((n) => !SHARED_HREFS.includes(n.href)), ...allItems.filter((n) => n.href === "/team-chat" || n.href === "/contacts").map((n) => ({ ...n, group: "Workspace" }))];
   const settingsItem = allItems.find((n) => n.href === "/settings");
@@ -285,7 +290,7 @@ export function Sidebar() {
               <span className="text-white text-xs font-bold">{brandName[0]?.toUpperCase()}</span>
             )}
           </div>
-          {!collapsed && <span className="font-semibold text-sm mr-auto truncate">{brandName}</span>}
+          {!collapsed && <span className="font-semibold text-sm mr-auto truncate">{locked ? APPS.find((a) => a.id === locked)?.name ?? brandName : brandName}</span>}
           <BellButton unread={notifs.unread} onClick={() => setBellOpen((o) => !o)} />
           <button onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground">
@@ -363,6 +368,7 @@ export function Sidebar() {
               <MenuLink href="/account" icon={UserRound} label="My account" onClick={() => setMenuOpen(false)} />
               <MenuLink href="/account#email-alerts" icon={Mail} label="Email alerts" onClick={() => setMenuOpen(false)} />
               <MenuLink href="/account#password" icon={KeyRound} label="Password & sign-in" onClick={() => setMenuOpen(false)} />
+              <MenuLink href="/account#apps" icon={Smartphone} label="Install apps" onClick={() => setMenuOpen(false)} />
               {isAdmin && <MenuLink href="/settings" icon={Settings} label="Settings" onClick={() => setMenuOpen(false)} />}
             </div>
             <div className="border-t p-1">
@@ -562,7 +568,9 @@ function MobileNav({
 
   const app = useCurrentApp(pathname);
   const { user: me } = useCurrentUser();
-  const myApps = appsForUser(modules, me);
+  const lockedApp = useLockedApp();
+  // Installed as one app: no app switching inside it
+  const myApps = appsForUser(modules, me).filter((a) => !lockedApp || a.id === lockedApp);
   const appNav = navFor(app).filter((n) => packRoleOk(n, modules, me as never) && packItemOk(n, me as never) && packHidesOk(n.href, modules, me as never, !!plantSimple) && easyOk(n, modules, easy, me as never) && (n.href !== "/apps" || myApps.length > 1) && (n.href !== "/team-chat" || myApps.length > 0) && (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me) && (!n.feature || !!features?.[n.feature]));
   const usable = appNav.filter((n) => moduleOn(modules, n.module) && (!n.admin || isAdmin) && (!n.notAdmin || !isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled));
   // The app's bar: the admin's arrangement (Settings → Mobile menu), else a pack's, else the built-in four
@@ -618,40 +626,85 @@ function MobileNav({
   // Swiping and the floating + only on the bar's own pages, not on a lead, invoice or form inside them
   const onTab = tabs.some((t) => t.href === pathname);
 
-  // Swipe left/right on a page in the bar to go to the next/previous one
+  // Swipe left/right on a page in the bar to go to the next/previous one. The page follows your finger (like a
+  // phone's own tabs); the direction is decided by the first few pixels, so a thumb's natural arc still counts,
+  // and a sideways list (chips, a wide table) scrolls itself instead of changing page.
   useEffect(() => {
     if (!onTab || sheet) return;
-    let x0 = 0, y0 = 0, t0 = 0, ok = false;
-    const scrollsSideways = (el: EventTarget | null) => {
-      if (!(el instanceof Element)) return false;
-      for (let e: Element | null = el; e && e !== document.body; e = e.parentElement) {
+    type G = { x0: number; y0: number; t0: number; lock: "" | "x" | "y"; dx: number; side: { el: Element; left: number }[]; panes: HTMLElement[] };
+    let g: G | null = null;
+    const W = () => window.innerWidth;
+    const here = () => tabs.findIndex((t) => t.href === window.location.pathname);
+    const neighbour = (dx: number) => { const i = here(); return i < 0 ? undefined : tabs[i + (dx < 0 ? 1 : -1)]; };
+    const visibleDialog = () => [...document.querySelectorAll("[role=dialog],[aria-modal=true]")].some((d) => d.getClientRects().length > 0);
+    /** Sideways scrollers under the finger (a chip row, a wide table) — not the page itself, which scrolls up and down */
+    const sideScrollers = (t: Element) => {
+      const out: { el: Element; left: number }[] = [];
+      for (let e: Element | null = t; e && e !== document.body; e = e.parentElement) {
         const cs = getComputedStyle(e);
-        if ((cs.overflowX === "auto" || cs.overflowX === "scroll") && e.scrollWidth > e.clientWidth + 2) return true;
-        if (e.matches("input,textarea,select,[contenteditable=true],[role=slider],[data-no-swipe]")) return true;
+        const sideways = (cs.overflowX === "auto" || cs.overflowX === "scroll") && e.scrollWidth > e.clientWidth + 2;
+        if (sideways && !(e.scrollHeight > e.clientHeight + 2 && e.clientWidth >= W() - 2)) out.push({ el: e, left: e.scrollLeft });
       }
-      return false;
+      return out;
     };
+    const paint = (dx: number, anim = false) => {
+      if (!g) return;
+      for (const el of g.panes) {
+        el.style.transition = anim ? "transform .28s cubic-bezier(.22,1,.36,1), opacity .28s" : "none";
+        el.style.transform = dx ? `translateX(${dx}px)` : "";
+        el.style.opacity = dx ? String(Math.max(0.55, 1 - Math.abs(dx) / (W() * 1.4))) : "";
+      }
+    };
+    const clear = (panes: HTMLElement[]) => setTimeout(() => { for (const el of panes) { el.style.transition = ""; el.style.transform = ""; el.style.opacity = ""; } }, 320);
     const start = (e: TouchEvent) => {
-      const t = e.touches[0];
-      ok = e.touches.length === 1 && t.clientX > 24 && t.clientX < window.innerWidth - 24 && !scrollsSideways(e.target);
-      x0 = t.clientX; y0 = t.clientY; t0 = Date.now();
+      g = null;
+      if (e.touches.length !== 1 || visibleDialog()) return;
+      const t = e.touches[0], target = e.target as Element | null;
+      if (t.clientX < 20 || t.clientX > W() - 20) return; // the phone's own Back gesture lives at the edges
+      if (!target?.closest || target.closest("input,textarea,select,[contenteditable=true],[role=slider],[data-no-swipe]")) return;
+      const panes = [...document.querySelectorAll<HTMLElement>(".app-shell > :not(aside)")];
+      g = { x0: t.clientX, y0: t.clientY, t0: Date.now(), lock: "", dx: 0, side: sideScrollers(target), panes };
     };
-    const end = (e: TouchEvent) => {
-      if (!ok) return;
-      const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
-      if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6 || Date.now() - t0 > 600) return;
-      if (document.querySelector("[role=dialog]")) return;
-      const here = tabs.findIndex((t) => t.href === window.location.pathname);
-      const next = here < 0 ? undefined : tabs[here + (dx < 0 ? 1 : -1)];
-      if (!next) return;
-      document.documentElement.dataset.swipe = dx < 0 ? "next" : "prev";
-      setTimeout(() => { delete document.documentElement.dataset.swipe; }, 450);
-      tap(next.href);
-      router.push(next.href);
+    const move = (e: TouchEvent) => {
+      if (!g || e.touches.length !== 1) return;
+      const t = e.touches[0], dx = t.clientX - g.x0, dy = t.clientY - g.y0;
+      if (!g.lock) {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        g.lock = Math.abs(dx) > Math.abs(dy) * 1.15 ? "x" : "y";
+        if (g.lock === "y") { g = null; return; }
+        // A sideways list that can still scroll this way takes the gesture
+        if (g.side.some(({ el }) => (dx < 0 ? el.scrollLeft < el.scrollWidth - el.clientWidth - 1 : el.scrollLeft > 1))) { g = null; return; }
+      }
+      // Follow the finger; with no page that way, resist like a rubber band
+      g.dx = neighbour(dx) ? dx * 0.9 : dx * 0.25;
+      paint(g.dx);
+    };
+    const end = () => {
+      const s = g; g = null;
+      if (!s || s.lock !== "x") return;
+      const dx = s.dx, ms = Math.max(1, Date.now() - s.t0);
+      const next = neighbour(dx);
+      const far = Math.abs(dx) > Math.min(90, W() * 0.24);
+      const flick = Math.abs(dx) > 40 && Math.abs(dx) / ms > 0.45;
+      if (next && (far || flick)) {
+        try { navigator.vibrate?.(8); } catch { /* no vibration */ }
+        document.documentElement.dataset.swipe = dx < 0 ? "next" : "prev";
+        setTimeout(() => { delete document.documentElement.dataset.swipe; }, 450);
+        tap(next.href);
+        router.push(next.href);
+        clear(s.panes);
+      } else {
+        g = s; paint(0, true); g = null; clear(s.panes);
+      }
     };
     window.addEventListener("touchstart", start, { passive: true });
+    window.addEventListener("touchmove", move, { passive: true });
     window.addEventListener("touchend", end, { passive: true });
-    return () => { window.removeEventListener("touchstart", start); window.removeEventListener("touchend", end); };
+    window.addEventListener("touchcancel", end, { passive: true });
+    return () => {
+      window.removeEventListener("touchstart", start); window.removeEventListener("touchmove", move);
+      window.removeEventListener("touchend", end); window.removeEventListener("touchcancel", end);
+    };
   }, [onTab, sheet, current, tabs, router]);
 
   // The floating + tucks away while you scroll down a list and comes back when you scroll up
@@ -747,6 +800,7 @@ function MobileNav({
                       <span className="flex-1 min-w-0"><span className="block truncate">{user?.name ?? "…"}</span><span className="block text-xs text-muted-foreground">My account, password, calendar</span></span>
                       <ChevronRight className="w-4 h-4 text-muted-foreground/60" />
                     </Link>
+                    {row("/account#apps", "Install apps", Smartphone)}
                     {chatItem && row("/team-chat", "Team Chat", MessagesSquare, chatBadge > 0 ? <span className="rounded-full bg-indigo-600 px-1.5 text-xs font-semibold text-white">{chatBadge}</span> : null)}
                     {contactsItem && app !== "crm" && row("/contacts", "Contacts", BookUser)}
                     {settingsItem && row(settingsHref(app, pathname), "Settings", Settings, <span className="text-xs text-muted-foreground">Best on a computer</span>)}

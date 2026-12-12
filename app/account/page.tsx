@@ -4,7 +4,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Sidebar } from "@/components/layout/sidebar";
 import { useCurrentUser } from "@/components/auth/use-current-user";
-import { Bell, Bot, CalendarDays, Check, Copy, KeyRound, Mail, ShieldCheck } from "lucide-react";
+import { Bell, Bot, CalendarDays, Check, Copy, KeyRound, Mail, ShieldCheck, Smartphone } from "lucide-react";
+import { InstallApps } from "@/components/account/install-apps";
 import { PushCard } from "@/components/settings/push-card";
 import { AccountCard, SettingRow, btn, btnPrimary, field } from "@/components/account/card";
 import { AiAssistants } from "@/components/account/ai-assistants";
@@ -228,6 +229,7 @@ export default function AccountPage() {
 
             <div role="tabpanel" className="space-y-5 min-w-0 max-w-2xl fade-in-fast" key={tab}>
               {tab === "notifications" && <><PushCard /><EmailAlerts isAdmin={isAdmin} /></>}
+              {tab === "apps" && <InstallApps />}
               {tab === "calendar" && <CalendarFeed />}
               {tab === "security" && (<>
                 <AccountCard id="password" icon={KeyRound} title="Password" description="Changing it signs you out on your other devices.">
@@ -254,9 +256,10 @@ export default function AccountPage() {
   );
 }
 
-type TabId = "notifications" | "calendar" | "security" | "ai";
+type TabId = "notifications" | "apps" | "calendar" | "security" | "ai";
 const TABS: { id: TabId; label: string; icon: typeof Bell; anchors: string[] }[] = [
   { id: "notifications", label: "Notifications", icon: Bell, anchors: ["push", "email-alerts", "alerts"] },
+  { id: "apps", label: "Install apps", icon: Smartphone, anchors: ["install"] },
   { id: "calendar", label: "Calendar", icon: CalendarDays, anchors: [] },
   { id: "security", label: "Password & security", icon: ShieldCheck, anchors: ["password", "two-step"] },
   { id: "ai", label: "AI assistants", icon: Bot, anchors: [] },

@@ -3,23 +3,23 @@ import { parentModule } from "@/lib/modules";
 /** The apps in the suite. Each has its own dashboard and sidebar; contacts, team and settings are shared. */
 export type AppId = "crm" | "invoice" | "projects" | "accounts" | "inventory" | "hr" | "email" | "calendar";
 
-export const APPS: { id: AppId; name: string; short: string; tagline: string; home: string; module: string; prefixes: string[] }[] = [
+export const APPS: { id: AppId; name: string; short: string; tagline: string; home: string; module: string; prefixes: string[]; /** Its own installed app: icon colour */ color: string }[] = [
   { id: "crm", name: "DBS EasyCRM", short: "CRM", tagline: "Leads, pipeline, WhatsApp inbox and follow-ups", home: "/crm/pipeline", module: "crm",
-    prefixes: ["/crm"] },
+    prefixes: ["/crm"], color: "#4f46e5" },
   { id: "invoice", name: "DBS Easy Invoice", short: "Billing", tagline: "GST quotes, invoices and payments", home: "/invoicing", module: "invoice",
-    prefixes: ["/invoicing"] },
+    prefixes: ["/invoicing"], color: "#0d9488" },
   { id: "projects", name: "DBS Easy Projects", short: "Projects", tagline: "Clients, projects, tasks and time", home: "/projects", module: "projects",
-    prefixes: ["/projects"] },
+    prefixes: ["/projects"], color: "#d97706" },
   { id: "accounts", name: "DBS Easy Accounts", short: "Accounts", tagline: "Books, expenses, banking, GST and TDS", home: "/accounts", module: "accounts",
-    prefixes: ["/accounts"] },
+    prefixes: ["/accounts"], color: "#7c3aed" },
   { id: "inventory", name: "DBS Easy Inventory", short: "Inventory", tagline: "Items, stock, locations and transfers", home: "/inventory", module: "inventory",
-    prefixes: ["/inventory"] },
+    prefixes: ["/inventory"], color: "#9333ea" },
   { id: "hr", name: "DBS Easy HR", short: "HR", tagline: "Attendance, leave and payroll", home: "/hr", module: "hr",
-    prefixes: ["/hr"] },
+    prefixes: ["/hr"], color: "#db2777" },
   { id: "email", name: "DBS Easy Email", short: "Email", tagline: "Team inbox, campaigns and follow-up emails", home: "/email", module: "email",
-    prefixes: ["/email"] },
+    prefixes: ["/email"], color: "#0284c7" },
   { id: "calendar", name: "DBS Easy Calendar", short: "Calendar", tagline: "Meetings, team schedule and booking pages", home: "/calendar", module: "calendar",
-    prefixes: ["/calendar"] },
+    prefixes: ["/calendar"], color: "#0e7490" },
 ];
 
 const hit = (path: string, prefix: string) => path === prefix || path.startsWith(prefix + "/");
@@ -64,3 +64,6 @@ export function cleanAppList(v: unknown): string[] | undefined {
   const known = APPS.map((a) => a.module);
   return [...new Set(v.filter((x): x is string => typeof x === "string" && known.includes(x)))];
 }
+
+/** The app a page belongs to, or null for shared pages (home, contacts, settings…) */
+export const appAt = (pathname: string) => APPS.find((a) => a.prefixes.some((p) => hit(pathname, p)))?.id ?? null;
