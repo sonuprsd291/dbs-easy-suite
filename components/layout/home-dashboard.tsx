@@ -9,6 +9,7 @@ import {
   Kanban, KeyRound, MessagesSquare, Plus, ReceiptText, RefreshCw, Settings, ShieldCheck, Users, Wallet, type LucideIcon,
   UsersRound,
   Mail,
+  CalendarDays,
 } from "lucide-react";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { useCurrentUser } from "@/components/auth/use-current-user";
@@ -17,7 +18,7 @@ import { APPS, appsForUser, type AppId } from "@/lib/apps";
 import type { HomeData } from "@/lib/home";
 import { usePacks } from "@/components/packs/registry";
 
-const APP_ICON: Record<AppId, LucideIcon> = { crm: Kanban, invoice: FileText, projects: FolderKanban, accounts: BookOpenCheck, inventory: Boxes, hr: UsersRound, email: Mail };
+const APP_ICON: Record<AppId, LucideIcon> = { crm: Kanban, invoice: FileText, projects: FolderKanban, accounts: BookOpenCheck, inventory: Boxes, hr: UsersRound, email: Mail, calendar: CalendarDays };
 
 /** ₹ in Indian short form: ₹4.2L, ₹1.3Cr, ₹950. `paise` for invoice/accounts amounts. */
 function inr(value: number | null | undefined, paise = false) {

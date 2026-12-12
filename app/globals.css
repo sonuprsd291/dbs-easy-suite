@@ -551,3 +551,10 @@ a.phone-card, button.phone-card, [role=link].phone-card, ul.phone-card > li > a,
 .m-fab { animation: fab-in .36s var(--ease-out) .08s backwards; }
 /* Filter chips change colour smoothly */
 [role=radiogroup] > button, [role=tablist] > button { transition: background-color .2s ease, color .2s ease, border-color .2s ease, transform .12s ease; }
+
+/* Calendar: changing month, week or day slides the new one in from the side it came from */
+@keyframes cal-in-left { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes cal-in-right { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+.cal-in-left { animation: cal-in-left .3s var(--ease-out) backwards; }
+.cal-in-right { animation: cal-in-right .3s var(--ease-out) backwards; }
+@media (prefers-reduced-motion: reduce) { .cal-in-left, .cal-in-right { animation: none; } }
