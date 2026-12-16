@@ -47,6 +47,10 @@ export async function GET(req: NextRequest) {
     ok: true,
     brand: getBrand().name,
     // Lets the WordPress plugin offer each CRM custom field in its mapping screen
-    customFields: db.customField.findAll().map(({ key, label, type }) => ({ key, label, type })),
+    customFields: db.customField.findAll().map(({ key, label, type, options }) => ({ key, label, type, options })),
+    // For a form's routing (WordPress plugin): which stage new leads start in and who gets them
+    stages: db.stage.findMany().map(({ id, name }) => ({ id, name })),
+    team: db.user.findAll().filter((u) => u.active).map(({ id, name }) => ({ id, name })),
+    formsApi: 1,
   });
 }

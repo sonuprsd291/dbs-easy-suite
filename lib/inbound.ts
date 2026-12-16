@@ -9,6 +9,7 @@ import { emailTeam } from "./notify";
 import { autoAssign } from "./assign";
 import { applyFieldRules } from "./field-rules";
 import { normaliseInbound, readBody } from "./tracking";
+import { cleanTags } from "./tags";
 
 export type InboundResult =
   | { ok: true; id: string; spam?: boolean }
@@ -58,8 +59,46 @@ export function keyMatches(given: string | null | undefined): boolean {
 }
 
 /** Parse, normalise, store, then fire conversions + push in the background. */
+/**
+ * Where a form wants its leads to go, sent by trusted senders only (API key: the WordPress plugin, Zapier…):
+ * `tags` (list or "a, b"), `stage` (stage id or name) and `assign_to` (teammate id or email).
+ * Taken out of the body so they never land in the lead's extra fields.
+ */
+export type InboundRoute = { tags: string[]; stage: string; assignTo: string };
+function takeRoute(raw: Record<string, unknown>): InboundRoute {
+  const str = (v: unknown) => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
+  const tagsRaw = raw.tags ?? raw.lead_tags;
+  const tags = Array.isArray(tagsRaw) ? tagsRaw.map(str) : str(tagsRaw).split(",");
+  const route = { tags: cleanTags(tags.map((t) => t.trim()).filter(Boolean)), stage: str(raw.stage ?? raw.lead_stage), assignTo: str(raw.assign_to ?? raw.owner) };
+  for (const k of ["tags", "lead_tags", "stage", "lead_stage", "assign_to", "owner"]) delete raw[k];
+  return route;
+}
+
+/** Apply a form's routing to the new (or merged) lead: add tags, move to the stage, give it to the teammate. */
+function applyRoute(leadId: string, route: InboundRoute, isNew: boolean) {
+  const cur = db.lead.findById(leadId);
+  if (!cur) return;
+  const patch: { tags?: string; stageId?: string; assignedTo?: string } = {};
+  if (route.tags.length) {
+    let have: string[] = [];
+    try { have = JSON.parse(cur.tags || "[]"); } catch { /* none */ }
+    patch.tags = JSON.stringify(cleanTags([...have, ...route.tags]));
+  }
+  if (isNew && route.stage) {
+    const want = route.stage.toLowerCase();
+    const st = db.stage.findMany().find((s) => s.id === route.stage || s.name.toLowerCase() === want);
+    if (st) patch.stageId = st.id;
+  }
+  if (isNew && route.assignTo) {
+    const u = db.user.findById(route.assignTo) ?? db.user.findByEmail(route.assignTo.toLowerCase());
+    if (u?.active) patch.assignedTo = u.id;
+  }
+  if (Object.keys(patch).length) db.lead.update(leadId, patch);
+}
+
 export async function createInboundLead(req: NextRequest, opts: { trusted: boolean; raw?: Record<string, unknown> }): Promise<InboundResult> {
   const raw = opts.raw ?? (await readBody(req));
+  const route = opts.trusted ? takeRoute(raw) : null;
   const ctx = {
     ip: clientIp(req) === "local" ? null : clientIp(req),
     userAgent: req.headers.get("user-agent"),
@@ -70,14 +109,16 @@ export async function createInboundLead(req: NextRequest, opts: { trusted: boole
     ctx.ip = null;
     ctx.userAgent = null;
   }
-  return createLeadFromRaw(raw, ctx);
+  const r = await createLeadFromRaw(raw, ctx, {}, route ?? undefined);
+  return r;
 }
 
 /** Same pipeline without an HTTP request (used by the Meta Instant Form webhook). */
 export async function createLeadFromRaw(
   raw: Record<string, unknown>,
   ctx: { ip?: string | null; userAgent?: string | null; referer?: string | null } = {},
-  opts: { skipLeadEvent?: boolean; createdAt?: string } = {}
+  opts: { skipLeadEvent?: boolean; createdAt?: string } = {},
+  route?: InboundRoute
 ): Promise<InboundResult> {
   const n = normaliseInbound(raw, ctx, db.customField.findAll());
   if (n.honeypot) return { ok: true, id: "ignored", spam: true }; // pretend success to bots
@@ -92,11 +133,13 @@ export async function createLeadFromRaw(
     const open = openLeadForPhone(data.phone);
     if (open) {
       const merged = mergeEnquiry(open, data as Record<string, unknown>, (data.formName as string) || (data.source as string) || "a form");
+      if (route) applyRoute(merged.id, route, false);
       void notify(leadAudience(merged), { kind: "lead", title: `${merged.name} enquired again`, body: "Added to their open lead", url: `/crm/leads/${merged.id}` });
       return { ok: true, id: merged.id };
     }
   }
-  const lead = autoAssign(applyFieldRules(db.lead.create({ ...data, name: data.name.trim().slice(0, 200), stageId: db.stage.first()?.id ?? "new", createdAt: opts.createdAt })));
+  let lead = autoAssign(applyFieldRules(db.lead.create({ ...data, name: data.name.trim().slice(0, 200), stageId: db.stage.first()?.id ?? "new", createdAt: opts.createdAt })));
+  if (route) { applyRoute(lead.id, route, true); lead = db.lead.findById(lead.id) ?? lead; }
   // Where it came from, at the top of the lead's activity
   const page = (lead as { landingPage?: string | null }).landingPage;
   const form = (lead as { formName?: string | null }).formName;
