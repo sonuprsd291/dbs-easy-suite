@@ -8,7 +8,8 @@ import { acceptsIncoming } from "@/lib/licence";
  */
 import { NextRequest, NextResponse } from "next/server";
 import { createInboundLead, keyMatches } from "@/lib/inbound";
-import { getBrand } from "@/lib/config";
+import { getBrand, getWAConfig } from "@/lib/config";
+import { appUrl } from "@/lib/app-url";
 import db from "@/lib/db";
 import { readBody } from "@/lib/tracking";
 import { clientIp, isRateLimited, recordFailure } from "@/lib/auth";
@@ -38,6 +39,17 @@ export async function POST(req: NextRequest) {
 }
 
 /** Connection check used by the WordPress plugin: 200 with the brand name if the key is valid. */
+/** Approved WhatsApp templates, for a form's instant reply (none when WhatsApp isn't set up). */
+async function waTemplates() {
+  const { wabaId, accessToken } = getWAConfig();
+  if (!wabaId || !accessToken) return [];
+  try {
+    const { listWaTemplates } = await import("@/lib/wa-templates");
+    const list = await Promise.race([listWaTemplates(), new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), 8000))]);
+    return list.filter((t) => t.status === "APPROVED").map((t) => ({ name: t.name, language: t.language, vars: t.vars, body: t.body.slice(0, 400) }));
+  } catch { return []; }
+}
+
 export async function GET(req: NextRequest) {
   if (!acceptsIncoming("crm")) return NextResponse.json({ error: "CRM is unavailable on this workspace" }, { status: 404 });
   const key = req.headers.get("x-crm-key") || req.nextUrl.searchParams.get("key");
@@ -46,11 +58,15 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     ok: true,
     brand: getBrand().name,
+    // Branding for the WordPress plugin's screens and its forms' default colour
+    brandColor: getBrand().color,
+    logoUrl: getBrand().logoUrl ? new URL(getBrand().logoUrl, appUrl() || req.nextUrl.origin).href : "",
     // Lets the WordPress plugin offer each CRM custom field in its mapping screen
     customFields: db.customField.findAll().map(({ key, label, type, options }) => ({ key, label, type, options })),
     // For a form's routing (WordPress plugin): which stage new leads start in and who gets them
     stages: db.stage.findMany().map(({ id, name }) => ({ id, name })),
     team: db.user.findAll().filter((u) => u.active).map(({ id, name }) => ({ id, name })),
     formsApi: 1,
+    waTemplates: await waTemplates(),
   });
 }

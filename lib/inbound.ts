@@ -64,13 +64,21 @@ export function keyMatches(given: string | null | undefined): boolean {
  * `tags` (list or "a, b"), `stage` (stage id or name) and `assign_to` (teammate id or email).
  * Taken out of the body so they never land in the lead's extra fields.
  */
-export type InboundRoute = { tags: string[]; stage: string; assignTo: string };
+export type InboundRoute = { tags: string[]; stage: string; assignTo: string; wa: { name: string; language: string; params: string[] } | null };
 function takeRoute(raw: Record<string, unknown>): InboundRoute {
   const str = (v: unknown) => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
   const tagsRaw = raw.tags ?? raw.lead_tags;
   const tags = Array.isArray(tagsRaw) ? tagsRaw.map(str) : str(tagsRaw).split(",");
-  const route = { tags: cleanTags(tags.map((t) => t.trim()).filter(Boolean)), stage: str(raw.stage ?? raw.lead_stage), assignTo: str(raw.assign_to ?? raw.owner) };
-  for (const k of ["tags", "lead_tags", "stage", "lead_stage", "assign_to", "owner"]) delete raw[k];
+  // A WhatsApp template to send the customer right away: { name, language, params: [...] } (object or JSON text)
+  let wa: InboundRoute["wa"] = null;
+  try {
+    const w = typeof raw.wa_template === "string" ? JSON.parse(raw.wa_template) : raw.wa_template;
+    if (w && typeof w === "object" && typeof w.name === "string" && /^[a-z0-9_]{1,512}$/.test(w.name)) {
+      wa = { name: w.name, language: typeof w.language === "string" && /^[a-zA-Z_]{2,10}$/.test(w.language) ? w.language : "en", params: Array.isArray(w.params) ? w.params.slice(0, 10).map((x: unknown) => str(x).slice(0, 500)) : [] };
+    }
+  } catch { /* not a template */ }
+  const route = { tags: cleanTags(tags.map((t) => t.trim()).filter(Boolean)), stage: str(raw.stage ?? raw.lead_stage), assignTo: str(raw.assign_to ?? raw.owner), wa };
+  for (const k of ["tags", "lead_tags", "stage", "lead_stage", "assign_to", "owner", "wa_template"]) delete raw[k];
   return route;
 }
 
@@ -94,6 +102,15 @@ function applyRoute(leadId: string, route: InboundRoute, isNew: boolean) {
     if (u?.active) patch.assignedTo = u.id;
   }
   if (Object.keys(patch).length) db.lead.update(leadId, patch);
+  // The form's instant WhatsApp reply (free text while the chat is open, the approved template otherwise). Never blocks the form.
+  const phone = cur.phone;
+  if (route.wa && phone) {
+    const failed = (why: string) => { try { db.leadNote.add(leadId, null, `The form's WhatsApp reply (${route.wa!.name}) wasn't sent: ${why}`, "system"); } catch { /* note only */ } };
+    void import("@/lib/wa-templates")
+      .then((m) => m.sendTemplateOrText(phone, route.wa!, leadId, "auto"))
+      .then((r) => { if (!r.ok) failed(r.error); })
+      .catch((e) => { console.warn("[inbound] WhatsApp reply", e); failed(e instanceof Error ? e.message : "error"); });
+  }
 }
 
 export async function createInboundLead(req: NextRequest, opts: { trusted: boolean; raw?: Record<string, unknown> }): Promise<InboundResult> {
