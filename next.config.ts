@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false, // don't advertise the framework in every response
   env: { APP_VERSION: version },
   output: "standalone",
+  // The WordPress plugin package the CRM hands to connected sites (read from disk at runtime)
+  outputFileTracingIncludes: { "/api/leads/inbound/plugin": ["./integrations/wordpress/dbs-easy-form/**/*"] },
   // Dev only: let tunnels (for testing webhooks / WordPress against a local CRM) load the app
   allowedDevOrigins: ["*.trycloudflare.com", "*.ngrok-free.app", "*.ngrok.app", "*.loca.lt"],
   experimental: {
