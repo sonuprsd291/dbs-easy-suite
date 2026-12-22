@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { threads } from "@/lib/email-db";
 import { bad, myMailboxes, requireEmail } from "@/lib/email-api";
-import { addresses, filesFrom, newThreadFor, sendInThread } from "@/lib/email-out";
+import { addresses, bodyFrom, filesFrom, newThreadFor, sendInThread } from "@/lib/email-out";
 
-/** A new email (form data: mailboxId, to, cc, subject, text, files). Starts a conversation with the first To. */
+/** A new email (form data: mailboxId, to, cc, subject, text or html, files). Starts a conversation with the first To. */
 export async function POST(req: NextRequest) {
   const g = requireEmail(req);
   if ("error" in g) return g.error;
@@ -15,14 +15,14 @@ export async function POST(req: NextRequest) {
   if (!to?.length) return bad("Check the To address");
   if (!cc) return bad("Check the Cc addresses");
   const subject = String(form.get("subject") ?? "").trim().slice(0, 250);
-  const text = String(form.get("text") ?? "").trim().slice(0, 50_000);
+  const body = bodyFrom(form);
   if (!subject) return bad("Add a subject");
   const files = await filesFrom(form);
   if ("error" in files) return bad(files.error);
-  if (!text && !files.files.length) return bad("Write your email");
+  if (!body.text && !body.html && !files.files.length) return bad("Write your email");
   const t = newThreadFor(m, to[0], subject);
   threads.update(t.id, { assignedTo: g.user.id });
-  const msg = await sendInThread(m, t, { to, cc, subject, text, files: files.files, by: g.user.id, reply: false });
+  const msg = await sendInThread(m, t, { to, cc, subject, text: body.text, html: body.html, files: files.files, by: g.user.id, reply: false });
   if (msg.status !== "sent") { threads.remove(t.id); return NextResponse.json({ error: msg.error }, { status: 502 }); }
   return NextResponse.json({ thread: threads.get(t.id) }, { status: 201 });
 }

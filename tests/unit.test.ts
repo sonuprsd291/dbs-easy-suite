@@ -401,3 +401,19 @@ test("calendar: events, guests, range queries and booking pages", async () => {
   events.remove(e.id);
   assert.equal(events.get(e.id), null);
 });
+
+test("outgoing email HTML is cleaned but keeps its design", async () => {
+  const { cleanOutgoingHtml, htmlHasContent, plainToHtml } = await import("../lib/email-html");
+  const doc = `<!doctype html><html><head><title>x</title><style>.btn{color:red}</style><script>alert(1)</script></head><body onload="x()"><table width="600"><tr><td><h1>Sale</h1><a href="javascript:alert(1)">bad</a> <a href="https://shop.example/a?b=1&amp;c=2" onclick='steal()'>Shop</a><img src="https://cdn.example/a.png" onerror=boom><iframe src="https://evil.example"></iframe><form action="https://evil.example"><input name="p"></form></td></tr></table></body></html>`;
+  const out = cleanOutgoingHtml(doc);
+  for (const kept of ["<style>.btn{color:red}</style>", '<table width="600">', "<h1>Sale</h1>", 'href="https://shop.example/a?b=1&amp;c=2"', 'src="https://cdn.example/a.png"']) assert.ok(out.includes(kept), `keeps ${kept}: ${out}`);
+  for (const gone of ["<script", "alert(1)", "onload", "onclick", "onerror", "<iframe", "<form", "<input", "<html", "<body", "<title"]) assert.ok(!out.includes(gone), `drops ${gone}: ${out}`);
+  assert.ok(out.includes('href="#"'));
+  assert.equal(cleanOutgoingHtml('<p>Hi <b>there</b></p>'), "<p>Hi <b>there</b></p>");
+  assert.ok(cleanOutgoingHtml('<img src="data:image/png;base64,AAA">').includes("data:image/png"));
+  assert.ok(!cleanOutgoingHtml('<a href="data:text/html,<script>">x</a>').includes("data:text"));
+  assert.equal(htmlHasContent("<p><br></p>"), false);
+  assert.equal(htmlHasContent("<p>Hi</p>"), true);
+  assert.equal(htmlHasContent('<img src="x">'), true);
+  assert.equal(plainToHtml("Hi <you>\n\nSee https://a.example"), '<p>Hi &lt;you&gt;</p><p>See <a href="https://a.example">https://a.example</a></p>');
+});

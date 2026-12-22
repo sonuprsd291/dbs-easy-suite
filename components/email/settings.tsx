@@ -26,7 +26,7 @@ export function EmailSettingsPage() {
         <p className="text-xs text-muted-foreground">An Unsubscribe link is always added. Replies from the Inbox don&apos;t get this footer.</p>
       </div>
       <div className="phone-card divide-y">
-        <Toggle on={s.trackOpens} onChange={(v) => setS({ ...s, trackOpens: v })} label="Count opens" hint="Adds a tiny invisible picture to marketing emails" />
+        <Toggle on={s.trackOpens} onChange={(v) => setS({ ...s, trackOpens: v })} label="Count opens and read receipts" hint="Adds a tiny invisible picture to marketing emails and inbox replies, so you see when they were opened (approximate: some mail apps load pictures on their own)" />
         <Toggle on={s.trackClicks} onChange={(v) => setS({ ...s, trackClicks: v })} label="Count link clicks" hint="Links pass through this app on their way" />
       </div>
       <button type="button" onClick={save} className={`${primary} w-full`}>Save</button>

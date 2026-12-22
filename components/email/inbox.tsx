@@ -6,13 +6,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  AlertCircle, ArrowLeft, Check, CheckCheck, ChevronDown, Clock, Inbox as InboxIcon, Loader2, Lock, Mail, MessageCircle, Paperclip, PenSquare, RefreshCw, RotateCcw, Rows3, Search, Send, StickyNote, Trash2, UserPlus, X,
+  AlertCircle, ArrowLeft, Check, CheckCheck, ChevronDown, Clock, Inbox as InboxIcon, Loader2, Lock, Mail, MessageCircle, Paperclip, PenSquare, RefreshCw, RotateCcw, Rows3, Search, Type, Send, StickyNote, Trash2, UserPlus, X,
 } from "lucide-react";
 import { ChipRow, PhoneSheet } from "@/components/mobile/ui";
 import { usePhoneAction } from "@/components/mobile/phone-action";
 import { clockTime, dayKey, dayLabel } from "@/components/inbox/chat-utils";
-import { simpleHtmlText, trimQuotedHtml, trimQuotedText } from "@/lib/email-trim";
-import { EmailFrame } from "./editor";
+import { htmlPlainText, simpleHtmlText, trimQuotedHtml, trimQuotedText } from "@/lib/email-trim";
+import { htmlHasContent, plainToHtml } from "@/lib/email-html";
+import { EmailEditor, EmailFrame } from "./editor";
 import { api, Empty, Initials, Notice, fullTime, size, useEmailMeta, when, type Message, type Meta, type Thread } from "./shared";
 
 type F = "open" | "mine" | "unassigned" | "closed" | "all";
@@ -141,12 +142,14 @@ export function EmailInbox() {
 type View = "chat" | "classic";
 const VIEW_KEY = "email.view";
 /** Chat bubbles or classic email cards; remembered in this browser. */
-const viewSubscribe = (cb: () => void) => { window.addEventListener("storage", cb); window.addEventListener(VIEW_KEY, cb); return () => { window.removeEventListener("storage", cb); window.removeEventListener(VIEW_KEY, cb); }; };
-const readView = (): View => { try { return localStorage.getItem(VIEW_KEY) === "classic" ? "classic" : "chat"; } catch { return "chat"; } };
-function useView(): [View, (v: View) => void] {
-  const view = useSyncExternalStore(viewSubscribe, readView, () => "chat" as View);
-  return [view, (v) => { try { localStorage.setItem(VIEW_KEY, v); } catch { /* private mode */ } window.dispatchEvent(new Event(VIEW_KEY)); }];
+/** A small choice remembered in this browser (and kept in step across open tabs). */
+function usePref<T extends string>(key: string, values: readonly T[], fallback: T): [T, (v: T) => void] {
+  const subscribe = useCallback((cb: () => void) => { window.addEventListener("storage", cb); window.addEventListener(key, cb); return () => { window.removeEventListener("storage", cb); window.removeEventListener(key, cb); }; }, [key]);
+  const read = () => { try { const v = localStorage.getItem(key) as T | null; return v && values.includes(v) ? v : fallback; } catch { return fallback; } };
+  const value = useSyncExternalStore(subscribe, read, () => fallback);
+  return [value, (v) => { try { localStorage.setItem(key, v); } catch { /* private mode */ } window.dispatchEvent(new Event(key)); }];
 }
+const useView = () => usePref<View>(VIEW_KEY, ["chat", "classic"], "chat");
 
 function ViewSwitch({ view, onChange }: { view: View; onChange: (v: View) => void }) {
   return (
@@ -171,6 +174,8 @@ function ThreadView({ id, meta, onBack, onChanged, setMsg }: { id: string; meta:
     void api<Detail>(`/api/email/threads/${id}`).then((r) => { if (r.ok) setD(r.data); else setMissing(true); });
   }, [id]);
   useEffect(() => { load(); }, [load]);
+  // Look again now and then: new replies and read receipts
+  useEffect(() => { const i = setInterval(load, 30_000); return () => clearInterval(i); }, [load]);
   useEffect(() => { onChanged(); /* it's read now */ }, [d?.thread.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // Stay at the newest message while emails finish loading, until the reader scrolls up
   const body = useRef<HTMLDivElement>(null), stick = useRef(true);
@@ -291,10 +296,8 @@ function useFolded(m: Message) {
 }
 
 function Body({ html, text, big }: { html: string | null; text: string | null; big?: boolean }) {
-  const [full, setFull] = useState(false);
   if (!html) return <p className={`whitespace-pre-wrap [overflow-wrap:anywhere] ${big ? "text-[14.5px] leading-relaxed" : "text-sm"}`}>{text}</p>;
-  return full || html.length < 30000 ? <EmailFrame html={html} minHeight={40} />
-    : <><EmailFrame html={html.slice(0, 30000)} minHeight={40} /><button type="button" onClick={() => setFull(true)} className="mt-1 px-1.5 text-xs font-semibold text-indigo-600">Show all</button></>;
+  return <EmailFrame html={html} minHeight={40} />;
 }
 
 function MessageCard({ m, users }: { m: Message; users: { id: string; name: string }[] }) {
@@ -315,6 +318,7 @@ function MessageCard({ m, users }: { m: Message; users: { id: string; name: stri
         <span className="font-semibold">{out ? by ?? m.fromName ?? m.fromAddr : m.fromName || m.fromAddr}</span>
         {!out && m.fromName && <span className="text-xs text-muted-foreground">{m.fromAddr}</span>}
         <span className="ml-auto text-xs text-muted-foreground">{fullTime(m.createdAt)}</span>
+        {out && m.openedAt && <span className="inline-flex items-center gap-1 text-xs font-medium text-sky-600 dark:text-sky-400" title={`${(m.opens ?? 0) > 1 ? `${m.opens} opens. ` : ""}Approximate: some mail apps load pictures on their own`}><CheckCheck className="w-3.5 h-3.5" /> Opened {fullTime(m.openedAt)}</span>}
         <span className="basis-full text-xs text-muted-foreground">To {m.toAddr}{m.cc ? ` · Cc ${m.cc}` : ""}</span>
       </header>
       <Body html={f.html} text={f.text} />
@@ -382,9 +386,10 @@ function Bubble({ m, first, last, users, subject }: { m: Message; first: boolean
             ))}
           </ul>
         )}
-        <p className={`mt-0.5 flex items-center justify-end gap-1 text-[10.5px] ${failed ? "text-red-600" : "text-muted-foreground"}`} title={fullTime(m.createdAt)}>
+        <p className={`mt-0.5 flex items-center justify-end gap-1 text-[10.5px] ${failed ? "text-red-600" : "text-muted-foreground"}`} title={`${out ? "Sent" : "Received"} ${fullTime(m.createdAt)}${m.openedAt ? ` · first opened ${fullTime(m.openedAt)}${(m.opens ?? 0) > 1 ? `, ${m.opens} opens` : ""} (approximate: some mail apps load pictures on their own)` : ""}`}>
           {clockTime(m.createdAt)}
-          {out && (failed ? <AlertCircle className="w-3.5 h-3.5" /> : m.status === "sent" ? <CheckCheck className="w-3.5 h-3.5 text-indigo-500" /> : m.status === "queued" || m.status === "sending" ? <Clock className="w-3 h-3" /> : <Check className="w-3.5 h-3.5" />)}
+          {out && m.openedAt && !failed && <span className="font-medium text-sky-600 dark:text-sky-400">Seen</span>}
+          {out && (failed ? <AlertCircle className="w-3.5 h-3.5" /> : m.openedAt ? <CheckCheck className="w-3.5 h-3.5 text-sky-500" aria-label="Opened" /> : m.status === "sent" ? <CheckCheck className="w-3.5 h-3.5" aria-label="Sent" /> : m.status === "queued" || m.status === "sending" ? <Clock className="w-3 h-3" /> : <Check className="w-3.5 h-3.5" />)}
         </p>
         {failed && <p role="alert" className="pb-1 text-xs font-medium text-red-600">Not sent: {m.error}</p>}
       </article>
@@ -395,6 +400,8 @@ function Bubble({ m, first, last, users, subject }: { m: Message; first: boolean
 function Reply({ classic, thread, mailbox, onSent, setMsg }: { classic?: boolean; thread: Thread; mailbox: Detail["mailbox"]; onSent: (msg: string) => void; setMsg: (m: { ok: boolean; text: string }) => void }) {
   const [mode, setMode] = useState<"reply" | "note">("reply");
   const [text, setText] = useState("");
+  const [html, setHtml] = useState("");
+  const [fmt, setFmt] = usePref<"plain" | "html">("email.compose", ["plain", "html"], "plain");
   const [cc, setCc] = useState("");
   const [showCc, setShowCc] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
@@ -403,21 +410,30 @@ function Reply({ classic, thread, mailbox, onSent, setMsg }: { classic?: boolean
   const ta = useRef<HTMLTextAreaElement>(null);
   // Grow with the text, like a chat box, up to a limit
   useEffect(() => { const el = ta.current; if (!el) return; el.style.height = "auto"; el.style.height = `${Math.min(Math.max(el.scrollHeight, classic ? 84 : 0), classic ? 320 : 200)}px`; }, [text, classic]);
+  const rich = fmt === "html" && mode === "reply";
+  const hasBody = rich ? htmlHasContent(html) : !!text.trim();
+  // Switching keeps what was written
+  function toggleFmt() {
+    if (rich) { setText(htmlPlainText(html)); setFmt("plain"); }
+    else { setHtml(plainToHtml(text)); setFmt("html"); }
+  }
   async function send() {
-    if (busy || (!text.trim() && !files.length)) return;
+    if (busy || (!hasBody && !files.length)) return;
     setBusy(true);
     const fd = new FormData();
-    fd.set("text", text);
+    fd.set("text", rich ? htmlPlainText(html) : text);
+    if (rich) fd.set("html", html);
     if (mode === "note") fd.set("note", "1");
     else { fd.set("cc", cc); for (const f of files) fd.append("files", f); }
     const r = await fetch(`/api/email/threads/${thread.id}/reply`, { method: "POST", body: fd }).then(async (x) => ({ ok: x.ok, data: await x.json().catch(() => ({})) })).catch(() => ({ ok: false, data: { error: "Network problem. Try again." } }));
     setBusy(false);
     if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Couldn't send" }); onSent(""); return; }
-    setText(""); setFiles([]); setCc(""); setShowCc(false);
+    setText(""); setHtml(""); setFiles([]); setCc(""); setShowCc(false);
     onSent(mode === "note" ? "Note added" : "Sent");
   }
   const note = mode === "note";
-  const can = !busy && (!!text.trim() || (!note && files.length > 0));
+  const can = !busy && (hasBody || (!note && files.length > 0));
+  const sendKeys = (e: React.KeyboardEvent) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); } };
   return (
     <div className={`shrink-0 border-t px-2 py-2 md:px-4 ${note ? "bg-amber-50 dark:bg-amber-950/30" : "bg-card"}`}>
       <div className="mx-auto max-w-3xl space-y-1.5">
@@ -430,32 +446,36 @@ function Reply({ classic, thread, mailbox, onSent, setMsg }: { classic?: boolean
               <Icon className="w-3.5 h-3.5" /> {label}
             </button>
           ))}
-          {!note && <AiDraftButton url={`/api/ai/email-reply/${thread.id}`} hint={text} onText={setText} />}
+          {!note && <button type="button" onClick={toggleFmt} aria-pressed={rich} title={rich ? "Back to plain text" : "Formatting: bold, lists, links, pictures, or paste HTML"}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ${rich ? "bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200" : "text-muted-foreground hover:bg-muted"}`}><Type className="w-3.5 h-3.5" /><span className="max-sm:sr-only">Format</span></button>}
+          {!note && <AiDraftButton url={`/api/ai/email-reply/${thread.id}`} hint={rich ? htmlPlainText(html) : text} onText={(t) => rich ? setHtml(plainToHtml(t)) : setText(t)}
+            label={(rich ? htmlHasContent(html) : text.trim()) ? "Finish with AI" : "Draft reply"} />}
           {!note && <span className="ml-auto flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground"><span className="truncate max-sm:hidden">To {thread.peer}</span>{!showCc && <><span className="max-sm:hidden">·</span><button type="button" onClick={() => setShowCc(true)} className="shrink-0 font-semibold text-indigo-600">Cc</button></>}</span>}
         </div>
         {!note && showCc && <input value={cc} onChange={(e) => setCc(e.target.value)} placeholder="Cc: name@company.com, …" aria-label="Cc" className="h-9 w-full rounded-full border bg-background px-4 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />}
         {!note && files.length > 0 && (
           <ul className="flex flex-wrap gap-1.5">{files.map((f, i) => <li key={i} className="inline-flex max-w-[14rem] items-center gap-1 rounded-full border bg-background px-2.5 py-1 text-xs"><Paperclip className="w-3 h-3 shrink-0" /><span className="truncate">{f.name}</span><button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><X className="w-3 h-3" /></button></li>)}</ul>
         )}
+        {rich && <EmailEditor value={html} onChange={setHtml} fields={false} minHeight={110} maxHeight={320} onKeyDown={sendKeys} />}
         <div className="flex items-end gap-1.5">
           {!note && <>
             <input ref={fileRef} type="file" multiple hidden onChange={(e) => { setFiles([...files, ...Array.from(e.target.files ?? [])].slice(0, 10)); e.target.value = ""; }} />
             <button type="button" onClick={() => fileRef.current?.click()} aria-label="Attach files" title="Attach files" className="grid size-10 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"><Paperclip className="w-5 h-5" /></button>
           </>}
-          <textarea ref={ta} value={text} onChange={(e) => setText(e.target.value)} rows={1} aria-label={note ? "Private note" : "Reply"}
+          {rich ? <span className="flex-1" /> : <textarea ref={ta} value={text} onChange={(e) => setText(e.target.value)} rows={1} aria-label={note ? "Private note" : "Reply"}
             onKeyDown={(e) => {
               // Enter sends on a keyboard; Shift+Enter (and Enter on a phone) adds a line
               if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
               if (e.metaKey || e.ctrlKey || (!classic && !e.shiftKey && !window.matchMedia("(pointer: coarse)").matches)) { e.preventDefault(); void send(); }
             }}
             placeholder={note ? "Note for your team" : classic ? "Write your reply… (the mailbox signature is added)" : "Message (signature added)"}
-            className={`min-h-10 flex-1 resize-none border ${classic ? "max-h-[320px] rounded-xl" : "max-h-[200px] rounded-[20px]"} px-4 py-2 text-[15px] leading-6 outline-none focus:ring-2 ${note ? "border-amber-300 bg-amber-50 focus:ring-amber-500 dark:border-amber-800 dark:bg-amber-950/40" : "bg-background focus:ring-indigo-500"}`} />
+            className={`min-h-10 flex-1 resize-none border ${classic ? "max-h-[320px] rounded-xl" : "max-h-[200px] rounded-[20px]"} px-4 py-2 text-[15px] leading-6 outline-none focus:ring-2 ${note ? "border-amber-300 bg-amber-50 focus:ring-amber-500 dark:border-amber-800 dark:bg-amber-950/40" : "bg-background focus:ring-indigo-500"}`} />}
           <button type="button" onClick={send} disabled={!can} aria-label={note ? "Save note" : "Send"} title={note ? "Save note" : "Send"}
             className={`grid size-10 shrink-0 place-items-center rounded-full text-white disabled:opacity-40 ${note ? "bg-amber-500 hover:bg-amber-600" : "bg-indigo-600 hover:bg-indigo-700"}`}>
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : note ? <Lock className="w-4 h-4" /> : <Send className="w-4 h-4" />}
           </button>
         </div>
-        <p className="hidden pl-1 text-[11px] text-muted-foreground md:block">{`${classic ? "Ctrl+Enter" : "Enter"} to ${note ? "save" : "send"}${classic ? "" : " · Shift+Enter for a new line"} · ${note ? "only your team sees notes" : `sent from ${mailbox?.address ?? "the mailbox"}`}`}</p>
+        <p className="hidden pl-1 text-[11px] text-muted-foreground md:block">{`${classic || rich ? "Ctrl+Enter" : "Enter"} to ${note ? "save" : "send"}${classic || rich ? "" : " · Shift+Enter for a new line"} · ${note ? "only your team sees notes" : `sent from ${mailbox?.address ?? "the mailbox"}`}`}</p>
       </div>
     </div>
   );
@@ -463,7 +483,9 @@ function Reply({ classic, thread, mailbox, onSent, setMsg }: { classic?: boolean
 
 function Compose({ meta, onClose, onSent }: { meta: Meta; onClose: () => void; onSent: (threadId: string) => void }) {
   const [from, setFrom] = useState(meta.mailboxes[0]?.id ?? "");
-  const [to, setTo] = useState(""), [cc, setCc] = useState(""), [subject, setSubject] = useState(""), [text, setText] = useState("");
+  const [to, setTo] = useState(""), [cc, setCc] = useState(""), [subject, setSubject] = useState(""), [text, setText] = useState(""), [html, setHtml] = useState("");
+  const [fmt, setFmt] = usePref<"plain" | "html">("email.compose", ["plain", "html"], "plain");
+  const rich = fmt === "html";
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false), [err, setErr] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -471,7 +493,8 @@ function Compose({ meta, onClose, onSent }: { meta: Meta; onClose: () => void; o
   async function send() {
     setBusy(true); setErr("");
     const fd = new FormData();
-    fd.set("mailboxId", from); fd.set("to", to); fd.set("cc", cc); fd.set("subject", subject); fd.set("text", text);
+    fd.set("mailboxId", from); fd.set("to", to); fd.set("cc", cc); fd.set("subject", subject); fd.set("text", rich ? htmlPlainText(html) : text);
+    if (rich) fd.set("html", html);
     for (const f of files) fd.append("files", f);
     const r = await fetch("/api/email/compose", { method: "POST", body: fd }).then(async (x) => ({ ok: x.ok, data: await x.json().catch(() => ({})) })).catch(() => ({ ok: false, data: { error: "Network problem. Try again." } }));
     setBusy(false);
@@ -486,7 +509,12 @@ function Compose({ meta, onClose, onSent }: { meta: Meta; onClose: () => void; o
         <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="To" aria-label="To" type="email" multiple className={f} autoFocus />
         <input value={cc} onChange={(e) => setCc(e.target.value)} placeholder="Cc (optional)" aria-label="Cc" className={f} />
         <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" aria-label="Subject" className={f} />
-        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={8} placeholder="Write your email…" aria-label="Message" className="block w-full rounded-xl border bg-card px-3 py-2 text-[15px] outline-none focus:ring-2 focus:ring-indigo-500" />
+        <div className="flex justify-end">
+          <button type="button" onClick={() => { if (rich) { setText(htmlPlainText(html)); setFmt("plain"); } else { setHtml(plainToHtml(text)); setFmt("html"); } }} aria-pressed={rich}
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ${rich ? "bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200" : "text-muted-foreground hover:bg-muted"}`}><Type className="w-3.5 h-3.5" /> {rich ? "Formatted" : "Plain text"}</button>
+        </div>
+        {rich ? <EmailEditor value={html} onChange={setHtml} fields={false} minHeight={200} maxHeight={420} />
+          : <textarea value={text} onChange={(e) => setText(e.target.value)} rows={8} placeholder="Write your email…" aria-label="Message" className="block w-full rounded-xl border bg-card px-3 py-2 text-[15px] outline-none focus:ring-2 focus:ring-indigo-500" />}
         {files.length > 0 && <ul className="flex flex-wrap gap-1.5">{files.map((x, i) => <li key={i} className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs"><Paperclip className="w-3 h-3" />{x.name}<button type="button" aria-label={`Remove ${x.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><X className="w-3 h-3" /></button></li>)}</ul>}
         {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
         <div className="flex items-center gap-2 pt-1">

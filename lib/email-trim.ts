@@ -71,11 +71,7 @@ export function trimQuotedHtml(html: string): { html: string; trimmed: boolean }
 }
 
 const BLOCK = /^(P|DIV|LI|TR|H[1-6]|BLOCKQUOTE|PRE|UL|OL)$/;
-/** HTML that is only words and line breaks (no images, tables, links or styling), as plain text; null otherwise. Browser only. */
-export function simpleHtmlText(html: string): string | null {
-  if (typeof DOMParser === "undefined" || !html) return null;
-  const doc = new DOMParser().parseFromString(html, "text/html");
-  if (doc.querySelector("img,table,a[href],video,audio,svg,style,form,iframe,hr,h1,h2,h3,[bgcolor],[style*=background]")) return null;
+function textOf(doc: Document): string {
   let out = "";
   const walk = (n: Node) => {
     if (n.nodeType === 3) { out += (n.textContent ?? "").replace(/\s+/g, " "); return; }
@@ -87,5 +83,20 @@ export function simpleHtmlText(html: string): string | null {
   };
   walk(doc.body);
   const text = out.split("\n").map((l) => l.trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return text;
+}
+
+/** HTML that is only words and line breaks (no images, tables, links or styling), as plain text; null otherwise. Browser only. */
+export function simpleHtmlText(html: string): string | null {
+  if (typeof DOMParser === "undefined" || !html) return null;
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  if (doc.querySelector("img,table,a[href],video,audio,svg,style,form,iframe,hr,h1,h2,h3,[bgcolor],[style*=background]")) return null;
+  const text = textOf(doc);
   return text.length <= 5000 ? text : null;
+}
+
+/** Readable text of any HTML (browser only): for the AI and for switching a formatted draft back to plain. */
+export function htmlPlainText(html: string): string {
+  if (typeof DOMParser === "undefined" || !html) return "";
+  return textOf(new DOMParser().parseFromString(html, "text/html"));
 }

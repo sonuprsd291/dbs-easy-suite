@@ -68,6 +68,12 @@ export function edb() {
     CREATE INDEX IF NOT EXISTS idx_eenrol_due ON EmailEnrollment(status, nextAt);
     CREATE INDEX IF NOT EXISTS idx_eenrol_seq ON EmailEnrollment(sequenceId, email);
   `);
+  // Read receipts on inbox mail: a pixel token per sent message, and when it was first opened
+  const msgCols = (d.prepare("PRAGMA table_info(EmailMessage)").all() as { name: string }[]).map((c) => c.name);
+  if (!msgCols.includes("readToken")) d.exec("ALTER TABLE EmailMessage ADD COLUMN readToken TEXT");
+  if (!msgCols.includes("openedAt")) d.exec("ALTER TABLE EmailMessage ADD COLUMN openedAt TEXT");
+  if (!msgCols.includes("opens")) d.exec("ALTER TABLE EmailMessage ADD COLUMN opens INTEGER NOT NULL DEFAULT 0");
+  d.exec("CREATE INDEX IF NOT EXISTS idx_emsg_read ON EmailMessage(readToken)");
   ready = true;
   return d;
 }
@@ -146,10 +152,10 @@ export type EmailMessage = {
   id: string; threadId: string; mailboxId: string; messageId: string | null; inReplyTo: string | null; refs: string | null;
   direction: "inbound" | "outbound"; fromAddr: string; fromName: string | null; toAddr: string | null; cc: string | null; subject: string | null;
   text: string | null; html: string | null; attachments: Attachment[]; uid: number | null; sentBy: string | null; status: string; error: string | null;
-  kind: "mail" | "note"; createdAt: string;
+  kind: "mail" | "note"; createdAt: string; openedAt?: string | null; opens?: number;
 };
 type MsgRow = Omit<EmailMessage, "attachments"> & { attachments: string | null };
-const toMsg = (r: MsgRow): EmailMessage => ({ ...r, attachments: r.attachments ? (JSON.parse(r.attachments) as Attachment[]) : [] });
+const toMsg = ({ readToken: _t, ...r }: MsgRow & { readToken?: string | null }): EmailMessage => ({ ...r, attachments: r.attachments ? (JSON.parse(r.attachments) as Attachment[]) : [] }); // eslint-disable-line @typescript-eslint/no-unused-vars
 
 /** The Core contact and the newest CRM lead with this email, if any */
 export function whoIs(email: string): { contactId: string | null; leadId: string | null } {
@@ -228,6 +234,14 @@ export const messages = {
     return this.get(id)!;
   },
   setStatus: (id: string, status: string, error: string | null = null) => edb().prepare("UPDATE EmailMessage SET status = ?, error = ? WHERE id = ?").run(status, error, id),
+  setReadToken: (id: string, token: string) => edb().prepare("UPDATE EmailMessage SET readToken = ? WHERE id = ?").run(token, id),
+  /** A read-receipt pixel was loaded. Loads in the first seconds after sending are mail servers scanning it, not the reader. */
+  opened(token: string): boolean {
+    const r = edb().prepare("SELECT id, createdAt FROM EmailMessage WHERE readToken = ?").get(token) as { id: string; createdAt: string } | undefined;
+    if (!r) return false;
+    if (Date.now() - new Date(r.createdAt).getTime() > 15_000) edb().prepare("UPDATE EmailMessage SET opens = opens + 1, openedAt = COALESCE(openedAt, ?) WHERE id = ?").run(now(), r.id);
+    return true;
+  },
 };
 
 // ── marketing ────────────────────────────────────────────────────────────────

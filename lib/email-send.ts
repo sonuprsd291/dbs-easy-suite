@@ -74,6 +74,8 @@ export type OutMail = {
   to: string; cc?: string | null; bcc?: string | null; subject: string; html: string; text?: string;
   inReplyTo?: string | null; references?: string | null; attachments?: { filename: string; path?: string; content?: Buffer; contentType?: string }[];
   headers?: Record<string, string>; listUnsubscribe?: string;
+  /** HTML for the copy kept in the Sent folder, when it must differ from what goes out (no read-receipt pixel) */
+  keptHtml?: string;
 };
 
 /** Sends from a mailbox. Throws a plain-words error. Returns the Message-ID. */
@@ -88,13 +90,16 @@ export async function sendFrom(m: Mailbox, mail: OutMail): Promise<{ messageId: 
     attachments: mail.attachments, headers: mail.headers,
     ...(mail.listUnsubscribe ? { list: { unsubscribe: { url: mail.listUnsubscribe, comment: "Unsubscribe" } }, headers: { ...mail.headers, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } } : {}),
   };
-  const raw = await new MailComposer(opts).compile().build();
+  const date = new Date();
+  const raw = await new MailComposer({ ...opts, date }).compile().build();
   try {
     await transport(m).sendMail({ envelope: { from: m.address, to: [mail.to, mail.cc, mail.bcc].filter(Boolean).join(",") }, raw });
   } catch (e) {
     throw new Error(friendly(e, "smtp"));
   }
-  return { messageId, raw };
+  // The returned copy is the one filed in Sent
+  const kept = mail.keptHtml != null ? await new MailComposer({ ...opts, date, html: mail.keptHtml }).compile().build() : raw;
+  return { messageId, raw: kept };
 }
 
 /** Keeps a copy in the mailbox's Sent folder so it shows in their normal email app too (best effort) */
