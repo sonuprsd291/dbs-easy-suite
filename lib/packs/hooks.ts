@@ -2,7 +2,8 @@
  * Server-side questions the base asks every industry pack. Each pack answers only when it's switched on,
  * so the base stays the same whether a pack is installed or not.
  */
-import db from "@/lib/db";
+import db, { type FullLead } from "@/lib/db";
+import { getInvoice, listInvoices } from "@/lib/invoice-db";
 import { enabledModules } from "@/lib/licence";
 import { repairDb } from "@/lib/packs/repair/db";
 import { warrantyLabel } from "@/lib/packs/repair/shared";
@@ -58,4 +59,31 @@ export async function invoicePaid(invoiceId: string) {
   if (!enabledModules().includes("repair")) return;
   const { markPaid } = await import("@/lib/packs/repair/service");
   markPaid(invoiceId);
+}
+
+/**
+ * Deal value from what was actually billed: the lead's issued invoices (not drafts or cancelled ones), in rupees.
+ * Repair pack only; null when it's off or the lead has no invoice yet, so the hand-entered deal value stays.
+ */
+export function invoicedValue(leadId: string): number | null {
+  try {
+    if (!enabledModules().includes("repair")) return null;
+    const invs = listInvoices({ type: "invoice", leadId, limit: 1000 }).filter((i) => i.status !== "draft" && i.status !== "cancelled");
+    if (!invs.length) return null;
+    return Math.round(invs.reduce((s, i) => s + i.total, 0)) / 100;
+  } catch { return null; }
+}
+
+/** Put the billed amount on the lead as its deal value (what Meta and Google get as the purchase value). */
+export function syncDealValue(leadId: string): FullLead | null {
+  const v = invoicedValue(leadId);
+  const lead = db.lead.findById(leadId);
+  if (v === null || !lead) return lead ?? null;
+  return lead.value === v ? lead : db.lead.update(leadId, { value: v });
+}
+
+/** An invoice was issued, paid or part paid: keep its lead's deal value in step. */
+export function invoiceChanged(invoiceId: string) {
+  const inv = getInvoice(invoiceId);
+  if (inv?.leadId) syncDealValue(inv.leadId);
 }

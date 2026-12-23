@@ -4,6 +4,7 @@ import { getInvoice } from "@/lib/invoice-db";
 import { repairDb } from "@/lib/packs/repair/db";
 import { repairRole } from "@/lib/packs/repair/access";
 import { visibleJob } from "@/lib/packs/repair/service";
+import { syncDealValue } from "@/lib/packs/hooks";
 import db from "@/lib/db";
 
 /** After Billing saves an invoice made from repair jobs: link those jobs to it. ?ids=a,b  body { invoiceId } */
@@ -23,5 +24,7 @@ export async function POST(req: NextRequest) {
     db.leadNote.add(job.leadId, auth.user.id, `Invoice ${inv.number} made for repair ${job.code}`, "system");
     linked.push(job.code);
   }
+  // The billed amount becomes the customer's deal value
+  if (linked.length && inv.leadId) syncDealValue(inv.leadId);
   return NextResponse.json({ linked });
 }
