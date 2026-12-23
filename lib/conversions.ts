@@ -405,5 +405,9 @@ export async function fireConversions(lead: Lead) {
 export async function fireStageConversions(lead: Lead) {
   const type = db.stage.findById(lead.stageId)?.type ?? "open";
   if (type === "qualified" || type === "won") await fireEvent(lead, "qualified");
-  if (type === "won") await fireEvent(lead, "converted");
+  if (type === "won") {
+    // Send what was actually billed when an industry pack knows it (repair invoices), and keep it as the deal value
+    try { const { syncDealValue } = await import("@/lib/packs/hooks"); lead = syncDealValue(lead.id) ?? lead; } catch { /* keep the lead's own value */ }
+    await fireEvent(lead, "converted");
+  }
 }

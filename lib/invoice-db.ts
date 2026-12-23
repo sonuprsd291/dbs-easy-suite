@@ -187,6 +187,7 @@ export function emitInvoiceEvent(kind: InvoiceEventKind, invoiceId: string, deta
   // Industry packs react too (e.g. a repair moves to Payment received)
   if (kind === "sent") void import("@/lib/inventory-links").then((m) => m.runInventoryLinks()).catch(() => {});
   if (kind === "paid") void import("@/lib/packs/hooks").then((h) => h.invoicePaid(invoiceId)).catch((e) => console.warn("[invoice-event] pack", e));
+  if (kind === "sent" || kind === "payment" || kind === "paid") void import("@/lib/packs/hooks").then((h) => h.invoiceChanged(invoiceId)).catch(() => {});
 }
 
 // ── Business settings (Settings table, keys inv.*) ───────────────────────────
