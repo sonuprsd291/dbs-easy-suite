@@ -46,7 +46,7 @@ async function waTemplates() {
   try {
     const { listWaTemplates } = await import("@/lib/wa-templates");
     const list = await Promise.race([listWaTemplates(), new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), 8000))]);
-    return list.filter((t) => t.status === "APPROVED").map((t) => ({ name: t.name, language: t.language, vars: t.vars, body: t.body.slice(0, 400) }));
+    return list.filter((t) => t.status === "APPROVED").map((t) => ({ name: t.name, language: t.language, category: t.category, vars: t.vars, body: t.body.slice(0, 400) }));
   } catch { return []; }
 }
 
