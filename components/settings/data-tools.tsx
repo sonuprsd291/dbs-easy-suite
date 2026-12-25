@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Database, Download, FileUp, History, Loader2, RefreshCw, Trash2, FileText, FlaskConical, ListChecks } from "lucide-react";
 import { parseCsv } from "@/lib/csv";
+import type { LeadLog } from "@/lib/meta-lead-log";
 import { useTeam } from "@/components/auth/use-team";
 import { loadTemplates, type Template } from "@/components/leads/template-picker";
 import { SelectField } from "@/components/ui/select-field";
@@ -322,12 +323,18 @@ export function MetaSyncCard() {
   const [msg, setMsg] = useState("");
   // Default: the 1st of last month, so "this month and last month"
   const [from, setFrom] = useState(() => { const n = new Date(); return new Date(Date.UTC(n.getFullYear(), n.getMonth() - 1, 1)).toISOString().slice(0, 10); });
+  const [log, setLog] = useState<LeadLog | null>(null);
+  const load = useCallback(() => fetch("/api/meta/leads/sync", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then(setLog).catch(() => {}), []);
+  useEffect(() => { load(); }, [load]);
+  const via = { connect: "DBS sign-in", app: "your own Meta app" };
+  const result = { created: "Added to the pipeline", duplicate: "Already received", failed: "Failed" };
   async function go() {
     setBusy(true); setMsg("");
     const r = await fetch("/api/meta/leads/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ from }) }).catch(() => null);
     const d = await r?.json().catch(() => ({}));
     setBusy(false);
     setMsg(r?.ok ? `Checked ${d.checked} leads from ${from} onwards · ${d.created} were missing and are now in the CRM${d.fixed ? ` · ${d.fixed} had their date corrected` : ""}${d.errors ? ` · ${d.errors} failed` : ""}.` : d?.error || "Could not reach Meta");
+    load();
   }
   return (
     <div className={card}>
@@ -341,6 +348,17 @@ export function MetaSyncCard() {
         <button onClick={go} disabled={busy || !from} className={btn}>{busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />} Fetch missed leads</button>
       </div>
       {msg && <p role="status" className="text-sm">{msg}</p>}
+      {log && <div className="border-t pt-3 space-y-1.5">
+        <h3 className="text-sm font-medium">Last leads received from Meta</h3>
+        {!log.recent.length && <p className="text-sm text-muted-foreground">None since this list was added.</p>}
+        {log.recent.map((l, i) => (
+          <p key={i} className="text-sm break-words"><span className="text-muted-foreground">{when(l.at)} · via {via[l.via]} · </span>
+            <span className={l.result === "failed" ? "text-red-600" : ""}>{result[l.result]}{l.error ? `: ${l.error}` : ""}</span></p>
+        ))}
+        {log.refused.map((r) => (
+          <p key={r.via} className="text-sm break-words text-amber-700 dark:text-amber-300">{when(r.at)} · an event via {via[r.via]} was refused. {r.reason}</p>
+        ))}
+      </div>}
     </div>
   );
 }
