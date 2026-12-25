@@ -91,7 +91,7 @@ export async function POST(req: NextRequest) {
     db.settings.set("social.pageToken", pg.token);
     if (b.leads !== false) db.settings.set("meta.leadsToken", pg.token);
     db.settings.set("social.via", "connect");
-    const sub = await subscribePage();
+    const sub = await subscribePage({ leads: b.leads !== false });
     await register("facebook", handoff, [pg.id, pg.igId].filter((x): x is string => !!x), origin);
     audit(auth.user.id, "social.connect", `${pg.name}${pg.igUsername ? ` + @${pg.igUsername}` : ""}${px ? ` + Pixel ${px.name}` : ""} via Facebook sign-in`);
     return NextResponse.json({ done: true, kind, pageName: sub.pageName, igUsername: sub.igUsername, pixelName: px?.name ?? null, warning: sub.warning });

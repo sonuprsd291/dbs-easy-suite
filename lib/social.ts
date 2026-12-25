@@ -108,8 +108,11 @@ async function ourSubscription(pageId: string, tok: string, appId: string): Prom
   return mine ? mine.subscribed_fields ?? [] : null;
 }
 
-/** Check the connection, find the linked Instagram account, and subscribe the Page to messages and comments */
-export async function connect(): Promise<{ pageName: string; igUsername: string | null; subscribed: string[]; warning: string | null }> {
+/**
+ * Check the connection, find the linked Instagram account, and subscribe the Page to messages and comments,
+ * plus Instant Form leads when `leads` is on. Left out, leads are on when a one-click connection supplies the leads token.
+ */
+export async function connect(opts: { leads?: boolean } = {}): Promise<{ pageName: string; igUsername: string | null; subscribed: string[]; warning: string | null }> {
   const { pageId } = socialConfig();
   pageTokenCache = null;
   const tok = await pageToken();
@@ -126,14 +129,19 @@ export async function connect(): Promise<{ pageName: string; igUsername: string 
   if (appId) {
     try { current = (await ourSubscription(pageId, tok, appId)) ?? []; } catch { /* keep the safe default */ }
   }
+  const leadsToken = db.settings.get("meta.leadsToken");
+  const wantLeads = opts.leads ?? (db.settings.get("social.via") === "connect" && !!leadsToken && leadsToken === db.settings.get("social.pageToken"));
   const DM = ["messages", "message_echoes", "messaging_postbacks"];
   const keep = (set: string[]) => [...new Set([...current, ...set])];
-  const tries = [keep([...DM, "feed"]), keep(["feed"])];
+  const base = [[...DM, "feed"], ["feed"]];
+  // With leads first; if Meta refuses them, the inbox still connects
+  const tries = [...(wantLeads ? base.map((set) => keep([...set, "leadgen"])) : []), ...base.map(keep)];
   let warning: string | null = null, lastErr = "";
   let done = false;
   for (const set of tries) {
     try { await graph(`${encodeURIComponent(pageId)}/subscribed_apps?subscribed_fields=${set.join(",")}`, tok, { method: "POST" }); done = true;
       if (!set.includes("messages")) warning = "Connected for comments only. Messenger and Instagram DMs need the pages_messaging permission on your token (and instagram_manage_messages for Instagram). Add them to the token, then Reconnect.";
+      if (wantLeads && !set.includes("leadgen")) warning = [warning, "Meta didn't allow Instant Form leads for this Page, so new leads won't arrive by themselves. Check the Page's leads access in Meta Business settings, then connect again."].filter(Boolean).join(" ");
       break;
     } catch (e) { lastErr = e instanceof Error ? e.message : String(e); }
   }
