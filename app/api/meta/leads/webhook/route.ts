@@ -2,6 +2,7 @@ import { acceptsIncoming } from "@/lib/licence";
 import { NextRequest } from "next/server";
 import crypto from "crypto";
 import { getLeadAdsConfig } from "@/lib/meta-leads";
+import { logRefused } from "@/lib/meta-lead-log";
 import { processPagePayload } from "@/lib/meta-page-events";
 
 // GET – Meta's webhook verification handshake
@@ -26,7 +27,10 @@ export async function POST(req: NextRequest) {
   }
   const sig = Buffer.from(req.headers.get("x-hub-signature-256") ?? "");
   const expected = Buffer.from("sha256=" + crypto.createHmac("sha256", appSecret).update(raw).digest("hex"));
-  if (sig.length !== expected.length || !crypto.timingSafeEqual(sig, expected)) return new Response("Invalid signature", { status: 401 });
+  if (sig.length !== expected.length || !crypto.timingSafeEqual(sig, expected)) {
+    if (sig.length) logRefused("app", "The signature didn't match the App Secret saved above.");
+    return new Response("Invalid signature", { status: 401 });
+  }
 
   let body: { object?: string; entry?: { id?: string; messaging?: unknown[]; changes?: { field?: string; value?: { leadgen_id?: string } & Record<string, unknown> }[] }[] };
   try { body = JSON.parse(raw); } catch { return new Response("Bad request", { status: 400 }); }
