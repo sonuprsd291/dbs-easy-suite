@@ -51,6 +51,8 @@ services:
       APP_URL: ${APP_URL:-}
       # Only on the licence issuer's own install (Marketing with DBS): signs client licences
       LICENCE_PRIVATE_KEY: ${LICENCE_PRIVATE_KEY:-}
+      # One-click connections (Continue with Facebook / Google / …): hidden unless "on"
+      EASY_CONNECT: ${EASY_CONNECT:-}
       # DB path inside the container's /data volume
       DB_PATH: /data/crm.db
       # Listen on all interfaces so a reverse proxy on another Docker network can reach the app

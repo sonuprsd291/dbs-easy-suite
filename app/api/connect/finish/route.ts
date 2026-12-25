@@ -4,6 +4,7 @@ import { audit } from "@/lib/audit";
 import db from "@/lib/db";
 import { collect, done, isKind, register, type FbResult, type WaResult } from "@/lib/connect";
 import { publicOrigin } from "@/lib/mcp/server";
+import { saveSnapshot } from "@/lib/connect-snapshots";
 import { connect as subscribePage } from "@/lib/social";
 
 /**
@@ -27,6 +28,8 @@ export async function POST(req: NextRequest) {
   const origin = publicOrigin(req);
   try {
     const r = await collect(kind, handoff);
+    // Keep a copy of the connection settings first, so a wrong connection can be undone (Settings → Data → Backups)
+    if (r.kind !== "facebook" || b.choose) saveSnapshot(`Before connecting ${kind}`);
     if (r.kind === "whatsapp") {
       const w = r as WaResult;
       db.settings.set("wa.phoneNumberId", w.phoneNumberId);

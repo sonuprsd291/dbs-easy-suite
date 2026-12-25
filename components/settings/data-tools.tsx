@@ -28,6 +28,7 @@ export function BackupCard() {
     setBusy(false); load();
   }
   return (
+    <>
     <div className={card}>
       <div className="flex items-start gap-3">
         <Database className="w-5 h-5 text-indigo-600 mt-0.5 shrink-0" />
@@ -52,6 +53,57 @@ export function BackupCard() {
         </ul>
       )}
       <p className="text-xs text-muted-foreground">Backups hold your leads, users and settings. Uploaded files and WhatsApp media are stored beside the database in <code>/data</code> and aren&apos;t in these copies. See <code>docs/OPERATIONS.md</code> for restoring and off-server copies.</p>
+    </div>
+    <ConnectionSnapshotsCard />
+    </>
+  );
+}
+
+/** Copies of the connection settings and tokens, saved before each one-click connect, with one-click restore */
+function ConnectionSnapshotsCard() {
+  const [list, setList] = useState<{ id: string; at: string; reason: string; keys: number }[] | null>(null);
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState("");
+  const load = useCallback(() => fetch("/api/connect/snapshots", { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])).then(setList).catch(() => setList([])), []);
+  useEffect(() => { load(); }, [load]);
+  async function post(body: object, key: string) {
+    setBusy(key); setMsg("");
+    const r = await fetch("/api/connect/snapshots", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    setBusy("");
+    if (!r?.ok) setMsg(d.error || "Could not do that");
+    else if ("restored" in d) setMsg(`Connections restored: ${d.restored} setting${d.restored === 1 ? "" : "s"} put back${d.removed ? `, ${d.removed} removed` : ""}. Reload the page to see them.`);
+    else setMsg("Snapshot saved.");
+    load();
+  }
+  function restore(id: string, at: string) {
+    if (!confirm(`Put every connection setting and token (Meta, Instagram & Facebook, WhatsApp, Google, email, LinkedIn) back as it was on ${when(at)}? The present ones are saved first, so this can be undone too.`)) return;
+    void post({ restore: id }, id);
+  }
+  return (
+    <div className={card}>
+      <div className="flex items-start gap-3">
+        <History className="w-5 h-5 text-indigo-600 mt-0.5 shrink-0" />
+        <div className="min-w-0 mr-auto">
+          <h2 className="text-base font-semibold">Connection snapshots</h2>
+          <p className="text-sm text-muted-foreground mt-0.5">A copy of every connection setting and token is saved before each &ldquo;Continue with …&rdquo; sign-in or disconnect. Restore one to undo a connection. Leads and everything else stay as they are.</p>
+        </div>
+        <button onClick={() => post({ save: true }, "save")} disabled={!!busy} className={btn}>{busy === "save" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Database className="w-3.5 h-3.5" />} Save snapshot now</button>
+      </div>
+      {msg && <p role="status" className="text-sm text-muted-foreground">{msg}</p>}
+      {list === null ? <div className="skeleton h-16 rounded-lg" /> : list.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No snapshots yet. One is saved the next time a connection changes, or save one now.</p>
+      ) : (
+        <ul className="divide-y rounded-lg border text-sm max-h-60 overflow-y-auto">
+          {list.map((s) => (
+            <li key={s.id} className="flex items-center gap-3 px-3 py-2">
+              <span className="shrink-0">{when(s.at)}</span>
+              <span className="truncate text-muted-foreground">{s.reason}</span>
+              <button onClick={() => restore(s.id, s.at)} disabled={!!busy} className={`${btn} ml-auto`}>{busy === s.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />} Restore</button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
