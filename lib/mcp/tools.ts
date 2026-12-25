@@ -20,6 +20,13 @@ import * as contactsRoute from "@/app/api/contacts/route";
 import * as contactRoute from "@/app/api/contacts/[id]/route";
 import * as companiesRoute from "@/app/api/companies/route";
 import * as companyRoute from "@/app/api/companies/[id]/route";
+import * as timelineRoute from "@/app/api/leads/[id]/timeline/route";
+import * as conversationRoute from "@/app/api/leads/[id]/conversation/route";
+import * as analysisRoute from "@/app/api/leads/analysis/route";
+import * as disciplineRoute from "@/app/api/leads/discipline/route";
+import * as dashboardRoute from "@/app/api/dashboard/route";
+import * as aiLeadRoute from "@/app/api/ai/lead/[id]/route";
+import * as insightsRoute from "@/app/api/ai/insights/route";
 
 export type Ctx = { user: PublicUser; call: Call; origin: string; apps: string[] };
 type Schema = { type: "object"; properties: Record<string, unknown>; required?: string[]; additionalProperties?: boolean };
@@ -189,6 +196,53 @@ export const TOOLS: Tool[] = [
       const l = must(await ctx.call(leadRoute.PATCH, `/api/leads/${id}`, { method: "PATCH", params: { id }, body })) as Lead;
       return { updated: true, id: l.id, name: l.name, changed: Object.keys(body), url: `${ctx.origin}/crm/leads/${l.id}` };
     },
+  },
+  // ── Lead analysis ───────────────────────────────────────────────────────
+  {
+    name: "lead_conversation", title: "Lead's chat", app: "crm", readOnly: true,
+    description: "A lead's WhatsApp (and other channel) messages, oldest first: who wrote, when, text, delivery status. Use it to read what the customer actually said.",
+    input: S.obj({ lead_id: S.str("The lead's id"), limit: S.int("Most recent messages to return (default 300, max 1000)", { minimum: 10, maximum: 1000 }) }, ["lead_id"]),
+    run: async (ctx, a) => { const id = str(a.lead_id); return must(await ctx.call(conversationRoute.GET, `/api/leads/${id}/conversation`, { params: { id }, query: { limit: num(a.limit) } })); },
+  },
+  {
+    name: "lead_timeline", title: "Lead's full timeline", app: "crm", readOnly: true,
+    description: "Everything that happened to a lead in time order (created, first reply, notes, stage/system changes, messages both ways, tasks), plus handling facts: first reply minutes, average reply minutes, days since the customer wrote, days since we contacted, waiting for our reply, overdue follow-up, and the last saved AI analysis.",
+    input: S.obj({ lead_id: S.str("The lead's id"), limit: S.int("Max events (default 400)", { minimum: 10, maximum: 1000 }) }, ["lead_id"]),
+    run: async (ctx, a) => { const id = str(a.lead_id); return must(await ctx.call(timelineRoute.GET, `/api/leads/${id}/timeline`, { params: { id }, query: { limit: num(a.limit) } })); },
+  },
+  {
+    name: "export_leads", title: "Leads for analysis", app: "crm", readOnly: true,
+    description: "Leads created in a date range (that the person may see), one page at a time, with stage and outcome (open/won/lost), owner, source, UTM/ad click ids, value, first reply minutes, messages each way, last message time, next follow-up, lost reason and AI score. Page through to analyse all of them.",
+    input: S.obj({ from: S.str("Start date YYYY-MM-DD (default 90 days ago)"), to: S.str("End date YYYY-MM-DD (default today)"), page: S.int("Page number (default 1)", { minimum: 1 }), limit: S.int("Leads per page (default 100, max 500)", { minimum: 1, maximum: 500 }) }),
+    run: async (ctx, a) => must(await ctx.call(analysisRoute.GET, "/api/leads/analysis", { query: { from: str(a.from), to: str(a.to), page: num(a.page), limit: num(a.limit) } })),
+  },
+  {
+    name: "leads_report", title: "Sales report", app: "crm", readOnly: true,
+    description: "Totals for a period: new/won/lost leads and win rate vs the previous period, pipeline by stage, results by source and campaign, by salesperson, reply speed (median first reply, share within 1 hour, leads still waiting), lost reasons, WhatsApp volume, when leads arrive, and a breakdown by any field.",
+    input: S.obj({
+      range: S.str("Period", { enum: ["7d", "30d", "90d", "12m", "all"] }),
+      breakdown: S.str("Extra breakdown: source, stage, owner, or a custom field key (default source)"),
+      owner: S.str("A teammate id to look at only their leads (admins), or \"me\""),
+    }),
+    run: async (ctx, a) => must(await ctx.call(dashboardRoute.GET, "/api/dashboard", { query: { range: str(a.range) || "30d", breakdown: str(a.breakdown) || "source", owner: str(a.owner) === "me" ? ctx.user.id : str(a.owner), tz: 330 } })),
+  },
+  {
+    name: "followup_check", title: "Follow-up check", app: "crm", readOnly: true,
+    description: "Open leads needing attention, per salesperson: overdue follow-ups, customers waiting for our reply, never contacted, and no contact for 7+ days, with example leads; plus the hottest leads by saved AI score.",
+    input: S.obj({}),
+    run: async (ctx) => must(await ctx.call(disciplineRoute.GET, "/api/leads/discipline")),
+  },
+  {
+    name: "analyse_lead", title: "AI analysis of a lead", app: "crm", readOnly: false,
+    description: "Run the CRM's AI on one lead (needs an AI model set up in the CRM): summary, intent, score 0-100, hot/warm/cold, buying signals, objections, risks, next step and a ready WhatsApp message. The result is saved on the lead.",
+    input: S.obj({ lead_id: S.str("The lead's id") }, ["lead_id"]),
+    run: async (ctx, a) => { const id = str(a.lead_id); return must(await ctx.call(aiLeadRoute.POST, `/api/ai/lead/${id}`, { method: "POST", params: { id } })); },
+  },
+  {
+    name: "sales_insights", title: "Weekly sales insights", app: "crm", readOnly: true,
+    description: "The CRM's saved AI sales reports, newest first: what's working, problems, lost-deal themes, source and team notes, and recommended actions. Only for people who see all leads.",
+    input: S.obj({}),
+    run: async (ctx) => must(await ctx.call(insightsRoute.GET, "/api/ai/insights")),
   },
   {
     name: "add_lead_note", title: "Add a note to a lead", app: "crm", readOnly: false,

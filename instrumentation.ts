@@ -54,6 +54,12 @@ export async function register() {
   setTimeout(digest, 45_000);
   setInterval(digest, 60_000).unref();
 
+  // Weekly AI sales insights: Monday mornings (India time), when AI is set up
+  const insights = () => Promise.resolve().then(() => {
+    if (enabledModules().includes("crm")) return import("@/lib/lead-insights").then((m) => m.weeklyInsightsDue());
+  }).catch((e) => console.warn("[insights] failed:", e));
+  setInterval(insights, 30 * 60_000).unref();
+
   // Automations: look for new events (new leads, stage moves, idle leads, overdue tasks) every 30 seconds
   const { runAutomations } = await import("@/lib/automations");
   const auto = () => Promise.resolve().then(() => {

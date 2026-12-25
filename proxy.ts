@@ -12,6 +12,7 @@ const PUBLIC_API = [
   "/api/system/licence/status", // signed revocation status, queried by client installs
   "/api/form", // website lead form (browser)
   "/api/leads/inbound", // server-to-server intake (checks its own API key)
+  "/api/leads/feed", // live CSV for Google Sheets / Looker Studio (checks its own secret link)
   "/api/whatsapp/webhook", // Meta webhook
   "/api/meta/leads/webhook", // Meta Instant Form (lead ads) webhook, signed by Meta
   "/api/calendar", // private .ics feed (the secret link is the credential)

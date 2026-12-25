@@ -11,6 +11,7 @@ import { useCustomFields } from "@/components/custom-fields/custom-field-input";
 import { fieldDefs } from "@/lib/lead-fields";
 import type { Stats } from "@/lib/stats";
 import { ChartCard, Columns, Delta, Empty, HBars, Heatmap, LineChart, StatTile, fmtInt, fmtMoney } from "./charts";
+import { LeadInsightsPanel } from "./lead-insights-panel";
 
 const RANGES = [
   { v: "7d", label: "7 days", long: "previous 7 days" },
@@ -168,6 +169,7 @@ export function Dashboard() {
               </div>
             </div>
           )}
+          {data && <LeadInsightsPanel />}
         </div>
       </main>
     </div>
