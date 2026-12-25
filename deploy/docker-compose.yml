@@ -18,6 +18,8 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:-}
       APP_URL: ${APP_URL:-}
       DEFAULT_COUNTRY_CODE: ${DEFAULT_COUNTRY_CODE:-91}
+      # One-click connections (Continue with Facebook / Google / …): hidden unless "on"
+      EASY_CONNECT: ${EASY_CONNECT:-}
       DB_PATH: /data/crm.db
       HOSTNAME: 0.0.0.0
     restart: unless-stopped
