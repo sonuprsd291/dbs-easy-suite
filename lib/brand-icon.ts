@@ -50,18 +50,10 @@ export async function brandIcon(kind: IconKind, size: number): Promise<Buffer | 
 
 async function draw(sharp: Sharp, kind: IconKind, size: number, logo: Buffer | null): Promise<Buffer | null> {
   if (kind === "badge") {
-    if (logo) {
-      const inner = Math.round(size * 0.84);
-      const { data, info } = await sharp(logo, { density: 300 }).resize(inner, inner, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
-        .ensureAlpha().extractChannel(3).raw().toBuffer({ resolveWithObject: true });
-      // Only a logo with a see-through background has a shape to show; a solid one would be a plain white square
-      const clear = data.reduce((n, a) => n + (a < 32 ? 1 : 0), 0) / data.length;
-      if (clear > 0.2) {
-        const white = await sharp({ create: { width: inner, height: inner, channels: 3, background: "#ffffff" } })
-          .joinChannel(data, { raw: { width: info.width, height: info.height, channels: 1 } }).png().toBuffer();
-        return sharp({ create: { width: size, height: size, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
-          .composite([{ input: white, gravity: "center" }]).png().toBuffer();
-      }
+    const mask = logo ? await silhouette(sharp, logo, Math.round(size * 0.84)) : null;
+    if (mask) {
+      return sharp({ create: { width: size, height: size, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+        .composite([{ input: mask, gravity: "center" }]).png().toBuffer();
     }
     return sharp(Buffer.from(BELL), { density: Math.ceil((72 * size) / 96) }).resize(size, size).png().toBuffer();
   }
@@ -70,4 +62,41 @@ async function draw(sharp: Sharp, kind: IconKind, size: number, logo: Buffer | n
   const img = await sharp(logo, { density: 300 }).resize(inner, inner, { fit: "contain", background: { r: 255, g: 255, b: 255, alpha: 0 } }).png().toBuffer();
   return sharp({ create: { width: size, height: size, channels: 4, background: "#ffffff" } })
     .composite([{ input: img, gravity: "center" }]).flatten({ background: "#ffffff" }).png().toBuffer();
+}
+
+/**
+ * The logo as a white shape on a see-through background, for Android's status bar (it only uses the shape).
+ * A logo with a transparent background keeps its own outline. A logo on a solid background (a JPG, a coloured
+ * square) has that background colour taken out, so the mark or the letters show. Null when no clear shape comes out.
+ */
+async function silhouette(sharp: Sharp, logo: Buffer, inner: number): Promise<Buffer | null> {
+  const { data, info } = await sharp(logo, { density: 300 }).resize(inner, inner, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const W = info.width, H = info.height, n = W * H;
+  const px = (i: number) => [data[i * 4], data[i * 4 + 1], data[i * 4 + 2], data[i * 4 + 3]];
+  const alphaMask = Buffer.alloc(n);
+  let clear = 0;
+  for (let i = 0; i < n; i++) { const a = data[i * 4 + 3]; alphaMask[i] = a; if (a < 32) clear++; }
+  let mask: Buffer | null = null;
+  if (clear / n > 0.2) {
+    mask = alphaMask;
+  } else {
+    // Solid background: the colour in the corners is the background; anything clearly different is the mark
+    const corners = [0, W - 1, (H - 1) * W, H * W - 1].map(px);
+    const bg = [0, 1, 2].map((c) => corners.reduce((s, p) => s + p[c], 0) / 4);
+    mask = Buffer.alloc(n);
+    for (let i = 0; i < n; i++) {
+      const [r, g, b, a] = px(i);
+      const d = Math.sqrt((r - bg[0]) ** 2 + (g - bg[1]) ** 2 + (b - bg[2]) ** 2);
+      mask[i] = a < 32 ? 0 : Math.max(0, Math.min(255, Math.round((d - 40) * 4)));
+    }
+  }
+  let on = 0;
+  for (let i = 0; i < n; i++) if (mask[i] > 127) on++;
+  if (on / n < 0.02 || on / n > 0.85) return null; // nothing there, or still a filled block
+  const shape = await sharp({ create: { width: W, height: H, channels: 3, background: "#ffffff" } })
+    .joinChannel(mask, { raw: { width: W, height: H, channels: 1 } }).png().toBuffer();
+  // Fill the space: trim the empty edges, then fit back into the inner box
+  const trimmed = await sharp(shape).trim({ threshold: 1 }).toBuffer().catch(() => shape);
+  return sharp(trimmed).resize(inner, inner, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
 }
