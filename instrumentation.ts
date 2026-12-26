@@ -60,6 +60,13 @@ export async function register() {
   }).catch((e) => console.warn("[insights] failed:", e));
   setInterval(insights, 30 * 60_000).unref();
 
+  // Daily follow-ups: messages for overdue leads, quotes and invoices, written each morning for people to check and send
+  const followUps = () => Promise.resolve().then(() => {
+    if (enabledModules().some((m) => m === "crm" || m === "invoice")) return import("@/lib/followups").then((m) => m.morningDrafts());
+  }).catch((e) => console.warn("[followups] failed:", e));
+  setTimeout(followUps, 90_000);
+  setInterval(followUps, 10 * 60_000).unref();
+
   // Automations: look for new events (new leads, stage moves, idle leads, overdue tasks) every 30 seconds
   const { runAutomations } = await import("@/lib/automations");
   const auto = () => Promise.resolve().then(() => {

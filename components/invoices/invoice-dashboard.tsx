@@ -1,6 +1,7 @@
 "use client";
 
 import { PhoneHero } from "@/components/mobile/ui";
+import { FollowUps } from "@/components/leads/follow-ups";
 import { StatCard } from "@/components/ui/stat-card";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -57,6 +58,8 @@ export function InvoiceDashboard() {
           <StatCard icon={ReceiptText} tone="violet" label="Billed this month" value={money(d.billedMonth)} sub={d.taxMonth ? `GST ${money(d.taxMonth)}` : undefined} />
           <StatCard icon={BadgeIndianRupee} tone="green" label="Collected this month" value={money(d.collectedMonth)} />
         </div>
+
+        <FollowUps kinds="invoice,quote" />
 
         {/* Phones: who to chase, with a call and a one-tap reminder on each */}
         {repair && unbilled > 0 && (

@@ -24,4 +24,6 @@ export type AiModelInfo = {
   id: string; name: string; reads: "photos+pdf" | "photos" | "unknown"; tier: "Free" | "Free tier" | "Paid" | "Local" | "";
   speed: "Fast" | "Balanced" | "Most accurate"; note: string; recommended: boolean; preview: boolean;
 };
+/** Providers whose key can also turn voice notes into text. */
+export const HEARS: AiProvider[] = ["gemini", "groq", "openai"];
 export const aiProvider = (id: string) => AI_PROVIDERS.find((p) => p.id === id) ?? AI_PROVIDERS[0];

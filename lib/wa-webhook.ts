@@ -4,6 +4,7 @@
  */
 import db from "@/lib/db";
 import { downloadMedia, ensureLeadForConversation, waNumber } from "@/lib/whatsapp";
+import { autoVoiceOn, transcribeMessage } from "@/lib/voice-text";
 import { runAutoReplies } from "@/lib/wa-auto";
 import { onReply, onStatus } from "@/lib/broadcast";
 import { handleEchoes, handleHistory, handleStateSync, parseContent, type WAContact, type WAMessage, type WAStatus } from "@/lib/wa-sync";
@@ -121,6 +122,6 @@ async function handleInbound(msg: WAMessage, contact?: WAContact) {
   // STOP/START, keyword replies, welcome, then the out-of-hours reply: at most one
   runAutoReplies(conv, { text: said, name: result?.lead.name ?? name, leadId: result?.lead.id ?? null, firstMessage: firstMessage || !!result?.created, heldBack: msg.type === "unsupported" }).catch(() => {});
 
-  // Save the file in the background; Meta's download link only lives a few minutes
-  if (mediaId) downloadMedia(saved.id).catch(() => {});
+  // Save the file in the background; Meta's download link only lives a few minutes. Voice notes then become text, when switched on
+  if (mediaId) downloadMedia(saved.id).then((ok) => (ok && type === "audio" && autoVoiceOn() ? transcribeMessage(saved.id) : null)).catch(() => {});
 }

@@ -4,7 +4,7 @@ import db from "@/lib/db";
 import { parseMobileMenus } from "@/lib/mobile-menu";
 import { featureStates } from "@/lib/features";
 import { googleLoginOn } from "@/lib/google-login";
-import { aiConfigured } from "@/lib/ai";
+import { aiCanHear, aiConfigured } from "@/lib/ai";
 import { easyRoles } from "@/lib/packs/hooks";
 import { ensurePushKeys, getBrand, getPushConfig, getWAConfig } from "@/lib/config";
 
@@ -35,6 +35,8 @@ export async function GET() {
     /** Plant pack in simple mode: the stock pages it replaces are hidden for admins too */
     /** An AI model is set up (Settings → AI): AI buttons show only then */
     ai: aiConfigured(),
+    /** One of the models can turn voice notes into text */
+    aiVoice: aiCanHear(),
     plantSimple: enabledModules().includes("bottling") && db.settings.get("bottling.simple") !== "0",
   });
 }

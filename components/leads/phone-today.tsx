@@ -14,6 +14,7 @@ import { w } from "@/lib/words";
 import { celebrate } from "@/lib/celebrate";
 import { formatDue } from "@/components/ui/datetime-field";
 import { timeAgo } from "./time";
+import { FollowUps } from "@/components/leads/follow-ups";
 
 type L = { id: string; name: string; phone: string | null; company: string | null; stage: string; nextFollowUpAt: string | null; createdAt: string };
 type T = { id: string; title: string; dueAt: string | null; leadId: string | null; leadName: string | null };
@@ -103,13 +104,13 @@ export function PhoneToday({ data, greeting, name, dateLabel, isAdmin, onChanged
 
       {!data && <div className="space-y-3">{[0, 1, 2].map((i) => <div key={i} className="phone-card h-20 animate-pulse" />)}</div>}
 
-      {data && !items.length && !data.unread.length && !data.untouched.length && (
+      <FollowUps onChanged={onChanged} empty={data && !items.length && !data.unread.length && !data.untouched.length ? (
         <div className="phone-card px-6 py-10 text-center">
           <p className="text-3xl">🎉</p>
           <p className="mt-2 font-semibold">You&apos;re all caught up</p>
           <p className="mt-1 text-sm text-muted-foreground">{w("No follow-ups, tasks or new leads waiting.")}</p>
         </div>
-      )}
+      ) : null} />
 
       {late.length > 0 && <section id="overdue" className="scroll-mt-4"><h2 className="m-group-label !text-red-600 dark:!text-red-400">Overdue · {late.length}</h2><ul className="phone-card divide-y divide-border/60 overflow-hidden">{folded("late", late).map(row)}{more("late", late.length)}</ul></section>}
       {today.length > 0 && <section id="today" className="scroll-mt-4"><h2 className="m-group-label">Due today · {today.length}</h2><ul className="phone-card divide-y divide-border/60 overflow-hidden">{folded("today", today).map(row)}{more("today", today.length)}</ul></section>}

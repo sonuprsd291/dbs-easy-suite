@@ -1,5 +1,6 @@
 "use client";
 
+import { VoiceText } from "./voice-text";
 import { AiReplies } from "@/components/inbox/ai-replies";
 import { ChatSkeleton } from "@/components/ui/skeletons";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -755,6 +756,7 @@ function Bubble({ msg, first, onOpenImage, onMediaLoad, quoted, who, onReply, on
           </div>
         )}
         {hasMedia && <MediaView msg={msg} onOpenImage={onOpenImage} onLoad={onMediaLoad} />}
+        {msg.type === "audio" && msg.mediaState === "ready" && <VoiceText key={msg.id} id={msg.id} saved={msg.transcript} onLoad={onMediaLoad} />}
         {msg.type === "location" && msg.body ? <div className="pt-0.5 pb-1"><LocationCard body={msg.body} /></div>
         : msg.type === "contacts" && msg.body && msg.body.includes(" · ") ? (
           <ul className="w-56 max-w-full py-1 pr-6 space-y-1.5">

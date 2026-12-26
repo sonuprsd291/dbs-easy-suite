@@ -7,7 +7,7 @@ import db, { getDb, query, settings, type Message } from "@/lib/db";
 import { canSeeLead, seesAllLeads } from "@/lib/access";
 import { aiConfigured, aiJson } from "@/lib/ai-assist";
 import { aboutBusiness } from "@/lib/ai-knowledge";
-import { leadContext, chatLines } from "@/lib/ai-context";
+import { leadContext, chatLines, messageWords } from "@/lib/ai-context";
 import { buildStats } from "@/lib/stats";
 
 type Who = Parameters<typeof canSeeLead>[0];
@@ -37,7 +37,7 @@ export function leadTimeline(leadId: string, limit = 400): TimelineEvent[] {
   if (l.firstResponseAt) ev.push({ at: l.firstResponseAt, kind: "first_reply", text: "First reply to the customer" });
   for (const n of db.leadNote.list(leadId)) ev.push({ at: n.createdAt, kind: n.kind === "system" ? "system" : "note", by: n.userName, text: n.body.slice(0, 2000) });
   for (const m of leadMessages(leadId)) {
-    const text = m.body?.trim() || (m.type && m.type !== "text" ? `(${m.type})` : "");
+    const text = messageWords(m);
     if (!text) continue;
     ev.push({ at: m.createdAt, kind: m.direction === "inbound" ? "message_in" : m.direction === "note" ? "team_note" : "message_out", by: m.direction === "inbound" ? "Customer" : m.sentBy === "auto" ? "Auto-reply" : m.sentBy === "broadcast" ? "Broadcast" : m.sentBy ? db.user.findById(m.sentBy)?.name ?? null : null, text: text.slice(0, 2000) });
   }
@@ -132,7 +132,7 @@ export function savedAnalysis(leadId: string): LeadAnalysis | null {
 /** The person's open leads with a saved AI score, best first. */
 export function scoredLeads(user: Who, limit = 10) {
   table();
-  const rows = query<{ leadId: string; score: number; temperature: string; updatedAt: string; data: string }>("SELECT * FROM LeadInsight ORDER BY score DESC LIMIT 500");
+  const rows = query<{ leadId: string; score: number; temperature: string; updatedAt: string; data: string }>("SELECT * FROM LeadInsight ORDER BY CASE temperature WHEN 'hot' THEN 0 WHEN 'warm' THEN 1 ELSE 2 END, score DESC LIMIT 500");
   const out: { id: string; name: string; score: number; temperature: string; nextStep: string; stage: string; updatedAt: string }[] = [];
   for (const r of rows) {
     const l = db.lead.findById(r.leadId);
