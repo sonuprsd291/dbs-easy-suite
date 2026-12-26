@@ -432,6 +432,7 @@ test("ai knowledge: saved, sent along with the prompt, over-long text refused, c
   assert.equal(typeof k.ownData(), "string");
   k.saveKnowledge(k.cleanKnowledge({}));
   assert.equal(k.aboutBusiness(), "");
+});
 
 test("security: lead.update only sets known columns, file ids never leave the upload folder", async () => {
   const { safeFileId } = await import("../lib/db");
@@ -441,6 +442,8 @@ test("security: lead.update only sets known columns, file ids never leave the up
   const after = db.lead.update(lead.id, { "notes = (SELECT 1), name": "x", company: "Safe Co" } as never);
   assert.equal(after.company, "Safe Co");
   assert.equal(after.name, "Guard");
+  // A repeat enquiry fills in the country too
+  assert.equal((db.lead.update(lead.id, { country: "India" } as never) as { country?: string }).country, "India");
   assert.equal(safeFileId("clxyz123abc"), "clxyz123abc");
   assert.equal(safeFileId("../.session-secret"), "_invalid_");
   assert.equal(safeFileId("a/b"), "_invalid_");

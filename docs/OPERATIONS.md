@@ -56,7 +56,7 @@ docker compose up -d
 
 ## Locked out of two-step sign-in
 
-Another admin can use Team → *Reset 2-step* next to your name. If you are the only admin:
+The Owner can use Team → *Reset 2-step* next to your name (admins can do it for other team members). If you are the Owner:
 
 ```bash
 docker compose exec crm node -e "const D=require('better-sqlite3');const d=new D(process.env.DB_PATH);d.prepare(\"UPDATE User SET totpEnabled=0,totpSecret=NULL WHERE email=?\").run('you@example.com')"
@@ -64,7 +64,7 @@ docker compose exec crm node -e "const D=require('better-sqlite3');const d=new D
 
 ## Reset a forgotten admin password
 
-Another admin: Team → *Reset password*. Otherwise set `ADMIN_EMAIL` / `ADMIN_PASSWORD` in `.env` on a fresh database only — for an existing database use the two-step reset command above with `UPDATE User SET passwordHash=...` (generate a hash via the app's Team page on a second admin), or restore a backup.
+The Owner: Team → *Reset password* (admins can reset other team members, not other admins). Otherwise set `ADMIN_EMAIL` / `ADMIN_PASSWORD` in `.env` on a fresh database only — for an existing database use the two-step reset command above with `UPDATE User SET passwordHash=...` (generate a hash via the app's Team page on a second admin), or restore a backup.
 
 ## Checks after an update
 
