@@ -10,9 +10,9 @@ export function SuiteLogo({ className = "", dark = false }: { className?: string
   );
 }
 
-/** Just the D mark (four app tiles). */
-export function SuiteMark({ className = "" }: { className?: string }) {
-  return <img src="/brand/suite-mark.svg" alt="" aria-hidden="true" className={className} />;
+/** Just the D mark. `dark`: lighter shades for dark backgrounds (the sidebar). */
+export function SuiteMark({ className = "", dark = false }: { className?: string; dark?: boolean }) {
+  return <img src={dark ? "/brand/suite-mark-dark.svg" : "/brand/suite-mark.svg"} alt="" aria-hidden="true" className={className} />;
 }
 
 /** True when the workspace still uses the suite's own name, so its name isn't shown twice next to the logo. */

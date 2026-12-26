@@ -25,17 +25,18 @@ const tiles = (c) => {
   </g>`;
 };
 
-const COLOURS = ["#4f46e5", "#0d9488", "#f59e0b", "#db2777"]; // CRM, Invoice, Projects, HR
+const COLOURS = ["#1e3a8a", "#2563eb", "#3b82f6", "#60a5fa"]; // royal blue, four shades
+const COLOURS_DARK = ["#2563eb", "#3b82f6", "#60a5fa", "#93c5fd"]; // one step lighter, for dark backgrounds
 const WHITE = ["#ffffff", "rgba(255,255,255,.78)", "rgba(255,255,255,.62)", "rgba(255,255,255,.9)"];
 
 // App-style icon: the suite's own colour, white tiles
 const markIcon = (size) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 48 48">
-  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6366f1"/><stop offset=".55" stop-color="#4338ca"/><stop offset="1" stop-color="#312e81"/></linearGradient>
-  <radialGradient id="h" cx=".18" cy=".1" r=".9"><stop offset="0" stop-color="#818cf8" stop-opacity=".7"/><stop offset=".6" stop-color="#818cf8" stop-opacity="0"/></radialGradient></defs>
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset=".55" stop-color="#1d4ed8"/><stop offset="1" stop-color="#1e3a8a"/></linearGradient>
+  <radialGradient id="h" cx=".18" cy=".1" r=".9"><stop offset="0" stop-color="#93c5fd" stop-opacity=".6"/><stop offset=".6" stop-color="#93c5fd" stop-opacity="0"/></radialGradient></defs>
   <rect width="48" height="48" fill="url(#g)"/><rect width="48" height="48" fill="url(#h)"/>
   <g transform="translate(6.5 6.5) scale(.73)">${tiles(WHITE)}</g></svg>`;
 // Mark on its own (for light backgrounds): the tiles in the apps' colours
-const markColour = (size) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="3.75 3.75 40.5 40.5">${tiles(COLOURS)}</svg>`;
+const markColour = (size, c = COLOURS) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="3.75 3.75 40.5 40.5">${tiles(c)}</svg>`;
 
 // Wordmark as outlines, measured from the real glyph shapes (ink box), not the font's advance widths
 const fB = fontkit.openSync(bold), fS = fontkit.openSync(semi);
@@ -62,7 +63,7 @@ function textPath(font, text, size, tracking = 0) {
  * - Clear space = s on every side; the viewBox is cut to that, so the logo centres correctly wherever it is placed.
  */
 function lockup(dark) {
-  const ink = dark ? "#ffffff" : "#0f172a", sub = dark ? "#a5b4fc" : "#4f46e5";
+  const ink = dark ? "#ffffff" : "#0f172a", sub = dark ? "#93c5fd" : "#2563eb";
   const t1 = textPath(fB, "DBS Easy", 40, -0.6);
   const base2 = textPath(fS, "BUSINESS SUITE", 13, 0);
   const C1 = -t1.box.y1;                                 // cap top of line 1 above its baseline (ink)
@@ -78,7 +79,7 @@ function lockup(dark) {
   const y1 = pad + C1, y2 = pad + H;
   const W = tx + w1 + pad, Ht = pad + H + pad;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${(W * 4).toFixed(0)}" height="${(Ht * 4).toFixed(0)}" viewBox="0 0 ${W.toFixed(2)} ${Ht.toFixed(2)}">
-  <g transform="translate(${(pad - 6 * scale).toFixed(3)} ${(pad - 6 * scale).toFixed(3)}) scale(${scale.toFixed(4)})">${tiles(COLOURS)}</g>
+  <g transform="translate(${(pad - 6 * scale).toFixed(3)} ${(pad - 6 * scale).toFixed(3)}) scale(${scale.toFixed(4)})">${tiles(dark ? COLOURS_DARK : COLOURS)}</g>
   <path transform="translate(${(tx - t1.box.x1).toFixed(3)} ${y1.toFixed(3)})" d="${t1.d}" fill="${ink}"/>
   <path transform="translate(${(tx - t2.box.x1).toFixed(3)} ${y2.toFixed(3)})" d="${t2.d}" fill="${sub}"/></svg>`;
   // the y of "Easy" must not run into line 2
@@ -88,6 +89,7 @@ function lockup(dark) {
 
 const files = {
   "suite-mark.svg": markColour(256),
+  "suite-mark-dark.svg": markColour(256, COLOURS_DARK),
   "suite-icon.svg": markIcon(512),
   "suite-logo.svg": lockup(false).svg,
   "suite-logo-dark.svg": lockup(true).svg,

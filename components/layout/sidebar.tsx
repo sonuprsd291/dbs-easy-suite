@@ -288,7 +288,7 @@ export function Sidebar() {
             {logoUrl ? (
               <img src={logoUrl} alt={brandName} className="w-full h-full object-contain" />
             ) : isSuiteName(brandName) ? (
-              <SuiteMark className="w-full h-full" />
+              <SuiteMark dark className="w-full h-full" />
             ) : (
               <span className="text-white text-xs font-bold">{brandName[0]?.toUpperCase()}</span>
             )}
@@ -426,7 +426,7 @@ export function Sidebar() {
           )}
         </div>
         <div title="DBS Easy Business Suite" className={`mt-1 flex items-center ${collapsed ? "justify-center" : "gap-2 px-2"} py-1.5 text-[11px] text-muted-foreground`}>
-          <SuiteMark className="w-4 h-4 shrink-0" />
+          <SuiteMark dark className="w-4 h-4 shrink-0" />
           {!collapsed && <span className="truncate">Powered by <span className="font-semibold text-foreground/80">DBS Easy</span></span>}
         </div>
       </div>
