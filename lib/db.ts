@@ -355,7 +355,7 @@ function migrate(d: Database.Database) {
     if (!convCols.includes(c)) d.exec(`ALTER TABLE Conversation ADD COLUMN ${c} ${t}`);
   }
   const msgCols2 = cols("Message");
-  for (const c of ["sentBy", "reaction", "theirReaction", "error"]) if (!msgCols2.includes(c)) d.exec(`ALTER TABLE Message ADD COLUMN ${c} TEXT`);
+  for (const c of ["sentBy", "reaction", "theirReaction", "error", "transcript"]) if (!msgCols2.includes(c)) d.exec(`ALTER TABLE Message ADD COLUMN ${c} TEXT`);
   // Held-back messages and system notices saved before they were marked: they don't open the reply window
   d.exec("UPDATE Message SET sentBy = 'held' WHERE direction = 'inbound' AND sentBy IS NULL AND (body LIKE '⚠️ They sent %' OR body LIKE '⚠️ WhatsApp didn''t pass%' OR body LIKE 'They sent a kind of message%' OR body LIKE 'ℹ️ %')");
   d.exec(`CREATE INDEX IF NOT EXISTS idx_message_outbound_reply_date ON Message(createdAt, conversationId, sentBy)
@@ -516,6 +516,8 @@ export interface Message {
   mediaName: string | null;
   mediaSize: number | null;
   mediaState: "pending" | "ready" | "failed" | null;
+  /** A voice note's words, written out by AI */
+  transcript?: string | null;
   /** WhatsApp id of the message this one replies to */
   replyToWaId?: string | null;
   status: string;
@@ -1231,6 +1233,10 @@ export const message = {
   setMedia(id: string, data: { state: "ready" | "failed"; mime?: string | null; size?: number | null }) {
     getDb().prepare("UPDATE Message SET mediaState = ?, mediaMime = COALESCE(?, mediaMime), mediaSize = COALESCE(?, mediaSize) WHERE id = ?")
       .run(data.state, data.mime ?? null, data.size ?? null, id);
+  },
+
+  setTranscript(id: string, text: string) {
+    getDb().prepare("UPDATE Message SET transcript = ? WHERE id = ?").run(text, id);
   },
 
   findByConversation(conversationId: string): Message[] {

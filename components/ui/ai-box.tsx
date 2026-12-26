@@ -97,7 +97,7 @@ export function AiScanButton<T>({ label, url, onRead, accept = "image/*,applicat
   );
 }
 
-export type HsnSuggestion = { hsn: string; gstRate: number | null; unit: string; category: string; note: string };
+export type HsnSuggestion = { hsn: string; gstRate: number | null; unit: string; category: string; note: string; source?: "own" | "ai" };
 
 /** ✨ next to HSN: suggests the HSN/SAC code, GST rate and unit from the item name. Hidden without an AI model. */
 export function AiHsnButton({ name, onPick, className = "" }: { name: string; onPick: (s: HsnSuggestion) => void; className?: string }) {
@@ -107,7 +107,7 @@ export function AiHsnButton({ name, onPick, className = "" }: { name: string; on
   if (!on) return null;
   async function go() {
     setBusy(true); setNote("");
-    try { const s = await aiPost<HsnSuggestion>("/api/ai/hsn", { name }); onPick(s); setNote(`AI suggestion: HSN ${s.hsn}${s.gstRate != null ? `, GST ${s.gstRate}%` : ""}. ${s.note} Check with your accountant.`); }
+    try { const s = await aiPost<HsnSuggestion>("/api/ai/hsn", { name }); onPick(s); setNote(`${s.source === "own" ? "From your items" : "AI suggestion"}: HSN ${s.hsn}${s.gstRate != null ? `, GST ${s.gstRate}%` : ""}. ${s.note} Check with your accountant.`); }
     catch (e) { setNote(e instanceof Error ? e.message : "Failed"); }
     finally { setBusy(false); }
   }
