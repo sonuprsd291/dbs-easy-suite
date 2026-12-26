@@ -417,3 +417,18 @@ test("outgoing email HTML is cleaned but keeps its design", async () => {
   assert.equal(htmlHasContent('<img src="x">'), true);
   assert.equal(plainToHtml("Hi <you>\n\nSee https://a.example"), '<p>Hi &lt;you&gt;</p><p>See <a href="https://a.example">https://a.example</a></p>');
 });
+
+test("ai knowledge: saved, sent along with the prompt, over-long text refused, contacts hidden", async () => {
+  const k = await import("../lib/ai-knowledge");
+  assert.equal(k.aboutBusiness(), "");
+  assert.equal(k.saveKnowledge(k.cleanKnowledge({ products: " Steel bottles ₹250 ", junk: "x" })), null);
+  assert.deepEqual(k.getKnowledge().products, "Steel bottles ₹250");
+  assert.match(k.aboutBusiness(), /Steel bottles ₹250/);
+  assert.ok(!k.aboutBusiness().includes("Policies"));
+  assert.match(k.saveKnowledge(k.cleanKnowledge({ about: "x".repeat(2001) }))!, /too long/);
+  assert.match(k.aboutBusiness(), /Steel bottles/);
+  assert.equal(k.withoutContacts("Call +91 98765 43210 or a.b@shop.in, price 12500"), "Call [number] or [email], price 12500");
+  assert.equal(typeof k.ownData(), "string");
+  k.saveKnowledge(k.cleanKnowledge({}));
+  assert.equal(k.aboutBusiness(), "");
+});

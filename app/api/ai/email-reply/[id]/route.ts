@@ -6,6 +6,7 @@ import { mailboxes, messages, threads } from "@/lib/email-db";
 import { trimQuotedText } from "@/lib/email-trim";
 import { canSeeThread, notFound, requireEmail } from "@/lib/email-api";
 import { aiConfigured, aiError, aiLimited, aiText } from "@/lib/ai-assist";
+import { aboutBusiness } from "@/lib/ai-knowledge";
 
 /** POST { hint? } → { text }: a draft reply to this email conversation, built from what is already typed (hint) if anything (no signature; the mailbox adds it). Nothing is sent. */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -41,10 +42,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   } catch { /* CRM details are a bonus */ }
   if (!mail.trim()) return NextResponse.json({ error: "Nothing to reply to yet" }, { status: 400 });
   try {
-    const rules = "Professional, warm and to the point, in the language they wrote in. Start with a greeting using their first name if known. Don't add a signature (it's added automatically). Don't promise prices, dates or facts that aren't in the conversation or in our draft; say you'll check instead. Answer what their latest message actually asks, using what was said earlier in the thread. Reply with the email text only.";
-    const text = await aiText(hint
+    const rules = "Professional, warm and to the point, in the language they wrote in. Start with a greeting using their first name if known. Don't add a signature (it's added automatically). Don't promise prices, dates or facts that aren't in the conversation, in our draft or in the business facts; say you'll check instead. Answer what their latest message actually asks, using what was said earlier in the thread. Reply with the email text only.";
+    const text = await aiText(aboutBusiness() + (hint
       ? `Finish our reply to the latest message in this email conversation. Our draft is below: it may be rough notes, keywords or a half-written email. Turn it into the complete reply: keep every point, fact, figure and promise in it, keep its wording where it already reads well, follow its intent and tone, fix grammar, and fill in only what's needed to make it a finished email. Don't add new offers or topics. ${rules}`
-      : `Write a reply email to the latest message in this conversation, from our side. ${rules}`,
+      : `Write a reply email to the latest message in this conversation, from our side. ${rules}`),
       `${about.join("\n")}\nSubject: ${t!.subject}\n\n${earlier}${mail}${hint ? `\n\n=== Our draft ===\n${hint}` : ""}`, 1500);
     return NextResponse.json({ text });
   } catch (e) {

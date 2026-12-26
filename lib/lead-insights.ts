@@ -6,6 +6,7 @@
 import db, { getDb, query, settings, type Message } from "@/lib/db";
 import { canSeeLead, seesAllLeads } from "@/lib/access";
 import { aiConfigured, aiJson } from "@/lib/ai-assist";
+import { aboutBusiness } from "@/lib/ai-knowledge";
 import { leadContext, chatLines } from "@/lib/ai-context";
 import { buildStats } from "@/lib/stats";
 
@@ -93,7 +94,7 @@ export async function analyseLead(leadId: string): Promise<LeadAnalysis | null> 
   const facts = leadFacts(leadId);
   if (!facts) return null;
   const r = await aiJson<Record<string, unknown>>(
-    `You are an experienced sales manager reviewing one lead for an Indian business. From the lead's details, timeline, WhatsApp chat and the handling facts, reply as
+    `${aboutBusiness()}You are an experienced sales manager reviewing one lead for an Indian business. From the lead's details, timeline, WhatsApp chat and the handling facts, reply as
 {"summary": "2-3 short sentences: who they are, what they want, where things stand",
  "intent": "what the customer actually wants to buy or achieve, one line",
  "score": 0-100 (how likely they buy soon: engagement, clear need, budget/timeline mentioned, responsiveness, our speed),
@@ -104,7 +105,7 @@ export async function analyseLead(leadId: string): Promise<LeadAnalysis | null> 
  "nextStep": "the single most useful next action for the salesperson",
  "nextStepWhen": "now | today | this week | wait",
  "message": "a short, friendly WhatsApp follow-up to send now, in the language the customer uses (English, Hindi or Hinglish)"}
-Only use facts in the data. Quote the customer's words briefly where useful. If there's little data, say so and score conservatively.`,
+Only use facts in the data and the business facts. Quote the customer's words briefly where useful. If there's little data, say so and score conservatively.`,
     `${leadContext(leadId)}\n\nHandling facts: ${JSON.stringify(facts)}`, undefined, 1400);
   if (!r?.summary) return null;
   const score = Math.max(0, Math.min(100, Math.round(Number(r.score) || 0)));
@@ -204,7 +205,7 @@ export async function buildInsights(days = 7): Promise<Insights | null> {
     return chat ? `### ${c.type.toUpperCase()}${c.lostReason ? ` (reason: ${c.lostReason})` : ""}\n${chat}` : "";
   }).filter(Boolean).join("\n\n").slice(0, 12000);
   const r = await aiJson<Record<string, unknown>>(
-    `You are a sales analyst for an Indian business. From these CRM numbers and sample won/lost WhatsApp chats, write a weekly report as
+    `${aboutBusiness()}You are a sales analyst for an Indian business. From these CRM numbers and sample won/lost WhatsApp chats, write a weekly report as
 {"headline": "one sentence: how the period went",
  "working": ["what is converting and why (sources, campaigns, people, approaches)"],
  "problems": ["what is hurting results: slow replies, missed follow-ups, weak sources, stuck stages"],
@@ -212,7 +213,7 @@ export async function buildInsights(days = 7): Promise<Insights | null> {
  "sources": ["one line per important source/campaign: leads, wins, verdict"],
  "team": ["one line per salesperson worth mentioning: speed, conversions"],
  "actions": ["the 3-5 most valuable actions for next week, specific"]}
-Use only these numbers and chats. Be specific and short; use ₹ for money.`,
+Use only these numbers and chats (business facts are background). Be specific and short; use ₹ for money.`,
     `Numbers: ${JSON.stringify(numbers)}\n\nChats:\n${samples || "(no closed conversations in this period)"}`, undefined, 1800);
   if (!r?.headline) return null;
   const out: Insights = {

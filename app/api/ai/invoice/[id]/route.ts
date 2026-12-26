@@ -4,6 +4,7 @@ import { requireInvoiceUser, canSeeInvoice } from "@/lib/invoice-api";
 import { getInvoice } from "@/lib/invoice-db";
 import { publicLink } from "@/lib/invoice-send";
 import { aiConfigured, aiError, aiLimited, aiText } from "@/lib/ai-assist";
+import { aboutBusiness } from "@/lib/ai-knowledge";
 
 const inr = (paise: number) => formatINR(paise);
 
@@ -39,7 +40,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     ? `Write a short WhatsApp follow-up to the customer about this quote: ask if they had a chance to look, offer to answer questions. ${firm ? "Ask for a decision politely, mention it may need revising later." : "Warm and light."}`
     : `Write a short WhatsApp payment reminder for this invoice. ${firm ? "Polite but firm: it is overdue, ask for payment by a specific near date and to share the payment reference." : "Friendly and gentle, assume they may have missed it."}`;
   try {
-    const message = await aiText(`${task} Include the amount, the number and the link exactly as given. 3-5 short lines, no subject line, sign off with the business name.`, facts, 500);
+    const message = await aiText(`${aboutBusiness()}${task} Include the amount, the number and the link exactly as given. 3-5 short lines, no subject line, sign off with the business name.`, facts, 500);
     return NextResponse.json({ message });
   } catch (e) {
     return NextResponse.json({ error: aiError(e) }, { status: 502 });
