@@ -48,5 +48,13 @@ A pack adds features for one kind of business (e.g. repair centres) to an app, w
 First pack: **Repair Service** (`repair`): devices booked in on a lead, job statuses, technicians
 (CRM role "Technician", sees only their jobs), parts and services, printable job sheet, invoice from a job.
 
+## AI assistants (MCP)
+- `/api/mcp` (`lib/mcp/server.ts`) lets an assistant work as the signed-in person. Billing, CRM and contacts tools are in `lib/mcp/tools.ts`; every other app and pack has its own `lib/mcp/tools-<app>.ts`; shared helpers are in `kit.ts`.
+- A tool never touches the database. It calls the app's own route handler with `ctx.call`, so permissions, validation, notifications and audit are the same as in the app. Give the real API path: it decides which app's access is checked.
+- `app` (and `feature`) decide when a tool is listed. Tools that change something are listed only on connections with write access.
+- Tools take and return rupees, in fields ending `_rupees`. Convert with `paise()` and `money()`, naming every amount the route returns.
+- Nothing may reach a customer: make drafts, and refuse changes that would email or message one. Leave out private links, tokens, ID numbers and bank details.
+- A new app adds its tools file, spreads it into `TOOLS`, and gets a scenario in `tests/mcp.test.ts`.
+
 ## Deployment
 Existing installs keep URLs, database and Docker setup. No data migration is needed.
