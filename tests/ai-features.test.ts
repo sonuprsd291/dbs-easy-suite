@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { addDays, businessToday } from "../lib/business-date";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ai-test-"));
 process.env.DB_PATH = path.join(dir, "test.db");
@@ -59,7 +60,7 @@ test("follow-ups: opted out or already written to are left out; sent ones return
 });
 
 test("follow-ups: overdue invoices and unanswered quotes, and not once paid", () => {
-  const d = (x: number) => day(x).slice(0, 10);
+  const today = businessToday(), d = (x: number) => addDays(today, x); // business dates are IST, not UTC
   const doc = (type: string, issue: number, due: number | null, name: string) => {
     const inv = I.createInvoice({ type, customerName: name, issueDate: d(issue), dueDate: due == null ? null : d(due), taxMode: "intra", items: [{ description: "Bottle", qty: 1, rate: 10000, gstRate: 18 }] }, "u1", { status: "sent" });
     return inv.id as string;

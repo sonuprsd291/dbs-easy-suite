@@ -1,7 +1,7 @@
 /** Version of this install, and a check for newer published releases. */
 export const CURRENT_VERSION = process.env.APP_VERSION || "0.0.0";
 
-const IMAGE = (process.env.CRM_IMAGE || "ghcr.io/sonuprsd291/smb-crm").replace(/^https?:\/\//, "");
+const IMAGE = (process.env.CRM_IMAGE || "ghcr.io/sonuprsd291/dbs-easy-suite").replace(/^https?:\/\//, "");
 
 export function parseSemver(v: string): [number, number, number] | null {
   const m = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(v.trim());
