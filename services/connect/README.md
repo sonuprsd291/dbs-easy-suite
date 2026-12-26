@@ -25,7 +25,8 @@ Install (crm.client.com)               Connect service (connect.marketingwithdbs
   POST /token (refresh token) ────▶ fresh Google / Microsoft / Zoho / LinkedIn access token (the client secrets stay here)
 ```
 
-Tokens are never stored by the service. It keeps only `DATA_DIR/routes.json` (Meta asset id → install URL + relay secret).
+Tokens are never stored by the service. It keeps `DATA_DIR/routes.json` (Meta asset id → install URL + relay secret),
+`DATA_DIR/installs.json` (each install's admin emails for alerts) and Meta events waiting for delivery (`DATA_DIR/queue`).
 
 ## Run
 
@@ -44,7 +45,10 @@ Or with Docker (`docker compose up -d` in this folder). Put it behind HTTPS at `
 |---|---|
 | `PUBLIC_URL` | The service's own https address (no trailing slash) |
 | `ALLOWED_INSTALLS` | Optional comma list of install hosts (`crm.client.com,*.example.com`). Empty = any https host |
-| `DATA_DIR` | Where `routes.json` lives (keep it on a volume) |
+| `DATA_DIR` | Where `routes.json`, `installs.json`, `queue/` and `failed/` live (keep it on a volume) |
+| `ALERT_EMAIL` | Who is emailed when an install stops receiving events (the install's own admins are emailed too) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Mail server for alerts. Port 465 = TLS; other ports use STARTTLS. Without these, alerts are only logged |
+| `ALERT_AFTER_MIN`, `MAX_RETRY_HOURS` | Optional: email after an install has been unreachable this long (default 10), keep retrying this long (default 36) |
 | `META_APP_ID`, `META_APP_SECRET`, `META_VERIFY_TOKEN`, `FB_CONFIG_ID`, `WA_CONFIG_ID`, `GRAPH_VERSION` | Meta app |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth client |
 | `MS_CLIENT_ID`, `MS_CLIENT_SECRET` | Microsoft Entra app |
@@ -55,6 +59,23 @@ Installs use `https://connect.marketingwithdbs.com` by default. Override per ins
 environment variable or the `meta.connectUrl` setting.
 
 The one-click buttons are hidden unless the install's `.env` has `EASY_CONNECT=on`. Connections made earlier keep working.
+
+## Delivery and alerts
+
+Every Meta event is saved to `DATA_DIR/queue` **before** Meta is told it arrived (if saving fails, Meta is told to retry).
+It is then delivered to its install in order and retried for 36 hours (after 10 s, 30 s, 1, 2, 5, 10, 15 and 30 minutes,
+then every 30 minutes), across restarts of the service.
+
+- **Install unreachable** (no answer, 502/503/504): its events wait in order. After 10 minutes `ALERT_EMAIL` and the
+  install's admins are emailed, again every 6 hours while it lasts. When it is back, they get a "receiving again" email,
+  and the install's admins get a bell notification and an email from the Suite itself.
+- **Install answers with an error** for one event (e.g. a lead it can't import): that event is retried about 8 times over
+  an hour without holding up the others.
+- **Not delivered** (36 hours passed, or the install refused the signature): the event is moved to `DATA_DIR/failed`
+  and the same people are emailed (at most once an hour per install). Leads can be fetched again in the Suite
+  (Settings → Meta → Fetch missed leads); messages and comments can't.
+
+`/health` shows `waiting` (events queued), `unreachable` (installs down) and `alerts` (email set up).
 
 ## Meta app (once, by DBS)
 
