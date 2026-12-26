@@ -11,7 +11,7 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
     <main className="min-h-screen flex items-center justify-center bg-muted/40 px-4 py-10">
       <div className="w-full max-w-sm">
         <div className="flex justify-center mb-7">
-          <SuiteLogo className="h-11 w-auto" />
+          <SuiteLogo className="h-12 w-auto" />
         </div>
         <div className="rounded-2xl border bg-card p-6 shadow-sm">
           {(logoUrl || !isSuiteName(brandName)) && (
