@@ -1,3 +1,4 @@
+import { APP_ICON_V } from "@/lib/brand-icon";
 import { NextRequest, NextResponse, connection } from "next/server";
 import { APPS } from "@/lib/apps";
 import db from "@/lib/db";
@@ -39,9 +40,9 @@ export async function GET(req: NextRequest) {
         theme_color: "#f7f8fb",
         orientation: "portrait-primary",
         icons: [
-          { src: `/pwa/${one.id}-192.png`, sizes: "192x192", type: "image/png", purpose: "any" },
-          { src: `/pwa/${one.id}-512.png`, sizes: "512x512", type: "image/png", purpose: "any" },
-          { src: `/pwa/${one.id}-512.png`, sizes: "512x512", type: "image/png", purpose: "maskable" },
+          { src: `/pwa/${one.id}-192.png?v=${APP_ICON_V}`, sizes: "192x192", type: "image/png", purpose: "any" },
+          { src: `/pwa/${one.id}-512.png?v=${APP_ICON_V}`, sizes: "512x512", type: "image/png", purpose: "any" },
+          { src: `/pwa/${one.id}-512.png?v=${APP_ICON_V}`, sizes: "512x512", type: "image/png", purpose: "maskable" },
         ],
       }),
       { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "no-cache" } }

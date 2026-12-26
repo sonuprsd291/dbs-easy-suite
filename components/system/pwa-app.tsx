@@ -80,7 +80,7 @@ export function PwaApp() {
     const a = APPS.find((x) => x.id === id);
     setHead("manifest", a ? `/manifest.json?app=${a.id}` : "/manifest.json");
     if (a) {
-      setHead("apple-touch-icon", `/pwa/${a.id}-180.png`);
+      setHead("apple-touch-icon", `/pwa/${a.id}-180.png?v=2`);
       setMeta("apple-mobile-web-app-title", a.short);
     } else if (suiteTitle) {
       setHead("apple-touch-icon", "/icon-192.png");
@@ -130,7 +130,7 @@ function InstallSheet() {
       <div role="dialog" aria-label={`Install ${name}`} className="rounded-2xl border bg-background p-4 shadow-2xl">
         <div className="flex items-start gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={a ? `/pwa/${a.id}-192.png` : "/icon-192.png"} alt="" className="size-12 shrink-0 rounded-xl" />
+          <img src={a ? `/pwa/${a.id}-192.png?v=2` : "/icon-192.png"} alt="" className="size-12 shrink-0 rounded-xl" />
           <div className="min-w-0 flex-1">
             <p className="font-semibold">{done ? `${a ? a.short : "The suite"} is installed` : `Install ${name}`}</p>
             <p className="text-xs text-muted-foreground">{done ? "Open it from your home screen or app list." : a ? `Its own icon that opens straight into ${a.short}. Same login and data.` : "One app with every app you use."}</p>

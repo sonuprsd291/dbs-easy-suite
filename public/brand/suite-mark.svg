@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="4 4 40 40"><defs><clipPath id="dbsD0"><path d="M10.5 6H24A18 18 0 0 1 24 42H10.5A4.5 4.5 0 0 1 6 37.5V10.5A4.5 4.5 0 0 1 10.5 6Z M15 15V33H24A9 9 0 0 0 24 15Z" clip-rule="evenodd"/></clipPath></defs>
+  <g clip-path="url(#dbsD0)">
+    <rect x="4" y="4" width="18.5" height="18.5" fill="#4f46e5"/>
+    <rect x="25.5" y="4" width="20" height="18.5" fill="#0d9488"/>
+    <rect x="4" y="25.5" width="18.5" height="20" fill="#f59e0b"/>
+    <rect x="25.5" y="25.5" width="20" height="20" fill="#db2777"/>
+  </g></svg>
