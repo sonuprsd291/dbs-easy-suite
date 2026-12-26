@@ -11,11 +11,20 @@ const [, , bold, semi, out] = process.argv;
 fs.mkdirSync(out, { recursive: true });
 
 // The mark on a 48 grid: four tiles; the right two round off on the outside so together they read as a D.
-const tiles = (c) => `
-  <rect x="6" y="6" width="16" height="16" rx="4.5" fill="${c[0]}"/>
-  <path d="M30.5 6H32.5A9.5 9.5 0 0 1 42 15.5V17.5A4.5 4.5 0 0 1 37.5 22H30.5A4.5 4.5 0 0 1 26 17.5V10.5A4.5 4.5 0 0 1 30.5 6Z" fill="${c[1]}"/>
-  <rect x="6" y="26" width="16" height="16" rx="4.5" fill="${c[2]}"/>
-  <path d="M30.5 26H37.5A4.5 4.5 0 0 1 42 30.5V32.5A9.5 9.5 0 0 1 32.5 42H30.5A4.5 4.5 0 0 1 26 37.5V30.5A4.5 4.5 0 0 1 30.5 26Z" fill="${c[3]}"/>`;
+// The mark on a 48 grid: a letter D (straight left side, round right side, its inner hole) split into four tiles,
+// one per app colour. A fresh id per use keeps several marks on one page apart.
+let markN = 0;
+const tiles = (c) => {
+  const id = `dbsD${markN++}`;
+  const D = "M10.5 6H24A18 18 0 0 1 24 42H10.5A4.5 4.5 0 0 1 6 37.5V10.5A4.5 4.5 0 0 1 10.5 6Z M15 15V33H24A9 9 0 0 0 24 15Z";
+  return `<defs><clipPath id="${id}"><path d="${D}" clip-rule="evenodd"/></clipPath></defs>
+  <g clip-path="url(#${id})">
+    <rect x="4" y="4" width="18.5" height="18.5" fill="${c[0]}"/>
+    <rect x="25.5" y="4" width="20" height="18.5" fill="${c[1]}"/>
+    <rect x="4" y="25.5" width="18.5" height="20" fill="${c[2]}"/>
+    <rect x="25.5" y="25.5" width="20" height="20" fill="${c[3]}"/>
+  </g>`;
+};
 
 const COLOURS = ["#4f46e5", "#0d9488", "#f59e0b", "#db2777"]; // CRM, Invoice, Projects, HR
 const WHITE = ["#ffffff", "rgba(255,255,255,.78)", "rgba(255,255,255,.62)", "rgba(255,255,255,.9)"];
