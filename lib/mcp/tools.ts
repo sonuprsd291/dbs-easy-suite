@@ -2,15 +2,23 @@
  * The tools the MCP server offers. Each one calls the suite's own API as the signed-in person,
  * so they only ever see and change what that person could in the app.
  * A tool is listed only when its app is switched on for this workspace and this person.
+ * CRM, billing and contacts are here; every other app has its own tools-<app>.ts.
  */
-import type { PublicUser } from "@/lib/db";
-import { errorOf, type Call, type CallResult } from "./call";
+import { S, ToolError, must, num, pick, rupees, str, team, userId, type Ctx, type Tool } from "./kit";
+import { ACCOUNTS_TOOLS } from "./tools-accounts";
+import { BILLING_TOOLS } from "./tools-billing";
+import { CALENDAR_TOOLS } from "./tools-calendar";
+import { CHAT_TOOLS } from "./tools-chat";
+import { EMAIL_TOOLS } from "./tools-email";
+import { HR_TOOLS } from "./tools-hr";
+import { INVENTORY_TOOLS } from "./tools-inventory";
+import { PACK_TOOLS } from "./tools-packs";
+import { PROJECT_TOOLS } from "./tools-projects";
 
 import * as pipelineRoute from "@/app/api/pipeline/route";
 import * as leadsRoute from "@/app/api/leads/route";
 import * as leadRoute from "@/app/api/leads/[id]/route";
 import * as commentsRoute from "@/app/api/leads/[id]/comments/route";
-import * as teamRoute from "@/app/api/team/route";
 import * as tasksRoute from "@/app/api/tasks/route";
 import * as taskRoute from "@/app/api/tasks/[id]/route";
 import * as invoicesRoute from "@/app/api/invoices/route";
@@ -28,46 +36,14 @@ import * as dashboardRoute from "@/app/api/dashboard/route";
 import * as aiLeadRoute from "@/app/api/ai/lead/[id]/route";
 import * as insightsRoute from "@/app/api/ai/insights/route";
 
-export type Ctx = { user: PublicUser; call: Call; origin: string; apps: string[] };
-type Schema = { type: "object"; properties: Record<string, unknown>; required?: string[]; additionalProperties?: boolean };
-export type Tool = {
-  name: string; title: string; description: string; app: string | null; input: Schema;
-  readOnly: boolean; destructive?: boolean;
-  run: (ctx: Ctx, a: Record<string, unknown>) => Promise<unknown>;
-};
-
-/** A tool's failure: shown to the assistant as an error result */
-export class ToolError extends Error {}
-const must = (r: CallResult) => { if (!r.ok) throw new ToolError(errorOf(r)); return r.data; };
-const str = (v: unknown) => (typeof v === "string" ? v.trim() : v === undefined || v === null ? "" : String(v));
-const num = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : Number(v));
-const rupees = (paise: number) => Math.round(paise) / 100;
-const pick = <T extends Record<string, unknown>>(o: T, keys: string[]) => Object.fromEntries(keys.filter((k) => o[k] !== undefined && o[k] !== null && o[k] !== "").map((k) => [k, o[k]]));
-
-const S = {
-  str: (description: string, extra: Record<string, unknown> = {}) => ({ type: "string", description, ...extra }),
-  num: (description: string, extra: Record<string, unknown> = {}) => ({ type: "number", description, ...extra }),
-  int: (description: string, extra: Record<string, unknown> = {}) => ({ type: "integer", description, ...extra }),
-  bool: (description: string) => ({ type: "boolean", description }),
-  obj: (properties: Record<string, unknown>, required: string[] = []): Schema => ({ type: "object", properties, ...(required.length ? { required } : {}), additionalProperties: false }),
-};
-
 type Stage = { id: string; name: string; type?: string; leads?: Record<string, unknown>[] };
 type Lead = Record<string, unknown> & { id: string; name: string; stageId: string; assignedTo?: string | null };
 
-async function team(ctx: Ctx) { return must(await ctx.call(teamRoute.GET, "/api/team")) as { id: string; name: string }[]; }
 async function stages(ctx: Ctx) { return must(await ctx.call(pipelineRoute.GET, "/api/pipeline")) as Stage[]; }
 function stageId(list: Stage[], v: string): string {
   const s = list.find((x) => x.id === v) ?? list.find((x) => x.name.toLowerCase() === v.toLowerCase());
   if (!s) throw new ToolError(`Unknown stage "${v}". Stages: ${list.map((x) => x.name).join(", ")}`);
   return s.id;
-}
-function userId(ctx: Ctx, list: { id: string; name: string }[], v: string): string | null {
-  if (!v || v === "none" || v === "unassigned") return null;
-  if (v === "me") return ctx.user.id;
-  const t = list.find((x) => x.id === v) ?? list.find((x) => x.name.toLowerCase() === v.toLowerCase()) ?? list.filter((x) => x.name.toLowerCase().includes(v.toLowerCase())).at(0);
-  if (!t) throw new ToolError(`No active teammate called "${v}"`);
-  return t.id;
 }
 const leadOut = (ctx: Ctx, l: Lead, stageName: Map<string, string>, people: Map<string, string>) => ({
   id: l.id, name: l.name, ...pick(l, ["company", "phone", "email", "city", "source", "tags", "nextFollowUpAt", "createdAt", "lostReason"]),
@@ -408,5 +384,7 @@ export const TOOLS: Tool[] = [
       return { ...rest, url: `${ctx.origin}/contacts/companies/${id}` };
     },
   },
-];
 
+  // ── The other apps ────────────────────────────────────────────────────
+  ...BILLING_TOOLS, ...PROJECT_TOOLS, ...CALENDAR_TOOLS, ...HR_TOOLS, ...ACCOUNTS_TOOLS, ...INVENTORY_TOOLS, ...EMAIL_TOOLS, ...PACK_TOOLS, ...CHAT_TOOLS,
+];

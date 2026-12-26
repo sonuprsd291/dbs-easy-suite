@@ -7,7 +7,7 @@ import { bad, canSeeThread, emailRole, notFound, requireEmail } from "@/lib/emai
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** A conversation with its messages; opening it marks it read. Also what we know about the person (contact, CRM lead). */
+/** A conversation with its messages; opening it marks it read (not with ?peek=1). Also what we know about the person (contact, CRM lead). */
 export async function GET(req: NextRequest, { params }: Ctx) {
   const g = requireEmail(req);
   if ("error" in g) return g.error;
@@ -18,9 +18,10 @@ export async function GET(req: NextRequest, { params }: Ctx) {
     const w = whoIs(t!.peer);
     if ((!t!.leadId && w.leadId) || (!t!.contactId && w.contactId)) { threads.update(t!.id, { leadId: t!.leadId ?? w.leadId, contactId: t!.contactId ?? w.contactId }); }
   }
-  if (t!.unread) threads.update(t!.id, { unread: 0 });
+  const peek = req.nextUrl.searchParams.get("peek") === "1";
+  if (t!.unread && !peek) threads.update(t!.id, { unread: 0 });
   t = threads.get(t!.id)!;
-  try { db.notification.markGroupRead(g.user.id, `email:${t.id}`); } catch { /* none */ }
+  if (!peek) try { db.notification.markGroupRead(g.user.id, `email:${t.id}`); } catch { /* none */ }
   let lead: { id: string; name: string; stage: string | null } | null = null;
   if (t.leadId && enabledModules().includes("crm") && userHasApp(g.user, "crm")) {
     try { lead = getDb().prepare("SELECT l.id, l.name, s.name AS stage FROM Lead l LEFT JOIN Stage s ON s.id = l.stageId WHERE l.id = ?").get(t.leadId) as typeof lead; } catch { /* no CRM */ }
