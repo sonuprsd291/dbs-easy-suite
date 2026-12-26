@@ -13,6 +13,7 @@ import { usePublicConfig } from "@/components/auth/use-public-config";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { useSidebarCollapsed } from "./use-sidebar-collapsed";
+import { SuiteMark, isSuiteName } from "@/components/brand/suite-logo";
 import { enablePush, getPushState } from "@/lib/push-client";
 import { celebrate } from "@/lib/celebrate";
 import { AiWriter } from "@/components/ui/ai-writer";
@@ -281,11 +282,13 @@ export function Sidebar() {
         <div className={`flex items-center gap-2 ${collapsed ? "flex-col" : ""}`}>
           <div
             className="w-7 h-7 rounded-lg flex items-center justify-center overflow-hidden shrink-0"
-            style={{ backgroundColor: logoUrl ? "transparent" : brandColor }}
+            style={{ backgroundColor: logoUrl || isSuiteName(brandName) ? "transparent" : brandColor }}
             title={collapsed ? brandName : undefined}
           >
             {logoUrl ? (
               <img src={logoUrl} alt={brandName} className="w-full h-full object-contain" />
+            ) : isSuiteName(brandName) ? (
+              <SuiteMark className="w-full h-full" />
             ) : (
               <span className="text-white text-xs font-bold">{brandName[0]?.toUpperCase()}</span>
             )}
@@ -421,6 +424,10 @@ export function Sidebar() {
               <Settings className="w-4 h-4" />
             </Link>
           )}
+        </div>
+        <div title="DBS Easy Business Suite" className={`mt-1 flex items-center ${collapsed ? "justify-center" : "gap-2 px-2"} py-1.5 text-[11px] text-muted-foreground`}>
+          <SuiteMark className="w-4 h-4 shrink-0" />
+          {!collapsed && <span className="truncate">Powered by <span className="font-semibold text-foreground/80">DBS Easy</span></span>}
         </div>
       </div>
     </aside>
