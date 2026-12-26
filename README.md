@@ -312,7 +312,7 @@ Admins also see an **Update available** notice in the app (and the current versi
 1. Bump `"version"` in `package.json` (e.g. `1.1.0`) and commit.
 2. `git tag v1.1.0 && git push origin main --tags`
 
-GitHub Actions builds the image and publishes it as `ghcr.io/<owner>/smb-crm:1.1.0` and `:latest`, and creates a GitHub release with notes. **One-time:** after the first run, open the repo's Packages → `smb-crm` → Package settings → change visibility to **Public** so customers can pull it without a login (the source code stays private). Business name, colour and logo are set inside the app, so one image serves every customer.
+GitHub Actions builds the image and publishes it as `ghcr.io/<owner>/dbs-easy-suite:1.1.0` and `:latest`, and creates a GitHub release with notes. **One-time:** after the first run, open the repo's Packages → `dbs-easy-suite` → Package settings → change visibility to **Public** so customers can pull it without a login (the source code stays private). Business name, colour and logo are set inside the app, so one image serves every customer.
 
 ### From source
 

@@ -18,7 +18,7 @@ const GOOGLE_ERRORS: Record<string, string> = {
 
 function safeNext(): string {
   const n = new URLSearchParams(window.location.search).get("next") || "/";
-  return n.startsWith("/") && !n.startsWith("//") ? n : "/";
+  return n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/\\") ? n : "/";
 }
 
 export default function LoginPage() {

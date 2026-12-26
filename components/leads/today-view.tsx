@@ -12,6 +12,7 @@ import { GamePanel } from "@/components/game/game-panel";
 import { formatDue } from "@/components/ui/datetime-field";
 import { usePhone } from "@/components/mobile/use-phone";
 import { PhoneToday } from "./phone-today";
+import { FollowUps } from "@/components/leads/follow-ups";
 
 type L = { id: string; name: string; phone: string | null; company: string | null; stage: string; nextFollowUpAt: string | null; createdAt: string };
 type T = { id: string; title: string; dueAt: string | null; leadId: string | null; leadName: string | null };
@@ -70,13 +71,13 @@ export function TodayView() {
           <GamePanel isAdmin={isAdmin} />
           {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
           {!data && !error && <div className="grid gap-4 md:grid-cols-2">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-40 rounded-xl" />)}</div>}
-          {data && !data.followUps.length && !data.tasks.length && !data.unread.length && !data.untouched.length && !data.idle?.length && (
+          <FollowUps onChanged={load} empty={data && !data.followUps.length && !data.tasks.length && !data.unread.length && !data.untouched.length && !data.idle?.length ? (
             <div className="rounded-xl border bg-card px-6 py-8 text-center">
               <p className="text-3xl">🎉</p>
               <p className="mt-2 font-semibold">You&apos;re all caught up</p>
               <p className="text-sm text-muted-foreground mt-1">{w("No follow-ups, tasks or new leads waiting. Add a lead or set a follow-up and it will show up here.")}</p>
             </div>
-          )}
+          ) : null} />
           {data && (
             <div className="grid gap-4 md:grid-cols-2">
               <Card icon={CalendarClock} title="Follow-ups due" count={data.followUps.length} tone="text-indigo-600">

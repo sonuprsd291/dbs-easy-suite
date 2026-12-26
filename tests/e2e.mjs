@@ -153,6 +153,23 @@ assert.deepEqual((await json(await member.f("/api/team-chat?q=internal"))).messa
 ok("Team Chat replies, reactions and message search stay within the conversation");
 
 
+// a changed password also cuts off personal tokens and connected AI assistants; one admin can't take over another
+{
+  const post = (j, path, b, method = "POST") => j.f(path, { method, body: JSON.stringify(b) });
+  const u = await json(await post(admin, "/api/users", { name: "Second Admin", email: "second@example.com", password: "SecondPass#2026", role: "admin" }));
+  const uid = u.id ?? u.user.id, second = jar();
+  assert.ok((await post(second, "/api/auth/login", { email: "second@example.com", password: "SecondPass#2026" })).ok);
+  const t = await json(await post(second, "/api/account/tokens", { name: "Test", scope: "read" }));
+  assert.match(t.token, /^dbs_pat_/);
+  const mcp = async () => (await fetch(BASE + "/api/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${t.token}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) })).status;
+  assert.equal(await mcp(), 200);
+  assert.ok((await post(second, "/api/auth/password", { currentPassword: "SecondPass#2026", newPassword: "ChangedPass#2026" })).ok);
+  assert.equal(await mcp(), 401); ok("changing a password cuts off personal tokens");
+  const third = await json(await post(admin, "/api/users", { name: "Third Admin", email: "third@example.com", password: "ThirdPass#2026", role: "admin" }));
+  assert.equal((await post(second, `/api/users/${third.id ?? third.user.id}`, { password: "Hijacked#2026" }, "PATCH")).status, 403);
+  assert.equal((await post(admin, `/api/users/${uid}`, { password: "OwnerReset#2026" }, "PATCH")).status, 200); ok("only the Owner resets another admin's password");
+}
+
 // login throttling
 for (let i = 0; i < 12; i++) await anon.f("/api/auth/login", { method: "POST", body: JSON.stringify({ email: "nobody@example.com", password: "wrong-password" }) });
 assert.equal((await anon.f("/api/auth/login", { method: "POST", body: JSON.stringify({ email: "nobody@example.com", password: "wrong-password" }) })).status, 429); ok("repeated bad logins are throttled");

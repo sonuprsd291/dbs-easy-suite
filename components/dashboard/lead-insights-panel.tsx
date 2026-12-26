@@ -10,7 +10,7 @@ type Insights = { createdAt: string; days: number; headline: string; working: st
 type Discipline = {
   owners: { owner: string; open: number; overdue: number; waiting: number; quiet: number; never: number }[];
   examples: { id: string; name: string; owner: string; problem: string }[];
-  hot: { id: string; name: string; score: number; temperature: string; nextStep: string; stage: string }[];
+  hot: { id: string; name: string; temperature: string; nextStep: string; stage: string }[];
 };
 
 const card = "rounded-xl border bg-card p-4";
@@ -118,12 +118,12 @@ function FollowUps() {
           <ul className="space-y-2.5">
             {d.hot.map((h) => (
               <li key={h.id} className="flex gap-3">
-                <span className={`shrink-0 w-10 h-10 rounded-lg grid place-items-center text-sm font-semibold tabular-nums ${h.score >= 70 ? "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300" : h.score >= 40 ? "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300" : "bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300"}`}>{h.score}</span>
+                <span className={`shrink-0 h-6 w-12 rounded-lg grid place-items-center text-xs font-semibold ${h.temperature === "hot" ? "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300" : h.temperature === "warm" ? "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300" : "bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300"}`}>{h.temperature === "hot" ? "Hot" : h.temperature === "warm" ? "Warm" : "Cold"}</span>
                 <div className="min-w-0"><Link href={`/crm/leads/${h.id}`} className="font-medium hover:underline">{h.name}</Link><p className="text-xs text-muted-foreground line-clamp-2">{h.stage}{h.nextStep ? ` · ${h.nextStep}` : ""}</p></div>
               </li>
             ))}
           </ul>
-        ) : <p className="text-sm text-muted-foreground">Open a lead and press “Analyse this lead” to score it. Scored leads show here, best first.</p>}
+        ) : <p className="text-sm text-muted-foreground">Open a lead and press “Analyse this lead” to see if it’s hot, warm or cold. The hottest show here first.</p>}
       </section>
     </div>
   );

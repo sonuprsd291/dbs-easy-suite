@@ -7,7 +7,7 @@ Everything lives in one folder (`/data` in Docker): the SQLite database, uploade
 Client installs follow **releases** (tags like `v1.2.3`), never raw `main`.
 
 ```bash
-cd /opt/smb-crm
+cd /opt/dbs-suite
 bash scripts/doctor.sh      # optional: checks config, GitHub access, disk, backups
 bash scripts/update.sh      # newest release: backs up the database, switches version, rebuilds, health-checks
 ```
@@ -39,14 +39,14 @@ Only if the new version changed data in a way you want to undo, restore the back
 
   ```bash
   # crontab -e   (runs at 03:30)
-  30 3 * * * rclone copy /var/lib/docker/volumes/smb-crm_crm-data/_data/backups remote:crm-backups --max-age 2d
+  30 3 * * * rclone copy /var/lib/docker/volumes/dbs-suite_crm-data/_data/backups remote:crm-backups --max-age 2d
   ```
   Find the real path with `docker volume inspect`. Uploaded files (`/data/uploads`) and WhatsApp media (`/data/wa-media`) are not inside the database copies — copy those folders too if the files matter.
 
 ## Restoring
 
 ```bash
-cd /opt/smb-crm
+cd /opt/dbs-suite
 docker compose down
 # replace the database with the backup (the data volume is `<folder>_crm-data`: find it with `docker volume ls`, path with `docker volume inspect`)
 cp /path/to/crm-20260101-0300.db <data-volume>/crm.db   # DB_PATH is /data/crm.db
@@ -56,7 +56,7 @@ docker compose up -d
 
 ## Locked out of two-step sign-in
 
-Another admin can use Team → *Reset 2-step* next to your name. If you are the only admin:
+The Owner can use Team → *Reset 2-step* next to your name (admins can do it for other team members). If you are the Owner:
 
 ```bash
 docker compose exec crm node -e "const D=require('better-sqlite3');const d=new D(process.env.DB_PATH);d.prepare(\"UPDATE User SET totpEnabled=0,totpSecret=NULL WHERE email=?\").run('you@example.com')"
@@ -64,7 +64,7 @@ docker compose exec crm node -e "const D=require('better-sqlite3');const d=new D
 
 ## Reset a forgotten admin password
 
-Another admin: Team → *Reset password*. Otherwise set `ADMIN_EMAIL` / `ADMIN_PASSWORD` in `.env` on a fresh database only — for an existing database use the two-step reset command above with `UPDATE User SET passwordHash=...` (generate a hash via the app's Team page on a second admin), or restore a backup.
+The Owner: Team → *Reset password* (admins can reset other team members, not other admins). Otherwise set `ADMIN_EMAIL` / `ADMIN_PASSWORD` in `.env` on a fresh database only — for an existing database use the two-step reset command above with `UPDATE User SET passwordHash=...` (generate a hash via the app's Team page on a second admin), or restore a backup.
 
 ## Checks after an update
 

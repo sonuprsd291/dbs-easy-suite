@@ -9,7 +9,7 @@ type Facts = {
   daysSinceCustomerWrote: number | null; daysSinceWeContacted: number | null; waitingForOurReply: boolean; followUpOverdue: boolean;
 };
 type R = {
-  summary: string; intent?: string; score?: number; temperature?: "hot" | "warm" | "cold";
+  summary: string; intent?: string; temperature?: "hot" | "warm" | "cold";
   buyingSignals?: string[]; objections?: string[]; risks?: string[];
   nextStep: string; nextStepWhen?: string; message: string; facts?: Facts | null; updatedAt?: string;
 };
@@ -36,7 +36,7 @@ function List({ title, items, tone }: { title: string; items?: string[]; tone: s
   );
 }
 
-/** Lead page: the AI's read of the lead (score, intent, signals, objections, risks, next step, a message to send) and how it has been handled. */
+/** Lead page: the AI's read of the lead (hot/warm/cold, intent, signals, objections, risks, next step, a message to send) and how it has been handled. */
 export function LeadAi({ leadId, phone, className = "" }: { leadId: string; phone?: string; className?: string }) {
   const on = useAiOn();
   const [res, setRes] = useState<R | null>(null);
@@ -74,7 +74,6 @@ export function LeadAi({ leadId, phone, className = "" }: { leadId: string; phon
       <div className="flex items-center gap-2 mb-2.5">
         <Sparkles className="w-4 h-4 text-indigo-600 dark:text-indigo-300" />
         <span className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">AI analysis</span>
-        {typeof res.score === "number" && <span className="text-xs font-semibold tabular-nums rounded-full border bg-card px-2 py-0.5" title="How likely they buy soon">{res.score}/100</span>}
         {t && <span className={`text-xs font-semibold rounded-full border px-2 py-0.5 ${t.cls}`}>{t.label}</span>}
         <span className="flex-1 text-[11px] text-muted-foreground text-right">{ago(res.updatedAt)}</span>
         <button type="button" onClick={go} disabled={busy} aria-label="Analyse again" title="Analyse again" className="p-1 rounded-md text-muted-foreground hover:bg-accent">

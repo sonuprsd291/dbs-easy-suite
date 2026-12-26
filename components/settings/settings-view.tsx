@@ -17,6 +17,8 @@ import { LicenceCard } from "@/components/settings/licence-card";
 import { SoundCard } from "@/components/settings/sound-card";
 import { GstLookupCard } from "./gst-lookup-card";
 import { AiKeyCard } from "./ai-key-card";
+import { AiAutoCard } from "./ai-auto-card";
+import { AiKnowledgeCard } from "./ai-knowledge-card";
 import { usePacks } from "@/components/packs/registry";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { BranchesCard } from "./branches-card";
@@ -99,7 +101,7 @@ const HUB: Group[] = [
     { id: "signin", label: "Google sign-in", keywords: "oauth login sso" },
     { id: "linkedin", label: "LinkedIn", keywords: "linkedin connect company page" },
     { id: "gst", label: "GST lookup", keywords: "gstin api" },
-    { id: "ai", label: "AI", keywords: "ai api key gemini claude openai model" },
+    { id: "ai", label: "AI", keywords: "ai api key gemini claude openai model business knowledge teach learn" },
   ] },
   { id: "data", label: "Data", blurb: "Backups, import/export and logs", items: [{ id: "data", label: "Data & logs", keywords: "backup restore import export csv audit log demo templates" }] },
 ];
@@ -481,7 +483,7 @@ export function SettingsView() {
         {tab === "meta" && sub === "forms" && <><MetaMappingCard /><MetaSyncCard /></>}
         {tab === "automations" && <RulesPage app="core" embedded />}
         {tab === "gst" && <GstLookupCard />}
-        {tab === "ai" && <AiKeyCard />}
+        {tab === "ai" && <><AiKeyCard /><AiAutoCard /><AiKnowledgeCard /></>}
         {tab === "whatsapp" && sub === "connection" && <><WhatsAppConnectCard /><WhatsAppProfileCard /></>}
         {tab === "whatsapp" && sub === "replies" && <WhatsAppAutoRepliesCard />}
         {tab === "whatsapp" && sub === "flow" && <WhatsAppFlowCard />}

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { listTasks } from "@/lib/projects-db";
 import { notFound, requireProjectsUser, visibleProject } from "@/lib/projects-api";
 import { aiConfigured, aiError, aiJson, aiLimited } from "@/lib/ai-assist";
+import { aboutBusiness } from "@/lib/ai-knowledge";
 import { str } from "@/lib/ai-upload";
 
 const PRI = ["low", "normal", "high", "urgent"];
@@ -20,7 +21,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const have = listTasks({ projectId: p.id }).map((t) => `- ${t.title}`).slice(0, 60).join("\n");
   try {
     const r = await aiJson<{ tasks?: Record<string, unknown>[] }>(
-      `Break this work into a practical task list for the team. 4 to 15 tasks, in the order they should be done. Each task is one clear action someone can finish.
+      `${aboutBusiness()}Break this work into a practical task list for the team. 4 to 15 tasks, in the order they should be done. Each task is one clear action someone can finish.
 Reply as {"tasks": [{"title": "short imperative title, under 80 characters", "description": "1-2 lines of detail or empty", "priority": "low|normal|high|urgent", "days": days from today it should be done by, as a whole number}]}
 Don't repeat tasks the project already has.`,
       `Project: ${p.name}${p.clientName ? ` for ${p.clientName}` : ""}${p.description ? `\nAbout: ${p.description.slice(0, 1000)}` : ""}${have ? `\nTasks it already has:\n${have}` : ""}\n\nBrief:\n${brief}`, undefined, 2500);

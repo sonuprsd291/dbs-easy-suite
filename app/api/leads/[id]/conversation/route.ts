@@ -13,7 +13,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const names = new Map(db.user.findAll().map((u) => [u.id, u.name]));
   const limit = Math.min(1000, Math.max(10, Number(req.nextUrl.searchParams.get("limit")) || 300));
   const msgs = leadMessages(id).slice(-limit).map((m) => ({
-    at: m.createdAt, channel: m.channel, direction: m.direction, type: m.type, text: m.body ?? "",
+    at: m.createdAt, channel: m.channel, direction: m.direction, type: m.type, text: m.body || (m.transcript ? `(voice note) ${m.transcript}` : ""),
     by: m.direction === "inbound" ? "customer" : m.sentBy === "auto" ? "auto-reply" : m.sentBy === "broadcast" ? "broadcast" : m.sentBy ? names.get(m.sentBy) ?? "team" : "team",
     status: (m as unknown as { status?: string }).status ?? undefined, error: m.error ?? undefined,
   }));

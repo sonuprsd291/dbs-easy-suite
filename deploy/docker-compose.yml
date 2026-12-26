@@ -4,14 +4,14 @@
 # Update to the newest version at any time:  docker compose pull && docker compose up -d
 services:
   crm:
-    image: ${CRM_IMAGE:-ghcr.io/sonuprsd291/smb-crm}:${CRM_TAG:-latest}
+    image: ${CRM_IMAGE:-ghcr.io/sonuprsd291/dbs-easy-suite}:${CRM_TAG:-latest}
     pull_policy: always
     ports:
       - "127.0.0.1:${CRM_PORT:-3000}:3000"
     volumes:
       - crm-data:/data
     environment:
-      CRM_IMAGE: ${CRM_IMAGE:-ghcr.io/sonuprsd291/smb-crm}
+      CRM_IMAGE: ${CRM_IMAGE:-ghcr.io/sonuprsd291/dbs-easy-suite}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       ADMIN_NAME: ${ADMIN_NAME:-Admin}

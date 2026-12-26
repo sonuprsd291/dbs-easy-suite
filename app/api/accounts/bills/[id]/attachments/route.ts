@@ -24,6 +24,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   if (!fs.existsSync(p)) return bad("File is missing", 404);
   return new NextResponse(new Uint8Array(fs.readFileSync(p)), { headers: {
     "Content-Type": f.mime, "Content-Disposition": `inline; filename="${f.name.replace(/[^\w.\- ]/g, "_")}"`, "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox", // a receipt can't run scripts on this origin
   } });
 }
 

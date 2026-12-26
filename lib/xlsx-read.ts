@@ -5,6 +5,13 @@
  */
 import zlib from "zlib";
 
+// Hard limits so a small crafted file can't inflate into gigabytes or allocate huge sparse arrays
+const MAX_ENTRY_BYTES = 50 * 1024 * 1024;
+const MAX_TOTAL_BYTES = 150 * 1024 * 1024;
+const MAX_ENTRIES = 500;
+const MAX_COLS = 2000;
+const MAX_ROWS = 200_000;
+
 export type Cell = string | number | null;
 export type Sheet = { name: string; rows: Cell[][] };
 
@@ -14,8 +21,9 @@ function unzip(buf: Buffer): Map<string, Buffer> {
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
   if (eocd < 0) throw new Error("Not an Excel file");
-  const count = buf.readUInt16LE(eocd + 10);
+  const count = Math.min(buf.readUInt16LE(eocd + 10), MAX_ENTRIES);
   let p = buf.readUInt32LE(eocd + 16);
+  let total = 0;
   for (let n = 0; n < count; n++) {
     if (buf.readUInt32LE(p) !== 0x02014b50) break;
     const method = buf.readUInt16LE(p + 10), csize = buf.readUInt32LE(p + 20), nameLen = buf.readUInt16LE(p + 28), extra = buf.readUInt16LE(p + 30), comment = buf.readUInt16LE(p + 32);
@@ -25,7 +33,10 @@ function unzip(buf: Buffer): Map<string, Buffer> {
     const lStart = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
     const data = buf.subarray(lStart, lStart + csize);
     if (!/\.(xml|rels)$/.test(name)) continue;
-    out.set(name, method === 8 ? zlib.inflateRawSync(data) : Buffer.from(data));
+    const content = method === 8 ? zlib.inflateRawSync(data, { maxOutputLength: MAX_ENTRY_BYTES }) : Buffer.from(data);
+    total += content.length;
+    if (total > MAX_TOTAL_BYTES) throw new Error("This spreadsheet is too large");
+    out.set(name, content);
   }
   return out;
 }
@@ -52,6 +63,7 @@ export function readXlsx(buf: Buffer): Sheet[] {
     const rows: Cell[][] = [];
     for (const r of xml.matchAll(/<row\b([^>]*)>([\s\S]*?)<\/row>/g)) {
       const rn = Number(/\br="(\d+)"/.exec(r[1])?.[1] ?? rows.length + 1) - 1;
+      if (!(rn >= 0 && rn < MAX_ROWS)) break;
       const row: Cell[] = [];
       for (const c of r[2].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
         const attrs = c[1], body = c[2] ?? "";
@@ -65,7 +77,9 @@ export function readXlsx(buf: Buffer): Sheet[] {
         else if (type === "b") val = v === "1" ? "TRUE" : "FALSE";
         else if (v !== undefined) val = Number.isFinite(Number(v)) ? Number(v) : unesc(v);
         if (typeof val === "string" && val.startsWith("#")) val = null; // #VALUE!, #REF!…
-        row[ref ? colIndex(ref) : row.length] = val;
+        const col = ref ? colIndex(ref) : row.length;
+        if (col < 0 || col >= MAX_COLS) continue;
+        row[col] = val;
       }
       rows[rn] = Array.from(row, (x) => x ?? null);
     }

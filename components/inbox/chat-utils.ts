@@ -14,6 +14,8 @@ export interface InboxMessage {
   reaction?: string | null;
   theirReaction?: string | null;
   body: string | null;
+  /** a voice note's words */
+  transcript?: string | null;
   status: string;
   createdAt: string;
   mediaMime?: string | null;

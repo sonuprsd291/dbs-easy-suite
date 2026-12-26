@@ -12,7 +12,8 @@ export async function GET(req: NextRequest) {
   const auth = requireUser(req);
   if ("error" in auth) return auth.error;
   const u = auth.user, role = repairRole(u);
-  const open = repairDb.list({ status: openOf(repairSettings().statuses), technicianId: role === "technician" ? u.id : undefined }).filter((j) => canSeeJob(u, j));
+  const seen = new Map<string, boolean>();
+  const open = repairDb.list({ status: openOf(repairSettings().statuses), technicianId: role === "technician" ? u.id : undefined, limit: 100_000 }).filter((j) => canSeeJob(u, j, seen));
   const now = Date.now();
   const byStatus: Record<string, number> = {};
   for (const j of open) byStatus[j.status] = (byStatus[j.status] ?? 0) + 1;
@@ -20,7 +21,7 @@ export async function GET(req: NextRequest) {
   const day = new Date(); day.setHours(0, 0, 0, 0);
   const start = day.getTime(), end = start + 864e5;
   const inToday = (iso: string | null) => !!iso && Date.parse(iso) >= start && Date.parse(iso) < end;
-  const all = repairDb.list({ technicianId: role === "technician" ? u.id : undefined, limit: 3000 }).filter((j) => canSeeJob(u, j));
+  const all = repairDb.list({ technicianId: role === "technician" ? u.id : undefined, limit: 100_000 }).filter((j) => canSeeJob(u, j, seen));
   // Money still to collect on repair invoices (not for technicians)
   let due = 0, dueJobs = 0;
   if (role !== "technician") {

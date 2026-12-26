@@ -159,14 +159,23 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
     return true;
   }, [me, branchNames]);
   const deferredSearch = useDeferredValue(search);
+  // Chats where a message (or a voice note's words) contains the search; the list itself only has each chat's last message
+  const [inside, setInside] = useState<{ q: string; ids: Set<string> }>({ q: "", ids: new Set() });
+  useEffect(() => {
+    const q = search.trim().toLowerCase();
+    if (q.length < 3) return;
+    let live = true;
+    const t = setTimeout(() => { fetch(`/api/whatsapp/search?q=${encodeURIComponent(q)}`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (live && j) setInside({ q, ids: new Set(j.ids) }); }).catch(() => {}); }, 300);
+    return () => { live = false; clearTimeout(t); };
+  }, [search]);
   const filtered = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
     return conversations.filter((c) =>
       (kind === "social" ? channelOf(c) !== "whatsapp" : channelOf(c) === "whatsapp") &&
       matches(c, filter) && (chan === "all" || channelOf(c) === chan) &&
-      (!q || [c.name, c.phone, c.handle, c.lastMsg, c.lead?.name].some((v) => (v ?? "").toLowerCase().includes(q)))
+      (!q || [c.name, c.phone, c.handle, c.lastMsg, c.lead?.name].some((v) => (v ?? "").toLowerCase().includes(q)) || (inside.q === q && inside.ids.has(c.id)))
     );
-  }, [conversations, deferredSearch, filter, matches, chan, kind]);
+  }, [conversations, deferredSearch, filter, matches, chan, kind, inside]);
   const counts = useMemo(() => {
     const n: Record<Filter, number> = { open: 0, mine: 0, unassigned: 0, unread: 0, closed: 0 };
     for (const c of conversations) { if ((kind === "social") !== (channelOf(c) !== "whatsapp")) continue; for (const f of Object.keys(n) as Filter[]) if (matches(c, f)) n[f]++; }

@@ -3,11 +3,14 @@ import db, { type Message } from "@/lib/db";
 
 const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "");
 
+/** What a message says: its text, a voice note's words, or what kind of file it is. */
+export const messageWords = (m: Message) => m.body?.trim() || (m.transcript ? `(voice note) ${m.transcript}` : m.type && m.type !== "text" ? `(${m.type}${m.mediaName ? `: ${m.mediaName}` : ""})` : "");
+
 /** A chat as lines: "[12 Dec 10:30] Customer: …" (internal notes marked as such). */
 export function chatLines(msgs: Message[], max = 30) {
   return msgs.slice(-max).map((m) => {
     const who = m.direction === "inbound" ? "Customer" : m.direction === "note" ? "Internal note" : "Us";
-    const text = m.body?.trim() || (m.type && m.type !== "text" ? `(${m.type}${m.mediaName ? `: ${m.mediaName}` : ""})` : "");
+    const text = messageWords(m);
     return text ? `[${day(m.createdAt)}] ${who}: ${text.slice(0, 600)}` : "";
   }).filter(Boolean).join("\n");
 }

@@ -44,7 +44,7 @@ Or with Docker (`docker compose up -d` in this folder). Put it behind HTTPS at `
 | Variable | What |
 |---|---|
 | `PUBLIC_URL` | The service's own https address (no trailing slash) |
-| `ALLOWED_INSTALLS` | Optional comma list of install hosts (`crm.client.com,*.example.com`). Empty = any https host |
+| `ALLOWED_INSTALLS` | Comma list of install hosts (`crm.client.com,*.example.com`). Required in production: with it empty nobody can connect unless `ALLOW_ANY_INSTALL=1` (development only, since any https host could then collect a person's tokens) |
 | `DATA_DIR` | Where `routes.json`, `installs.json`, `queue/` and `failed/` live (keep it on a volume) |
 | `ALERT_EMAIL` | Who is emailed when an install stops receiving events (the install's own admins are emailed too) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Mail server for alerts. Port 465 = TLS; other ports use STARTTLS. Without these, alerts are only logged |

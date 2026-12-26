@@ -1,5 +1,6 @@
 import { manualLead } from "@/lib/manual-lead";
 import { NextRequest, NextResponse } from "next/server";
+import { revokeAllFor } from "@/lib/api-tokens";
 import { seatLimit } from "@/lib/licence";
 import db, { toPublicUser } from "@/lib/db";
 import { audit } from "@/lib/audit";
@@ -36,9 +37,13 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   if (!target) return NextResponse.json({ error: "User not found" }, { status: 404 });
 
   const body = (await req.json().catch(() => null)) ?? {};
-  if (target.isOwner && target.id !== auth.user.id
-    && (body.email !== undefined || body.password !== undefined || body.resetTotp === true || body.signOut === true)) {
+  const signIn = body.email !== undefined || body.password !== undefined || body.resetTotp === true || body.signOut === true;
+  if (target.isOwner && target.id !== auth.user.id && signIn) {
     return NextResponse.json({ error: "Only the Owner can change the Owner’s sign-in settings" }, { status: 403 });
+  }
+  // One admin can't take over another admin's account: only the Owner may change an admin's email, password or 2-step
+  if (target.role === "admin" && target.id !== auth.user.id && !auth.raw.isOwner && signIn) {
+    return NextResponse.json({ error: "Only the Owner can change another admin’s sign-in settings" }, { status: 403 });
   }
   const patch: Parameters<typeof db.user.update>[1] = {};
 
@@ -99,6 +104,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   // Role change, deactivation, password reset, 2-step reset or "sign out everywhere" ends their sessions
   patch.bumpSession = body.resetTotp === true || body.signOut === true || !!(patch.role || patch.active === false || patch.passwordHash);
   const updated = db.user.update(id, patch)!;
+  if (patch.bumpSession) revokeAllFor(id); // their personal tokens and connected AI assistants stop working too
   // Optionally hand the member's leads to someone else (or unassign them) when they leave
   const moved = body.reassignTo !== undefined && (patch.active === false) ? manualLead.reassignAll(auth.user.id, id, body.reassignTo ? String(body.reassignTo) : null) : 0;
   const changed = Object.keys(patch).filter((k) => k !== "bumpSession").map((k) => (k === "passwordHash" ? "password reset" : k === "appRoles" ? `appRoles=${JSON.stringify(patch.appRoles)}` : k + "=" + String((patch as Record<string, unknown>)[k])));

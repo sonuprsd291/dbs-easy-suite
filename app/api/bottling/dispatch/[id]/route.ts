@@ -6,6 +6,8 @@ import { changes, diffOf, dispatches, orders, plantSettings, products } from "@/
 import { alertLow } from "@/lib/inventory-api";
 import { backdateError, isDate } from "@/lib/packs/bottling/access";
 import { up } from "@/lib/packs/bottling/terms";
+import { userHasApp } from "@/lib/apps";
+import { invoiceRole } from "@/lib/invoice-api";
 import { bad, can, inPlant, requirePlant } from "@/lib/packs/bottling/access";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -41,6 +43,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   }
   if (b.action === "invoice") {
     if (!can(a.role, "invoice") || !enabledModules().includes("invoice")) return bad("Only Accounts, the Plant Head or the owner make invoices (and Billing must be on)", 403);
+    if (!userHasApp(a.user, "invoice") || invoiceRole(a.user) === "viewer") return bad("You need access to Billing (not view-only) to make invoices", 403);
     if (x.invoiceId) return bad("Already invoiced");
     const o = x.orderId ? orders.get(x.orderId) : null, p = products.get(x.productId);
     if (!p || !x.boxes) return bad("Nothing to invoice on this dispatch");

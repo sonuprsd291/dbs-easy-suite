@@ -17,9 +17,9 @@ Rules: secrets go in the server's `.env` or in Settings inside the app, never in
 2. **Install Docker** if missing (official repo, then the `docker compose` plugin).
 3. **Get the code.** The repo is private, so the server uses a read-only deploy key:
    ```bash
-   ssh-keygen -t ed25519 -N "" -f ~/.ssh/deploy_smb_crm      # then add the .pub as a read-only Deploy key on GitHub
-   GIT_SSH_COMMAND="ssh -i ~/.ssh/deploy_smb_crm -o IdentitiesOnly=yes" git clone git@github.com:sonuprsd291/smb-crm.git /opt/smb-crm
-   cd /opt/smb-crm && bash scripts/setup-deploy-key.sh        # points this folder at the key so updates work later
+   ssh-keygen -t ed25519 -N "" -f ~/.ssh/deploy_dbs-suite      # then add the .pub as a read-only Deploy key on GitHub
+   GIT_SSH_COMMAND="ssh -i ~/.ssh/deploy_dbs-suite -o IdentitiesOnly=yes" git clone git@github.com:sonuprsd291/dbs-easy-suite.git /opt/dbs-suite
+   cd /opt/dbs-suite && bash scripts/setup-deploy-key.sh        # points this folder at the key so updates work later
    ```
 4. **Install a release, not `main`:** `bash scripts/update.sh` switches to the newest `vX.Y.Z` tag. (Use a specific one with `bash scripts/update.sh v1.2.3`.)
 5. **Create `.env`** next to `docker-compose.yml` (Compose reads `.env`, not `.env.local`; start from `.env.local.example`):

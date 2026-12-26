@@ -7,7 +7,7 @@
  * general settings API neither shows nor writes, so their keys stay server-side.
  */
 import { settings } from "@/lib/db";
-import { AI_MAX_SLOTS, AI_PROVIDERS, aiProvider, type AiProvider } from "@/lib/ai-providers";
+import { AI_MAX_SLOTS, AI_PROVIDERS, HEARS, aiProvider, type AiProvider } from "@/lib/ai-providers";
 export { AI_PROVIDERS, type AiProvider };
 
 export type AiFile = { mime: string; data: Buffer };
@@ -114,4 +114,38 @@ export async function aiGenerate(prompt: string, opts: Opts & { only?: number } 
     }
   }
   throw new Error(errors.join(" · "));
+}
+
+// ── Voice notes ───────────────────────────────────────────────────────────
+
+const hearing = () => aiSlots().filter((s) => slotReady(s) && HEARS.includes(s.provider));
+export const aiCanHear = () => hearing().length > 0;
+const HEAR_PROMPT = "Write down exactly what is said in this voice note, in the language spoken (Hindi in Devanagari, Hinglish as spoken). No translation, summary, timestamps or comments. If there is no clear speech, reply with just NO_SPEECH.";
+
+/** A recording's words, "" when nobody speaks. Tries the models that can listen, in order. */
+export async function aiTranscribe(file: AiFile): Promise<string> {
+  const mime = file.mime.split(";")[0].trim().toLowerCase();
+  const errors: string[] = [];
+  for (const s of hearing()) {
+    try {
+      if (s.provider === "gemini") {
+        const out = (await callSlot(s, HEAR_PROMPT, { files: [{ mime, data: file.data }], maxTokens: 4096 })).trim();
+        if (!out) throw new Error("empty reply");
+        return /^NO_SPEECH\W*$/.test(out) ? "" : out;
+      }
+      const ext = ({ "audio/ogg": "ogg", "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/m4a": "m4a", "audio/webm": "webm", "audio/wav": "wav" } as Record<string, string>)[mime];
+      if (!ext) throw new Error(`can't read ${mime}`);
+      const form = new FormData();
+      form.append("model", s.provider === "groq" ? "whisper-large-v3-turbo" : "gpt-4o-mini-transcribe");
+      form.append("file", new Blob([new Uint8Array(file.data)], { type: mime }), `voice.${ext}`);
+      const r = await fetch(`${s.provider === "groq" ? "https://api.groq.com/openai/v1" : "https://api.openai.com/v1"}/audio/transcriptions`, { method: "POST", headers: { Authorization: `Bearer ${s.apiKey}` }, body: form, signal: AbortSignal.timeout(90_000) });
+      const j = (await r.json().catch(() => ({}))) as { text?: string; error?: { message?: string } };
+      if (!r.ok || typeof j.text !== "string") throw new Error(j.error?.message || `answered ${r.status}`);
+      return j.text.trim();
+    } catch (e) {
+      const m = e instanceof Error ? e.message : "failed";
+      errors.push(m); console.warn("[ai] voice", label(s), m);
+    }
+  }
+  throw new Error(errors.join(" · ") || "Voice notes need a Gemini, Groq or OpenAI model in Settings → AI");
 }

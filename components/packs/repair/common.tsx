@@ -6,7 +6,7 @@ import { DEFAULT_BRANDS, DEFAULT_STATUSES, DEVICE_TYPES, POWER, SERVICE_TYPES, T
 import { SelectField } from "@/components/ui/select-field";
 
 export type Tech = { id: string; name: string; technician: boolean; role?: string };
-export type JobsResponse = { jobs: JobView[]; role: "manager" | "technician" | "sales"; technicians: Tech[] };
+export type JobsResponse = { jobs: JobView[]; total?: number; counts?: Record<string, number>; role: "manager" | "technician" | "sales"; technicians: Tech[] };
 
 export const inp = "w-full h-10 rounded-lg border border-input bg-background px-3 text-sm placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-indigo-500";
 export const lbl = "block text-[13px] font-medium mb-1.5";

@@ -76,7 +76,7 @@ export const repairDb = {
     if (f.technicianId) { where.push("technicianId = ?"); args.push(f.technicianId); }
     if (f.status?.length) { where.push(`status IN (${f.status.map(() => "?").join(",")})`); args.push(...f.status); }
     const rows = d().prepare(`SELECT * FROM RepairJob ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY receivedAt DESC LIMIT ?`)
-      .all(...args, Math.min(f.limit ?? 2000, 5000)) as Row[];
+      .all(...args, Math.min(f.limit ?? 2000, 100_000)) as Row[];
     const p = prefix();
     return rows.map((r) => toJob(r, p));
   },
@@ -147,6 +147,19 @@ export const repairDb = {
   outboxDone(ids: string[]) {
     if (!ids.length) return;
     d().prepare(`UPDATE RepairOutbox SET sentAt = ? WHERE id IN (${ids.map(() => "?").join(",")})`).run(new Date().toISOString(), ...ids);
+  },
+  /** Two customers were merged: their jobs, waiting messages and status link move to the one kept. Nothing to do if the pack was never used. */
+  moveLead(fromId: string, intoId: string) {
+    const g = getDb();
+    if (!g.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'RepairJob'").get()) return;
+    const x = d();
+    x.transaction(() => {
+      x.prepare("UPDATE RepairJob SET leadId = ? WHERE leadId = ?").run(intoId, fromId);
+      x.prepare("UPDATE RepairOutbox SET leadId = ? WHERE leadId = ?").run(intoId, fromId);
+      // One "all my items" link per customer: the kept customer's, else the merged one's (each job's own link always keeps working)
+      if (x.prepare("SELECT 1 FROM RepairCustomer WHERE leadId = ?").get(intoId)) x.prepare("DELETE FROM RepairCustomer WHERE leadId = ?").run(fromId);
+      else x.prepare("UPDATE RepairCustomer SET leadId = ? WHERE leadId = ?").run(intoId, fromId);
+    })();
   },
   /** Every status some job is in */
   usedStatuses(): string[] { return (d().prepare("SELECT DISTINCT status FROM RepairJob").all() as { status: string }[]).map((r) => r.status); },

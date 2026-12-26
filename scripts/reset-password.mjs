@@ -27,4 +27,9 @@ if (res.changes === 0) {
   console.error(`No user with email ${email}`);
   process.exit(1);
 }
+// Their personal tokens and connected AI assistants stop working too (the table exists once anyone has made one)
+if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ApiToken'").get()) {
+  db.prepare("UPDATE ApiToken SET revokedAt = ? WHERE revokedAt IS NULL AND userId = (SELECT id FROM User WHERE email = ?)")
+    .run(new Date().toISOString(), email.trim().toLowerCase());
+}
 console.log(`✅ Password reset for ${email}${makeAdmin ? " (now admin)" : ""}`);

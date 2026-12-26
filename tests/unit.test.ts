@@ -7,6 +7,7 @@ import { customDateBounds, matchesPipelineDate, pipelineDateBounds } from "../li
 import { presetAutomationValues, WA_TEMPLATE_PRESETS } from "../lib/wa-template-presets";
 import { parseInvoiceRecipients } from "../lib/invoice-recipients";
 import { cleanConditions, describeConds, leadMatches } from "../lib/automation-fields";
+import { okSaveTarget, parseFlow } from "../lib/wa-flow-rules";
 
 // Isolated database for these tests (must be set before lib/db is imported)
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "crm-test-"));
@@ -416,4 +417,46 @@ test("outgoing email HTML is cleaned but keeps its design", async () => {
   assert.equal(htmlHasContent("<p>Hi</p>"), true);
   assert.equal(htmlHasContent('<img src="x">'), true);
   assert.equal(plainToHtml("Hi <you>\n\nSee https://a.example"), '<p>Hi &lt;you&gt;</p><p>See <a href="https://a.example">https://a.example</a></p>');
+});
+
+test("ai knowledge: saved, sent along with the prompt, over-long text refused, contacts hidden", async () => {
+  const k = await import("../lib/ai-knowledge");
+  assert.equal(k.aboutBusiness(), "");
+  assert.equal(k.saveKnowledge(k.cleanKnowledge({ products: " Steel bottles ₹250 ", junk: "x" })), null);
+  assert.deepEqual(k.getKnowledge().products, "Steel bottles ₹250");
+  assert.match(k.aboutBusiness(), /Steel bottles ₹250/);
+  assert.ok(!k.aboutBusiness().includes("Policies"));
+  assert.match(k.saveKnowledge(k.cleanKnowledge({ about: "x".repeat(2001) }))!, /too long/);
+  assert.match(k.aboutBusiness(), /Steel bottles/);
+  assert.equal(k.withoutContacts("Call +91 98765 43210 or a.b@shop.in, price 12500"), "Call [number] or [email], price 12500");
+  assert.equal(typeof k.ownData(), "string");
+  k.saveKnowledge(k.cleanKnowledge({}));
+  assert.equal(k.aboutBusiness(), "");
+});
+
+test("security: lead.update only sets known columns, file ids never leave the upload folder", async () => {
+  const { safeFileId } = await import("../lib/db");
+  const stage = db.stage.first()!;
+  const lead = db.lead.create({ name: "Guard", stageId: stage.id });
+  // A crafted key (e.g. from a planted WhatsApp flow) is dropped instead of becoming SQL
+  const after = db.lead.update(lead.id, { "notes = (SELECT 1), name": "x", company: "Safe Co" } as never);
+  assert.equal(after.company, "Safe Co");
+  assert.equal(after.name, "Guard");
+  // A repeat enquiry fills in the country too
+  assert.equal((db.lead.update(lead.id, { country: "India" } as never) as { country?: string }).country, "India");
+  assert.equal(safeFileId("clxyz123abc"), "clxyz123abc");
+  assert.equal(safeFileId("../.session-secret"), "_invalid_");
+  assert.equal(safeFileId("a/b"), "_invalid_");
+  assert.ok(!db.leadAttachment.filePath("../.session-secret").includes(".."));
+});
+
+test("security: WhatsApp flow steps may only save into known lead fields", () => {
+  assert.equal(okSaveTarget("zip"), true);
+  assert.equal(okSaveTarget("custom:budget"), true);
+  assert.equal(okSaveTarget("notes = (SELECT 1), name"), false);
+  const cfg = parseFlow(JSON.stringify({ steps: [
+    { id: "a", ask: "PIN?", save: "zip", kind: "text" },
+    { id: "b", ask: "Evil?", save: "stageId = 'won', name", kind: "text" },
+  ] }));
+  assert.deepEqual(cfg.steps.map((s: { id: string }) => s.id), ["a"]);
 });
