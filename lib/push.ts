@@ -26,7 +26,7 @@ export async function sendPushToAll(payload: { title: string; body: string; url?
     .filter((sub) => isPushEndpoint(sub.endpoint));
   if (subs.length === 0) return;
 
-  const json = JSON.stringify({ ...payload, ...pushIcons() });
+  const json = JSON.stringify({ ...payload, ...pushIcons(payload.url) });
 
   await Promise.allSettled(
     subs.map(async (sub) => {

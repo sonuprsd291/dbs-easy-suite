@@ -1,3 +1,4 @@
+import { APPS } from "@/lib/apps";
 import db from "@/lib/db";
 
 /**
@@ -25,8 +26,16 @@ export function brandIconVersion() {
   return (db.settings.get("brand.logoUrl") || "").split("v=")[1] || "0";
 }
 
-/** Icon and status-bar badge for a push notification: the company logo, like a native app's. */
-export function pushIcons() {
+/** The app icons' version: bump when public/pwa is redrawn, so phones fetch the new pictures. */
+export const APP_ICON_V = "2";
+
+/**
+ * Icon and status-bar badge for a push notification. A notification that opens an app (CRM, Invoice, …) uses that
+ * app's own icon and symbol, like a native app; anything else uses the company logo.
+ */
+export function pushIcons(url?: string) {
+  const app = url ? APPS.find((a) => a.prefixes.some((p) => url === p || url.startsWith(p + "/") || url.startsWith(p + "?") || url.startsWith(p + "#"))) : null;
+  if (app) return { icon: `/pwa/${app.id}-192.png?v=${APP_ICON_V}`, badge: `/pwa/${app.id}-badge.png?v=${APP_ICON_V}` };
   const v = brandIconVersion();
   return { icon: `/api/brand/icon?k=icon&s=192&v=${v}`, badge: `/api/brand/icon?k=badge&s=96&v=${v}` };
 }

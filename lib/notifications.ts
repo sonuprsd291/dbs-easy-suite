@@ -53,7 +53,7 @@ export async function pushToUsers(userIds: string[], msg: { title: string; body:
   const raw = (cfg.email || "").trim();
   const subject = /^(mailto:|https?:\/\/)/i.test(raw) ? raw : raw.includes("@") ? `mailto:${raw}` : "mailto:admin@example.com";
   webpush.setVapidDetails(subject, cfg.publicKey, cfg.privateKey);
-  const payload = JSON.stringify({ ...msg, ...pushIcons() });
+  const payload = JSON.stringify({ ...msg, ...pushIcons(msg.url) });
   return Promise.all(
     db.pushSubscription.findForUsers(userIds).filter((sub) => isPushEndpoint(sub.endpoint)).map(async (sub): Promise<PushResult> => {
       const device = (() => { try { return new URL(sub.endpoint).hostname; } catch { return "device"; } })();
