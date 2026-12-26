@@ -15,7 +15,8 @@
  *  - /token refreshes Google / Microsoft / Zoho / LinkedIn access tokens for installs (the client secrets stay here).
  *
  * Tokens are handed to the install once (server to server) and not kept here. Only Meta webhook routing
- * (asset id → install URL + secret) is stored, in DATA_DIR/routes.json.
+ * (asset id → install URL + secret) is stored, in DATA_DIR/routes.json. Meta events wait in DATA_DIR/queue until
+ * their install has them (see "Delivery queue").
  *
  * No dependencies: node server.js (Node 18+). See README.md for the provider app setup and environment variables.
  */
@@ -193,7 +194,7 @@ async function handle(req, res) {
 
   if (p === "/health") {
     const kinds = ["facebook", "whatsapp", ...Object.keys(KINDS)].filter(kindOn);
-    return send(res, 200, { ok: true, configured: metaOn(), facebook: kindOn("facebook"), whatsapp: kindOn("whatsapp"), kinds, googleProducts: kindOn("google") ? GOOGLE_ON : [], installs: new Set(Object.values(routes).map((r) => r.install)).size }, { "Access-Control-Allow-Origin": "*" });
+    return send(res, 200, { ok: true, configured: metaOn(), facebook: kindOn("facebook"), whatsapp: kindOn("whatsapp"), kinds, googleProducts: kindOn("google") ? GOOGLE_ON : [], installs: new Set(Object.values(routes).map((r) => r.install)).size, waiting: waiting(), unreachable: Object.values(installs).filter((x) => x.down).length, alerts: mailOn() && !!ALERT_EMAIL }, { "Access-Control-Allow-Origin": "*" });
   }
 
   // 1. The install sends the admin here: /start?kind=facebook|whatsapp&install=https://crm.example.com&nh=<sha256 of a secret only the install knows>
@@ -406,16 +407,18 @@ async function handle(req, res) {
     const sig = req.headers["x-hub-signature-256"] || "";
     if (!APP_SECRET || !safeEq(sig, "sha256=" + crypto.createHmac("sha256", APP_SECRET).update(raw).digest("hex"))) return send(res, 401, { error: "Invalid signature" });
     let body; try { body = JSON.parse(raw); } catch { return send(res, 400, { error: "Bad JSON" }); }
-    send(res, 200, { ok: true }); // answer Meta at once; forwarding happens after
     const byInstall = new Map();
     for (const e of body.entry || []) {
       const r = routes[String(e.id)];
       if (!r) { console.warn(`[connect] no install for ${body.object} ${e.id}`); continue; }
-      const k = `${r.callback}|${r.secret}`;
-      if (!byInstall.has(k)) byInstall.set(k, { r, entry: [] });
-      byInstall.get(k).entry.push(e);
+      if (!byInstall.has(r.install)) byInstall.set(r.install, []);
+      byInstall.get(r.install).push(e);
     }
-    for (const { r, entry } of byInstall.values()) forward(r, { object: body.object, entry }).catch(() => {});
+    // Saved to disk first; only then is Meta told it arrived (if saving fails, Meta keeps the event and retries)
+    try { for (const [install, entry] of byInstall) enqueue(install, { object: body.object, entry }); }
+    catch (e) { console.error("[connect] couldn't save an event:", e.message); return send(res, 500, { error: "Try again" }); }
+    send(res, 200, { ok: true });
+    pump().catch((e) => console.error("[connect] queue", e));
     return;
   }
 
@@ -468,20 +471,217 @@ async function findPixels(token) {
   return pixels;
 }
 
-/** Signed POST to the install, retried a few times */
-async function forward(r, payload) {
+// ── Delivery queue ─────────────────────────────────────────────────────────
+// Every Meta event is written to DATA_DIR/queue before Meta is told "received", then delivered to its install in
+// order, retried for MAX_RETRY_HOURS (36 h, like Meta's own retries). A restart picks up where it left off.
+// When an install can't be reached for ALERT_AFTER_MIN minutes, ALERT_EMAIL and the install's admins are emailed
+// (again every 6 h while it lasts); when it is back, the install gets a notice for its admins (bell + email).
+// Events that still can't be delivered are moved to DATA_DIR/failed and reported the same way.
+const QUEUE_DIR = path.join(DATA_DIR, "queue");
+const FAILED_DIR = path.join(DATA_DIR, "failed");
+const INSTALLS_FILE = path.join(DATA_DIR, "installs.json");
+fs.mkdirSync(QUEUE_DIR, { recursive: true, mode: 0o700 });
+fs.mkdirSync(FAILED_DIR, { recursive: true, mode: 0o700 });
+const MAX_AGE = Number(env("MAX_RETRY_HOURS", "36")) * 3600_000;
+const ALERT_AFTER = Number(env("ALERT_AFTER_MIN", "10")) * 60_000;
+const REMIND_EVERY = 6 * 3600_000;
+const BACKOFF = [10, 30, 60, 120, 300, 600, 900, 1800].map((x) => x * 1000); // then every 30 minutes
+const ALERT_EMAIL = env("ALERT_EMAIL");
+
+// install → { alerts: [admin emails the install reported], down: { since, alertedAt, lastError } | null, dropped, lost, dropMailAt }
+let installs = {};
+try { installs = JSON.parse(fs.readFileSync(INSTALLS_FILE, "utf8")); } catch { installs = {}; }
+const saveInstalls = () => { const tmp = INSTALLS_FILE + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(installs, null, 1), { mode: 0o600 }); fs.renameSync(tmp, INSTALLS_FILE); };
+const inst = (install) => (installs[install] ||= { alerts: [], down: null, dropped: 0 });
+
+const queue = new Map(); // install → [item, …] oldest first
+const writeItem = (it) => { const f = path.join(QUEUE_DIR, it.id + ".json"), tmp = f + ".tmp"; const fd = fs.openSync(tmp, "w", 0o600); fs.writeSync(fd, JSON.stringify(it)); fs.fsyncSync(fd); fs.closeSync(fd); fs.renameSync(tmp, f); };
+const removeItem = (it) => { try { fs.unlinkSync(path.join(QUEUE_DIR, it.id + ".json")); } catch { /* gone */ } };
+function enqueue(install, payload, { first = false } = {}) {
+  const it = { id: `${Date.now().toString().padStart(13, "0")}-${crypto.randomBytes(4).toString("hex")}`, install, at: Date.now(), tries: 0, next: 0, payload };
+  writeItem(it); // throws if the disk is full: the webhook then answers 500 and Meta retries
+  const q = queue.get(install) || [];
+  if (first) q.unshift(it); else q.push(it);
+  queue.set(install, q);
+}
+for (const f of fs.readdirSync(QUEUE_DIR).filter((x) => x.endsWith(".json")).sort()) {
+  try { const it = JSON.parse(fs.readFileSync(path.join(QUEUE_DIR, f), "utf8")); if (!queue.has(it.install)) queue.set(it.install, []); queue.get(it.install).push(it); }
+  catch { fs.renameSync(path.join(QUEUE_DIR, f), path.join(FAILED_DIR, f)); }
+}
+const waiting = () => [...queue.values()].reduce((n, q) => n + q.length, 0);
+if (waiting()) console.log(`[connect] ${waiting()} event(s) waiting from before the restart`);
+
+/** The install's current callback and secret (the newest route for it), so a reconnect between tries still delivers */
+function routeFor(install) {
+  let best = null;
+  for (const r of Object.values(routes)) if (r.install === install && (!best || (r.at || "") > (best.at || ""))) best = r;
+  return best;
+}
+
+async function deliver(install, payload) {
+  const r = routeFor(install);
+  if (!r) return { ok: false, permanent: true, quiet: true, error: "it was disconnected" };
   const body = JSON.stringify(payload);
   const ts = String(Math.floor(Date.now() / 1000));
   const sig = "sha256=" + crypto.createHmac("sha256", r.secret).update(`${ts}.${body}`).digest("hex");
-  for (let i = 0; i < 4; i++) {
-    try {
-      const res = await fetch(r.callback, { method: "POST", headers: { "Content-Type": "application/json", "x-dbs-relay-timestamp": ts, "x-dbs-relay-signature": sig }, body, signal: AbortSignal.timeout(15000) });
-      if (res.ok) { console.log(`[connect] ${payload.object} x${payload.entry.length} → ${new URL(r.install).host}${i ? ` (try ${i + 1})` : ""}`); return; }
-      if (res.status === 401 || res.status === 404) { console.warn(`[connect] ${r.install} refused (${res.status})`); return; }
-    } catch { /* retry */ }
-    await new Promise((s) => setTimeout(s, [2000, 10000, 60000][i] ?? 60000));
+  try {
+    const res = await fetch(r.callback, { method: "POST", headers: { "Content-Type": "application/json", "x-dbs-relay-timestamp": ts, "x-dbs-relay-signature": sig }, body, signal: AbortSignal.timeout(20000) });
+    if (res.ok) {
+      // The install answers with its admins' addresses, so alerts reach them when it is down
+      const j = await res.json().catch(() => null);
+      const alerts = Array.isArray(j?.alerts) ? j.alerts.map(String).filter((e) => /^[^\s@<>,]+@[^\s@<>,]+\.[^\s@<>,]+$/.test(e)).slice(0, 10) : null;
+      if (alerts && alerts.join() !== inst(install).alerts.join()) { inst(install).alerts = alerts; saveInstalls(); }
+      return { ok: true };
+    }
+    if (res.status === 401) return { ok: false, permanent: true, error: "the install refused the signature (it was connected again elsewhere or reset)" };
+    // 502/503/504 come from the install's proxy while the Suite is down or restarting; anything else is the Suite answering
+    return { ok: false, down: [502, 503, 504].includes(res.status), error: `HTTP ${res.status}` };
+  } catch (e) {
+    return { ok: false, down: true, error: e?.name === "TimeoutError" ? "no answer in 20 seconds" : (e?.cause?.code || e?.message || "unreachable") };
   }
-  console.warn(`[connect] gave up delivering to ${r.install}`);
+}
+
+const host = (install) => { try { return new URL(install).host; } catch { return install; } };
+const when = (ms) => new Date(ms).toISOString().replace("T", " ").slice(0, 16) + " UTC";
+const recipients = (install) => [...new Set([ALERT_EMAIL, ...inst(install).alerts].filter(Boolean))];
+
+function giveUp(install, it, why, { quiet = false } = {}) {
+  try { fs.renameSync(path.join(QUEUE_DIR, it.id + ".json"), path.join(FAILED_DIR, it.id + ".json")); } catch { removeItem(it); }
+  console.warn(`[connect] gave up on ${it.payload.object} for ${host(install)}: ${why}`);
+  if (quiet || it.payload.object === "dbs_connect_notice") return;
+  const s = inst(install);
+  s.dropped = (s.dropped || 0) + 1; // since the last email
+  s.lost = (s.lost || 0) + 1; // since the Suite was last told
+  const mailNow = Date.now() - (s.dropMailAt || 0) >= 3600_000; // at most one email an hour per install
+  if (mailNow) s.dropMailAt = Date.now();
+  if (!mailNow) { saveInstalls(); return; }
+  const n = s.dropped; s.dropped = 0;
+  // The Suite is answering (it just refused or failed this one): tell its admins in the Suite too
+  if (!s.down) { try { enqueue(install, { object: "dbs_connect_notice", notice: { kind: "failed", count: n, reason: why, at: new Date(it.at).toISOString() } }); s.lost = 0; } catch { /* disk */ } }
+  saveInstalls();
+  mail(recipients(install), `DBS Connect: events for ${host(install)} could not be delivered`, [
+    `${n} event(s) for ${install} could not be delivered. The latest was received at ${when(it.at)}.`,
+    `Reason: ${why}.`,
+    "New leads can be fetched again in the Suite: Settings → Meta → Lead form mapping → Fetch missed leads. Messages and comments in these events will not appear in the Suite; check them in Meta Business Suite.",
+    `The events are kept on the DBS Connect server in ${FAILED_DIR}.`,
+  ]);
+}
+
+function isDown(install, s, it, q, error) {
+  if (!s.down) { s.down = { since: it.at, alertedAt: 0, lastError: error }; saveInstalls(); console.warn(`[connect] ${host(install)} unreachable: ${error}`); }
+  s.down.lastError = error;
+  const due = s.down.alertedAt ? Date.now() - s.down.alertedAt >= REMIND_EVERY : Date.now() - s.down.since >= ALERT_AFTER;
+  if (!due) return;
+  s.down.alertedAt = Date.now(); saveInstalls();
+  mail(recipients(install), `DBS Connect: ${host(install)} is not receiving leads and messages`, [
+    `${install} hasn't accepted events since ${when(s.down.since)}. Last error: ${error}.`,
+    `${q.length} event(s) are saved and waiting. They are retried every 30 minutes and delivered automatically once the Suite is back, for up to ${MAX_AGE / 3600_000} hours from when each arrived.`,
+    "Check that the Suite's server is running and its website opens.",
+  ]);
+}
+
+function recovered(install, s, q) {
+  const d = s.down; s.down = null; saveInstalls();
+  console.log(`[connect] ${host(install)} is back after ${Math.round((Date.now() - d.since) / 60000)} min`);
+  if (!d.alertedAt) return; // a short blip nobody was told about
+  mail(recipients(install), `DBS Connect: ${host(install)} is receiving events again`, [`${install} is reachable again. It couldn't be reached from ${when(d.since)} to ${when(Date.now())}.`, "Events received in that time are being delivered now; nothing is needed from you."]);
+  try { enqueue(install, { object: "dbs_connect_notice", notice: { kind: "recovered", since: new Date(d.since).toISOString(), until: new Date().toISOString(), held: q.filter((x) => x.payload.object !== "dbs_connect_notice").length + 1, dropped: s.lost || 0 } }); } catch { /* disk */ }
+  s.lost = 0; saveInstalls();
+}
+
+let busy = false;
+async function pump() {
+  if (busy) return; busy = true;
+  try {
+    for (const [install, q] of queue) {
+      let sent = 0;
+      for (let i = 0; i < q.length && sent < 100;) {
+        const it = q[i];
+        const drop = (why) => { q.splice(i, 1); giveUp(install, it, why); };
+        if (it.next > Date.now()) { if (it.held) break; i++; continue; }
+        if (Date.now() - it.at > MAX_AGE) { drop(`it couldn't be reached for ${MAX_AGE / 3600_000} hours`); continue; }
+        const r = await deliver(install, it.payload);
+        const s = inst(install);
+        if (r.ok) {
+          q.splice(i, 1); removeItem(it); sent++;
+          if (s.down) recovered(install, s, q);
+          continue;
+        }
+        if (r.permanent) { q.splice(i, 1); giveUp(install, it, r.error, { quiet: r.quiet }); continue; }
+        it.tries++; it.next = Date.now() + (BACKOFF[it.tries - 1] ?? 1800_000);
+        if (!r.down) {
+          // The Suite is up but couldn't handle this one event: retry it for about an hour without holding up the rest
+          it.held = false;
+          if (it.tries >= 8) { drop(`the Suite kept answering ${r.error}`); continue; }
+          try { writeItem(it); } catch { /* the try count lives in memory too */ }
+          i++; continue;
+        }
+        it.held = true;
+        try { writeItem(it); } catch { /* the try count lives in memory too */ }
+        isDown(install, s, it, q, r.error);
+        break; // the Suite is unreachable: keep the order, nothing after this one goes first
+      }
+      if (!q.length) queue.delete(install);
+    }
+  } finally { busy = false; }
+}
+setInterval(() => { pump().catch((e) => console.error("[connect] queue", e)); }, 5000).unref();
+
+// ── Alert email (plain SMTP, no dependencies). SMTP_PORT 465 = TLS from the start; any other port uses STARTTLS
+//    (SMTP_TLS=off sends unencrypted, only for a mail relay on the same machine). ──
+const SMTP = { tls: env("SMTP_TLS", "on") !== "off", host: env("SMTP_HOST"), port: Number(env("SMTP_PORT", "465")), user: env("SMTP_USER"), pass: env("SMTP_PASS"), from: env("SMTP_FROM") || env("SMTP_USER") };
+const mailOn = () => !!(SMTP.host && SMTP.from);
+function smtpSend(to, subject, text) {
+  const net = require("net"), tls = require("tls");
+  return new Promise((resolve, reject) => {
+    let sock, buf = "", cur = "", waiters = [];
+    const fail = (e) => { try { sock.destroy(); } catch { /* closed */ } reject(e); };
+    // A reply is one or more lines; the last one has a space after its 3-digit code ("250 OK"), the others a dash
+    const onData = (d) => {
+      buf += d.toString();
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i).replace(/\r$/, ""); buf = buf.slice(i + 1);
+        cur += line + "\n";
+        if (/^\d{3}( |$)/.test(line)) { const w = waiters.shift(), text = cur; cur = ""; if (w) w(Number(line.slice(0, 3)), text); }
+      }
+    };
+    const expect = (ok) => new Promise((res, rej) => waiters.push((code, line) => (ok.includes(code) ? res(line) : rej(new Error(`SMTP ${code}: ${line.trim().slice(0, 200)}`)))));
+    const cmd = (line, ok) => { const p = expect(ok); sock.write(line + "\r\n"); return p; };
+    const attach = (s) => { sock = s; s.setTimeout(30000, () => fail(new Error("SMTP timeout"))); s.on("data", onData); s.on("error", fail); };
+    (async () => {
+      const implicit = SMTP.tls && SMTP.port === 465;
+      attach(implicit ? tls.connect({ host: SMTP.host, port: SMTP.port, servername: SMTP.host }) : net.connect({ host: SMTP.host, port: SMTP.port }));
+      await expect([220]);
+      await cmd("EHLO dbs-connect", [250]);
+      if (SMTP.tls && !implicit) {
+        await cmd("STARTTLS", [220]);
+        sock.removeListener("data", onData);
+        const plain = sock;
+        await new Promise((res, rej) => { const t = tls.connect({ socket: plain, servername: SMTP.host }, res); t.on("error", rej); attach(t); });
+        await cmd("EHLO dbs-connect", [250]);
+      }
+      if (SMTP.user) { await cmd("AUTH LOGIN", [334]); await cmd(Buffer.from(SMTP.user).toString("base64"), [334]); await cmd(Buffer.from(SMTP.pass).toString("base64"), [235]); }
+      await cmd(`MAIL FROM:<${SMTP.from.replace(/^.*<|>.*$/g, "")}>`, [250]);
+      for (const r of to) await cmd(`RCPT TO:<${r}>`, [250, 251]);
+      await cmd("DATA", [354]);
+      const clean = (x) => String(x).replace(/[\r\n]+/g, " ");
+      const msg = [`From: DBS Connect <${SMTP.from.replace(/^.*<|>.*$/g, "")}>`, `To: ${to.join(", ")}`, `Subject: ${clean(subject)}`, `Date: ${new Date().toUTCString()}`,
+        `Message-ID: <${crypto.randomBytes(12).toString("hex")}@dbs-connect>`, "MIME-Version: 1.0", "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: 8bit", "",
+        ...text.replace(/\r?\n/g, "\r\n").split("\r\n").map((l) => (l.startsWith(".") ? "." + l : l))].join("\r\n");
+      await cmd(msg + "\r\n.", [250]);
+      await cmd("QUIT", [221]).catch(() => {});
+      sock.end(); resolve();
+    })().catch(fail);
+  });
+}
+function mail(to, subject, lines) {
+  const list = (to || []).filter(Boolean);
+  if (!list.length) return;
+  if (!mailOn()) { console.warn(`[connect] ALERT (email not set up): ${subject}`); return; }
+  smtpSend(list, subject, [...lines, "", "— DBS Connect"].join("\n"))
+    .then(() => console.log(`[connect] alert emailed (${list.length}): ${subject}`))
+    .catch((e) => console.warn(`[connect] alert email failed: ${e.message} — ${subject}`));
 }
 
 function waPage(state) {
