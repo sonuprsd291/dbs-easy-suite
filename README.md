@@ -49,7 +49,7 @@ Switch each app on or off in **Core settings → Workspace → Products**. Every
 - **Pipeline board** with drag and drop, custom stages, deal values, owners, tags and custom fields
 - **WhatsApp inbox** (Cloud API): text, photos, videos, voice notes and documents; every new number becomes a lead, with click-to-WhatsApp ad data; templates, auto-replies, office-hours replies and broadcasts
 - **Social inbox** for Instagram and Facebook messages
-- **Lead capture** from Meta Lead Ads, website forms, the hosted `/form` page, the [DBS Easy Form](integrations/wordpress/dbs-easy-form) WordPress plugin, Gravity Forms and the API, with full UTM and click-ID tracking
+- **Lead capture** from Meta Lead Ads, website forms, the hosted `/form` page, the [DBS Easy Form](integrations/wordpress/dbs-easy-form) WordPress plugin, the form plugins you already use (Contact Form 7, WPForms, Elementor Pro, Gravity Forms and others) and the API, with full UTM and click-ID tracking
 - **Today, Tasks and follow-ups**: overdue and due-today work, reminders and repeating tasks
 - **Automations**: assign, tag, move, notify and message based on rules; round-robin lead assignment and branches
 - **Dashboard and team performance**, goals, rewards and leaderboards
@@ -285,16 +285,18 @@ Google only accepts click conversions up to 90 days after the click, and Meta on
 
 Admins add their own lead fields in **Settings → Custom lead fields**: text, long text, number, link, dropdown or date. They show on every lead under **Details**, any team member can edit them, and they can be renamed or reordered without breaking anything (each field keeps a fixed key).
 
-Website submissions fill them automatically when a form field has the same name or key (e.g. a form field "Website or Instagram Link" fills the custom field of that name). In the Gravity Forms plugin, each custom field also appears under **CRM custom fields** in the feed so you can map it explicitly. API senders can pass `"custom": { "<key>": "value" }`.
+Website submissions fill them automatically when a form field has the same name or key (e.g. a form field "Website or Instagram Link" fills the custom field of that name). In the WordPress plugins, each custom field also appears in the mapping list so you can map it explicitly. API senders can pass `"custom": { "<key>": "value" }`.
 
-### Website lead tracking (Gravity Forms, any site, custom code)
+### Website lead tracking (WordPress forms, any site, custom code)
 
 Full setup with copy-paste code is in **Settings → Website lead tracking**. In short:
 
 1. **Add the script to every page** of the website: `<script src="https://crm.yourdomain.com/crm-track.js" async></script>`
    It stores UTM parameters and click IDs as first-touch and last-touch cookies for 90 days, sets Meta `_fbc` / `_fbp`, and fills hidden form fields automatically.
 2. **Send leads to the CRM**, one of:
-   - **Gravity Forms:** install the **CRM Lead Sync for Gravity Forms** plugin (download from Settings → Website lead tracking). Enter the CRM URL and API key under Forms → Settings → CRM Lead Sync, then add a feed on each form to map fields: name / first / last, email, phone, company, message, deal value, city, state, PIN, country, custom fields, and optional tracking overrides. Includes conditional logic, entry notes, a tracking box on each entry with a **Send to CRM again** button, and loads the tracking script for you. Source: `integrations/wordpress/crm-lead-sync/`. Installable zip: `integrations/wordpress/crm-lead-sync.zip`.
+   - **WordPress:** install one of the two plugins from Settings → Website & tracking. Both send Contact Form 7, WPForms, Elementor Pro, Gravity Forms, Ninja Forms, Fluent Forms, Formidable, Forminator, Everest Forms, SureForms and Divi entries, with field mapping, stage / owner / tags, a condition per form, a delivery log, automatic retry and the tracking script.
+     - **DBS Easy Form**: also builds forms. Updates itself from the CRM. Packaged in `integrations/wordpress/dbs-easy-form/`.
+     - **CRM Lead Sync**: only connects existing form plugins. Gravity Forms keeps its feeds (Form → Settings → CRM Lead Sync). Source: `integrations/wordpress/crm-lead-sync/`; installable zip: `integrations/wordpress/crm-lead-sync.zip`.
    - **Any form, no code:** use `crm-track.js` with `data-capture="all"`. Every form submission is also posted to the CRM.
    - **Custom site / backend / Zapier:** `POST /api/leads/inbound` with header `X-CRM-Key`, or `CRMTrack.submit({...})` in the browser.
 

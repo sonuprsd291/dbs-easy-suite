@@ -20,16 +20,6 @@ class CRM_Lead_Sync_AddOn extends GFFeedAddOn {
 	protected $_capabilities_form_settings = 'gravityforms_edit_forms';
 	protected $_capabilities_uninstall     = 'gravityforms_uninstall';
 
-	/** Cookies written by crm-track.js and the Meta Pixel. */
-	const TRACKING_COOKIES = array( '_crm_lt', '_crm_ft', '_fbc', '_fbp' );
-
-	/** Query params read from the page URL when the tracking script isn't installed. */
-	const URL_PARAMS = array(
-		'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_id', 'utm_adgroup', 'utm_ad',
-		'adgroup_id', 'ad_id', 'placement', 'network', 'device', 'matchtype',
-		'gclid', 'gbraid', 'wbraid', 'fbclid', 'ttclid', 'msclkid',
-	);
-
 	private static $_instance = null;
 
 	public static function get_instance() {
@@ -51,10 +41,6 @@ class CRM_Lead_Sync_AddOn extends GFFeedAddOn {
 
 		// Capture tracking while the visitor's cookies are still available
 		add_action( 'gform_entry_created', array( $this, 'capture_tracking' ), 10, 2 );
-
-		if ( $this->get_plugin_setting( 'load_tracking_script' ) ) {
-			add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_tracking_script' ), 1 );
-		}
 	}
 
 	public function init_admin() {
@@ -68,12 +54,12 @@ class CRM_Lead_Sync_AddOn extends GFFeedAddOn {
 		return 'dashicons-groups';
 	}
 
-	public function enqueue_tracking_script() {
-		$url = $this->crm_url();
-		if ( ! $url ) {
-			return;
+	/** Keep the connection the other form plugins use the same as the one saved here. */
+	public function update_plugin_settings( $settings ) {
+		parent::update_plugin_settings( $settings );
+		if ( is_array( $settings ) && ! empty( $settings['crm_url'] ) && ! empty( $settings['api_key'] ) ) {
+			CRM_Lead_Sync_Host::store( $settings['crm_url'], $settings['api_key'], ! empty( $settings['load_tracking_script'] ) );
 		}
-		wp_enqueue_script( 'crm-track', $url . '/crm-track.js', array(), null, array( 'strategy' => 'async', 'in_footer' => false ) );
 	}
 
 	// ─────────────────────────────────────────────────────────────────────────
@@ -498,58 +484,7 @@ class CRM_Lead_Sync_AddOn extends GFFeedAddOn {
 
 	/** Saves tracking cookies + URL params to entry meta so background sending still has them. */
 	public function capture_tracking( $entry, $form ) {
-		$data = array();
-
-		$cookie = function ( $name ) {
-			return isset( $_COOKIE[ $name ] ) ? sanitize_text_field( wp_unslash( $_COOKIE[ $name ] ) ) : '';
-		};
-
-		// Last-touch from crm-track.js
-		$last = json_decode( isset( $_COOKIE['_crm_lt'] ) ? wp_unslash( $_COOKIE['_crm_lt'] ) : '', true );
-		if ( is_array( $last ) ) {
-			foreach ( $last as $k => $v ) {
-				if ( 'ts' !== $k && is_scalar( $v ) && '' !== $v ) {
-					$data[ sanitize_key( $k ) ] = sanitize_text_field( (string) $v );
-				}
-			}
-		}
-
-		// Fallback: params on the page the form was submitted from, then the HTTP referrer
-		foreach ( array( rgar( $entry, 'source_url' ), isset( $_SERVER['HTTP_REFERER'] ) ? wp_unslash( $_SERVER['HTTP_REFERER'] ) : '' ) as $url ) {
-			$query = wp_parse_url( (string) $url, PHP_URL_QUERY );
-			if ( ! $query ) {
-				continue;
-			}
-			parse_str( $query, $params );
-			foreach ( self::URL_PARAMS as $p ) {
-				if ( empty( $data[ $p ] ) && ! empty( $params[ $p ] ) && is_string( $params[ $p ] ) ) {
-					$data[ $p ] = sanitize_text_field( $params[ $p ] );
-				}
-			}
-		}
-
-		$first = isset( $_COOKIE['_crm_ft'] ) ? wp_unslash( $_COOKIE['_crm_ft'] ) : '';
-		if ( $first && is_array( json_decode( $first, true ) ) ) {
-			$data['first_touch'] = $first;
-		}
-		if ( $cookie( '_fbc' ) ) {
-			$data['fbc'] = $cookie( '_fbc' );
-		} elseif ( ! empty( $data['fbclid'] ) ) {
-			$data['fbc'] = 'fb.1.' . round( microtime( true ) * 1000 ) . '.' . $data['fbclid'];
-		}
-		if ( $cookie( '_fbp' ) ) {
-			$data['fbp'] = $cookie( '_fbp' );
-		}
-
-		// Google Analytics client ID, and the session ID when only one GA property is on the site
-		if ( preg_match( '/(\d+\.\d+)$/', $cookie( '_ga' ), $m ) ) {
-			$data['ga_client_id'] = $m[1];
-		}
-		$ga_sessions = preg_grep( '/^_ga_[A-Z0-9]+$/', array_map( 'strval', array_keys( $_COOKIE ) ) );
-		if ( 1 === count( $ga_sessions ) && preg_match( '/^GS\d+\.\d+\.s?(\d+)/', $cookie( reset( $ga_sessions ) ), $m ) ) {
-			$data['ga_session_id'] = $m[1];
-		}
-
+		$data = CRM_Lead_Sync_Engine::tracking( array( rgar( $entry, 'source_url' ) ) );
 		gform_update_meta( $entry['id'], 'crm_lead_sync_tracking', wp_json_encode( $data ), $form['id'] );
 	}
 

@@ -25,8 +25,22 @@ function CodeBlock({ code, label }: { code: string; label: string }) {
   );
 }
 
+function PluginCard({ name, version, sub, href, points, steps }: { name: string; version?: string | null; sub: string; href: string; points: string[]; steps: React.ReactNode[] }) {
+  return (
+    <div className="rounded-lg border bg-muted/30 p-4 flex flex-col gap-3">
+      <div>
+        <div className="font-medium">{name}{version && <span className="ml-2 text-xs font-normal text-muted-foreground">v{version}</span>}</div>
+        <div className="text-xs text-muted-foreground">{sub}</div>
+      </div>
+      <ul className="list-disc pl-5 space-y-1 text-xs text-muted-foreground">{points.map((p) => <li key={p}>{p}</li>)}</ul>
+      <a href={href} download className="self-start px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium">Download {name} (.zip)</a>
+      <ol className="list-decimal pl-5 space-y-1.5 text-muted-foreground">{steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
+    </div>
+  );
+}
+
 const TABS = [
-  { id: "gravity", label: "WordPress / Gravity Forms" },
+  { id: "wordpress", label: "WordPress" },
   { id: "any", label: "Any website (no code)" },
   { id: "custom", label: "Custom website / API" },
 ] as const;
@@ -34,12 +48,14 @@ const TABS = [
 export function WebsiteTracking() {
   const [origin, setOrigin] = useState("https://your-crm-domain.com");
   const [key, setKey] = useState("…");
-  const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("gravity");
+  const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("wordpress");
   const [showKey, setShowKey] = useState(false);
+  const [easyForm, setEasyForm] = useState<string | null>(null);
 
   useEffect(() => {
     setOrigin(window.location.origin);
     fetch("/api/inbound-key").then((r) => r.json()).then((d) => d.key && setKey(d.key)).catch(() => {});
+    fetch("/api/leads/inbound/plugin").then((r) => (r.ok ? r.json() : null)).then((d) => d?.version && setEasyForm(d.version)).catch(() => {});
   }, []);
 
   async function rotate() {
@@ -173,39 +189,39 @@ curl -X POST ${origin}/api/leads/inbound \\
           ))}
         </div>
 
-        {tab === "gravity" && (
+        {tab === "wordpress" && (
           <div className="space-y-3 text-sm">
-            <div className="rounded-lg border bg-muted/30 p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <div className="font-medium">CRM Lead Sync for Gravity Forms</div>
-                  <div className="text-xs text-muted-foreground">WordPress plugin · field mapping per form · conditional logic · tracking built in</div>
-                </div>
-                <a
-                  href="/downloads/crm-lead-sync.zip"
-                  download
-                  className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium"
-                >
-                  Download plugin (.zip)
-                </a>
-              </div>
-              <ol className="list-decimal pl-5 space-y-1.5 text-muted-foreground">
-                <li>WordPress → <b>Plugins → Add New → Upload Plugin</b> → choose the zip → Install → Activate.</li>
-                <li><b>Forms → Settings → CRM Lead Sync</b>: paste the CRM URL and API key below → Save. It should show <b>Connected</b>.</li>
-                <li>Open a form → <b>Settings → CRM Lead Sync → Add New</b> → pick which form field goes to each CRM field → Save.</li>
-                <li>Submit a test entry. Its notes show <b>Sent to CRM</b>, and the lead appears in the Pipeline.</li>
-              </ol>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <CodeBlock label="CRM URL" code={origin} />
-                <CodeBlock label="API key" code={key} />
-              </div>
-              <p className="text-xs text-muted-foreground">
-                The plugin loads the tracking script for you (Step 1 isn&apos;t needed on that site). You don&apos;t need any hidden fields:
-                UTM, ad group, ad, click IDs, fbc, fbp, IP and browser are captured automatically.
-              </p>
+            <p className="text-muted-foreground">
+              Install <b>one</b> of these. Both send every entry to the CRM with ad tracking, keep it if the CRM can&apos;t be reached, and load the
+              tracking script for you, so Step 1 isn&apos;t needed on that site.
+            </p>
+            <div className="grid gap-3 lg:grid-cols-2">
+              <PluginCard
+                name="DBS Easy Form"
+                version={easyForm}
+                sub="Build new forms, and send entries from the form plugins you already use"
+                href="/api/leads/inbound/plugin?download=1"
+                points={["Form builder: steps, conditions, uploads, payments, phone verification", "Also syncs the form plugins listed below", "Updates itself from this CRM"]}
+                steps={[<>Upload and activate the zip in <b>Plugins → Add New → Upload Plugin</b>.</>, <><b>DBS Easy Form → Settings</b>: paste the CRM URL and API key → Save.</>, <>Build a form, or open <b>Other form plugins</b> and turn on the forms you have.</>]}
+              />
+              <PluginCard
+                name="CRM Lead Sync"
+                sub="Only connects the form plugins you already use"
+                href="/downloads/crm-lead-sync.zip"
+                points={["Turn each form on with one click; fields are matched for you", "Gravity Forms uses feeds, as before", "Smaller, with no form builder"]}
+                steps={[<>Upload and activate the zip in <b>Plugins → Add New → Upload Plugin</b>.</>, <><b>CRM Lead Sync → Settings</b>: paste the CRM URL and API key → Save.</>, <>Turn on your forms. For Gravity Forms: open the form → <b>Settings → CRM Lead Sync → Add New</b>.</>]}
+              />
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Works with Contact Form 7, WPForms, Elementor Pro, Gravity Forms, Ninja Forms, Fluent Forms, Formidable, Forminator, Everest Forms,
+              SureForms and Divi. If both are active on one site, a form turned on in both is sent once.
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <CodeBlock label="CRM URL" code={origin} />
+              <CodeBlock label="API key" code={key} />
             </div>
             <details>
-              <summary className="cursor-pointer text-muted-foreground">Can&apos;t install plugins? Use a code snippet instead</summary>
+              <summary className="cursor-pointer text-muted-foreground">Gravity Forms without a plugin: use a code snippet</summary>
               <div className="space-y-3 mt-3">
                 <p className="text-muted-foreground">
                   Install the free <b>Code Snippets</b> plugin → Add New → paste this → <b>Run everywhere</b> → Save &amp; Activate. Requires the Step 1 script.
@@ -220,14 +236,14 @@ curl -X POST ${origin}/api/leads/inbound \\
         {tab === "any" && (
           <div className="space-y-3 text-sm">
             <p className="text-muted-foreground">
-              Works with Elementor, Contact Form 7, WPForms, Webflow, Wix and plain HTML forms. Use this version of the script
+              Works with Webflow, Wix and plain HTML forms, and with WordPress forms if you can&apos;t install a plugin. Use this version of the script
               instead of Step 1: every form submission is also sent to the CRM. Forms with a password field are skipped; add
               <code> data-crm-ignore</code> to any other form you want skipped. To send only some forms, use the Step 1 script
               and add <code>data-crm-capture</code> to those <code>&lt;form&gt;</code> tags.
             </p>
             <CodeBlock label="HTML" code={scriptCapture} />
             <p className="text-xs text-muted-foreground">
-              Don&apos;t combine this with the Gravity Forms snippet on the same form, or each lead arrives twice.
+              Don&apos;t combine this with a WordPress plugin or snippet on the same form, or each lead arrives twice.
             </p>
           </div>
         )}
@@ -243,7 +259,7 @@ curl -X POST ${origin}/api/leads/inbound \\
       <div className="space-y-2">
         <div className="text-sm font-medium">API key</div>
         <p className="text-xs text-muted-foreground">
-          Used by the Gravity Forms snippet and server-to-server calls to <code>{origin}/api/leads/inbound</code>. Keep it out of browser code.
+          Used by the WordPress plugins and server-to-server calls to <code>{origin}/api/leads/inbound</code>. Keep it out of browser code.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <code className="px-3 py-1.5 rounded-lg border bg-muted/40 text-xs break-all">{showKey ? key : "•".repeat(24)}</code>
