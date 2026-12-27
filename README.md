@@ -11,142 +11,217 @@
 
 ---
 
-A self-hosted, white-label business suite for small businesses: **CRM** and **GST invoicing** in one app. Built with Next.js, SQLite, and WhatsApp Cloud API.
+**DBS Easy Business Suite** runs your whole business in one self-hosted app: leads and WhatsApp, GST billing, projects, books, stock, staff, email and meetings. One install, one login and one customer list, with each app switched on only when you need it. Built for Indian businesses (GST, TDS, PF/ESI, UPI, ₹) and white-labelled with your own name, colour and logo.
 
-Modules (switch each on or off in Settings): **DBS EasyCRM**, **DBS Easy Invoice**. Inventory is planned.
+![Next.js](https://img.shields.io/badge/Next.js-16-black) ![SQLite](https://img.shields.io/badge/Database-SQLite-blue) ![Docker](https://img.shields.io/badge/Deploy-Docker-2496ED) ![PWA](https://img.shields.io/badge/Mobile-PWA-5A0FC8)
 
-![Pipeline](https://img.shields.io/badge/Next.js-16.4-black) ![SQLite](https://img.shields.io/badge/Database-SQLite-blue) ![Docker](https://img.shields.io/badge/Deploy-Docker-2496ED)
+## Contents
 
-## Features
-
-### Invoicing (DBS Easy Invoice)
-
-- **GST quotes and tax invoices**: CGST/SGST or IGST by place of supply, HSN/SAC codes, round-off and amount in words
-- **PDF with UPI QR**: A4 documents with your bank details and a scan-to-pay code
-- **Customer link**: share a page where the customer views the invoice, downloads the PDF, and accepts or declines a quote
-- **Send and collect**: email the PDF, WhatsApp the link, record part and full payments, convert a quote to an invoice
-- **From any lead**: Quote and Invoice buttons on the lead page pre-fill the customer
-- **Numbering**: `INV/2026-27/0001`, restarting every April. Set business, GSTIN and bank details in Settings → Invoicing
-
-### CRM (DBS EasyCRM)
-
-- **Pipeline board** — Kanban-style lead management with drag-and-drop
-- **WhatsApp inbox** — Send and receive text, photos, videos, voice notes and documents via WhatsApp Cloud API. Every new number becomes a lead automatically (click-to-WhatsApp ad data is captured), and the full chat appears in a WhatsApp tab on the lead
-- **Mobile / PWA** — Installable on phones (Android: Install app; iPhone: Share → Add to Home Screen; needs HTTPS). Phones get a bottom tab bar and full-screen chat/lead views.
-- **Website lead tracking** — Script + API capture leads from Gravity Forms, Elementor, CF7 or custom sites with UTM, ad group, ad, gclid/gbraid/wbraid, fbclid, fbc, fbp, landing page and visitor details
-- **Lead capture form** — Embeddable form at `/form` for your website
-- **Ad conversion tracking** — Sends Lead → Qualified → Converted (with deal value) to Meta Conversions API and Google Ads, so ads optimise for leads that close
-- **Web Push / PWA** — Browser notifications when a new lead comes in
-- **White-label branding** — Set your business name, color, and logo from the Settings UI
-- **Login + roles** — Password-protected, with Admin and User roles and a Team page to manage access
-- **Self-contained** — SQLite database, no external services required
+- [The apps](#the-apps)
+- [Core: included with every install](#core-included-with-every-install)
+- [Industry packs](#industry-packs)
+- [AI and MCP](#ai-and-mcp)
+- [Install](#install)
+- [Users and roles](#users-and-roles)
+- [CRM in detail](#crm-in-detail)
+- [Updating, backups and rollback](#updating-backups-and-rollback)
+- [Development](#development)
+- [More documentation](#more-documentation)
 
 ---
 
-## Quick Start (Docker)
+## The apps
 
-### 1. Clone the repo
+Switch each app on or off in **Core settings → Workspace → Products**. Every app can also be installed on a phone or desktop as its own app, with its own icon.
 
-```bash
-git clone https://github.com/sonuprsd291/dbs-easy-suite.git
-cd dbs-easy-suite
-```
+| | App | What it does |
+|---|---|---|
+| <img src="public/pwa/crm-192.png" width="40"> | **DBS EasyCRM** | Leads, pipeline, WhatsApp inbox, tasks and automations |
+| <img src="public/pwa/invoice-192.png" width="40"> | **DBS Easy Invoice** | GST quotes, invoices, recurring billing and payments |
+| <img src="public/pwa/projects-192.png" width="40"> | **DBS Easy Projects** | Clients, projects, tasks, time and retainers |
+| <img src="public/pwa/accounts-192.png" width="40"> | **DBS Easy Accounts** | Double-entry books, expenses, banking, GST and TDS |
+| <img src="public/pwa/inventory-192.png" width="40"> | **DBS Easy Inventory** | Items, stock in every location, purchases and production |
+| <img src="public/pwa/hr-192.png" width="40"> | **DBS Easy HR** | Staff, selfie attendance, leave and payroll with PF, ESI and payslips |
+| <img src="public/pwa/email-192.png" width="40"> | **DBS Easy Email** | Team inbox, email campaigns and automated follow-up sequences |
+| <img src="public/pwa/calendar-192.png" width="40"> | **DBS Easy Calendar** | Team calendar, customer meetings and public booking pages |
 
-### 2. Create your env file
+### DBS EasyCRM
+- **Pipeline board** with drag and drop, custom stages, deal values, owners, tags and custom fields
+- **WhatsApp inbox** (Cloud API): text, photos, videos, voice notes and documents; every new number becomes a lead, with click-to-WhatsApp ad data; templates, auto-replies, office-hours replies and broadcasts
+- **Social inbox** for Instagram and Facebook messages
+- **Lead capture** from Meta Lead Ads, website forms, the hosted `/form` page, the [DBS Easy Form](integrations/wordpress/dbs-easy-form) WordPress plugin, Gravity Forms and the API, with full UTM and click-ID tracking
+- **Today, Tasks and follow-ups**: overdue and due-today work, reminders and repeating tasks
+- **Automations**: assign, tag, move, notify and message based on rules; round-robin lead assignment and branches
+- **Dashboard and team performance**, goals, rewards and leaderboards
+- **Lead analysis**: AI summary per lead, weekly insights, follow-up discipline check, live Google Sheets feed and CSV export
+- **Ad conversion tracking** back to Meta Conversions API and Google Ads (Lead → Qualified → Converted, with value)
 
-```bash
-cp .env.local.example .env.local
-```
+### DBS Easy Invoice
+- GST quotes and tax invoices: CGST/SGST or IGST by place of supply, HSN/SAC codes, round-off and amount in words
+- A4 PDF with your bank details and a UPI scan-to-pay QR code
+- A customer link to view, download, and accept or decline a quote
+- Email the PDF, WhatsApp the link, record part and full payments, convert a quote to an invoice
+- Recurring invoices, saved items, reports and billing automations
+- Numbering such as `INV/2026-27/0001` that restarts every April
 
-Nothing is required for a basic setup. Optionally set the first admin so it's created on first start:
+### DBS Easy Projects
+- Clients, projects and task boards with assignees and due dates
+- Time logging, retainers and project reports with a printable version
 
-```env
-ADMIN_EMAIL=owner@clientbusiness.com
-ADMIN_PASSWORD=a-strong-password
-```
+### DBS Easy Accounts
+- Double-entry books with a chart of accounts, journals and ledgers
+- Expenses, bills, vendors, payments made and received
+- Bank accounts and reconciliation
+- GST and TDS summaries, financial reports and period locking
 
-If you leave these blank, opening the CRM for the first time shows a **Create admin account** screen. Do this right after deploying: until an admin exists, anyone who opens the URL can claim it.
+### DBS Easy Inventory
+- Items with units, HSN codes, serial numbers and stock in every location
+- Purchases, suppliers, stock movements, transfers and low-stock alerts
+- Production (bill of materials) and a full stock history
 
-Everything else (WhatsApp keys, Meta Pixel, Google Ads) can be configured from the **Settings** page inside the app.
+### DBS Easy HR
+- Staff profiles, salary structures and statutory details
+- Attendance with selfie punch-in, a daily register and leave requests
+- Payroll with PF, ESI and printable payslips; each person sees their own under **My HR**
 
-### 3. Start
+### DBS Easy Email
+- Shared team inbox for your business mailboxes
+- Contact lists, templates and email campaigns, with unsubscribe handling
+- Automated follow-up sequences
 
-```bash
-docker compose up -d
-```
-
-App runs on **http://localhost:3000**
+### DBS Easy Calendar
+- Month, week, day and list views, repeating meetings and reminders
+- Team free/busy, with dates from CRM, Projects, HR and Invoice shown alongside
+- Public booking pages that create a lead, and an `.ics` feed for other calendars
 
 ---
 
-## Deploy on a VPS (DigitalOcean / Hostinger / AWS)
+## Core: included with every install
 
-### Prerequisites
-- A Linux VPS with Docker and Docker Compose installed
-- A domain pointed to your server
+- **Sign-in**: email and password, Google sign-in, two-step verification (authenticator app), lock-out after repeated failures
+- **Team and roles**: owner, admins and members, with a separate role in each app (see [Users and roles](#users-and-roles))
+- **Contacts and companies** shared by every app, with GST number lookup
+- **Team Chat** for internal messages
+- **Notifications** in the app and as push notifications on phones and desktops, with each app's own icon
+- **Branding**: your business name, colour and logo on screens, documents and installed apps
+- **Settings hub**: one place for company profile, integrations, data import and export, backups and the activity log
+- **Mobile**: installable on Android and iPhone, with a bottom tab bar and full-screen views
+- **Updates** from inside the app: **Core settings → Update now**
 
-### Steps
+---
+
+## Industry packs
+
+A pack adds features for one kind of business to an app. Packs are off by default and show nothing until an admin switches them on.
+
+| Pack | Adds to | For |
+|---|---|---|
+| **Repair Service** | CRM | Repair and service centres: devices booked in on a lead, job statuses, technicians who see only their jobs, parts and services, printable job sheets, invoice from a job |
+| **Private Label Plant** | Inventory | Private-label and contract packing plants (water, beverages, oil, cosmetics, food): client orders, goods inward, production with wastage and QC, dispatch, live stock and a client portal |
+
+---
+
+## AI and MCP
+
+**AI in the apps.** Add an AI provider in **Settings → AI**: Google Gemini, OpenRouter, Groq, a local model through Ollama, Anthropic Claude, OpenAI or any OpenAI-compatible service. The apps then offer AI help where it is useful, such as reading bills and documents, drafting replies and analysing leads.
+
+**MCP for AI assistants.** The suite has an MCP server at `/api/mcp`. Connect Claude or another MCP-capable assistant with a personal access token (**Account → AI assistants**) and it can look up and work with your leads, invoices, projects, accounts, stock, staff, email and calendar, as you and with your permissions. Anything that would reach a customer is created as a draft; nothing is sent.
+
+---
+
+## Install
+
+You need a Linux server with Docker and Docker Compose (1 vCPU and 1 GB RAM minimum, 2 GB comfortable) and a domain pointed at it. HTTPS is required for phone install and push notifications.
+
+### On a server
 
 ```bash
-# 1. SSH into your server
-ssh user@your-server-ip
-
-# 2. Clone the repo
-git clone https://github.com/sonuprsd291/dbs-easy-suite.git
-cd dbs-easy-suite
-
-# 3. Set up env
-cp .env.local.example .env.local
-nano .env.local   # set DB_PATH=/data/crm.db
-
-# 4. Start
-docker compose up -d
-
-# 5. Check it's running
-docker compose logs -f
+git clone https://github.com/sonuprsd291/dbs-easy-suite.git /opt/dbs-suite
+cd /opt/dbs-suite
+bash scripts/update.sh            # switches to the newest release
+cp .env.local.example .env        # then set APP_URL and, optionally, the first admin
+docker compose up -d --build
 ```
 
-### Nginx reverse proxy (HTTPS)
+The app listens on `127.0.0.1:3000`. Put Nginx in front of it:
 
 ```nginx
 server {
     listen 80;
-    server_name crm.yourdomain.com;
+    server_name suite.yourdomain.com;
+    client_max_body_size 20m;
 
     location / {
-        proxy_pass http://localhost:3000;
+        proxy_pass http://127.0.0.1:3000;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
     }
 }
 ```
 
-Then get a free SSL certificate:
 ```bash
-sudo apt install certbot python3-certbot-nginx
-sudo certbot --nginx -d crm.yourdomain.com
+sudo certbot --nginx -d suite.yourdomain.com
+```
+
+Then:
+
+1. **Open the site straight away and create the admin.** Until an admin exists, anyone who opens the URL can claim it.
+2. **Turn on one-click updates:** `sudo bash scripts/install-updater.sh`.
+3. **Check the install:** `bash scripts/doctor.sh` should show no ✗.
+
+Business name, colour, logo and every integration (WhatsApp, Meta, Google, email, AI) are set from **Settings** inside the app. Step-by-step setup for a client server: [docs/CLIENT-SETUP.md](docs/CLIENT-SETUP.md).
+
+### Ready-made image (no build)
+
+Copy `deploy/docker-compose.yml` and `deploy/.env.example` to the server, rename `.env.example` to `.env`, then:
+
+```bash
+docker compose up -d
+```
+
+### Environment variables
+
+See [`.env.local.example`](.env.local.example) for the full list. Values saved in Settings override them.
+
+---
+
+## Users and roles
+
+Everyone signs in. The only public pages are customer-facing ones: lead forms, booking pages, invoice and quote links, and webhooks.
+
+| Workspace role | Can do |
+|---|---|
+| **Owner** | Everything, including licence and workspace ownership |
+| **Admin** | Everything in Settings: team, apps, integrations, branding, backups |
+| **Member** | Uses the apps they have been given, with the role set for each |
+
+Each person also has a role inside each app, for example:
+
+| App | Roles |
+|---|---|
+| CRM | Manager, Branch, Sales, Technician (Repair pack) |
+| Invoice | Accountant, Sales, Viewer |
+| Accounts | Accountant, Staff, Viewer |
+| Inventory | Manager, Staff, Viewer, plus plant roles with the Private Label Plant pack |
+| Projects, HR, Email, Calendar | Manager, Member |
+
+- Admins add people under **Settings → Team** and choose which apps each person can open.
+- Deactivating someone, changing their role or resetting their password signs them out everywhere immediately.
+- The last active admin can't be demoted, deactivated or deleted.
+- After 5 failed sign-ins, that email is locked for 15 minutes from that IP.
+- Passwords are hashed with scrypt.
+
+**Locked out of the admin account?** On the server:
+
+```bash
+docker compose exec crm node scripts/reset-password.mjs admin@example.com 'NewPassword123' --admin
 ```
 
 ---
 
-## Local Development
+## CRM in detail
 
-```bash
-# Install dependencies
-npm install
-
-# Optional: load 5 demo leads
-node prisma/seed.mjs
-
-# Start dev server (tables are created automatically)
-npm run dev
-```
-
-Open [http://localhost:3000](http://localhost:3000)
-
----
-
-## Custom Pipeline Stages
+### Pipeline stages
 
 Admins can shape the pipeline to the business: use a column's **⋯ → Edit stage** to rename, recolor or change its type, **Move left/right** to reorder, and **+ Add stage** at the end of the board to create one. Deleting a stage moves its leads to a stage you pick.
 
@@ -163,7 +238,7 @@ New leads from forms and the API land in the first stage.
 
 Custom fields (Settings → Custom fields) appear automatically in the **Add Lead** popup, the lead details editor, the hosted `/form` page, and the WordPress plugin mapping (after Sync).
 
-## Lead Page: comments, files & tasks
+### Lead page: comments, files & tasks
 
 Clicking a lead opens its own page (`/leads/<id>`) with contact details, custom fields, ad tracking, and three tabs:
 
@@ -173,47 +248,15 @@ Clicking a lead opens its own page (`/leads/<id>`) with contact details, custom 
 
 Behind Nginx, allow uploads: `client_max_body_size 20m;`
 
-## Users & Roles
+### WhatsApp webhook
 
-The CRM is password-protected. Every page and API requires sign-in, except the public lead form (`/form`, `/api/form`) and the WhatsApp webhook.
+After adding your WhatsApp credentials in Settings, set the webhook in the Meta developer console:
 
-| | Admin | User |
-|---|:---:|:---:|
-| Pipeline: view, add, edit, move leads | ✓ | ✓ |
-| WhatsApp inbox: read and reply | ✓ | ✓ |
-| Delete leads | ✓ | |
-| Settings (branding, integrations) | ✓ | |
-| Team: add users, change roles, reset passwords, deactivate | ✓ | |
+- **URL:** `https://suite.yourdomain.com/api/whatsapp/webhook`
+- **Verify token:** the value in Settings → WhatsApp → Verify Token
+- Also set the **App Secret** (Meta app → Settings → Basic) in Settings → WhatsApp, so the CRM rejects webhook calls that aren't signed by Meta.
 
-- Admins add team members on the **Team** page and share the temporary password. Users change it from the account menu (bottom-left).
-- Deactivating a user, changing their role, or resetting their password signs them out everywhere immediately.
-- The last active admin can't be demoted, deactivated, or deleted.
-- After 5 failed sign-ins, that email is locked for 15 minutes from that IP.
-- Sessions last 7 days. Passwords are hashed with scrypt.
-
-**Locked out of the admin account?** On the server:
-
-```bash
-docker compose exec crm node scripts/reset-password.mjs admin@example.com 'NewPassword123' --admin
-```
-
----
-
-## Configuration
-
-All integrations are configured from the **Settings** page (`/settings`) inside the app. No file editing required after first deploy.
-
-| Section | What it configures |
-|---|---|
-| Branding | Business name, brand color, logo URL, support email |
-| WhatsApp | Phone Number ID, Access Token, Verify Token |
-| Meta Conversions API | Pixel ID, Access Token, Test Event Code |
-| Google Enhanced Conversions | Developer Token, Customer ID, Conversion Action, OAuth credentials |
-| Web Push / PWA | VAPID keys for browser push notifications |
-
-> **Generate new VAPID keys for every customer** (`npx web-push generate-vapid-keys`). Never reuse one pair across installs.
-
-Values saved in Settings override environment variables.
+Meta Lead Ads use `https://suite.yourdomain.com/api/meta/leads/webhook`; set the Page ID and token under Settings → Meta.
 
 ### Ad conversion tracking (Meta + Google)
 
@@ -237,14 +280,6 @@ Moving a lead straight to Won sends Qualified first, then Converted. Moving it b
 4. **Monitor:** the **Recent events** table on the same page shows every event sent, skipped or failed and why.
 
 Google only accepts click conversions up to 90 days after the click, and Meta only accepts events dated within 7 days of when they're sent, so keep the pipeline moving.
-
-### WhatsApp Webhook
-
-After setting your WhatsApp credentials, configure the webhook in Meta Developer Console:
-
-- **URL:** `https://crm.yourdomain.com/api/whatsapp/webhook`
-- **Verify Token:** the value you set in Settings → WhatsApp → Verify Token
-- Also set **App Secret** (Meta App → Settings → Basic) in Settings → WhatsApp. The CRM then rejects webhook calls that aren't signed by Meta.
 
 ### Custom lead fields
 
@@ -288,55 +323,44 @@ Embed on any website:
 
 ---
 
-## Environment Variables
+## Updating, backups and rollback
 
-See [`.env.local.example`](.env.local.example) for the full list. All variables can also be set from the Settings UI.
+Servers follow **releases** (tags such as `v2.0.0`), not raw `main`.
+
+- **From the app:** after `scripts/install-updater.sh`, **Core settings → Update now** shows what's new and installs it, with a backup first.
+- **From the server:** `bash scripts/update.sh` installs the newest release; `bash scripts/update.sh v1.2.3` installs a specific one, which is also how you roll back.
+- **Ready-made image:** `docker compose pull && docker compose up -d`.
+
+Database changes apply automatically on start and only ever add tables or columns; your data is never dropped.
+
+**Backups:** a copy of the database is made every night and before every update in `/data/backups/` (the newest 14 are kept). Make or download one any time under **Settings → Data & logs**. Copy backups off the server too. Full details: [docs/OPERATIONS.md](docs/OPERATIONS.md).
+
+### Publishing a new version
+
+1. Bump `"version"` in `package.json` and commit.
+2. `git tag vX.Y.Z && git push origin main --tags`
+
+GitHub Actions builds the image as `ghcr.io/sonuprsd291/dbs-easy-suite:X.Y.Z` and `:latest`, and creates a release with notes.
 
 ---
 
-## Tech Stack
+## Development
 
-- **Framework:** Next.js 16 (App Router, Turbopack)
-- **Database:** SQLite via `better-sqlite3`
-- **Styling:** Tailwind CSS + shadcn/ui
-- **Fonts:** Plus Jakarta Sans + Nunito Sans
-- **Drag & drop:** @dnd-kit
-- **Push notifications:** web-push (VAPID)
-- **Deployment:** Docker + standalone output
+```bash
+npm install
+node prisma/seed.mjs    # optional: a few demo leads
+npm run dev             # http://localhost:3000; tables are created automatically
+npm test
+```
+
+**Tech stack:** Next.js 16 (App Router, Turbopack), React, SQLite via `better-sqlite3`, Tailwind CSS and shadcn/ui, web-push, sharp, Docker with standalone output. Fonts: Plus Jakarta Sans and Nunito Sans.
+
+Brand assets live in `public/brand/` (logo, mark, social preview) and `public/pwa/` (app icons). Redraw them with `scripts/suite-logo.mjs` and `scripts/pwa-icons.mjs`.
 
 ---
 
-## Updating
+## More documentation
 
-### Customers (ready-made image, no git)
-
-Install with `deploy/docker-compose.yml` and `deploy/.env.example` (copy them to the server, rename `.env.example` to `.env`, then `docker compose up -d`). To update:
-
-```bash
-docker compose pull && docker compose up -d
-```
-
-Admins also see an **Update available** notice in the app (and the current version under Settings → General). For hands-off updates, run the same two commands from a nightly cron job. Pin a version with `CRM_TAG=1.2.0` in `.env` if you'd rather update on purpose.
-
-### Publishing a new version (you)
-
-1. Bump `"version"` in `package.json` (e.g. `1.1.0`) and commit.
-2. `git tag v1.1.0 && git push origin main --tags`
-
-GitHub Actions builds the image and publishes it as `ghcr.io/<owner>/dbs-easy-suite:1.1.0` and `:latest`, and creates a GitHub release with notes. **One-time:** after the first run, open the repo's Packages → `dbs-easy-suite` → Package settings → change visibility to **Public** so customers can pull it without a login (the source code stays private). Business name, colour and logo are set inside the app, so one image serves every customer.
-
-### From source
-
-```bash
-git pull
-docker compose up -d --build
-```
-
-Data is stored in the `/data` Docker volume and is preserved across updates. Database tables are migrated automatically on start.
-
-### Back up a customer's data
-
-```bash
-docker compose exec crm node -e "require('better-sqlite3')('/data/crm.db').backup('/data/backup.db')"
-docker compose cp crm:/data/backup.db ./crm-backup-$(date +%F).db
-```
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): Core, apps, packs and MCP, and the rules for adding a new app
+- [docs/CLIENT-SETUP.md](docs/CLIENT-SETUP.md): setting up the suite on a client's server
+- [docs/OPERATIONS.md](docs/OPERATIONS.md): updates, rollback, backups, restore and recovery
