@@ -1,8 +1,8 @@
 <?php
 /**
- * Plugin Name:       CRM Lead Sync for Gravity Forms
- * Description:       Sends Gravity Forms entries to your CRM with full ad tracking (UTM, ad group, ad, gclid, gbraid, wbraid, fbclid, fbc, fbp, IP, user agent) and per-form field mapping.
- * Version:           1.1.2
+ * Plugin Name:       CRM Lead Sync
+ * Description:       Sends entries from Contact Form 7, WPForms, Elementor Pro, Gravity Forms, Ninja Forms, Fluent Forms, Formidable, Forminator, Everest Forms, SureForms and Divi to your CRM, with ad tracking (UTM, gclid, fbclid, fbc, fbp and more), field mapping and automatic retry.
+ * Version:           2.0.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Marketing with DBS
@@ -12,10 +12,16 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'CRM_LEAD_SYNC_VERSION', '1.1.2' );
+define( 'CRM_LEAD_SYNC_VERSION', '2.0.0' );
 define( 'CRM_LEAD_SYNC_FILE', __FILE__ );
 define( 'CRM_LEAD_SYNC_DIR', plugin_dir_path( __FILE__ ) );
 
+require_once CRM_LEAD_SYNC_DIR . 'includes/class-form-sync-sources.php';
+require_once CRM_LEAD_SYNC_DIR . 'includes/class-form-sync-engine.php';
+require_once CRM_LEAD_SYNC_DIR . 'includes/class-form-sync-admin.php';
+require_once CRM_LEAD_SYNC_DIR . 'includes/class-crm-lead-sync-host.php';
+
+// Gravity Forms: its own add-on, with a feed per form
 add_action( 'gform_loaded', array( 'CRM_Lead_Sync_Bootstrap', 'load' ), 5 );
 
 class CRM_Lead_Sync_Bootstrap {
@@ -29,13 +35,13 @@ class CRM_Lead_Sync_Bootstrap {
 	}
 }
 
-/** Admin notice when Gravity Forms isn't active. */
-add_action( 'admin_notices', function () {
-	if ( class_exists( 'GFForms' ) || ! current_user_can( 'activate_plugins' ) ) {
-		return;
-	}
-	echo '<div class="notice notice-warning"><p><strong>CRM Lead Sync</strong> needs Gravity Forms 2.5 or later to be installed and active.</p></div>';
+add_action( 'plugins_loaded', function () {
+	CRM_Lead_Sync_Host::init();
+	CRM_Lead_Sync_Engine::init();
+	CRM_Lead_Sync_Screens::init();
 } );
+register_activation_hook( __FILE__, array( 'CRM_Lead_Sync_Engine', 'install' ) );
+register_deactivation_hook( __FILE__, array( 'CRM_Lead_Sync_Engine', 'unschedule' ) );
 
 /** Shortcut to the add-on instance. */
 function crm_lead_sync() {

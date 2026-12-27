@@ -1,24 +1,33 @@
-# CRM Lead Sync for Gravity Forms
+# CRM Lead Sync
 
-WordPress add-on that sends Gravity Forms entries to the CRM with field mapping and full ad tracking.
+WordPress plugin that sends entries from the form plugins on a site to the CRM, with field mapping and full ad tracking.
 
-**Download:** [`integrations/wordpress/crm-lead-sync.zip`](../crm-lead-sync.zip) (on GitHub, open it and click **Download raw file**), or from the CRM under **Settings → Website lead tracking → WordPress / Gravity Forms**.
+| Form plugin | How | Checked against |
+|---|---|---|
+| Gravity Forms | Feeds (Form → Settings → CRM Lead Sync) | the real plugin, 3.3.0 |
+| Contact Form 7, Formidable, Everest Forms | CRM Lead Sync → Forms | the real plugins, 6.2.7 / 7.3 / 3.7.1 |
+| Fluent Forms | CRM Lead Sync → Forms | its source code, 6.2.17, and simulated submissions |
+| WPForms, Elementor Pro, Ninja Forms, Forminator, SureForms, Divi | CRM Lead Sync → Forms | simulated submissions only: send a test entry after installing |
+
+The parts that aren't Gravity Forms are in `includes/class-form-sync-*.php` and are shared with DBS Easy Form: after changing them, run `sync-engine.py` in the dbs-easy-forms repo.
+
+**Download:** [`integrations/wordpress/crm-lead-sync.zip`](../crm-lead-sync.zip) (on GitHub, open it and click **Download raw file**), or from the CRM under **Settings → Website & tracking → WordPress**.
 
 ## Requirements
 
 - WordPress 6.0+, PHP 7.4+
-- Gravity Forms 2.5+
+- Any form plugin above (Gravity Forms 2.5+)
 - A running CRM with an API key (CRM → Settings → Website lead tracking)
 
 ## Install
 
 1. WordPress → **Plugins → Add New → Upload Plugin** → choose `crm-lead-sync.zip` → **Install** → **Activate**.
    To update, upload the new zip and choose **Replace current with uploaded**. Settings and feeds are kept.
-2. **Forms → Settings → CRM Lead Sync**: enter the **CRM URL** and **API key**, then **Save**. It should show **Connected to …**.
-3. Open a form → **Settings → CRM Lead Sync → Add New**, map the fields, and **Save**.
-4. Submit a test entry. The entry's notes show **Sent to CRM (lead …)**.
+2. **CRM Lead Sync → Settings**: enter the **CRM URL** and **API key**, then **Save**. It should show **Connected to …**.
+3. **CRM Lead Sync → Forms**: turn on the forms to send. For Gravity Forms, open the form → **Settings → CRM Lead Sync → Add New**, map the fields, and **Save**.
+4. Submit a test entry. It shows in the **Delivery log** (Gravity Forms: in the entry's notes).
 
-## Features
+## Features (Gravity Forms)
 
 | Area | What it does |
 |---|---|
@@ -50,6 +59,8 @@ The zip is built automatically by `npm run dev` / `npm run build` (`scripts/buil
 
 ## Changelog
 
+- **2.0.0**: Ten more form plugins, own menu and settings, delivery log with automatic retry. Gravity Forms is no longer required.
+- **1.1.2**: Google Analytics client and session IDs.
 - **1.1.1**: **Sync fields from CRM** button (settings page and feed); fix for custom fields not appearing after upgrading from 1.0.x.
 - **1.1.0**: Map form fields to the CRM's custom lead fields.
 - **1.0.1**: Connection status updates immediately after saving settings.
