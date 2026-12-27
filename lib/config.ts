@@ -61,6 +61,15 @@ export function getGoogleConfig() {
   };
 }
 
+/** Google Analytics 4 (Measurement Protocol). leadEvent "off" = the website already sends its own lead event. */
+export function getGa4Config() {
+  return {
+    measurementId: getSetting("ga4.measurementId", "GA4_MEASUREMENT_ID").trim().toUpperCase(),
+    apiSecret: getSetting("ga4.apiSecret", "GA4_API_SECRET").trim(),
+    leadEvent: getSetting("ga4.leadEvent", "GA4_LEAD_EVENT", "generate_lead").trim(),
+  };
+}
+
 export function getPushConfig() {
   return {
     publicKey: getSetting("vapid.publicKey", "NEXT_PUBLIC_VAPID_PUBLIC_KEY"),

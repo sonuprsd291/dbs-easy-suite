@@ -1,7 +1,7 @@
 === CRM Lead Sync for Gravity Forms ===
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 1.1.1
+Stable tag: 1.1.2
 License: GPLv2 or later
 
 Send Gravity Forms entries to your CRM with field mapping and full ad tracking.
@@ -34,6 +34,9 @@ Filter the payload:
     }, 10, 4 );
 
 == Changelog ==
+
+= 1.1.2 =
+* Captures the Google Analytics client and session IDs, so the CRM can report qualified and converted leads to GA4.
 
 = 1.1.1 =
 * "Sync fields from CRM" button on the settings page and in each feed.

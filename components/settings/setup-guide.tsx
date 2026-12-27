@@ -232,7 +232,7 @@ export function connectionStatus(v: Record<string, string>, c?: { mail?: { via: 
     // Connected with Facebook: the token and number come from DBS Connect, no app secret or verify token of their own
     whatsapp: has(v, "wa.phoneNumberId", "wa.accessToken", "wa.appSecret", "wa.verifyToken") || (v["wa.via"] === "connect" && has(v, "wa.phoneNumberId", "wa.accessToken")),
     meta: has(v, "meta.pixelId", "meta.accessToken") || (has(v, "meta.appSecret", "meta.leadVerifyToken") && (has(v, "meta.leadsToken") || has(v, "meta.accessToken"))),
-    google: has(v, "google.customerId", "google.refreshToken", "google.clientId", "google.clientSecret") || !!c?.google,
+    google: has(v, "google.customerId", "google.refreshToken", "google.clientId", "google.clientSecret") || has(v, "ga4.measurementId", "ga4.apiSecret") || !!c?.google,
     signin: has(v, "login.googleClientId", "login.googleClientSecret") || !!c?.signIn,
     // A Page and its token, saved by Continue with Facebook or entered by hand (the token isn't in the settings values)
     social: !!c?.social,
@@ -249,6 +249,7 @@ export function SetupChecklist({ values, onGo }: { values: Record<string, string
     { label: "Meta Instant Forms", hint: "Facebook / Instagram lead forms → pipeline", done: has(values, "meta.appSecret", "meta.leadVerifyToken") && (has(values, "meta.leadsToken") || has(values, "meta.accessToken")), tab: "meta" },
     { label: "Meta Conversions API", hint: "Send Qualified and Won back to Meta", done: has(values, "meta.pixelId", "meta.accessToken"), tab: "meta" },
     { label: "Google Ads conversions", hint: "Send Qualified and Won to Google", done: has(values, "google.customerId") && (values["google.via"] === "connect" ? (values["google.connectProducts"] || "conversions").split(",").includes("conversions") : has(values, "google.refreshToken", "google.clientId", "google.clientSecret")), tab: "google" },
+    { label: "Google Analytics 4", hint: "Send new, Qualified and Won leads to GA4", done: has(values, "ga4.measurementId", "ga4.apiSecret"), tab: "google" },
     { label: "Push notifications", hint: "Created automatically; each person enables it on their device", done: has(values, "vapid.publicKey"), tab: "notifications" },
   ];
   const done = items.filter((i) => i.done).length;

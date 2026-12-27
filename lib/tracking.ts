@@ -52,6 +52,8 @@ const ALIASES: Record<LeadField, string[]> = {
   fbp: ["fbp", "_fbp"],
   ttclid: ["ttclid"],
   msclkid: ["msclkid"],
+  gaClientId: ["ga_client_id"],
+  gaSessionId: ["ga_session_id"],
 
   landingPage: ["landing_page", "landing_page_url", "page_url", "source_url", "url", "event_source_url"],
   referrer: ["referrer", "referer", "http_referer"],
@@ -201,6 +203,10 @@ export function normaliseInbound(
   // Build fbc from fbclid if the browser cookie wasn't sent
   if (!f.fbc && f.fbclid) f.fbc = `fb.1.${Date.now()}.${f.fbclid}`;
 
+  // Accept the bare client ID or the whole _ga cookie (GA1.1.123.456); drop anything else
+  if (f.gaClientId) f.gaClientId = f.gaClientId.match(/(?:^|\.)(\d+\.\d+)$/)?.[1];
+  if (f.gaSessionId && !/^\d{9,11}$/.test(f.gaSessionId)) f.gaSessionId = undefined;
+
   let firstTouch: string | null = null;
   if (flat.first_touch) {
     try { firstTouch = JSON.stringify(JSON.parse(flat.first_touch)); } catch { firstTouch = null; }
@@ -246,6 +252,6 @@ export function isReservedKey(key: string): boolean {
 export const INBOUND_FIELD_DOCS: { group: string; keys: string[] }[] = [
   { group: "Contact", keys: ["name", "first_name", "last_name", "email", "phone", "company", "message", "address", "city", "state", "zip", "country", "value"] },
   { group: "Campaign", keys: ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_id", "utm_adgroup", "utm_ad", "adgroup_id", "ad_id", "placement", "network", "device", "matchtype"] },
-  { group: "Click & browser IDs", keys: ["gclid", "gbraid", "wbraid", "fbclid", "fbc", "fbp", "ttclid", "msclkid"] },
+  { group: "Click & browser IDs", keys: ["gclid", "gbraid", "wbraid", "fbclid", "fbc", "fbp", "ttclid", "msclkid", "ga_client_id", "ga_session_id"] },
   { group: "Context", keys: ["landing_page", "referrer", "user_agent", "client_ip", "event_id", "form_name", "first_touch"] },
 ];

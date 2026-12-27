@@ -93,7 +93,7 @@ const HUB: Group[] = [
   { id: "accounts", label: "Accounts", blurb: "Books, locking and importing", module: "accounts", items: [{ id: "accounts", label: "Accounts", keywords: "books start lock locking period opening balance deposit bank import tally zoho busy quickbooks migrate" }] },
   { id: "marketing", label: "Marketing", blurb: "Ads, lead forms and tracking", items: [
     { id: "meta", label: "Meta", keywords: "facebook instagram pixel conversions api capi instant forms lead ads mapping sync" },
-    { id: "google", label: "Google", keywords: "google ads conversions gclid analytics search console seo merchant center shopping business profile reviews" },
+    { id: "google", label: "Google", keywords: "google ads conversions gclid analytics ga4 measurement search console seo merchant center shopping business profile reviews" },
     { id: "tracking", label: "Website & tracking", module: "crm", keywords: "website form wordpress plugin utm marketing hub key" },
   ] },
   { id: "automations", label: "Automations", blurb: "Rules that work across your apps", items: [{ id: "automations", label: "Automations", keywords: "rules triggers workflow" }] },
@@ -121,7 +121,7 @@ const SECTION_SUB: Record<string, string> = { brand: "branding", whatsapp: "conn
 /** Old tab names (bookmarks, links in emails and guides) → where that now lives */
 const ALIAS: Record<string, TabId> = { account: "overview", connections: "overview", metaforms: "meta", branches: "pack:branches", repair: "pack:repair", brand: "general" };
 
-const TAB_OF: Record<string, TabId> = { brand: "general", whatsapp: "whatsapp", meta: "meta", meta_leads: "meta", google: "google", login_google: "signin", email: "notifications", push: "notifications" };
+const TAB_OF: Record<string, TabId> = { brand: "general", whatsapp: "whatsapp", meta: "meta", meta_leads: "meta", google: "google", ga4: "google", login_google: "signin", email: "notifications", push: "notifications" };
 
 interface SectionDef {
   id: string;
@@ -192,6 +192,16 @@ const SECTIONS: SectionDef[] = [
       { key: "google.clientId", label: "OAuth Client ID", hint: "Google Cloud → APIs & Services → Credentials" },
       { key: "google.clientSecret", label: "OAuth Client Secret", sensitive: true },
       { key: "google.refreshToken", label: "OAuth Refresh Token", sensitive: true, hint: "Generate at developers.google.com/oauthplayground with the scope https://www.googleapis.com/auth/datamanager" },
+    ],
+  },
+  {
+    id: "ga4",
+    title: "Google Analytics 4",
+    description: "Sends generate_lead, qualify_lead and close_convert_lead (with the deal value) to GA4. Works for leads from your website with the CRM tracking script or WordPress plugin; leads added by hand or from WhatsApp and Meta forms are skipped. No names, phones or emails are sent.",
+    fields: [
+      { key: "ga4.measurementId", label: "Measurement ID", placeholder: "G-XXXXXXXXXX", hint: "GA4 → Admin → Data streams → your website. Use the same stream as your website's Google tag. Clear this to stop sending" },
+      { key: "ga4.apiSecret", label: "API secret", sensitive: true, hint: "On the same data stream page → Measurement Protocol API secrets → Create" },
+      { key: "ga4.leadEvent", label: "New lead event name", placeholder: "generate_lead", hint: "Type off if your website already sends its own lead event to GA4, so leads aren't counted twice" },
     ],
   },
   {

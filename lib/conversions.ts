@@ -1,6 +1,7 @@
 /**
- * Server-side conversion tracking to Meta (Conversions API) and Google Ads
- * (offline click conversions + enhanced conversions for leads).
+ * Server-side conversion tracking to Meta (Conversions API), Google Ads
+ * (offline click conversions + enhanced conversions for leads) and
+ * Google Analytics 4 (Measurement Protocol).
  *
  * Three funnel events, each sent at most once per lead per platform:
  *   lead       — lead created (website form / manual)
@@ -13,12 +14,12 @@
  */
 
 import { createHash } from "crypto";
-import db, { type ConversionEventName, type ConversionStatus, type FullLead } from "./db";
+import db, { type ConversionEventName, type ConversionPlatform, type ConversionStatus, type FullLead } from "./db";
 
 type Lead = FullLead;
 import {
   DEFAULT_COUNTRY_CODE, GOOGLE_ADS_API_VERSION, META_GRAPH_VERSION,
-  getBrand, getGoogleConfig, getMetaConfig,
+  getBrand, getGa4Config, getGoogleConfig, getMetaConfig,
 } from "./config";
 import { accessToken as connectAccessToken, googleConnection } from "./connect";
 
@@ -377,12 +378,72 @@ export async function fireGoogleConversion(
   }
 }
 
+// ---------- Google Analytics 4 ----------
+
+const GA_SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Sends generate_lead / qualify_lead / close_convert_lead. Only leads with a GA client ID (captured on the
+ * website) are sent: a made-up ID would show up in reports as a new visitor with no traffic source.
+ * No personal data is included; Google Analytics forbids it.
+ */
+export async function fireGa4Event(
+  lead: Lead,
+  event: ConversionEventName,
+  opts: { validateOnly?: boolean } = {}
+): Promise<Result> {
+  const cfg = getGa4Config();
+  if (!cfg.measurementId || !cfg.apiSecret) return { status: "skipped", detail: "GA4 Measurement ID / API secret not set" };
+  if (!/^G-[A-Z0-9]+$/.test(cfg.measurementId)) return { status: "failed", detail: "GA4 Measurement ID should look like G-XXXXXXXXXX" };
+  if (event === "lead" && cfg.leadEvent.toLowerCase() === "off") return { status: "skipped", detail: "GA4 lead event is turned off in Settings" };
+  const name = event === "lead" ? cfg.leadEvent : event === "qualified" ? "qualify_lead" : "close_convert_lead";
+  // Google silently drops events with an invalid name, so catch it here
+  if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name)) return { status: "failed", detail: `"${name}" isn't a valid GA4 event name (letters, numbers and _ only, up to 40)` };
+  if (!lead.gaClientId) return { status: "skipped", detail: "Lead has no Google Analytics client ID (it didn't come from a tracked website visit)" };
+
+  // Lead = when the form was submitted; later stages = now
+  const when = event === "lead" ? new Date(lead.createdAt).getTime() : Date.now();
+  const params: Record<string, unknown> = { engagement_time_msec: 1 };
+  if (lead.source) params.lead_source = lead.source;
+  // The session ID is the session's start time in seconds. Joining a days-old session would distort it.
+  const sessionStart = Number(lead.gaSessionId) * 1000;
+  if (sessionStart && when - sessionStart < GA_SESSION_MAX_AGE_MS) params.session_id = lead.gaSessionId;
+  const currency = getGoogleConfig().currency || "INR";
+  const withValue = event === "converted" && lead.value > 0;
+  if (withValue) {
+    params.value = lead.value;
+    params.currency = currency;
+  }
+
+  const query = new URLSearchParams({ measurement_id: cfg.measurementId, api_secret: cfg.apiSecret });
+  try {
+    const res = await fetch(`https://www.google-analytics.com/${opts.validateOnly ? "debug/" : ""}mp/collect?${query}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ client_id: lead.gaClientId, timestamp_micros: when * 1000, events: [{ name, params }] }),
+    });
+    if (!res.ok) return { status: "failed", detail: `${name}: HTTP ${res.status}` };
+    if (opts.validateOnly) {
+      const json = await res.json().catch(() => null);
+      if (!Array.isArray(json?.validationMessages)) return { status: "failed", detail: `${name}: unexpected reply from Google's validator` };
+      const problem = json.validationMessages[0];
+      if (problem) return { status: "failed", detail: `${name}: ${problem.description ?? problem.validationCode ?? "rejected"}` };
+      return { status: "sent", detail: `${name} · format is valid (nothing recorded). Google can't check the Measurement ID or API secret here: confirm with a real lead in GA4 → Realtime` };
+    }
+    return { status: "sent", detail: `${name}${withValue ? ` ${currency} ${lead.value}` : ""}` };
+  } catch (err) {
+    // The URL holds the API secret, so only the error's own message is logged
+    return { status: "failed", detail: `${name}: ${err instanceof Error ? err.message : "network error"}` };
+  }
+}
+
 // ---------- Orchestration ----------
 
 async function fireEvent(lead: Lead, event: ConversionEventName) {
-  const jobs: [("meta" | "google"), () => Promise<Result>][] = [
+  const jobs: [ConversionPlatform, () => Promise<Result>][] = [
     ["meta", () => fireMetaCAPI(lead, event)],
     ["google", () => fireGoogleConversion(lead, event)],
+    ["ga4", () => fireGa4Event(lead, event)],
   ];
   await Promise.all(
     jobs.map(async ([platform, run]) => {

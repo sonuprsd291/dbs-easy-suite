@@ -18,6 +18,7 @@ const GROUPS: { title: string; fields: [string, string][] }[] = [
     fields: [
       ["gclid", "gclid"], ["gbraid", "gbraid"], ["wbraid", "wbraid"], ["fbclid", "fbclid"],
       ["fbc", "fbc"], ["fbp", "fbp"], ["ttclid", "ttclid"], ["msclkid", "msclkid"],
+      ["gaClientId", "GA client ID"], ["gaSessionId", "GA session ID"],
     ],
   },
   {
