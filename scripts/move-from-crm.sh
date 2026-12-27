@@ -64,9 +64,15 @@ if [ -f "$NEW/.env" ]; then echo "Keeping the suite's existing .env"; else
   cp "$OLD/.env" "$NEW/.env" 2>/dev/null || touch "$NEW/.env"
   # The old product name was a default, not the client's brand
   sed -i -E '/^NEXT_PUBLIC_BRAND_NAME=("?)DBS ?EasyCRM\1$/d' "$NEW/.env"
+  # The old CRM's update channel isn't the suite's
+  sed -i '/^CRM_UPDATE_CHANNEL=/d' "$NEW/.env"
   chmod 600 "$NEW/.env"; echo "Copied from $OLD/.env"
 fi
-grep -q '^CRM_UPDATE_CHANNEL=' "$NEW/.env" || echo "CRM_UPDATE_CHANNEL=main" >> "$NEW/.env"
+# Clients get published releases, not every change on main
+if ! grep -q '^CRM_UPDATE_CHANNEL=' "$NEW/.env"; then
+  [ -z "$(tail -c1 "$NEW/.env")" ] || echo >> "$NEW/.env"
+  echo "CRM_UPDATE_CHANNEL=release" >> "$NEW/.env"
+fi
 
 say "2/6  Building the suite (the CRM keeps running; this takes a few minutes)"
 dc_new build

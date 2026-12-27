@@ -58,7 +58,16 @@ export function keyMatches(given: string | null | undefined): boolean {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-/** Parse, normalise, store, then fire conversions + push in the background. */
+/**
+ * Fingerprint of a submission from a trusted sender, to recognise a retry whose first answer got lost. The submission ID
+ * alone isn't enough: "cf7_12" exists on every website, so everything else that was sent has to be the same too.
+ */
+function submissionHash(raw: Record<string, unknown>): string | null {
+  if (typeof raw.event_id !== "string" || !raw.event_id.trim()) return null;
+  const sent = Object.entries(raw).filter(([k]) => k !== "key").sort(([a], [b]) => (a < b ? -1 : 1));
+  return crypto.createHash("sha256").update(JSON.stringify(sent)).digest("hex");
+}
+
 /**
  * Where a form wants its leads to go, sent by trusted senders only (API key: the WordPress plugin, Zapier…):
  * `tags` (list or "a, b"), `stage` (stage id or name) and `assign_to` (teammate id or email).
@@ -113,8 +122,10 @@ function applyRoute(leadId: string, route: InboundRoute, isNew: boolean) {
   }
 }
 
+/** Parse, normalise, store, then fire conversions + push in the background. */
 export async function createInboundLead(req: NextRequest, opts: { trusted: boolean; raw?: Record<string, unknown> }): Promise<InboundResult> {
   const raw = opts.raw ?? (await readBody(req));
+  const hash = opts.trusted ? submissionHash(raw) : null; // before takeRoute, which takes fields out
   const route = opts.trusted ? takeRoute(raw) : null;
   const ctx = {
     ip: clientIp(req) === "local" ? null : clientIp(req),
@@ -126,7 +137,7 @@ export async function createInboundLead(req: NextRequest, opts: { trusted: boole
     ctx.ip = null;
     ctx.userAgent = null;
   }
-  const r = await createLeadFromRaw(raw, ctx, {}, route ?? undefined);
+  const r = await createLeadFromRaw(raw, ctx, { hash }, route ?? undefined);
   return r;
 }
 
@@ -134,7 +145,7 @@ export async function createInboundLead(req: NextRequest, opts: { trusted: boole
 export async function createLeadFromRaw(
   raw: Record<string, unknown>,
   ctx: { ip?: string | null; userAgent?: string | null; referer?: string | null } = {},
-  opts: { skipLeadEvent?: boolean; createdAt?: string } = {},
+  opts: { skipLeadEvent?: boolean; createdAt?: string; hash?: string | null } = {},
   route?: InboundRoute
 ): Promise<InboundResult> {
   const n = normaliseInbound(raw, ctx, db.customField.findAll());
@@ -143,6 +154,10 @@ export async function createLeadFromRaw(
     return { ok: false, status: 400, error: "A name, email or phone is required" };
   }
 
+  // The same submission sent again: answer with its lead, without a second lead, alert or WhatsApp reply
+  const received = opts.hash ? db.inboundReceipt.leadId(opts.hash) : null;
+  if (received) return { ok: true, id: received };
+
   const { honeypot: _h, ...data } = n;
   void _h;
   // One open lead per phone: a repeat enquiry goes onto the open lead
@@ -150,12 +165,15 @@ export async function createLeadFromRaw(
     const open = openLeadForPhone(data.phone);
     if (open) {
       const merged = mergeEnquiry(open, data as Record<string, unknown>, (data.formName as string) || (data.source as string) || "a form");
+      if (opts.hash) db.inboundReceipt.add(opts.hash, merged.id);
       if (route) applyRoute(merged.id, route, false);
       void notify(leadAudience(merged), { kind: "lead", title: `${merged.name} enquired again`, body: "Added to their open lead", url: `/crm/leads/${merged.id}` });
       return { ok: true, id: merged.id };
     }
   }
-  let lead = autoAssign(applyFieldRules(db.lead.create({ ...data, name: data.name.trim().slice(0, 200), stageId: db.stage.first()?.id ?? "new", createdAt: opts.createdAt })));
+  const created = db.lead.create({ ...data, name: data.name.trim().slice(0, 200), stageId: db.stage.first()?.id ?? "new", createdAt: opts.createdAt });
+  if (opts.hash) db.inboundReceipt.add(opts.hash, created.id);
+  let lead = autoAssign(applyFieldRules(created));
   if (route) { applyRoute(lead.id, route, true); lead = db.lead.findById(lead.id) ?? lead; }
   // Where it came from, at the top of the lead's activity
   const page = (lead as { landingPage?: string | null }).landingPage;

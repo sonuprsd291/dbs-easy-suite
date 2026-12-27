@@ -193,6 +193,12 @@ const SCHEMA = `
     createdAt TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_audit_time ON AuditLog(createdAt);
+  CREATE TABLE IF NOT EXISTS InboundReceipt (
+    hash TEXT PRIMARY KEY,                 -- fingerprint of a website submission, no personal details
+    leadId TEXT NOT NULL,
+    createdAt TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_inbound_receipt_time ON InboundReceipt(createdAt);
   CREATE TABLE IF NOT EXISTS Template (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -988,6 +994,7 @@ export const lead = {
       d.prepare("UPDATE Activity SET leadId = ? WHERE leadId = ?").run(intoId, fromId);
       d.prepare("UPDATE ManualLeadEvent SET leadId = ? WHERE leadId = ?").run(intoId, fromId);
       d.prepare("UPDATE OR IGNORE MetaLead SET leadId = ? WHERE leadId = ?").run(intoId, fromId);
+      d.prepare("UPDATE InboundReceipt SET leadId = ? WHERE leadId = ?").run(intoId, fromId);
       d.prepare("DELETE FROM ConversionEvent WHERE leadId = ?").run(fromId);
       d.prepare("DELETE FROM Lead WHERE id = ?").run(fromId);
     })();
@@ -1911,6 +1918,20 @@ export const template = {
   remove(id: string) { getDb().prepare("DELETE FROM Template WHERE id = ?").run(id); },
 };
 
+/** Website submissions already received, so a sender's retry doesn't create the lead again. */
+export const inboundReceipt = {
+  /** The lead this submission went to; null when it's new, or its lead has been deleted since. */
+  leadId(hash: string): string | null {
+    return (getDb().prepare("SELECT r.leadId FROM InboundReceipt r JOIN Lead l ON l.id = r.leadId WHERE r.hash = ?").get(hash) as { leadId: string } | undefined)?.leadId ?? null;
+  },
+  /** Kept for 90 days, as long as the WordPress plugins keep a submission they can send again. */
+  add(hash: string, leadId: string) {
+    const d = getDb();
+    d.prepare("INSERT OR REPLACE INTO InboundReceipt (hash, leadId, createdAt) VALUES (?, ?, ?)").run(hash, leadId, new Date().toISOString());
+    d.prepare("DELETE FROM InboundReceipt WHERE createdAt < ?").run(new Date(Date.now() - 90 * 864e5).toISOString());
+  },
+};
+
 /** Read-only SQL for reports (dashboard). */
 export function query<T = Record<string, unknown>>(sql: string, ...params: unknown[]): T[] {
   return getDb().prepare(sql).all(...params) as T[];
@@ -1918,5 +1939,5 @@ export function query<T = Record<string, unknown>>(sql: string, ...params: unkno
 
 export { getDb, DB_PATH };
 
-export const db = { auditLog, template, query, metaLead, automation, notification, leadNote, leadAttachment, task, stage, lead, contact, company, activity, conversation, message, pushSubscription, settings, user, conversionEvent, customField };
+export const db = { auditLog, inboundReceipt, template, query, metaLead, automation, notification, leadNote, leadAttachment, task, stage, lead, contact, company, activity, conversation, message, pushSubscription, settings, user, conversionEvent, customField };
 export default db;
