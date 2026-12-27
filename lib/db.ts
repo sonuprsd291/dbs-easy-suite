@@ -95,7 +95,7 @@ const SCHEMA = `
     id TEXT PRIMARY KEY,
     leadId TEXT NOT NULL,
     event TEXT NOT NULL,      -- lead | qualified | converted
-    platform TEXT NOT NULL,   -- meta | google
+    platform TEXT NOT NULL,   -- meta | google | ga4
     status TEXT NOT NULL,     -- sent | failed | skipped
     detail TEXT,
     createdAt TEXT NOT NULL DEFAULT (datetime('now')),
@@ -208,7 +208,7 @@ export const LEAD_TRACKING_COLUMNS = [
   // campaign structure
   "utmId", "adGroup", "adGroupId", "ad", "adId", "placement", "network", "device", "matchType",
   // click / browser IDs
-  "gbraid", "wbraid", "fbc", "fbp", "ttclid", "msclkid",
+  "gbraid", "wbraid", "fbc", "fbp", "ttclid", "msclkid", "gaClientId", "gaSessionId",
   // context
   "landingPage", "referrer", "userAgent", "clientIp", "pixelEventId", "formName", "firstTouch",
   // customer data for ad matching
@@ -1422,7 +1422,7 @@ export const customField = {
 // --------------- ConversionEvent ---------------
 
 export type ConversionEventName = "lead" | "qualified" | "converted";
-export type ConversionPlatform = "meta" | "google";
+export type ConversionPlatform = "meta" | "google" | "ga4";
 export type ConversionStatus = "sent" | "failed" | "skipped";
 
 export interface ConversionEvent {

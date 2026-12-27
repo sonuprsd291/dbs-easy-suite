@@ -124,7 +124,7 @@ export const TOOLS: Tool[] = [
         ctx.call(commentsRoute.GET, `/api/leads/${id}/comments`, { params: { id } }).then(must) as Promise<Record<string, unknown>[]>,
         stages(ctx), team(ctx),
       ]);
-      const DROP = new Set(["userAgent", "clientIp", "fbc", "fbp", "pixelEventId", "custom"]);
+      const DROP = new Set(["userAgent", "clientIp", "fbc", "fbp", "gaClientId", "gaSessionId", "pixelEventId", "custom"]);
       const extra = Object.fromEntries(Object.entries(lead).filter(([k, v]) => v !== null && v !== "" && !DROP.has(k)));
       const who = new Map(people.map((p) => [p.id, p.name]));
       return { ...extra, ...leadOut(ctx, lead, new Map(list.map((s) => [s.id, s.name])), who),

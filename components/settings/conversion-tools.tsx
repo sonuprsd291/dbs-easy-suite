@@ -2,20 +2,23 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+type Platform = "meta" | "google" | "ga4";
+
 type LogRow = {
   id: string;
   leadId: string;
   leadName: string | null;
   event: "lead" | "qualified" | "converted";
-  platform: "meta" | "google";
+  platform: Platform;
   status: "sent" | "failed" | "skipped";
   detail: string | null;
   createdAt: string;
 };
 
-type TestResult = { meta: { status: string; detail: string }; google: { status: string; detail: string } };
+type TestResult = Record<Platform, { status: string; detail: string }>;
 
 const EVENT_LABEL = { lead: "Lead", qualified: "Qualified", converted: "Converted" } as const;
+const PLATFORM_LABEL: Record<Platform, string> = { meta: "Meta", google: "Google Ads", ga4: "GA4" };
 const STATUS_STYLE: Record<string, string> = {
   sent: "bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300",
   failed: "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300",
@@ -52,7 +55,7 @@ export function ConversionTools() {
   return (
     <div className="rounded-xl border bg-card p-6 space-y-5">
       <div>
-        <h2 className="text-base font-semibold">Ad conversion tracking</h2>
+        <h2 className="text-base font-semibold">Conversion tracking</h2>
         <p className="text-sm text-muted-foreground mt-0.5">
           Moving a lead to <b>Qualified</b>, <b>Proposal</b> or <b>Won</b> sends a Qualified event. Moving it to <b>Won</b> also
           sends Converted with the deal value. Each event goes out once per lead.
@@ -62,7 +65,7 @@ export function ConversionTools() {
       <div className="space-y-2">
         <div className="text-sm font-medium">Test your setup</div>
         <p className="text-xs text-muted-foreground">
-          Uses a fake lead. Meta only receives it as a Test Event; Google validates it without recording anything. Save the sections above first.
+          Uses a fake lead. Meta only receives it as a Test Event; Google Ads and GA4 validate it without recording anything. Save the sections above first.
         </p>
         <div className="flex flex-wrap gap-2">
           {(Object.keys(EVENT_LABEL) as (keyof typeof EVENT_LABEL)[]).map((e) => (
@@ -78,9 +81,9 @@ export function ConversionTools() {
         </div>
         {result && (
           <div className="rounded-lg border divide-y text-sm">
-            {(["meta", "google"] as const).map((p) => (
+            {(["meta", "google", "ga4"] as const).map((p) => (
               <div key={p} className="flex items-start gap-3 px-3 py-2">
-                <span className="w-14 shrink-0 font-medium capitalize">{p}</span>
+                <span className="w-20 shrink-0 font-medium">{PLATFORM_LABEL[p]}</span>
                 <span className={`px-2 py-0.5 rounded-full text-xs font-medium shrink-0 ${STATUS_STYLE[result.r[p]?.status] ?? ""}`}>
                   {result.r[p]?.status}
                 </span>
@@ -115,7 +118,7 @@ export function ConversionTools() {
                 <tr key={r.id} className="border-b last:border-0 align-top">
                   <td className="px-3 py-2 whitespace-nowrap">{r.leadName ?? "(deleted)"}</td>
                   <td className="px-3 py-2">{EVENT_LABEL[r.event]}</td>
-                  <td className="px-3 py-2 capitalize">{r.platform}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">{PLATFORM_LABEL[r.platform]}</td>
                   <td className="px-3 py-2">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_STYLE[r.status]}`}>{r.status}</span>
                   </td>

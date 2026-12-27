@@ -26,6 +26,8 @@ export default function SnippetPage() {
     var c = function (n) { var m = document.cookie.match('(?:^|; )' + n + '=([^;]*)'); return m ? decodeURIComponent(m[1]) : ''; };
     if (c('_fbc')) q.set('fbc', c('_fbc'));
     if (c('_fbp')) q.set('fbp', c('_fbp'));
+    var ga = c('_ga').match(/(\\d+\\.\\d+)$/);
+    if (ga) q.set('ga_client_id', ga[1]);
     q.set('landing_page', location.href.split('?')[0]);
     iframe.src = '${origin}/form?' + q.toString();
     iframe.width = '100%';

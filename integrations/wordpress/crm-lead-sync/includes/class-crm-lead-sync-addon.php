@@ -541,6 +541,15 @@ class CRM_Lead_Sync_AddOn extends GFFeedAddOn {
 			$data['fbp'] = $cookie( '_fbp' );
 		}
 
+		// Google Analytics client ID, and the session ID when only one GA property is on the site
+		if ( preg_match( '/(\d+\.\d+)$/', $cookie( '_ga' ), $m ) ) {
+			$data['ga_client_id'] = $m[1];
+		}
+		$ga_sessions = preg_grep( '/^_ga_[A-Z0-9]+$/', array_map( 'strval', array_keys( $_COOKIE ) ) );
+		if ( 1 === count( $ga_sessions ) && preg_match( '/^GS\d+\.\d+\.s?(\d+)/', $cookie( reset( $ga_sessions ) ), $m ) ) {
+			$data['ga_session_id'] = $m[1];
+		}
+
 		gform_update_meta( $entry['id'], 'crm_lead_sync_tracking', wp_json_encode( $data ), $form['id'] );
 	}
 
@@ -727,7 +736,7 @@ class CRM_Lead_Sync_AddOn extends GFFeedAddOn {
 			: esc_html__( 'Not sent yet', 'crm-lead-sync' );
 		echo '</p>';
 
-		$show = array( 'utm_source', 'utm_medium', 'utm_campaign', 'utm_adgroup', 'utm_ad', 'utm_term', 'gclid', 'gbraid', 'wbraid', 'fbclid', 'fbc', 'fbp', 'landing_page' );
+		$show = array( 'utm_source', 'utm_medium', 'utm_campaign', 'utm_adgroup', 'utm_ad', 'utm_term', 'gclid', 'gbraid', 'wbraid', 'fbclid', 'fbc', 'fbp', 'ga_client_id', 'landing_page' );
 		$rows = array_intersect_key( $tracking, array_flip( $show ) );
 		if ( $rows ) {
 			echo '<table class="widefat striped" style="font-size:12px"><tbody>';

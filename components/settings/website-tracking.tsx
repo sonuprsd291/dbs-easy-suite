@@ -103,6 +103,7 @@ add_action('gform_after_submission', function ($entry, $form) {
     if ($cookie('_crm_ft')) $data['first_touch'] = $cookie('_crm_ft');
     if ($cookie('_fbc') && empty($data['fbc'])) $data['fbc'] = $cookie('_fbc');
     if ($cookie('_fbp') && empty($data['fbp'])) $data['fbp'] = $cookie('_fbp');
+    if ($cookie('_ga') && empty($data['ga_client_id'])) $data['ga_client_id'] = $cookie('_ga');
 
     wp_remote_post($crm_url, [
         'headers'  => ['Content-Type' => 'application/json', 'X-CRM-Key' => $crm_key],

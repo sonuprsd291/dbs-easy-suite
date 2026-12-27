@@ -298,9 +298,11 @@ Full setup with copy-paste code is in **Settings → Website lead tracking**. In
    - **Any form, no code:** use `crm-track.js` with `data-capture="all"`. Every form submission is also posted to the CRM.
    - **Custom site / backend / Zapier:** `POST /api/leads/inbound` with header `X-CRM-Key`, or `CRMTrack.submit({...})` in the browser.
 
-Captured per lead: `utm_source/medium/campaign/term/content/id`, `utm_adgroup` (or adset), `utm_ad`, ad group / ad IDs, placement, network, device, match type, `gclid`, `gbraid`, `wbraid`, `fbclid`, `fbc`, `fbp`, `ttclid`, `msclkid`, landing page, referrer, IP, user agent, Pixel event ID, form name, first-touch data, first/last name, city, state, PIN/ZIP, country, plus any other form fields. Everything shows under **Tracking** on the lead.
+Captured per lead: `utm_source/medium/campaign/term/content/id`, `utm_adgroup` (or adset), `utm_ad`, ad group / ad IDs, placement, network, device, match type, `gclid`, `gbraid`, `wbraid`, `fbclid`, `fbc`, `fbp`, `ttclid`, `msclkid`, GA client and session IDs, landing page, referrer, IP, user agent, Pixel event ID, form name, first-touch data, first/last name, city, state, PIN/ZIP, country, plus any other form fields. Everything shows under **Tracking** on the lead.
 
 All of it is used for ad matching: Meta gets hashed email, phone, name, city, state, ZIP and country, plus `fbc`, `fbp`, IP and user agent. Google gets `gclid` / `gbraid` / `wbraid` and hashed email, phone and address.
+
+**Google Analytics 4:** add the Measurement ID and API secret under **Settings → Google** to send `generate_lead`, `qualify_lead` and `close_convert_lead` (with the deal value). Only leads with a GA client ID from the website are sent, and no personal data is included. If the site already sends its own lead event to GA4, set the new lead event name to `off` so leads aren't counted twice.
 
 **Meta Pixel dedupe:** if the site also fires a browser `Lead` event, pass `eventID: CRMTrack.eventId()` so Meta counts the browser and server events once.
 

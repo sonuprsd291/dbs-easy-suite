@@ -6,7 +6,7 @@
  *
  * 1. Stores UTM params + click IDs (gclid, gbraid, wbraid, fbclid, ttclid, msclkid)
  *    as first-touch and last-touch cookies for 90 days, plus landing page and referrer.
- * 2. Reads/creates Meta _fbc and _fbp cookies.
+ * 2. Reads/creates Meta _fbc and _fbp cookies, and reads the Google Analytics client and session IDs.
  * 3. Fills hidden form fields automatically — any input whose name is a tracking key
  *    (e.g. name="utm_source"), or that sits inside an element with class "crm-<key>"
  *    (Gravity Forms: add CSS class `crm-utm_source` to a Hidden field).
@@ -15,11 +15,13 @@
  * 5. window.CRMTrack: get(), submit(fields), eventId() for custom sites and Pixel dedupe.
  */
 import { NextRequest } from "next/server";
+import { getGa4Config } from "@/lib/config";
 import { publicOrigin } from "@/lib/google-login";
 
 const SCRIPT = String.raw`(function () {
   if (window.CRMTrack) return;
   var ENDPOINT = "__ENDPOINT__";
+  var GA_ID = "__GA_ID__";
   var DAYS = 90;
   var PARAMS = ["utm_source","utm_medium","utm_campaign","utm_term","utm_content","utm_id","utm_adgroup","utm_ad",
     "adgroup_id","ad_id","placement","network","device","matchtype",
@@ -63,6 +65,17 @@ const SCRIPT = String.raw`(function () {
   }
   if (!getCookie("_fbp")) setCookie("_fbp", "fb.1." + Date.now() + "." + Math.floor(Math.random() * 1e10), DAYS);
 
+  // Google Analytics: client ID from _ga, session ID from _ga_<stream> (old GS1 and new GS2 formats).
+  // With several GA properties on the page, only the one set in the CRM is used.
+  function gaClient() { var m = /(\d+\.\d+)$/.exec(getCookie("_ga") || ""); return m ? m[1] : ""; }
+  function gaSession() {
+    var names = (document.cookie.match(/(?:^|; )_ga_[A-Z0-9]+(?==)/g) || []).map(function (n) { return n.replace("; ", ""); });
+    var own = "_ga_" + GA_ID.replace(/^G-/, "");
+    var name = GA_ID ? (names.indexOf(own) > -1 ? own : "") : names.length === 1 ? names[0] : "";
+    var m = name && /^GS\d+\.\d+\.s?(\d+)/.exec(getCookie(name) || "");
+    return m ? m[1] : "";
+  }
+
   var lastEventId = null;
   function newEventId() { lastEventId = "lead_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); return lastEventId; }
 
@@ -76,6 +89,8 @@ const SCRIPT = String.raw`(function () {
     if (lt.referrer) out.referrer = lt.referrer;
     out.fbc = getCookie("_fbc") || "";
     out.fbp = getCookie("_fbp") || "";
+    out.ga_client_id = gaClient();
+    out.ga_session_id = gaSession();
     out.user_agent = navigator.userAgent;
     out.page_url = location.href.split("#")[0];
     if (ft) out.first_touch = JSON.stringify(ft);
@@ -161,7 +176,8 @@ const SCRIPT = String.raw`(function () {
 export async function GET(req: NextRequest) {
   // APP_URL when set: this script is cached and copied onto customer sites, so a forged Host header must not end up in it.
   // The value is JSON-encoded so it can never break out of the string inside the script.
-  const body = SCRIPT.replace('"__ENDPOINT__"', JSON.stringify(`${publicOrigin(req)}/api/form`));
+  const body = SCRIPT.replace('"__ENDPOINT__"', JSON.stringify(`${publicOrigin(req)}/api/form`))
+    .replace('"__GA_ID__"', JSON.stringify(getGa4Config().measurementId.replace(/[^A-Z0-9-]/g, "")));
   return new Response(body, {
     headers: {
       "Content-Type": "application/javascript; charset=utf-8",
