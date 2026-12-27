@@ -1,4 +1,15 @@
-# DBS Easy Business Suite
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="public/brand/suite-logo-dark.svg">
+    <img src="public/brand/suite-logo.svg" alt="DBS Easy Business Suite" height="84">
+  </picture>
+</p>
+
+<p align="center"><b>Self-hosted business suite for growing businesses</b><br>CRM · Invoice · Projects · Accounts · Inventory · HR · Email · Calendar</p>
+
+<p align="center"><img src="public/brand/app-icons.png" alt="The eight apps: CRM, Invoice, Projects, Accounts, Inventory, HR, Email, Calendar" width="560"></p>
+
+---
 
 A self-hosted, white-label business suite for small businesses: **CRM** and **GST invoicing** in one app. Built with Next.js, SQLite, and WhatsApp Cloud API.
 
