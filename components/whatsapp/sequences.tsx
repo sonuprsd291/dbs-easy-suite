@@ -7,16 +7,17 @@ import { useRouter } from "next/navigation";
 import { Plus, Workflow } from "lucide-react";
 import { usePhoneAction } from "@/components/mobile/phone-action";
 import { api, Empty, ghost, Notice, Page, pct, pill, primary, rupees, Title, type Results } from "@/components/marketing/shared";
+import type { Handoff, HandoffTo } from "@/components/marketing/handoff";
 import { NotConnected, reach, type Stats } from "./shared";
 
 export type TriggerType = "manual" | "lead_created" | "lead_stage" | "contact_label" | "invoice_sent" | "invoice_overdue" | "opted_in" | "button";
 export type Trigger = { type: TriggerType; value?: string | null };
 export type Branch = { text: string; do: "goto" | "stop" | "sequence"; to?: string };
 export type Step = { id: string; wait: number; unit: "minutes" | "hours" | "days"; template: { name: string; language: string; params: string[] }; buttons: Branch[]; end: boolean };
-export type Sequence = { id: string; name: string; note: string | null; trigger: Trigger; steps: Step[]; stopOnReply: boolean; optedInOnly: boolean; active: boolean };
+export type Sequence = { id: string; name: string; note: string | null; trigger: Trigger; steps: Step[]; stopOnReply: boolean; optedInOnly: boolean; active: boolean; handoff: Handoff | null };
 export type Counts = { active: number; done: number; stopped: number; failed: number };
 export type Row = Sequence & { people: Counts; stats: Stats; results: Results };
-export type Meta = { sequences: Row[]; connected: boolean; crm: boolean; billing: boolean; stages: { id: string; name: string }[]; labels: string[] };
+export type Meta = { sequences: Row[]; connected: boolean; crm: boolean; billing: boolean; stages: { id: string; name: string }[]; labels: string[]; handoffTo: HandoffTo };
 
 export const TRIGGER_LABEL: Record<TriggerType, string> = {
   manual: "Only when I add people", lead_created: "A new lead comes into the CRM", lead_stage: "A lead moves to a pipeline stage", contact_label: "A contact gets a label",

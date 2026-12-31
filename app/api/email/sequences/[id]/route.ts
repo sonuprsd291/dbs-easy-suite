@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { enrollments, sequences } from "@/lib/email-db";
 import { bad, cleanSequence, notFound, requireEmail } from "@/lib/email-api";
+import { handoffError } from "@/lib/marketing/journeys";
 import { emailResults, visibleResults } from "@/lib/email-results";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -19,6 +20,8 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const c = cleanSequence({ ...s, ...b });
   if ("error" in c) return bad(c.error);
+  const no = handoffError("email", g.user, s.handoff, c.value.handoff);
+  if (no) return bad(no);
   return NextResponse.json({ sequence: sequences.save({ ...c.value, id: s.id }) });
 }
 export async function DELETE(req: NextRequest, { params }: Ctx) {

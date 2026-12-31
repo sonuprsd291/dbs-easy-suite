@@ -9,6 +9,7 @@ import crypto from "node:crypto";
 import { createId } from "@paralleldrive/cuid2";
 import db, { getDb } from "@/lib/db";
 import { trimQuotedText } from "@/lib/email-trim";
+import { parseHandoff, startsFresh, type Handoff } from "./marketing/handoff";
 
 let ready = false;
 export function edb() {
@@ -82,6 +83,9 @@ export function edb() {
   if (!camp.includes("note")) d.exec("ALTER TABLE EmailCampaign ADD COLUMN note TEXT");
   d.exec("CREATE INDEX IF NOT EXISTS idx_erec_mid ON EmailRecipient(messageId)");
   // Subject tests, sending again to people who didn't open, and the weekly limit (looked up by address)
+  // Carrying on in the WhatsApp app when a series ends unanswered (lib/marketing/journeys.ts)
+  if (!cols("EmailSequence").includes("handoff")) d.exec("ALTER TABLE EmailSequence ADD COLUMN handoff TEXT");
+  for (const [c, t] of [["handedAt", "TEXT"], ["passed", "INTEGER"], ["untilPaid", "INTEGER NOT NULL DEFAULT 0"]]) if (!cols("EmailEnrollment").includes(c)) d.exec(`ALTER TABLE EmailEnrollment ADD COLUMN ${c} ${t}`);
   if (!rec.includes("variant")) d.exec("ALTER TABLE EmailRecipient ADD COLUMN variant TEXT");
   for (const c of ["ab", "abWinner", "abDecideAt", "resendOf"]) if (!camp.includes(c)) d.exec(`ALTER TABLE EmailCampaign ADD COLUMN ${c} TEXT`);
   d.exec("CREATE INDEX IF NOT EXISTS idx_erec_person ON EmailRecipient(email, sentAt)");
@@ -401,14 +405,16 @@ export type TriggerType = "manual" | "lead_created" | "lead_stage" | "contact_la
 export type Trigger = { type: TriggerType; value?: string | null };
 export type Step = { id: string; wait: number; unit: "hours" | "days"; subject: string; body: string };
 export type Sequence = {
-  id: string; name: string; mailboxId: string | null; trigger: Trigger; steps: Step[]; stopOnReply: boolean; active: boolean;
+  id: string; name: string; mailboxId: string | null; trigger: Trigger; steps: Step[]; stopOnReply: boolean; active: boolean; handoff: Handoff | null;
   watermark: string | null; createdAt: string; updatedAt: string;
 };
-type SequenceRow = Omit<Sequence, "trigger" | "steps" | "stopOnReply" | "active"> & { trigger: string; steps: string; stopOnReply: number; active: number };
-const toSequence = (r: SequenceRow): Sequence => ({ ...r, trigger: JSON.parse(r.trigger) as Trigger, steps: JSON.parse(r.steps || "[]") as Step[], stopOnReply: !!r.stopOnReply, active: !!r.active });
+type SequenceRow = Omit<Sequence, "trigger" | "steps" | "stopOnReply" | "active" | "handoff"> & { handoff: string | null; trigger: string; steps: string; stopOnReply: number; active: number };
+const toSequence = (r: SequenceRow): Sequence => ({ ...r, trigger: JSON.parse(r.trigger) as Trigger, steps: JSON.parse(r.steps || "[]") as Step[], stopOnReply: !!r.stopOnReply, active: !!r.active, handoff: parseHandoff(r.handoff) });
 export type Enrollment = {
   id: string; sequenceId: string; email: string; name: string | null; contactId: string | null; leadId: string | null; invoiceId: string | null;
   step: number; nextAt: string | null; status: "active" | "done" | "stopped"; reason: string | null; createdAt: string; updatedAt: string;
+  /** `passed` = carried on in WhatsApp; `untilPaid` = came from an overdue invoice's series, so stops once it's paid */
+  handedAt: string | null; passed: number | null; untilPaid: number;
 };
 
 export const sequences = {
@@ -426,6 +432,10 @@ export const sequences = {
       edb().prepare("INSERT INTO EmailSequence (id, name, mailboxId, trigger, steps, stopOnReply, active, watermark, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?)")
         .run(id, v.name, v.mailboxId ?? null, JSON.stringify(v.trigger), JSON.stringify(v.steps), v.stopOnReply === false ? 0 : 1, v.active ? 1 : 0, now(), now(), now());
     }
+    if (v.handoff !== undefined) {
+      edb().prepare("UPDATE EmailSequence SET handoff = ? WHERE id = ?").run(v.handoff ? JSON.stringify(v.handoff) : null, id);
+      if (startsFresh(cur?.handoff ?? null, v.handoff)) edb().prepare("UPDATE EmailEnrollment SET handedAt = ? WHERE sequenceId = ? AND handedAt IS NULL AND status <> 'active'").run(now(), id);
+    }
     return this.get(id)!;
   },
   setWatermark: (id: string, at: string) => edb().prepare("UPDATE EmailSequence SET watermark = ? WHERE id = ?").run(at, id),
@@ -438,7 +448,7 @@ export const enrollments = {
   of: (sequenceId: string, limit = 200) => edb().prepare("SELECT * FROM EmailEnrollment WHERE sequenceId = ? ORDER BY createdAt DESC LIMIT ?").all(sequenceId, limit) as Enrollment[],
   get: (id: string) => (edb().prepare("SELECT * FROM EmailEnrollment WHERE id = ?").get(id) as Enrollment | undefined) ?? null,
   /** Starts someone on a sequence, unless they're already on it */
-  enroll(s: Sequence, p: { email: string; name?: string | null; contactId?: string | null; leadId?: string | null; invoiceId?: string | null }): Enrollment | null {
+  enroll(s: Sequence, p: { email: string; name?: string | null; contactId?: string | null; leadId?: string | null; invoiceId?: string | null; untilPaid?: boolean }): Enrollment | null {
     const e = cleanAddr(p.email);
     if (!isEmail(e) || !s.steps.length) return null;
     const d = edb();
@@ -446,8 +456,8 @@ export const enrollments = {
     const id = createId();
     const first = s.steps[0];
     const at = new Date(Date.now() + first.wait * (first.unit === "days" ? 86_400_000 : 3_600_000)).toISOString();
-    d.prepare("INSERT INTO EmailEnrollment (id, sequenceId, email, name, contactId, leadId, invoiceId, step, nextAt, status, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?, 0, ?, 'active', ?, ?)")
-      .run(id, s.id, e, p.name ?? null, p.contactId ?? null, p.leadId ?? null, p.invoiceId ?? null, at, now(), now());
+    d.prepare("INSERT INTO EmailEnrollment (id, sequenceId, email, name, contactId, leadId, invoiceId, step, nextAt, status, createdAt, updatedAt, untilPaid) VALUES (?,?,?,?,?,?,?, 0, ?, 'active', ?, ?, ?)")
+      .run(id, s.id, e, p.name ?? null, p.contactId ?? null, p.leadId ?? null, p.invoiceId ?? null, at, now(), now(), p.untilPaid ? 1 : 0);
     return this.get(id);
   },
   due: (limit = 50) => edb().prepare("SELECT * FROM EmailEnrollment WHERE status = 'active' AND nextAt <= ? ORDER BY nextAt LIMIT ?").all(now(), limit) as Enrollment[],

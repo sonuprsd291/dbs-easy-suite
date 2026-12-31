@@ -7,14 +7,15 @@ import { useRouter } from "next/navigation";
 import { ArrowDown, Clock, Loader2, Plus, Trash2, UserPlus, Workflow, X } from "lucide-react";
 import { PhoneSheet } from "@/components/mobile/ui";
 import { usePhoneAction } from "@/components/mobile/phone-action";
+import { HandoffCard, type Handoff, type HandoffTo } from "@/components/marketing/handoff";
 import { EmailBody } from "./blocks";
 import { api, Empty, Field, fullTime, ghost, input, INVOICE_FIELDS, Metric, Notice, Page, pct, pill, primary, ResultCards, rupees, Title, Toggle, useEmailMeta, type Meta, type Results, type Stats } from "./shared";
 
 type Trigger = { type: "manual" | "lead_created" | "lead_stage" | "contact_label" | "invoice_sent" | "invoice_overdue"; value?: string | null };
 type Step = { id: string; wait: number; unit: "hours" | "days"; subject: string; body: string };
-type Sequence = { id: string; name: string; mailboxId: string | null; trigger: Trigger; steps: Step[]; stopOnReply: boolean; active: boolean; createdAt: string };
+type Sequence = { id: string; name: string; mailboxId: string | null; trigger: Trigger; steps: Step[]; stopOnReply: boolean; active: boolean; handoff: Handoff | null; createdAt: string };
 type Row = Sequence & { from: string | null; people: { active: number | null; done: number | null; stopped: number | null }; stats: Stats; results: Results };
-type Person = { id: string; email: string; name: string | null; step: number; nextAt: string | null; status: string; reason: string | null; createdAt: string };
+type Person = { id: string; email: string; name: string | null; step: number; nextAt: string | null; status: string; reason: string | null; passed: number | null; createdAt: string };
 
 const TRIGGER_LABEL: Record<Trigger["type"], string> = {
   manual: "Only when I add people", lead_created: "A new lead comes into the CRM", lead_stage: "A lead moves to a pipeline stage",
@@ -93,6 +94,8 @@ export function EmailSequence({ id }: { id: string }) {
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [handoffTo, setHandoffTo] = useState<HandoffTo>(null);
+  useEffect(() => { void api<{ handoffTo: HandoffTo }>("/api/email/sequences").then((r) => r.ok && setHandoffTo(r.data.handoffTo)); }, []);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const load = useCallback((keep = false) => {
     void api<{ sequence: Sequence; people: Person[]; stats: Stats; results: Results }>(`/api/email/sequences/${id}`).then((r) => { if (r.ok) { if (!keep) setS(r.data.sequence); setPeople(r.data.people); setStats(r.data.stats); setResults(r.data.results); } });
@@ -170,6 +173,7 @@ export function EmailSequence({ id }: { id: string }) {
             </select>
           </Field>
           <div className="phone-card"><Toggle on={s.stopOnReply} onChange={(v) => set({ stopOnReply: v })} label="Stop when they reply" hint="Their reply comes into the Inbox; the rest isn't sent" /></div>
+          <HandoffCard from="email" value={s.handoff} choices={handoffTo} opensOff={meta?.settings?.trackOpens === false} onChange={(handoff) => set({ handoff })} />
           {stats && <div className="grid grid-cols-2 gap-2"><Metric label="Sent" value={stats.sent} /><Metric label="Opened" value={pct(stats.opened, stats.sent)} /><Metric label="Replied" value={pct(stats.replied, stats.sent)} /><Metric label="Bounced" value={pct(stats.bounced, stats.sent)} /></div>}
           <button type="button" onClick={() => setAdding(true)} className={`${ghost} w-full`}><UserPlus className="w-4 h-4" /> Add people by hand</button>
           <button type="button" onClick={remove} className="flex w-full items-center justify-center gap-1.5 py-2 text-sm font-semibold text-red-600"><Trash2 className="w-4 h-4" /> Delete</button>
@@ -184,7 +188,7 @@ export function EmailSequence({ id }: { id: string }) {
               <li key={p.id} className="flex flex-wrap items-center gap-x-3 px-4 py-2.5 text-sm">
                 <span className="min-w-0 flex-1"><span className="block truncate font-medium">{p.name || p.email}</span>{p.name && <span className="block truncate text-xs text-muted-foreground">{p.email}</span>}</span>
                 <span className="text-xs text-muted-foreground">
-                  {p.status === "active" ? `Email ${p.step + 1} of ${s.steps.length}${p.nextAt ? ` · ${fullTime(p.nextAt)}` : ""}` : p.status === "done" ? "All sent" : `Stopped${p.reason ? ` (${p.reason})` : ""}`}
+                  {p.status === "active" ? `Email ${p.step + 1} of ${s.steps.length}${p.nextAt ? ` · ${fullTime(p.nextAt)}` : ""}` : p.passed ? "Carried on in WhatsApp" : p.status === "done" ? "All sent" : `Stopped${p.reason ? ` (${p.reason})` : ""}`}
                 </span>
                 {p.status === "active" && <button type="button" onClick={() => stop(p)} aria-label={`Stop for ${p.email}`} className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-muted"><X className="w-4 h-4" /></button>}
               </li>

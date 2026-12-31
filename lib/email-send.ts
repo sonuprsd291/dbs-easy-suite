@@ -252,6 +252,8 @@ export async function storeIncoming(m: Mailbox, source: Buffer, uid: number | nu
     // Someone wrote back (an out-of-office doesn't count): stop their follow-up sequences, and note which email they answered
     if (!isAutoReply(p.headers)) {
       enrollments.stopFor(fromAddr, "replied");
+      // Loaded when needed: it knows both marketing apps, and one of them uses this file
+      void import("@/lib/marketing/journeys").then((j) => j.repliedOn("email", fromAddr)).catch((e) => console.warn("[journeys]", e));
       const r = recipients.byMessageIds(refs);
       if (r && r.email === fromAddr) recipients.replied(r.id, at);
     }
