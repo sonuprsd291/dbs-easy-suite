@@ -415,6 +415,9 @@ function migrate(d: Database.Database) {
     CREATE INDEX IF NOT EXISTS idx_waenrol_due ON WaEnrollment(status, nextAt);
     CREATE INDEX IF NOT EXISTS idx_waenrol_seq ON WaEnrollment(sequenceId, phone);
     CREATE INDEX IF NOT EXISTS idx_waenrol_phone ON WaEnrollment(phone, status);`);
+  // Carrying on in the Email app when a series ends unanswered (lib/marketing/journeys.ts)
+  if (!cols("WaSequence").includes("handoff")) d.exec("ALTER TABLE WaSequence ADD COLUMN handoff TEXT");
+  for (const [c, t] of [["handedAt", "TEXT"], ["passed", "INTEGER"], ["untilPaid", "INTEGER NOT NULL DEFAULT 0"]]) if (!cols("WaEnrollment").includes(c)) d.exec(`ALTER TABLE WaEnrollment ADD COLUMN ${c} ${t}`);
   // Stage.type = what the stage means for ad conversions: open | qualified | won | lost
   if (!cols("Stage").includes("type")) {
     d.exec("ALTER TABLE Stage ADD COLUMN type TEXT NOT NULL DEFAULT 'open'");

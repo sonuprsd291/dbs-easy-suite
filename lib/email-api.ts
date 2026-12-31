@@ -15,6 +15,7 @@ import { MailboxDown, sendTracked, syncMailbox } from "@/lib/email-send";
 import { htmlHasContent } from "@/lib/email-html";
 import { stripDesign, unfilled } from "@/lib/email-blocks";
 import { loadPeople, resolveSegment, segments, type Person } from "@/lib/marketing/segments";
+import { cleanHandoff } from "@/lib/marketing/handoff";
 import { invoiceSettled, invoiceValues, triggered } from "@/lib/marketing/triggers";
 
 export type EmailRole = "manager" | "member";
@@ -94,7 +95,7 @@ export function cleanSequence(b: Record<string, unknown>): { error: string } | {
   if (!steps.length) return { error: "Add at least one email" };
   const mailboxId = str(b.mailboxId, 40) || null;
   if (mailboxId && !mailboxes.get(mailboxId)) return { error: "Pick a mailbox to send from" };
-  return { value: { name, mailboxId, trigger, steps, stopOnReply: b.stopOnReply !== false, active: !!b.active } };
+  return { value: { name, mailboxId, trigger, steps, stopOnReply: b.stopOnReply !== false, active: !!b.active, handoff: cleanHandoff(b.handoff) } };
 }
 
 // ── background jobs ──────────────────────────────────────────────────────────
@@ -234,7 +235,7 @@ async function sendSequenceSteps() {
     const m = s.mailboxId ? mailboxes.get(s.mailboxId) : mailboxes.all()[0];
     if (!m || !take(m)) continue;
     // The thing that started it has moved on: an overdue invoice got paid
-    if (e.invoiceId && s.trigger.type === "invoice_overdue" && invoiceSettled(e.invoiceId)) { enrollments.stop(e.id, "paid"); continue; }
+    if (e.invoiceId && (e.untilPaid || s.trigger.type === "invoice_overdue") && invoiceSettled(e.invoiceId)) { enrollments.stop(e.id, "paid"); continue; }
     const r = recipients.add({ enrollmentId: e.id, email: e.email, name: e.name, contactId: e.contactId });
     const contact = e.contactId ? db.contact.findById(e.contactId) : null;
     const extra = invoiceValues(e.invoiceId);
