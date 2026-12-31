@@ -1,4 +1,4 @@
-// DBS Easy Ads: the Hub's figures beside CRM leads, who may look and who may approve. The Hub is a stand-in on this machine.
+// The CRM's Ads tab: the Hub's figures beside CRM leads, what one lead cost, and who may look. The Hub is a stand-in on this machine.
 import { after, before, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -7,7 +7,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { buildOverview, lastDays, parseHubAds, platformOf } from "../lib/paid-rules";
+import { around, buildOverview, lastDays, leadCost, parseHubAds, platformOf } from "../lib/paid-rules";
 
 (globalThis as Record<string, unknown>).AsyncLocalStorage = AsyncLocalStorage;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "paid-"));
@@ -28,7 +28,7 @@ const answer = (id: string, more: Json = {}): Json => ({
 });
 const none = { source: null, medium: null, campaign: null, content: null, term: null, id: null };
 const clicks = { google: false, meta: false, microsoft: false, tiktok: false, whatsappAd: false };
-const lead = (o: Json = {}): Json => ({ createdAt: `${lastDays(3).start} 08:00:00`, source: "meta", utm: { ...none, ...o.utm }, clicks: { ...clicks, ...o.clicks }, stage: { name: "", type: o.won ? "won" : "open" }, value: 0, invoiced: 0, ...("source" in o ? { source: o.source } : {}), ...("createdAt" in o ? { createdAt: o.createdAt } : {}), ...(o.value ? { value: o.value } : {}) });
+const lead = (o: Json = {}): Json => ({ id: "x", createdAt: `${lastDays(3).start} 08:00:00`, source: "meta", utm: { ...none, ...o.utm }, clicks: { ...clicks, ...o.clicks }, stage: { name: "", type: o.won ? "won" : "open" }, value: 0, invoiced: 0, ...("source" in o ? { source: o.source } : {}), ...("createdAt" in o ? { createdAt: o.createdAt } : {}), ...(o.value ? { value: o.value } : {}) });
 
 let hub: http.Server, url = "";
 let asked: { method: string; path: string; key: string; body: Json | null }[] = [], reply: { status: number; body: Json } | null = null;
@@ -41,7 +41,7 @@ before(async () => {
     req.on("data", (c) => (raw += c)).on("end", () => {
       const key = (req.headers.authorization ?? "").replace("Bearer ", ""), id = Object.keys(KEY).find((k) => KEY[k] === key);
       asked.push({ method: req.method!, path: req.url!, key, body: raw ? JSON.parse(raw) : null });
-      const r = reply ?? (!id ? { status: 401, body: {} } : req.method === "POST" ? { status: 200, body: { status: "live", error: null } } : { status: 200, body: answer(id) });
+      const r = reply ?? (!id ? { status: 401, body: {} } : { status: 200, body: answer(id) });
       res.writeHead(r.status, { "Content-Type": "application/json" }).end(JSON.stringify(r.body));
     });
   });
@@ -56,13 +56,12 @@ before(async () => {
   const { workAsyncStorage } = await import("next/dist/server/app-render/work-async-storage.external");
   const { workUnitAsyncStorage } = await import("next/dist/server/app-render/work-unit-async-storage.external");
   const inRequest = <T>(fn: () => T): T => workAsyncStorage.run({ route: "/api/paid", forceStatic: true } as never, () => workUnitAsyncStorage.run({ type: "request", phase: "action" } as never, fn));
-  const routes: Json = { overview: await import("../app/api/paid/overview/route"), connection: await import("../app/api/paid/connection/route"), changes: await import("../app/api/paid/changes/[id]/route") };
+  const routes: Json = { overview: await import("../app/api/paid/overview/route"), connection: await import("../app/api/paid/connection/route"), lead: await import("../app/api/paid/lead/route") };
 
-  db.settings.set("modules.enabled", JSON.stringify(["core", "crm", "paid"]));
+  db.settings.set("modules.enabled", JSON.stringify(["core", "crm"]));
   const people: Record<string, Json> = {
     admin: db.user.create({ name: "Asha", email: "a@example.com", passwordHash: "x", role: "admin" }),
-    looker: db.user.create({ name: "Lata", email: "l@example.com", passwordHash: "x", role: "user", apps: ["paid"] }),
-    everyApp: db.user.create({ name: "Esha", email: "e@example.com", passwordHash: "x", role: "user", apps: null }),
+    member: db.user.create({ name: "Lata", email: "l@example.com", passwordHash: "x", role: "user", apps: null }),
   };
   send = async (as, method, p, body) => {
     const login = NextResponse.json({});
@@ -109,6 +108,19 @@ test("leads that don't name a campaign never make every campaign read 0 leads", 
   assert.equal(buildOverview(ads, [])!.campaigns[0].crm!.leads, 0); // no CRM leads at all is a real 0
 });
 
+test("what one lead cost: its campaign's figure for recent days, else the platform's average", () => {
+  const ads = parseHubAds(answer(A))!, l = lead({ utm: { id: "111" } }), old = lead({ utm: { id: "111" }, createdAt: `${lastDays(20).start} 08:00:00` }), bare = lead(), all = [l, old, bare] as never[];
+  const of = (x: Json) => leadCost(ads, all, x as never);
+  assert.deepEqual([of(l)!.campaign, of(l)!.amount, of(l)!.per], ["Water", 300, "campaign"]);
+  assert.deepEqual([of(old)!.campaign, Math.round(of(old)!.amount!), of(old)!.per], ["Water", 333, "platform"]);
+  assert.deepEqual([of(bare)!.campaign, of(bare)!.per], [null, "platform"]);
+  assert.equal(of(lead({ source: "manual" })), null);
+  assert.equal(leadCost({ ...ads, platforms: [], campaigns: [] }, all, bare as never)!.amount, null, "no spend known: no made-up cost");
+  const now = Date.parse("2026-12-31T06:00:00Z");
+  assert.deepEqual(around("2026-12-31", now), { start: "2026-12-01", end: "2026-12-30" });
+  assert.deepEqual(around("2026-11-10", now), { start: "2026-10-27", end: "2026-11-25" });
+});
+
 test("a day is a day in India", () => {
   const ads = parseHubAds(answer(A))!, at = (createdAt: string) => buildOverview(ads, [lead({ createdAt })] as never).total.crm!.leads;
   const dayBefore = new Date(Date.parse(range.start) - 864e5).toISOString().slice(0, 10);
@@ -132,8 +144,8 @@ test("an answer that isn't the Hub's is refused", () => {
 });
 
 test("connecting: checked before saving, admins only, and the key never comes back", async () => {
-  assert.deepEqual((await send("admin", "GET", "overview")).body, { connected: false, admin: true });
-  assert.equal((await send("looker", "PUT", "connection", { url, key: KEY[A] })).status, 403);
+  assert.deepEqual((await send("admin", "GET", "overview")).body, { connected: false });
+  assert.equal((await send("member", "PUT", "connection", { url, key: KEY[A] })).status, 403);
   for (const bad of ["ftp://hub.example.com", "http://hub.example.com", "https://localhost", "https://10.0.0.1", "https://u:p@hub.example.com"]) assert.equal((await send("admin", "PUT", "connection", { url: bad, key: KEY[A] })).status, 400, bad);
   assert.equal((await send("admin", "PUT", "connection", { url, key: "dbs_mh_" + "a".repeat(32) })).status, 400);
   assert.equal((await send("admin", "PUT", "connection", { url, key: "dbs_ads_wrong_" + "a".repeat(32) })).status, 502);
@@ -149,40 +161,34 @@ test("the client selector: each client's ads with their own key, own leads from 
   db.lead.create({ name: "Private Name", phone: "+91 98765 43210", stageId: stage.id, source: "meta", utmCampaign: "Water" });
   // The lead came in today, which "ending yesterday" leaves out: move it back
   (await import("../lib/db")).getDb().prepare("UPDATE Lead SET createdAt = ?").run(`${lastDays(2).start} 08:00:00`);
-  const own = (await send("looker", "GET", "overview?days=30")).body, theirs = (await send("looker", "GET", `overview?days=30&client=${B}`)).body;
+  const own = (await send("admin", "GET", "overview?days=30")).body, theirs = (await send("admin", "GET", `overview?days=30&client=${B}`)).body;
   assert.deepEqual([own.client, own.total.crm.leads], ["Own shop", 1]);
   assert.deepEqual([theirs.client, theirs.total.crm.leads], ["Client B", 4]);
   assert.equal(asked.at(-1)!.key, KEY[B]);
-  assert.equal(own.canDecide, false, "someone who isn't an admin only looks");
+  assert.equal(own.approveAt, `${url}/inbox?tab=ads&client=${A}`, "ad changes are approved in the Hub");
   assert.ok(!JSON.stringify(own).includes("Private Name"));
-  assert.equal((await send("looker", "GET", `overview?client=${CHANGE}`)).status, 404);
+  assert.equal((await send("admin", "GET", `overview?client=${CHANGE}`)).status, 404);
 });
 
-test("only people given Ads can open it: \"every app\" doesn't include it", async () => {
-  assert.equal((await send("everyApp", "GET", "overview")).status, 403);
-  db.settings.set("modules.enabled", JSON.stringify(["core", "crm"]));
-  assert.equal((await send("admin", "GET", "overview")).status, 404);
-  db.settings.set("modules.enabled", JSON.stringify(["core", "crm", "paid"]));
-});
-
-test("approving: an admin, for a named client, sent once with who said yes", async () => {
+test("a lead's page: its campaign and cost, asking the Hub once for many leads", async () => {
+  const id = (db.lead.findMany?.() ?? (await import("../lib/db")).getDb().prepare("SELECT id FROM Lead").all())[0].id;
   asked = [];
-  assert.equal((await send("looker", "POST", `changes/${CHANGE}`, { decision: "approve", client: B })).status, 403);
-  assert.equal((await send("admin", "POST", `changes/${CHANGE}`, { decision: "approve" })).status, 404);
-  assert.equal((await send("admin", "POST", `changes/${CHANGE}`, { decision: "yes", client: B })).status, 400);
-  assert.equal((await send("admin", "POST", "changes/not-an-id", { decision: "approve", client: B })).status, 404);
-  assert.equal(asked.length, 0, "nothing reached the Hub");
-  assert.deepEqual((await send("admin", "POST", `changes/${CHANGE}`, { decision: "approve", client: B })).body, { status: "live", error: null });
-  assert.deepEqual(asked, [{ method: "POST", path: `/api/suite/ads/changes/${CHANGE}`, key: KEY[B], body: { decision: "approve", by: "Asha" } }]);
+  const { cost } = (await send("admin", "GET", `lead?id=${id}`)).body;
+  assert.deepEqual([cost.campaign, cost.amount, cost.per], ["Water", 300, "campaign"]);
+  await send("admin", "GET", `lead?id=${id}`);
+  assert.equal(asked.length, 1);
+  assert.deepEqual((await send("admin", "GET", "lead?id=nobody")).body, { cost: null });
 });
 
-test("when the Hub refuses or fails, people get told why and nothing claims to be done", async () => {
-  const post = () => send("admin", "POST", `changes/${CHANGE}`, { decision: "approve", client: A });
-  for (const [status, says] of [[401, /no longer accepts/], [403, /hasn't allowed/], [409, /already decided/], [500, /had a problem/]] as const) { reply = { status, body: {} }; assert.match((await post()).body.error, says); }
-  reply = { status: 200, body: {} };
-  assert.match((await post()).body.error, /didn't confirm/);
-  reply = { status: 200, body: { status: "failed", error: "Weekly limit reached" } };
-  assert.deepEqual((await post()).body, { status: "failed", error: "Weekly limit reached" });
+test("ad spend is for admins, and needs the CRM", async () => {
+  for (const p of ["overview", "connection", "lead?id=x"]) assert.equal((await send("member", "GET", p)).status, 403, p);
+  db.settings.set("modules.enabled", JSON.stringify(["core", "invoice"]));
+  assert.equal((await send("admin", "GET", "overview")).status, 404);
+  db.settings.set("modules.enabled", JSON.stringify(["core", "crm"]));
+});
+
+test("when the Hub fails, people get told why", async () => {
+  for (const [status, says] of [[401, /no longer accepts/], [404, /need an update/], [500, /had a problem/]] as const) { reply = { status, body: {} }; assert.match((await send("admin", "GET", "overview")).body.error, says); }
   reply = { status: 401, body: {} };
   const r = await send("admin", "GET", "overview");
   assert.equal(r.status, 502);

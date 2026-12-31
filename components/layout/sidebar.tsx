@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { ClipboardList, Fingerprint, IndianRupee, Plane, UsersRound, FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff, UserRound, AtSign, Plus, ChevronRight, Wrench, Inbox, Send, LayoutTemplate, Workflow, Smartphone, CalendarDays, CalendarClock, Filter, MessageCircle, UserCheck } from "lucide-react";
+import { BadgeIndianRupee, ClipboardList, Fingerprint, IndianRupee, Plane, UsersRound, FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff, UserRound, AtSign, Plus, ChevronRight, Wrench, Inbox, Send, LayoutTemplate, Workflow, Smartphone, CalendarDays, CalendarClock, Filter, MessageCircle, UserCheck } from "lucide-react";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -33,6 +33,7 @@ const BASE_NAV: NavItem[] = [
   { icon: CalendarCheck, label: "Today", href: "/crm/today", admin: false, module: "crm", app: "crm" },
   { icon: LayoutDashboard, label: "Dashboard", href: "/crm/dashboard", admin: false, module: "crm", app: "crm" },
   { icon: BarChart3, label: "Team performance", href: "/crm/team-performance", admin: true, module: "crm", app: "crm" },
+  { icon: BadgeIndianRupee, label: "Ads", href: "/crm/paid", admin: true, more: true, module: "crm", app: "crm" },
   { icon: Kanban, label: "Pipeline", href: "/crm/pipeline", admin: false, module: "crm", app: "crm", group: "Sales" },
   { icon: ListChecks, label: "Tasks", href: "/crm/tasks", admin: false, module: "crm", app: "crm", group: "Sales" },
   { icon: MessageSquare, label: "WhatsApp", href: "/crm/inbox", admin: false, module: "crm", app: "crm", group: "Sales" },
@@ -90,8 +91,6 @@ const BASE_NAV: NavItem[] = [
   { icon: CalendarDays, label: "Calendar", href: "/calendar", admin: false, module: "calendar", app: "calendar" },
   { icon: CalendarClock, label: "Booking pages", href: "/calendar/booking", admin: false, module: "calendar", app: "calendar" },
   { icon: SlidersHorizontal, label: "Calendar settings", href: "/calendar/settings", admin: false, module: "calendar", app: "calendar", group: "Setup" },
-  { icon: Megaphone, label: "Ads", href: "/paid", admin: false, module: "paid", app: "paid" },
-  { icon: SlidersHorizontal, label: "Ads settings", href: "/paid/settings", admin: true, module: "paid", app: "paid", group: "Setup" },
   { icon: Megaphone, label: "Broadcasts", href: "/whatsapp", admin: false, module: "whatsapp", app: "whatsapp" },
   { icon: Filter, label: "Segments", href: "/whatsapp/segments", admin: false, module: "whatsapp", app: "whatsapp" },
   { icon: UserCheck, label: "Opt-ins", href: "/whatsapp/opt-ins", admin: false, module: "whatsapp", app: "whatsapp" },
@@ -254,7 +253,7 @@ export function Sidebar() {
   const allItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && packItemOk(n, user as never) && packHidesOk(n.href, modules, user as never, !!plantSimple) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.feature || !!features?.[n.feature]) && (!n.admin || isAdmin) && (!n.notAdmin || !isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled) && (n.href !== "/crm/broadcasts" || !appsForUser(modules, user as never).some((a) => a.id === "whatsapp")));
   const navItems = [...allItems.filter((n) => !SHARED_HREFS.includes(n.href)), ...allItems.filter((n) => n.href === "/team-chat" || n.href === "/contacts").map((n) => ({ ...n, group: "Workspace" }))];
   const settingsItem = allItems.find((n) => n.href === "/settings");
-  const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/email" || href === "/calendar" || href === "/paid" || href === "/whatsapp" || href === "/inventory/plant" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/")) || (href === "/whatsapp" && pathname.startsWith("/whatsapp/broadcasts"));
+  const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/email" || href === "/calendar" || href === "/whatsapp" || href === "/inventory/plant" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/")) || (href === "/whatsapp" && pathname.startsWith("/whatsapp/broadcasts"));
   const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
   const activeIdx = pendingIdx >= 0 ? pendingIdx : navItems.findIndex((n) => isOn(n.href));
   // Section headings (Sales, Purchases…) sit between items when the sidebar is open; the highlight skips over them
@@ -460,11 +459,10 @@ export const PHONE_BAR: Partial<Record<AppId, string[]>> = {
   hr: ["/hr", "/hr/attendance", "/hr/payroll", "/hr/staff"],
   email: ["/email", "/email/campaigns", "/email/sequences", "/email/lists"],
   calendar: ["/calendar", "/calendar/booking", "/calendar/settings"],
-  paid: ["/paid", "/paid/settings"],
   whatsapp: ["/whatsapp", "/whatsapp/segments", "/whatsapp/opt-ins", "/whatsapp/templates"],
 };
 /** Short labels for the phone's bar, where space is tight */
-const PHONE_LABEL: Record<string, string> = { "/crm/inbox": "Inbox", "/crm/repair": "Repairs", "/invoicing": "Overview", "/invoicing/quotes": "Quotes", "/inventory/stock": "Stock", "/inventory/plant": "Plant", "/inventory/plant/production": "Production", "/inventory/plant/inward": "Inward", "/inventory/plant/dispatch": "Dispatch", "/projects/all": "Projects", "/accounts": "Overview", "/hr": "Today", "/hr/me": "Me", "/email": "Inbox", "/email/sequences": "Automated", "/calendar/booking": "Booking", "/calendar/settings": "Settings", "/paid/settings": "Settings" };
+const PHONE_LABEL: Record<string, string> = { "/crm/inbox": "Inbox", "/crm/repair": "Repairs", "/invoicing": "Overview", "/invoicing/quotes": "Quotes", "/inventory/stock": "Stock", "/inventory/plant": "Plant", "/inventory/plant/production": "Production", "/inventory/plant/inward": "Inward", "/inventory/plant/dispatch": "Dispatch", "/projects/all": "Projects", "/accounts": "Overview", "/hr": "Today", "/hr/me": "Me", "/email": "Inbox", "/email/sequences": "Automated", "/calendar/booking": "Booking", "/calendar/settings": "Settings" };
 
 const APP_TILE: Record<AppId, { icon: typeof Mail; tone: string }> = {
   crm: { icon: Kanban, tone: "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" },
@@ -475,7 +473,6 @@ const APP_TILE: Record<AppId, { icon: typeof Mail; tone: string }> = {
   hr: { icon: UsersRound, tone: "bg-pink-100 text-pink-700 dark:bg-pink-500/15 dark:text-pink-300" },
   email: { icon: Mail, tone: "bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300" },
   calendar: { icon: CalendarDays, tone: "bg-cyan-100 text-cyan-700 dark:bg-cyan-500/15 dark:text-cyan-300" },
-  paid: { icon: Megaphone, tone: "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300" },
   whatsapp: { icon: MessageCircle, tone: "bg-green-100 text-green-700 dark:bg-green-500/15 dark:text-green-300" },
 };
 
@@ -493,6 +490,7 @@ const MORE_INFO: Record<string, { group: MoreGroup; desc: string }> = {
   "/crm/broadcasts": { group: "Reach customers", desc: "One WhatsApp message to many" },
   "/crm/automations": { group: "Setup", desc: "Routine work that runs itself" },
   "/crm/dashboard": { group: "Reports", desc: "Leads, wins and revenue" },
+  "/crm/paid": { group: "Reports", desc: "What each lead costs you" },
   "/crm/team-performance": { group: "Reports", desc: "Reply speed and follow-ups by person" },
   // Billing
   "/invoicing/items": { group: "Daily work", desc: "Products and services with prices" },
@@ -535,7 +533,6 @@ const MORE_INFO: Record<string, { group: MoreGroup; desc: string }> = {
   // Calendar
   "/calendar/booking": { group: "Reach customers", desc: "Links customers use to book a meeting" },
   "/calendar/settings": { group: "Setup", desc: "Working hours and calendar feed" },
-  "/paid/settings": { group: "Setup", desc: "Whose ads show here" },
   "/whatsapp/settings": { group: "Setup", desc: "Quiet hours and weekly limit" },
 };
 const GROUP_TONE: Record<MoreGroup, string> = {
@@ -635,7 +632,7 @@ function MobileNav({
   const tech = !!packRoleHome(modules, me as never);
   const creates = createActions(modules, me as never, app);
 
-  const isActive = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/email" || href === "/calendar" || href === "/paid" || href === "/whatsapp" || href === "/inventory/plant" ? pathname === href : pathname === href || pathname.startsWith(href + "/")) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/")) || (href === "/whatsapp" && pathname.startsWith("/whatsapp/broadcasts"));
+  const isActive = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/email" || href === "/calendar" || href === "/whatsapp" || href === "/inventory/plant" ? pathname === href : pathname === href || pathname.startsWith(href + "/")) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/")) || (href === "/whatsapp" && pathname.startsWith("/whatsapp/broadcasts"));
   const current = tabs.findIndex((t) => isActive(t.href));
   const pendingIdx = pending ? tabs.findIndex((t) => t.href === pending) : -1;
   const activeIdx = sheet === "more" && !closing ? -1 : pendingIdx >= 0 ? pendingIdx : current;

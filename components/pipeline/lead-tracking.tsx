@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Megaphone } from "lucide-react";
 
 const GROUPS: { title: string; fields: [string, string][] }[] = [
@@ -45,7 +45,7 @@ function parse(json: unknown): Record<string, string> | null {
 }
 
 /** Collapsible attribution panel for the lead detail drawer. */
-export function LeadTracking({ lead, card = false }: { lead: Record<string, unknown>; card?: boolean }) {
+export function LeadTracking({ lead, card = false, note }: { lead: Record<string, unknown>; card?: boolean; /** Shown while closed too, e.g. what the lead cost */ note?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const extra = parse(lead.extra);
   const first = parse(lead.firstTouch);
@@ -60,7 +60,7 @@ export function LeadTracking({ lead, card = false }: { lead: Record<string, unkn
     ? Object.entries(first).filter(([k]) => k !== "ts").map(([k, v]) => [k, String(v)])
     : [];
 
-  if (!groups.length && !firstRows.length) return null;
+  if (!groups.length && !firstRows.length && !note) return null;
 
   const summary = [lead.utmSource, lead.utmMedium, lead.utmCampaign].filter(Boolean).join(" / ");
 
@@ -68,9 +68,10 @@ export function LeadTracking({ lead, card = false }: { lead: Record<string, unkn
     <div className={card ? "rounded-2xl border bg-card p-4 space-y-3" : "space-y-2 pt-2 border-t"}>
       <button onClick={() => setOpen((o) => !o)} className="w-full flex items-center justify-between text-left">
         {card ? <span className="text-sm font-semibold inline-flex items-center gap-2"><Megaphone className="w-4 h-4 text-indigo-600" /> Campaign tracking</span> : <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Tracking</span>}
-        <span className="text-xs text-indigo-600">{open ? "Hide" : "Show"}</span>
+        {(groups.length > 0 || firstRows.length > 0) && <span className="text-xs text-indigo-600">{open ? "Hide" : "Show"}</span>}
       </button>
-      {!open && summary && <p className="text-xs text-muted-foreground truncate">{summary}</p>}
+      {note}
+      {!open && !note && summary && <p className="text-xs text-muted-foreground truncate">{summary}</p>}
       {open && (
         <div className="space-y-3">
           {groups.map((g) => (

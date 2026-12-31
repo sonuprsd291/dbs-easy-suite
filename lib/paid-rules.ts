@@ -1,5 +1,5 @@
 /**
- * DBS Easy Ads: pure rules, no database and no network. What the Marketing Hub sends, checked field by field, and how
+ * The CRM's Ads tab: pure rules, no database and no network. What the Marketing Hub sends, checked field by field, and how
  * ad spend is matched with the CRM's leads.
  *
  * Paths and ids say "paid", not "ads": ad blockers stop addresses like /ads/ and /api/ads/.
@@ -82,7 +82,7 @@ export function platformOf(l: LeadSource): Platform | null {
   return origin === "google" ? "google_ads" : null;
 }
 
-export type Lead = Pick<FeedLead, "createdAt" | "source" | "utm" | "clicks" | "stage" | "value" | "invoiced">;
+export type Lead = Pick<FeedLead, "id" | "createdAt" | "source" | "utm" | "clicks" | "stage" | "value" | "invoiced">;
 const none = (): Result => ({ leads: 0, won: 0, wonValue: 0 });
 const add = (r: Result, l: Lead) => { r.leads++; if (l.stage.type === "won") { r.won++; r.wonValue += l.invoiced || l.value; } };
 
@@ -99,24 +99,32 @@ const costs = (spend: number, adLeads: number, crm: Result | null) => ({ costPer
 
 export type AdsOverview = ReturnType<typeof buildOverview>;
 
-/**
- * Hub spend beside CRM results. `leads`: this workspace's own leads, when these are its own ads. Null for another client's
- * ads (or with the CRM app off): then the Hub's figures from that client's CRM are used.
- */
-export function buildOverview(hub: HubAds, leads: Lead[] | null) {
-  const byPlatform: Record<Platform, Result> = { google_ads: none(), meta: none() }, byCampaign = new Map<HubCampaign, Result>(hub.campaigns.map((c) => [c, none()]));
+/** Which campaign a lead came from: by its id, else by a name only one campaign has. */
+function campaignFinder(hub: HubAds) {
   // Two campaigns can share a name: then a name alone doesn't say which one brought the lead
   const names = new Map<string, HubCampaign | null>();
   for (const c of hub.campaigns) { const k = `${c.platform}|${lc(c.name)}`; names.set(k, names.has(k) ? null : c); }
   const ids = new Map(hub.campaigns.filter((c) => c.id).map((c) => [`${c.platform}|${c.id}`, c]));
+  return (l: Lead, p: Platform): HubCampaign | null => {
+    const name = l.utm.campaign?.trim() ?? "";
+    return ids.get(`${p}|${l.utm.id ?? ""}`) ?? ids.get(`${p}|${name}`) ?? names.get(`${p}|${lc(name)}`) ?? null;
+  };
+}
+
+/**
+ * Hub spend beside CRM results. `leads`: this workspace's own leads, when these are its own ads. Null for another client's
+ * ads: then the Hub's figures from that client's CRM are used.
+ */
+export function buildOverview(hub: HubAds, leads: Lead[] | null) {
+  const byPlatform: Record<Platform, Result> = { google_ads: none(), meta: none() }, byCampaign = new Map<HubCampaign, Result>(hub.campaigns.map((c) => [c, none()]));
+  const campaignOf = campaignFinder(hub);
   const windows = new Map(hub.platforms.map((p) => [p.platform, p.campaignRange]));
   for (const l of leads ?? []) {
     const p = platformOf(l);
     if (!p) continue;
     if (inside(l, hub.range)) add(byPlatform[p], l);
     if (!inside(l, windows.get(p) ?? hub.range)) continue;
-    const name = l.utm.campaign?.trim() ?? "";
-    const c = ids.get(`${p}|${l.utm.id ?? ""}`) ?? ids.get(`${p}|${name}`) ?? names.get(`${p}|${lc(name)}`);
+    const c = campaignOf(l, p);
     if (c) add(byCampaign.get(c)!, l);
   }
   const platforms = hub.platforms.map((p) => { const crm = leads ? byPlatform[p.platform] : p.crm; return { ...p, label: PLATFORM_LABEL[p.platform], crm, ...costs(p.spend, p.leads, crm) }; });
@@ -142,4 +150,26 @@ export function buildOverview(hub: HubAds, leads: Lead[] | null) {
 export function lastDays(days: number, now = Date.now()): Range {
   const d = (n: number) => new Date(now + 330 * 60_000 - n * 864e5).toISOString().slice(0, 10);
   return { start: d(days), end: d(1) };
+}
+
+/** The 30 days around a day, ending yesterday at the latest: enough leads for a fair average. */
+export function around(day: string, now = Date.now()): Range {
+  const shift = (d: string, n: number) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+  const last = lastDays(1, now).end, mid = shift(day, 15), end = mid < last ? mid : last;
+  return { start: shift(end, -29), end };
+}
+
+export type LeadCost = { campaign: string | null; platform: string; amount: number | null; currency: string; per: "campaign" | "platform"; range: Range };
+/**
+ * About what one lead cost. The campaign's own cost per lead when its spend covers the day the lead came in; otherwise
+ * the platform's average over `hub.range` (the Hub keeps campaign spend for recent days only).
+ */
+export function leadCost(hub: HubAds, leads: Lead[], lead: Lead): LeadCost | null {
+  const p = platformOf(lead);
+  if (!p) return null;
+  const o = buildOverview(hub, leads), found = campaignFinder(hub)(lead, p), plat = o.platforms.find((x) => x.platform === p);
+  const base = { campaign: found?.name ?? (lead.utm.campaign?.trim() || null), platform: PLATFORM_LABEL[p], currency: hub.currency };
+  const c = found && o.campaigns.find((x) => x.id === found.id && x.platform === p && x.name === found.name);
+  if (c?.crm?.leads && c.spend > 0 && plat && inside(lead, plat.campaignRange)) return { ...base, amount: c.costPerLead, per: "campaign", range: plat.campaignRange };
+  return { ...base, amount: plat?.spend ? plat.costPerLead : null, per: "platform", range: hub.range };
 }

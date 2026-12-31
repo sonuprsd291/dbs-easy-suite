@@ -1,10 +1,10 @@
 /**
- * DBS Easy Ads: the connection to the DBS Marketing Hub. The Hub reads Google Ads and Meta, drafts changes and applies
+ * The CRM's Ads tab: the connection to the DBS Marketing Hub. The Hub reads Google Ads and Meta, drafts changes and applies
  * them within the client's limits; this app never talks to the ad platforms itself.
  *
  * The key is made in the Hub for one client: it opens that client's ads and nothing else. It stays on the server.
- *   GET  <hub>/api/suite/ads?start=&end=          → HubAds (lib/paid-rules.ts)
- *   POST <hub>/api/suite/ads/changes/<id>         { decision, by } → { status, error }
+ *   GET <hub>/api/suite/ads?start=&end= → HubAds (lib/paid-rules.ts)
+ * Ad changes are approved in the Hub; this app only links there.
  */
 import db from "@/lib/db";
 import { parseHubAds, type HubAds, type Range } from "@/lib/paid-rules";
@@ -42,31 +42,33 @@ export function saveConnection(c: Connection) {
 export const removeConnection = (id: string) => store(connections().filter((c) => c.id !== id));
 
 type Target = Pick<Connection, "url" | "key">;
-async function ask(c: Target, path: string, init: { method?: string; body?: string; timeout: number }): Promise<unknown> {
+async function ask(c: Target, path: string): Promise<unknown> {
   let res: Response;
   try {
-    res = await fetch(c.url + path, {
-      method: init.method, body: init.body, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(init.timeout),
-      headers: { Authorization: `Bearer ${c.key}`, ...(init.body ? { "Content-Type": "application/json" } : {}) },
-    });
+    res = await fetch(c.url + path, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(20_000), headers: { Authorization: `Bearer ${c.key}` } });
   } catch { throw new HubError("The Marketing Hub didn't answer. Try again in a minute."); }
   if (res.status === 401) throw new HubError("The Marketing Hub no longer accepts this key. Ask your agency for a new one.");
-  if (res.status === 403) throw new HubError("Your agency hasn't allowed approving ad changes from here.", 403);
-  if (res.status === 409) throw new HubError("This change was already decided. Refresh to see what's waiting.", 409);
   if (!res.ok) throw new HubError(res.status === 404 ? "The Marketing Hub doesn't have this. It may need an update." : "The Marketing Hub had a problem. Try again in a minute.");
   return res.json().catch(() => null);
 }
 
 export async function readHubAds(c: Target, r: Range): Promise<HubAds> {
-  const ads = parseHubAds(await ask(c, `/api/suite/ads?${new URLSearchParams(r)}`, { timeout: 20_000 }));
+  const ads = parseHubAds(await ask(c, `/api/suite/ads?${new URLSearchParams(r)}`));
   if (!ads) throw new HubError("The Marketing Hub sent something this app can't read. It may need an update.");
   return ads;
 }
 
-/** Approve (the Hub applies it now, within its limits) or reject. The Hub answers "failed" with a reason when the ad platform refuses. */
-export async function decideHubChange(c: Target, id: string, decision: "approve" | "reject", by: string): Promise<{ status: "live" | "rejected" | "failed"; error: string | null }> {
-  // Longer than a read: the Hub changes the ad account before it answers
-  const r = await ask(c, `/api/suite/ads/changes/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify({ decision, by }), timeout: 60_000 }) as { status?: unknown; error?: unknown } | null;
-  if (r?.status !== "live" && r?.status !== "rejected" && r?.status !== "failed") throw new HubError("The Marketing Hub didn't confirm the change. Refresh before trying again.");
-  return { status: r.status, error: typeof r.error === "string" ? r.error.slice(0, 500) : null };
+/** The same, at most 10 minutes old: opening one lead after another shouldn't ask the Hub each time. */
+const recent = new Map<string, { at: number; ads: Promise<HubAds> }>();
+export function recentHubAds(c: Target, r: Range): Promise<HubAds> {
+  const k = `${c.key}|${r.start}|${r.end}`, now = Date.now(), had = recent.get(k);
+  if (had && now - had.at < 600_000) return had.ads;
+  for (const [x, v] of recent) if (now - v.at >= 600_000) recent.delete(x);
+  const ads = readHubAds(c, r);
+  recent.set(k, { at: now, ads });
+  ads.catch(() => recent.delete(k));
+  return ads;
 }
+
+/** Where this client's ad changes are approved */
+export const approvalsPage = (c: Connection) => `${c.url}/inbox?${new URLSearchParams({ tab: "ads", client: c.id })}`;

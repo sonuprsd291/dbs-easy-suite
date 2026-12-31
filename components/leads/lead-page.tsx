@@ -19,6 +19,7 @@ import { useCurrentUser } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { moduleOn } from "@/lib/modules";
 import { LeadTracking } from "@/components/pipeline/lead-tracking";
+import { LeadAdCost, useLeadAdCost } from "@/components/paid/lead-cost";
 import { LeadCustomFields } from "@/components/pipeline/lead-custom-fields";
 import { useCustomFields } from "@/components/custom-fields/custom-field-input";
 import { usePacks } from "@/components/packs/registry";
@@ -121,6 +122,7 @@ export function LeadPage({ id }: { id: string }) {
     return updated;
   }
 
+  const adCost = useLeadAdCost(id, isAdmin);
   const team = useTeam();
   const packs = usePacks();
   // A pack's tab (Repair → Devices) is what matters most on its customers, so it opens first
@@ -604,7 +606,7 @@ export function LeadPage({ id }: { id: string }) {
             <TagEditor tags={tags} onChange={async (t) => { try { await patch({ tags: t }); } catch (e) { setError(e instanceof Error ? e.message : "Could not save tags"); } }} />
           </Card>
 
-          <LeadTracking card lead={lead} />
+          <LeadTracking card lead={lead} note={adCost && <LeadAdCost cost={adCost} />} />
         </div>
 
         {/* Right: work on the lead (on a phone it comes first: what you do next matters more than the address) */}

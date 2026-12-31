@@ -1,7 +1,7 @@
 import { parentModule } from "@/lib/modules";
 
 /** The apps in the suite. Each has its own dashboard and sidebar; contacts, team and settings are shared. */
-export type AppId = "crm" | "invoice" | "projects" | "accounts" | "inventory" | "hr" | "email" | "calendar" | "paid" | "whatsapp";
+export type AppId = "crm" | "invoice" | "projects" | "accounts" | "inventory" | "hr" | "email" | "calendar" | "whatsapp";
 
 export const APPS: { id: AppId; name: string; short: string; tagline: string; home: string; module: string; prefixes: string[]; /** Its own installed app: icon colour */ color: string }[] = [
   { id: "crm", name: "DBS EasyCRM", short: "CRM", tagline: "Leads, pipeline, WhatsApp inbox and follow-ups", home: "/crm/pipeline", module: "crm",
@@ -20,8 +20,6 @@ export const APPS: { id: AppId; name: string; short: string; tagline: string; ho
     prefixes: ["/email"], color: "#0284c7" },
   { id: "calendar", name: "DBS Easy Calendar", short: "Calendar", tagline: "Meetings, team schedule and booking pages", home: "/calendar", module: "calendar",
     prefixes: ["/calendar"], color: "#0e7490" },
-  { id: "paid", name: "DBS Easy Ads", short: "Ads", tagline: "Ad spend, cost per lead and approvals", home: "/paid", module: "paid",
-    prefixes: ["/paid"], color: "#e11d48" },
   { id: "whatsapp", name: "DBS Easy WhatsApp", short: "WhatsApp", tagline: "Broadcasts, segments and opt-ins", home: "/whatsapp", module: "whatsapp",
     prefixes: ["/whatsapp"], color: "#16a34a" },
 ];
@@ -35,8 +33,8 @@ export function appOf(pathname: string, fallback: AppId = "crm"): AppId {
 
 export const enabledApps = (modules: readonly string[]) => APPS.filter((a) => modules.includes(a.module));
 
-/** Apps with money figures, or that message every customer, which "every app" doesn't cover: a member gets these only when an admin ticks them */
-export const ASK_FIRST: readonly string[] = ["paid", "whatsapp"];
+/** Apps that message every customer, which "every app" doesn't cover: a member gets these only when an admin ticks them */
+export const ASK_FIRST: readonly string[] = ["whatsapp"];
 
 /** Can this person open an app? Admins: always. `apps` null = every app except ASK_FIRST. A pack follows its app (repair → crm). */
 export function userHasApp(user: { role: string; apps?: string[] | null } | null | undefined, module: string): boolean {
@@ -61,10 +59,9 @@ const API_APP: [string, string][] = [
   ["/api/hr", "hr"],
   ["/api/email", "email"],
   ["/api/cal", "calendar"],
-  ["/api/paid", "paid"],
   ["/api/wa", "whatsapp"], // the CRM's chats and WhatsApp connection stay under /api/whatsapp
   ["/api/inbound-key", "crm"],
-  ...["leads", "tasks", "pipeline", "stages", "whatsapp", "social", "automations", "dashboard", "today", "game", "templates", "conversions", "meta", "attachments", "custom-fields", "tags"].map((p): [string, string] => [`/api/${p}`, "crm"]),
+  ...["leads", "tasks", "pipeline", "stages", "whatsapp", "social", "automations", "dashboard", "today", "game", "templates", "conversions", "meta", "attachments", "custom-fields", "tags", "paid"].map((p): [string, string] => [`/api/${p}`, "crm"]),
 ];
 export const apiApp = (path: string) => API_APP.find(([p]) => path === p || path.startsWith(p + "/"))?.[1] ?? null;
 
