@@ -125,3 +125,19 @@ test("hsn: codes are checked against the official list; your own items come firs
   add("p3", "Steel Bottle 3L", "7323", 5); assert.equal((await H.ownItemCode("Steel bottle 2L"))!.gstRate, null);
   add("p4", "Steel Bottle 4L", "9617", 18); assert.equal(await H.ownItemCode("Steel bottle 2L"), null);
 });
+
+test("lead analysis: the AI sees the form's answers, your own fields and the ad, not ids or contact details", async () => {
+  const f = db.customField.create({ key: "role", label: "What is your role?", type: "text" });
+  const id = lead("Form lead", { utmMedium: "instant-form", utmCampaign: "Dec offer", utmTerm: "Bakeries", utmContent: "Ad 2", city: "Gurgaon", custom: JSON.stringify({ [f.key]: "Owner" }),
+    extra: JSON.stringify({ "what_is_your_monthly_marketing_budget?": "₹30,000–50,000", "please_share_your_existing_online_presence": "Can you help a bakery?\nGoal: more cake orders", do_you_get_orders_on_whatsapp: "Daily", leadgen_id: "1111222233334444", meta_form_id: "5555666677778888", work_email: "x@example.com" }) });
+  ai.saveAiSlots([{ from: null, provider: "gemini", model: "", baseUrl: "", apiKey: "k" }]);
+  let sent = "";
+  globalThis.fetch = (async (_u: any, init: any) => { sent = JSON.stringify(JSON.parse(init.body)); return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ summary: "Bakery owner", score: 60, temperature: "warm" }) }] } }] })); }) as any;
+  const { analyseLead } = await import("../lib/lead-insights");
+  assert.equal((await analyseLead(id))!.temperature, "warm");
+  for (const has of ["what is your monthly marketing budget?: ₹30,000–50,000", "Can you help a bakery?", "more cake orders", "do you get orders on whatsapp: Daily", "What is your role?: Owner", "Campaign: Dec offer · Ad set: Bakeries · Ad: Ad 2", "Location: Gurgaon"]) assert.ok(sent.includes(has), has);
+  for (const no of ["1111222233334444", "5555666677778888", "x@example.com"]) assert.ok(!sent.includes(no), no);
+  // Nothing to add, or a damaged record: no empty headings and no crash
+  const { leadContext } = await import("../lib/ai-context");
+  assert.doesNotMatch(leadContext(lead("Plain", { extra: "{oops", custom: "[]" })), /Form answers|Lead fields|Came from/);
+});

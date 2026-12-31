@@ -158,8 +158,8 @@ export async function documentMessage(inv: InvoiceFull, firm: boolean, base: str
   return aiText(`${aboutBusiness()}${task} Include the amount, the number and the link exactly as given. 3-5 short lines, no subject line, sign off with the business name.`, facts, 500);
 }
 
-const leadMessage = (id: string) => aiText(`${aboutBusiness()}Write a short WhatsApp follow-up from us to this lead, picking up where things stand: refer to what they asked for, answer an open question if the facts allow, and end with one easy next step or question. 2-4 short lines, in the language the customer uses (English, Hindi or Hinglish).
-Notes, tasks and internal notes are for you only: never quote or mention them. Never invent prices, stock, offers or dates. Reply with the message only.`, leadContext(id), 400);
+const leadMessage = (id: string) => aiText(`${aboutBusiness()}Write a short WhatsApp follow-up from us to this lead, picking up where things stand: refer to what they asked for or told us in the form (never ask for it again), answer an open question if the facts allow, and end with one easy next step or question. 2-4 short lines, in the language the customer uses (English, Hindi or Hinglish).
+Notes, tasks, internal notes and anything in the lead fields that reads like our own remark are for you only: never quote or mention them. Never invent prices, stock, offers or dates. Reply with the message only.`, leadContext(id), 400);
 
 /** Writes and keeps the message for one item. */
 export async function writeDraft(i: Item, base: string): Promise<string> {
