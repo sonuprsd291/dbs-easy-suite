@@ -10,7 +10,7 @@ type Person = { id: string; name: string };
 const meta = async (ctx: Ctx) => must(await ctx.call(metaRoute.GET, "/api/cal/meta")) as { role: string; people: Person[]; layers: { id: string }[] };
 const eventUrl = (ctx: Ctx, id: unknown) => `${ctx.origin}/calendar?event=${id}`;
 const eventOut = (ctx: Ctx, e: Row) => ({
-  ...pick(e, ["id", "title", "description", "location", "link", "startAt", "endAt", "allDay", "repeat", "repeatUntil", "remindMins", "ownerName", "guestName", "guestEmail", "guestPhone", "guestNotes", "contactId", "contactName", "leadId", "status", "private"]),
+  ...pick(e, ["id", "title", "description", "location", "link", "startAt", "endAt", "allDay", "repeat", "repeatUntil", "remindMins", "ownerName", "guestName", "guestEmail", "guestPhone", "guestNotes", "guestAnswers", "outcome", "contactId", "contactName", "leadId", "status", "private"]),
   attendees: (Array.isArray(e.attendees) ? e.attendees as Row[] : []).map((x) => pick(x, ["userId", "name", "response"])), url: eventUrl(ctx, e.id),
 });
 const EVENT_FIELDS = {

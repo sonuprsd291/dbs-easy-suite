@@ -5,6 +5,7 @@
  * In the business's own colours and logo. Times are India time.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Question } from "@/lib/calendar-db";
 import { trackFrom } from "@/lib/booking-track";
 import { ArrowLeft, CalendarCheck, CalendarClock, CalendarPlus, ChevronLeft, ChevronRight, Clock, Loader2, MapPin, UserRound, Video } from "lucide-react";
 
@@ -13,7 +14,7 @@ type Brand = { name: string; color: string; logo?: string | null };
 type Times = { today: string; last: string; from: string; days: { date: string; slots: string[] }[] };
 type Page = Times & {
   brand: Brand;
-  type: { name: string; description: string | null; duration: number; location: string | null; video: boolean; color: string; askPhone: boolean; host: string | null };
+  type: { name: string; description: string | null; duration: number; location: string | null; video: boolean; color: string; askPhone: boolean; questions: Question[]; host: string | null };
 };
 type Done = { start: string; end: string; manage: string; location: string | null; link: string | null; emailed?: boolean };
 
@@ -130,6 +131,7 @@ function PickTime({ times, accent, loading, onFrom, onPick }: { times: Times; ac
 
 function Details({ page, slot, slug, accent, onBack, onDone, onTaken }: { page: Page; slot: string; slug: string; accent: string; onBack: () => void; onDone: (d: Done) => void; onTaken: () => void }) {
   const [f, setF] = useState({ name: "", email: "", phone: "", notes: "", website: "" });
+  const [answers, setAnswers] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const first = useRef<HTMLInputElement>(null);
@@ -137,8 +139,10 @@ function Details({ page, slot, slug, accent, onBack, onDone, onTaken }: { page: 
   const end = new Date(Date.parse(slot) + page.type.duration * 60000).toISOString();
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    const missed = page.type.questions.find((q) => q.required && !answers[q.id]?.trim());
+    if (missed) { setErr(`Please answer: ${missed.label}`); return; }
     setBusy(true); setErr("");
-    const r = await fetch(`/api/pub-book/${encodeURIComponent(slug)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...f, at: slot, track: trackFrom(window.location.href, document.cookie, document.referrer) }) }).catch(() => null);
+    const r = await fetch(`/api/pub-book/${encodeURIComponent(slug)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...f, answers, at: slot, track: trackFrom(window.location.href, document.cookie, document.referrer) }) }).catch(() => null);
     setBusy(false);
     const d = r ? await r.json().catch(() => ({})) : {};
     if (r?.ok && d.start) { onDone(d as Done); return; }
@@ -153,6 +157,18 @@ function Details({ page, slot, slug, accent, onBack, onDone, onTaken }: { page: 
       <label className="block"><span className="mb-1.5 block text-[13px] font-semibold text-muted-foreground">Your name</span><input ref={first} className={field} style={ring} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoComplete="name" maxLength={120} required /></label>
       <label className="block"><span className="mb-1.5 block text-[13px] font-semibold text-muted-foreground">Email</span><input className={field} style={ring} type="email" inputMode="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="email" maxLength={200} required /></label>
       {page.type.askPhone && <label className="block"><span className="mb-1.5 block text-[13px] font-semibold text-muted-foreground">Phone (WhatsApp)</span><input className={field} style={ring} type="tel" inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} autoComplete="tel" maxLength={30} required placeholder="+91" /></label>}
+      {page.type.questions.map((q) => {
+        const label = <span className="mb-1.5 block text-[13px] font-semibold text-muted-foreground">{q.label}{q.required ? "" : " (optional)"}</span>;
+        const val = answers[q.id] ?? "", put = (v: string) => { setErr(""); setAnswers((x) => ({ ...x, [q.id]: v })); };
+        if (q.kind === "choice") return (
+          <div key={q.id} role="radiogroup" aria-label={q.label}>{label}
+            <div className="flex flex-wrap gap-2">{q.options.map((o) => <button key={o} type="button" role="radio" aria-checked={val === o} onClick={() => put(val === o ? "" : o)} className={`m-press min-h-11 rounded-2xl border-2 px-4 py-2 text-left text-[15px] font-semibold ${val === o ? "text-white" : "border-border/70 bg-card"}`} style={val === o ? { backgroundColor: accent, borderColor: accent } : undefined}>{o}</button>)}</div>
+          </div>
+        );
+        return <label key={q.id} className="block">{label}{q.kind === "long"
+          ? <textarea className={`${field} h-24 py-3`} style={ring} value={val} onChange={(e) => put(e.target.value)} maxLength={1000} required={q.required} />
+          : <input className={field} style={ring} value={val} onChange={(e) => put(e.target.value)} maxLength={300} required={q.required} />}</label>;
+      })}
       <label className="block"><span className="mb-1.5 block text-[13px] font-semibold text-muted-foreground">Anything we should know? (optional)</span><textarea className={`${field} h-24 py-3`} style={ring} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} maxLength={1000} /></label>
       <input tabIndex={-1} autoComplete="off" aria-hidden className="absolute -left-[9999px] h-0 w-0 opacity-0" value={f.website} onChange={(e) => setF({ ...f, website: e.target.value })} name="website" />
       {err && <p role="alert" className="rounded-2xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700 dark:bg-red-500/15 dark:text-red-300">{err}</p>}
@@ -172,7 +188,7 @@ function Confirmed({ page, done, accent }: { page: Page; done: Done; accent: str
       {done.location && <p className="inline-flex items-center gap-1.5 text-[14px] text-muted-foreground"><MapPin className="w-4 h-4" />{done.location}</p>}
       <div className="grid gap-2">
         <a href={gcal(`${page.type.name} · ${page.brand.name}`, done.start, done.end, done.location ?? done.link)} target="_blank" rel="noopener noreferrer" className="m-press flex h-12 items-center justify-center gap-2 rounded-2xl border border-border/70 bg-card text-[15px] font-semibold"><CalendarPlus className="w-5 h-5" /> Add to Google Calendar</a>
-        <a href={done.manage} className="text-[13px] font-semibold text-muted-foreground">Need to change or cancel?</a>
+        <a href={done.manage} {...(embedded() ? { target: "_blank", rel: "noopener" } : {})} className="text-[13px] font-semibold text-muted-foreground">Need to change or cancel?</a>
       </div>
     </div>
   );
@@ -249,11 +265,22 @@ export function ManageBooking({ token }: { token: string }) {
   );
 }
 
+/** Shown inside a website by book.js */
+const embedded = () => typeof window !== "undefined" && window.parent !== window && new URLSearchParams(window.location.search).has("embed");
+
 function Shell({ brand, children }: { brand?: Brand; children: React.ReactNode }) {
   const [broken, setBroken] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  // Inside a website: tell book.js how tall we are, so there's no scrollbar within the page
+  useEffect(() => {
+    if (!box.current || !embedded()) return;
+    const el = box.current, o = new ResizeObserver(() => window.parent.postMessage({ dbsBooking: Math.ceil(el.getBoundingClientRect().height) }, "*"));
+    o.observe(el);
+    return () => o.disconnect();
+  }, []);
   return (
     <main className="page min-h-dvh bg-background">
-      <div className="mx-auto w-full max-w-lg space-y-4 px-4 pb-12" style={{ paddingTop: "max(1.25rem, env(safe-area-inset-top))" }}>
+      <div ref={box} className="mx-auto w-full max-w-lg space-y-4 px-4 pb-12" style={{ paddingTop: "max(1.25rem, env(safe-area-inset-top))" }}>
         {brand && (
           <header className="flex items-center justify-center gap-2.5 py-2 fade-in-fast">
             {brand.logo && !broken

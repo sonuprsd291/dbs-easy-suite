@@ -1,12 +1,12 @@
 "use client";
 
 /** Booking pages: links customers open to pick a free time with you or your team. */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { CalendarClock, Check, Clock, Copy, ExternalLink, MapPin, MessageCircle, Plus, Trash2, Users, Video } from "lucide-react";
+import { CalendarClock, Check, Clock, Code2, Copy, ExternalLink, ListChecks, MapPin, MessageCircle, Plus, Trash2, Users, Video } from "lucide-react";
 import { PhoneSheet } from "@/components/mobile/ui";
 import { usePhoneAction } from "@/components/mobile/phone-action";
-import { Empty, Field, Notice, Page, SWATCHES, Title, Toggle, api, ghost, input, primary, small, useCalMeta, useConfirm, type BookingType, type Meta } from "./shared";
+import { Empty, Field, Notice, Page, SWATCHES, Seg, Title, Toggle, api, ghost, input, primary, small, useCalMeta, useConfirm, type BookingType, type Meta, type Question } from "./shared";
 
 const pageUrl = (slug: string) => `${typeof window === "undefined" ? "" : window.location.origin}/b/${slug}`;
 
@@ -16,6 +16,7 @@ export function BookingPages() {
   const [edit, setEdit] = useState<BookingType | "new" | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [copied, setCopied] = useState("");
+  const [embed, setEmbed] = useState<BookingType | null>(null);
   const load = useCallback(() => { void api<{ types: BookingType[] }>("/api/cal/booking").then((r) => r.ok && setTypes(r.data.types)); }, []);
   useEffect(load, [load]);
   usePhoneAction({ label: "New booking page", icon: Plus, onClick: () => setEdit("new") });
@@ -60,9 +61,10 @@ export function BookingPages() {
                   </button>
                 </div>
               </div>
-              <div className="grid grid-cols-3 border-t border-border/60 text-[13px] font-semibold">
+              <div className="grid grid-cols-4 border-t border-border/60 text-[13px] font-semibold">
                 <a href={`https://wa.me/?text=${encodeURIComponent(`Pick a time that suits you for a ${t.name.toLowerCase()}: ${pageUrl(t.slug)}`)}`} target="_blank" rel="noopener noreferrer" className="m-press flex h-11 items-center justify-center gap-1.5 text-emerald-700 dark:text-emerald-400"><MessageCircle className="w-4 h-4" /> Share</a>
                 <a href={`/b/${t.slug}`} target="_blank" rel="noopener noreferrer" className="m-press flex h-11 items-center justify-center gap-1.5 border-l border-border/60"><ExternalLink className="w-4 h-4" /> Open</a>
+                <button type="button" onClick={() => setEmbed(t)} className="m-press flex h-11 items-center justify-center gap-1.5 border-l border-border/60"><Code2 className="w-4 h-4" /> Website</button>
                 {t.canEdit ? <button type="button" onClick={() => setEdit(t)} className="m-press flex h-11 items-center justify-center gap-1.5 border-l border-border/60 text-indigo-600 dark:text-indigo-400">Edit</button> : <span className="flex h-11 items-center justify-center border-l border-border/60 text-muted-foreground">You host</span>}
               </div>
               {t.canEdit && <div className="border-t border-border/60"><Toggle on={t.active} onChange={() => toggle(t)} label="Taking bookings" /></div>}
@@ -71,6 +73,7 @@ export function BookingPages() {
         </ul>
       )}
       <p className="px-1 text-[13px] text-muted-foreground">Only times inside <Link href="/calendar/settings" className="font-semibold text-indigo-600 dark:text-indigo-400">working hours</Link> are offered, and never when you&apos;re already busy, on leave or on a holiday.</p>
+      {embed && <WebsiteCode t={embed} onClose={() => setEmbed(null)} />}
       {edit && meta && <EditType meta={meta} t={edit === "new" ? null : edit} onClose={() => setEdit(null)} onDone={(text) => { setEdit(null); setMsg({ ok: true, text }); load(); }} />}
       <Notice msg={msg} onClose={() => setMsg(null)} />
     </Page>
@@ -81,6 +84,50 @@ const DURATIONS = [15, 20, 30, 45, 60, 90, 120];
 const NOTICE: [number, string][] = [[0, "Any time"], [60, "1 hour ahead"], [240, "4 hours ahead"], [1440, "1 day ahead"], [2880, "2 days ahead"]];
 const GUEST_REMIND: [number | null, string][] = [[null, "No reminder"], [60, "1 hour before"], [180, "3 hours before"], [1440, "1 day before"], [2880, "2 days before"]];
 
+/** The code that puts a booking page inside the business's website */
+function WebsiteCode({ t, onClose }: { t: BookingType; onClose: () => void }) {
+  const code = `<div data-dbs-booking="${t.slug}"></div>\n<script src="${window.location.origin}/book.js" async></script>`;
+  const [copied, setCopied] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  async function copy() {
+    try { await navigator.clipboard.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { box.current?.select(); }
+  }
+  return (
+    <PhoneSheet title="Add to your website" onClose={onClose}>
+      <div className="space-y-4 pb-3">
+        <p className="text-[15px]">Paste this where customers should book. In WordPress, add a <b>Custom HTML</b> block.</p>
+        <textarea ref={box} readOnly value={code} onFocus={(e) => e.target.select()} aria-label="Website code" className={`${input} h-32 py-3 font-mono text-[12px] md:text-[12px]`} />
+        <button type="button" onClick={copy} className={`${primary} w-full`}>{copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}{copied ? "Copied" : "Copy code"}</button>
+        <p className="text-[13px] text-muted-foreground">Bookings made there keep the visitor&apos;s campaign, so the lead shows which ad they came from.</p>
+      </div>
+    </PhoneSheet>
+  );
+}
+
+const KINDS: [Question["kind"], string][] = [["text", "Short answer"], ["long", "Long answer"], ["choice", "Pick one"]];
+type Draft = Question & { raw: string }; // raw = the choices as typed, one per line
+
+function Questions({ list, onChange }: { list: Draft[]; onChange: (l: Draft[]) => void }) {
+  const put = (i: number, v: Partial<Draft>) => onChange(list.map((q, k) => (k === i ? { ...q, ...v } : q)));
+  return (
+    <section className="space-y-3">
+      <p className="m-group-label">Your questions</p>
+      {list.map((q, i) => (
+        <div key={q.id} className="phone-card space-y-3 p-3.5">
+          <div className="flex gap-2">
+            <input className={input} value={q.label} onChange={(e) => put(i, { label: e.target.value })} placeholder="e.g. What's your budget?" maxLength={200} aria-label={`Question ${i + 1}`} />
+            <button type="button" aria-label="Remove question" onClick={() => onChange(list.filter((_, k) => k !== i))} className="m-press grid size-12 shrink-0 place-items-center rounded-2xl text-red-600"><Trash2 className="w-4 h-4" /></button>
+          </div>
+          <Seg label="Kind of answer" value={q.kind} onChange={(kind) => put(i, { kind })} items={KINDS.map(([id, label]) => ({ id, label }))} />
+          {q.kind === "choice" && <textarea className={`${input} h-24 py-3`} value={q.raw} onChange={(e) => put(i, { raw: e.target.value })} placeholder={"One choice per line\nUnder ₹50,000\nOver ₹50,000"} aria-label="Choices" />}
+          <Toggle on={q.required} onChange={(required) => put(i, { required })} label="Must be answered" />
+        </div>
+      ))}
+      {list.length < 8 && <button type="button" onClick={() => onChange([...list, { id: `new${Date.now()}`, label: "", kind: "text", options: [], required: false, raw: "" }])} className={`${ghost} w-full`}><ListChecks className="w-4 h-4" /> Add a question</button>}
+    </section>
+  );
+}
+
 function EditType({ meta, t, onClose, onDone }: { meta: Meta; t: BookingType | null; onClose: () => void; onDone: (text: string) => void }) {
   const { confirm, dialog } = useConfirm();
   const [f, setF] = useState({
@@ -88,14 +135,18 @@ function EditType({ meta, t, onClose, onDone }: { meta: Meta; t: BookingType | n
     hosts: t?.hosts ?? [meta.me.id], minNoticeMins: t?.minNoticeMins ?? 240, maxDays: t?.maxDays ?? 30, buffer: t?.buffer ?? 0, step: t?.step ?? 30,
     askPhone: t?.askPhone ?? true, makeLead: t?.makeLead ?? true, guestRemindMins: t ? t.guestRemindMins : 1440, color: t?.color ?? SWATCHES[0],
   });
+  const [questions, setQuestions] = useState<Draft[]>(() => (t?.questions ?? []).map((q) => ({ ...q, raw: q.options.join("\n") })));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    const asked = questions.filter((q) => q.label.trim()).map(({ raw, ...q }) => ({ ...q, options: q.kind === "choice" ? raw.split("\n").map((o) => o.trim()).filter(Boolean) : [] }));
+    const short = asked.find((q) => q.kind === "choice" && new Set(q.options).size < 2);
+    if (short) { setErr(`Give “${short.label}” at least two choices`); return; }
     setBusy(true); setErr("");
-    const r = await api(t ? `/api/cal/booking/${t.id}` : "/api/cal/booking", { method: t ? "PATCH" : "POST", body: JSON.stringify({ ...f, step: Math.min(f.step, f.duration) }) });
+    const r = await api(t ? `/api/cal/booking/${t.id}` : "/api/cal/booking", { method: t ? "PATCH" : "POST", body: JSON.stringify({ ...f, questions: asked, step: Math.min(f.step, f.duration) }) });
     setBusy(false);
     if (r.ok) onDone(t ? "Booking page saved" : "Booking page ready: copy its link to share"); else setErr(r.data.error ?? "Couldn't save");
   }
@@ -153,6 +204,8 @@ function EditType({ meta, t, onClose, onDone }: { meta: Meta; t: BookingType | n
         <Field label="Reminder email to the customer" hint={meta.mail ? "With a link to change or cancel. Applies to new bookings." : "Needs email: an admin can set it up in Settings"}>
           <select className={input} value={f.guestRemindMins ?? ""} onChange={(e) => set("guestRemindMins", e.target.value ? Number(e.target.value) : null)}>{GUEST_REMIND.map(([m, l]) => <option key={l} value={m ?? ""}>{l}</option>)}</select>
         </Field>
+
+        <Questions list={questions} onChange={setQuestions} />
 
         <div className="m-list">
           <Toggle on={f.askPhone} onChange={(v) => set("askPhone", v)} label="Ask for their phone number" />

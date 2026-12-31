@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/lib/session";
 
 // Reachable without signing in
-const PUBLIC_PAGES = ["/login", "/setup", "/form", "/crm-track.js", "/i", "/r", "/p", "/s", "/e", "/b", "/.well-known"];
+const PUBLIC_PAGES = ["/login", "/setup", "/form", "/crm-track.js", "/book.js", "/i", "/r", "/p", "/s", "/e", "/b", "/.well-known"];
 const PUBLIC_API = [
   "/api/auth/login",
   "/api/auth/logout",

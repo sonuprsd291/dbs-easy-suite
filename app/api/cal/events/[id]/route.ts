@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse, connection } from "next/server";
-import { canEdit, cleanEvent, emailGuest, involved, requireCal, shapeEvent, tellTeam, whenText } from "@/lib/calendar-api";
+import { canEdit, cleanEvent, emailGuest, involved, requireCal, setOutcome, shapeEvent, tellTeam, whenText } from "@/lib/calendar-api";
 import { events } from "@/lib/calendar-db";
 import { addDays } from "@/lib/calendar-time";
 import db from "@/lib/db";
@@ -24,6 +24,11 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   if (!cur || !involved(cur, g.user.id) && !canEdit(g.user, cur)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (!canEdit(g.user, cur)) return NextResponse.json({ error: "Only the person who made it can change this" }, { status: 403 });
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  if (b.outcome !== undefined) {
+    const o = b.outcome === "attended" || b.outcome === "no_show" ? b.outcome : null;
+    const r = setOutcome(cur, o, g.user);
+    return "error" in r ? NextResponse.json({ error: r.error }, { status: 400 }) : NextResponse.json({ event: shapeEvent(g.user, r.event) });
+  }
   const c = cleanEvent(b, cur);
   if ("error" in c) return NextResponse.json({ error: c.error }, { status: 400 });
   if (c.value.ownerId && g.role !== "manager") delete c.value.ownerId;

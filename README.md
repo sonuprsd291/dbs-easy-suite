@@ -92,7 +92,8 @@ Switch each app on or off in **Core settings → Workspace → Products**. Every
 ### DBS Easy Calendar
 - Month, week, day and list views, repeating meetings and reminders
 - Team free/busy, with dates from CRM, Projects, HR and Invoice shown alongside
-- Public booking pages that create a lead with its campaign source, remind customers by email and let them reschedule or cancel, and an `.ics` feed for other calendars
+- Public booking pages that create a lead with its campaign source, remind customers by email and let them reschedule or cancel, ask your own questions, and embed in any website
+- A bookings list with attended and no-show, and an `.ics` feed for other calendars
 
 ---
 

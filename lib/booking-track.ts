@@ -11,7 +11,8 @@ export function trackFrom(href: string, cookies: string, referrer: string): Reco
   const out: Record<string, string> = {};
   const cookie = (n: string) => { const m = cookies.split("; ").find((c) => c.startsWith(`${n}=`)); try { return m ? decodeURIComponent(m.slice(n.length + 1)) : ""; } catch { return ""; } };
   const url = new URL(href);
-  for (const k of PARAMS) { const v = url.searchParams.get(k); if (v) out[k] = v; }
+  // Inside a website, book.js passes on what that website knows
+  for (const k of url.searchParams.has("embed") ? KEYS : PARAMS) { const v = url.searchParams.get(k); if (v) out[k] = v; }
   if (!Object.keys(out).length) {
     // No tags on this link: the campaign that brought them to the website, when the site has crm-track.js
     try { for (const [k, v] of Object.entries(JSON.parse(cookie("_crm_lt") || "{}") ?? {})) if (KEYS.has(k) && typeof v === "string") out[k] = v; } catch { /* not ours */ }
