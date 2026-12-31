@@ -5,7 +5,7 @@ import { consentCounts } from "@/lib/wa-consent";
 import { segments } from "@/lib/marketing/segments";
 import { visibleResults } from "@/lib/marketing/visible";
 
-/** Every broadcast with its numbers, and the last 30 days in total */
+/** Every broadcast with its numbers */
 export async function GET(req: NextRequest) {
   const g = requireWa(req);
   if ("error" in g) return g.error;
@@ -15,12 +15,9 @@ export async function GET(req: NextRequest) {
     note: b.note, by: userName(b.createdBy), to: !b.app ? "Picked in the CRM" : b.audience.follow ? "People from an earlier broadcast" : b.audience.everyone ? "Everyone" : b.audience.segmentIds.map((s) => names.get(s) ?? "Deleted segment").join(", "),
     stats: statsOf(b), results: visibleResults(g.user, results.get(b.id)),
   }));
-  const month = rows.filter((r) => r.startedAt && Date.parse(r.startedAt) > Date.now() - 30 * 864e5);
-  const add = (pick: (r: (typeof rows)[number]) => number | null) => (month.some((r) => pick(r) == null) ? null : month.reduce((n, r) => n + (pick(r) ?? 0), 0));
   const c = getWAConfig();
   return NextResponse.json({
     broadcasts: rows, connected: !!(c.phoneNumberId && c.accessToken), consent: consentCounts(),
-    month: { broadcasts: month.length, sent: add((r) => r.stats.sent + r.stats.delivered + r.stats.read), read: add((r) => r.stats.read), replied: add((r) => r.stats.replied), leads: add((r) => r.results.leads), revenue: add((r) => r.results.revenue) },
   });
 }
 

@@ -1,5 +1,5 @@
 import { Shell } from "@/components/marketing/shared";
-import { WaBroadcasts } from "@/components/whatsapp/broadcasts";
+import { WaOverview } from "@/components/whatsapp/overview";
 
-export const metadata = { title: "Broadcasts" };
-export default function Page() { return <Shell><WaBroadcasts /></Shell>; }
+export const metadata = { title: "WhatsApp overview" };
+export default function Page() { return <Shell><WaOverview /></Shell>; }

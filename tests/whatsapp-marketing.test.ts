@@ -173,3 +173,39 @@ test("the CRM's own list leaves out drafts and scheduled broadcasts from the app
   assert.equal(userHasApp({ role: "user", apps: null }, "whatsapp"), false, "an admin gives this app out");
   assert.equal(apiApp("/api/wa/broadcasts"), "whatsapp"); assert.equal(apiApp("/api/whatsapp/send"), "crm");
 });
+
+test("the overview adds up one period, credits what came in it, and hides what someone may not see", async () => {
+  const { db, d, m } = await world();
+  const { overview, totals } = await import("../lib/wa-overview");
+  const now = Date.now(), at = (days: number) => new Date(now - days * 864e5).toISOString();
+  d.prepare("DELETE FROM BroadcastRecipient").run(); d.prepare("DELETE FROM Broadcast").run();
+  const b = m.broadcasts.create({ name: "Offer", template: T, audience: m.cleanWaAudience(null), userId: "u" });
+  d.prepare("UPDATE Broadcast SET status = 'done', startedAt = ? WHERE id = ?").run(at(40), b.id);
+  const add = (id: string, phone: string, status: string, sent: number, o: { read?: number; reply?: number; cost?: number | null; out?: boolean } = {}) =>
+    d.prepare("INSERT INTO BroadcastRecipient (id, broadcastId, phone, status, sentAt, readAt, repliedAt, optedOutAt, charged, cost) VALUES (?,?,?,?,?,?,?,?,?,?)").run(id, b.id, phone, status, at(sent), o.read == null ? null : at(o.read), o.reply == null ? null : at(o.reply), o.out ? at(sent) : null, o.cost === undefined ? null : 1, o.cost ?? null);
+  add("r1", "919811100001", "read", 40, { read: 39, reply: 20 }); // sent before the 30 days, answered inside them
+  add("r2", "919811100002", "read", 5, { read: 5, cost: 0.86 }); add("r3", "919811100003", "delivered", 4, { cost: null }); add("r4", "919811100004", "failed", 3); add("r5", "919811100005", "sent", 2, { out: true });
+  assert.deepEqual(totals(now - 30 * 864e5, now), { sent: 3, read: 1, replied: 0, failed: 1, optedOut: 1, cost: { rupees: 0.86, charged: 2, unknown: 1 } });
+  const stage = (d.prepare("SELECT id FROM Stage WHERE type = 'open' LIMIT 1").get() as { id: string }).id;
+  for (const [phone, days] of [["9811100001", 10], ["9811100002", 1], ["9811100003", 1]] as const) { const l = db.lead.create({ name: phone, phone, stageId: stage, source: "x" } as never); d.prepare("UPDATE Lead SET createdAt = ? WHERE id = ?").run(at(days), l.id); }
+  const admin = { id: "a", role: "admin", apps: null } as never, only = { id: "x", role: "user", apps: JSON.stringify(["whatsapp"]) } as never;
+  const o = overview(admin, 30, now);
+  assert.deepEqual([o.results.leads, o.before.sent, o.best.map((x) => x.name), o.latest[0].sent], [2, 1, ["Offer"], 4]);
+  assert.equal(overview(admin, 7, now).results.leads, 1, "only the lead that came in this week");
+  const x = overview(only, 30, now);
+  assert.deepEqual([x.results.leads, x.results.revenue, x.best], [null, null, []]);
+  m.broadcasts.move(b.id, ["done"], "paused", { note: "Payment problem" });
+  assert.deepEqual(overview(admin, 30, now).alerts.map((a) => [a.bad, a.text]), [[true, "Offer: Payment problem"]]);
+});
+
+test("Meta's own warnings: blocked, wrong currency for India, low quality", async () => {
+  const { readHealth } = await import("../lib/wa-health");
+  const number = { display_phone_number: "+91 98765 00000", quality_rating: "GREEN" }, ids = (r: Parameters<typeof readHealth>[0]) => readHealth(r).alerts.map((a) => a.id);
+  assert.deepEqual(ids({ number, account: { currency: "INR", country: "IN", health_status: { can_send_message: "AVAILABLE" } } }), []);
+  assert.deepEqual(ids({ number, account: { currency: "USD" } }), ["currency"], "an Indian number when Meta doesn't name the country");
+  assert.deepEqual(ids({ number, account: { currency: "USD", country: "US" } }), []);
+  assert.deepEqual(ids({ number: { ...number, quality_rating: "RED" }, account: null }), ["quality"]);
+  assert.equal(readHealth({ number, account: null }).partial, true);
+  const h = readHealth({ number, account: { currency: "INR", health_status: { can_send_message: "BLOCKED", entities: [{ can_send_message: "BLOCKED", errors: [{ error_description: "No payment method", possible_solution: "Add one." }] }] } } });
+  assert.equal(h.alerts[0].text, "Meta is blocking messages from this account. No payment method. Add one.");
+});

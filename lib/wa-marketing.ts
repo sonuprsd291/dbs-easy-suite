@@ -183,10 +183,8 @@ export type WaRecipient = { id: string; leadId: string | null; name: string | nu
 export const recipientsOf = (id: string, show: string) => getDb().prepare(`SELECT id, leadId, name, phone, status, error, sentAt, repliedAt, button, optedOutAt FROM BroadcastRecipient
   WHERE broadcastId = ? AND ${SHOW[show] ?? SHOW.all} ORDER BY sentAt IS NULL, sentAt DESC, rowid LIMIT 300`).all(id) as WaRecipient[];
 
-let cache: { at: number; map: Map<string, Results> } | null = null;
-/** What each broadcast led to, by its id, credited as in lib/marketing/attribution.ts. Worked out at most once a minute. */
-export function waResults(fresh = false): Map<string, Results> {
-  if (!fresh && cache && Date.now() - cache.at < 60_000) return cache.map;
+/** Everyone who read or answered a message, for giving it the credit */
+function readTouches(): { touches: Touch[]; since: number } {
   const rows = getDb().prepare(`SELECT r.broadcastId, r.phone, r.contactId, COALESCE(r.readAt, CASE WHEN r.status = 'read' THEN r.sentAt END) AS readAt, r.repliedAt
     FROM BroadcastRecipient r WHERE r.optedOutAt IS NULL AND (r.status = 'read' OR r.repliedAt IS NOT NULL)`).all() as { broadcastId: string; phone: string; contactId: string | null; readAt: string | null; repliedAt: string | null }[];
   const touches: Touch[] = [];
@@ -198,9 +196,23 @@ export function waResults(fresh = false): Map<string, Results> {
       if (t != null) { touches.push(make(r.broadcastId, keys, t)); since = Math.min(since, t); }
     }
   }
+  return { touches, since };
+}
+
+let cache: { at: number; map: Map<string, Results> } | null = null;
+/** What each broadcast led to, by its id, credited as in lib/marketing/attribution.ts. Worked out at most once a minute. */
+export function waResults(fresh = false): Map<string, Results> {
+  if (!fresh && cache && Date.now() - cache.at < 60_000) return cache.map;
+  const { touches, since } = readTouches();
   const map = touches.length ? credit(touches, loadOutcomes(since)) : new Map<string, Results>();
   cache = { at: Date.now(), map };
   return map;
+}
+
+/** The same, for the leads, won deals and invoices of one period only, whenever the message itself went */
+export function periodResults(from: number, to: number): Map<string, Results> {
+  const { touches, since } = readTouches();
+  return touches.length ? credit(touches, loadOutcomes(Math.max(since, from)).filter((o) => o.at <= to)) : new Map();
 }
 
 /** Is a chat with these people open to this person in the CRM? */

@@ -253,7 +253,7 @@ export function InboxView({ kind = "whatsapp" }: { kind?: "whatsapp" | "social" 
           <div className="flex items-center gap-2">
             <h1 className="font-semibold text-lg mr-auto max-md:font-heading max-md:text-[28px] max-md:font-extrabold max-md:tracking-tight">{phoneSwitch ? <><span className="md:hidden">Inbox</span><span className="max-md:hidden">{kind === "social" ? "Social inbox" : "WhatsApp"}</span></> : kind === "social" ? "Social inbox" : "WhatsApp"}</h1>
             {(isAdmin || me?.appRoles?.crm === "manager") && whatsappEnabled && (kind === "whatsapp" || phoneSwitch) && (
-              <Link href={modules.includes("whatsapp") && userHasApp(me, "whatsapp") ? "/whatsapp" : "/crm/broadcasts"} aria-label="Broadcasts" title="Broadcasts" className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs font-medium hover:bg-muted max-md:size-10 max-md:p-0 max-md:justify-center max-md:rounded-full max-md:bg-card max-md:border-border/50 max-md:shadow-[0_1px_2px_rgba(15,23,42,.08)] ${kind === "social" ? "md:hidden" : ""}`}>
+              <Link href={modules.includes("whatsapp") && userHasApp(me, "whatsapp") ? "/whatsapp/broadcasts" : "/crm/broadcasts"} aria-label="Broadcasts" title="Broadcasts" className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs font-medium hover:bg-muted max-md:size-10 max-md:p-0 max-md:justify-center max-md:rounded-full max-md:bg-card max-md:border-border/50 max-md:shadow-[0_1px_2px_rgba(15,23,42,.08)] ${kind === "social" ? "md:hidden" : ""}`}>
                 <Megaphone className="w-3.5 h-3.5 max-md:w-[18px] max-md:h-[18px]" /> <span className="max-md:hidden">Broadcasts</span>
               </Link>
             )}

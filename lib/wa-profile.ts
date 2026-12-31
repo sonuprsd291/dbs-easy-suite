@@ -10,7 +10,7 @@ export interface WaProfile {
   profile: { about: string; description: string; email: string; address: string; vertical: string; websites: string[]; pictureUrl: string };
 }
 
-async function graph(path: string, token: string, init?: RequestInit) {
+export async function graph(path: string, token: string, init?: RequestInit) {
   const res = await fetch(`${GRAPH}/${path}`, { ...init, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(15000), cache: "no-store" });
   const d = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(d?.error?.message || `WhatsApp returned ${res.status}`);

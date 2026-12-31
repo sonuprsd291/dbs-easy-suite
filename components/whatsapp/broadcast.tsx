@@ -56,10 +56,10 @@ export function WaBroadcastPage({ id }: { id: string }) {
   const remove = async () => {
     if (!window.confirm("Delete this broadcast and its results? Messages already sent stay in the chats.")) return;
     const r = await api(`/api/wa/broadcasts/${id}`, { method: "DELETE" });
-    if (r.ok) router.push("/whatsapp"); else setMsg({ ok: false, text: r.data.error ?? "Couldn't delete" });
+    if (r.ok) router.push("/whatsapp/broadcasts"); else setMsg({ ok: false, text: r.data.error ?? "Couldn't delete" });
   };
 
-  if (gone) return <Page><Title title="Broadcast" back={{ href: "/whatsapp", label: "Broadcasts" }} /><p className="text-sm text-muted-foreground">This broadcast was deleted.</p></Page>;
+  if (gone) return <Page><Title title="Broadcast" back={{ href: "/whatsapp/broadcasts", label: "Broadcasts" }} /><p className="text-sm text-muted-foreground">This broadcast was deleted.</p></Page>;
   if (!data) return <Page><div className="phone-card h-64 animate-pulse" /></Page>;
   const p = { data, act, make, remove, setMsg };
   return <>{status === "draft" || status === "scheduled" ? <Editor key={id} {...p} /> : <Sent {...p} show={show} setShow={setShow} />}<Notice msg={msg} onClose={() => setMsg(null)} /></>;
@@ -110,7 +110,7 @@ function Editor({ data, act, remove, setMsg }: Common) {
   const out = some && reached ? leftOut(reached.skipped) : "";
   return (
     <Page wide>
-      <Title title={b.name || "Broadcast"} eyebrow={<span className="inline-flex items-center gap-2">Broadcast <StatusPill status={status} label={status === "scheduled" && scheduledAt ? `Goes ${fullTime(scheduledAt)}` : undefined} /></span>} back={{ href: "/whatsapp", label: "Broadcasts" }}
+      <Title title={b.name || "Broadcast"} eyebrow={<span className="inline-flex items-center gap-2">Broadcast <StatusPill status={status} label={status === "scheduled" && scheduledAt ? `Goes ${fullTime(scheduledAt)}` : undefined} /></span>} back={{ href: "/whatsapp/broadcasts", label: "Broadcasts" }}
         actions={<button type="button" onClick={() => save()} disabled={!dirty || busy === "save"} className={ghost}>{busy === "save" && <Loader2 className="w-4 h-4 animate-spin" />}{dirty ? "Save" : "Saved"}</button>} />
       {data.broadcast.note && <p role="status" className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">{data.broadcast.note}</p>}
       <div className="grid gap-5 lg:grid-cols-[1fr_20rem]">
@@ -211,7 +211,7 @@ function Sent({ data, act, make, remove, show, setShow }: Common & { show: strin
   ].filter((g) => !("n" in g) || g.n! > 0) as { id: string; button?: string; label: string; n?: number }[];
   return (
     <Page wide>
-      <Title title={b.name} eyebrow={<span className="inline-flex items-center gap-2">Broadcast <StatusPill status={b.status} /></span>} back={{ href: "/whatsapp", label: "Broadcasts" }}
+      <Title title={b.name} eyebrow={<span className="inline-flex items-center gap-2">Broadcast <StatusPill status={b.status} /></span>} back={{ href: "/whatsapp/broadcasts", label: "Broadcasts" }}
         actions={<>
           {b.app && b.status === "sending" && <button type="button" onClick={() => act("pause")} className={ghost}><Pause className="w-4 h-4" /> Pause</button>}
           {b.status === "paused" && <button type="button" onClick={() => act("resume")} className={primary}><Play className="w-4 h-4" /> Resume</button>}
