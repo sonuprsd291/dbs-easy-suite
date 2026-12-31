@@ -19,15 +19,17 @@ export type Item = {
   location?: string | null; link?: string | null; guest?: string | null; booking?: boolean; sub?: string | null;
 };
 export type Attendee = { userId: string; name: string; response: "pending" | "yes" | "no" | "maybe" };
+export type { Question } from "@/lib/calendar-db";
+import type { Outcome, Question } from "@/lib/calendar-db";
 export type EventFull = {
   id: string; title: string; description: string | null; location: string | null; link: string | null; startAt: string; endAt: string; allDay: boolean;
   busy: boolean; color: string | null; private: boolean; repeat: Repeat; repeatUntil: string | null; remindMins: number | null; ownerId: string; ownerName: string | null;
   contactId: string | null; contactName: string | null; leadId: string | null; bookingTypeId: string | null; guestName: string | null; guestEmail: string | null;
-  guestPhone: string | null; guestNotes: string | null; status: "confirmed" | "cancelled"; attendees: Attendee[]; editable: boolean; mine: boolean;
+  guestPhone: string | null; guestNotes: string | null; status: "confirmed" | "cancelled"; outcome: Outcome | null; guestAnswers: { q: string; a: string }[]; attendees: Attendee[]; editable: boolean; mine: boolean;
 };
 export type BookingType = {
   id: string; slug: string; name: string; description: string | null; duration: number; step: number; buffer: number; minNoticeMins: number; maxDays: number;
-  hosts: string[]; location: string | null; link: string | null; color: string; askPhone: boolean; makeLead: boolean; guestRemindMins: number | null; active: boolean; canEdit: boolean;
+  hosts: string[]; location: string | null; link: string | null; color: string; askPhone: boolean; makeLead: boolean; guestRemindMins: number | null; questions: Question[]; active: boolean; canEdit: boolean;
 };
 
 export function useCalMeta() {
@@ -55,6 +57,8 @@ export function whenLabel(i: { start: string; end: string; allDay: boolean }) {
   const same = istDate(i.start) === istDate(new Date(Date.parse(i.end) - 1).toISOString());
   return same ? `${fmtDay(s)}, ${fmtTime(i.start)} – ${fmtTime(i.end)}` : `${fmtDay(s)} ${fmtTime(i.start)} – ${fmtDay(istDate(i.end))} ${fmtTime(i.end)}`;
 }
+/** A WhatsApp chat with a customer (10 digits = an Indian number) */
+export const waLink = (phone: string, text?: string) => { const d = phone.replace(/\D/g, ""); return `https://wa.me/${d.length === 10 ? `91${d}` : d}${text ? `?text=${encodeURIComponent(text)}` : ""}`; };
 export const REPEAT_LABEL: Record<Repeat, string> = { none: "Doesn't repeat", daily: "Every day", weekdays: "Every weekday (Mon–Fri)", weekly: "Every week", monthly: "Every month", yearly: "Every year" };
 export const REMIND_LABEL: [number | null, string][] = [[null, "No reminder"], [0, "When it starts"], [5, "5 minutes before"], [10, "10 minutes before"], [15, "15 minutes before"], [30, "30 minutes before"], [60, "1 hour before"], [120, "2 hours before"], [1440, "1 day before"]];
 

@@ -88,6 +88,7 @@ const BASE_NAV: NavItem[] = [
   { icon: AtSign, label: "Mailboxes", href: "/email/mailboxes", admin: false, more: true, module: "email", app: "email", roles: ["manager"], group: "Setup" },
   { icon: SlidersHorizontal, label: "Email settings", href: "/email/settings", admin: false, more: true, module: "email", app: "email", roles: ["manager"], group: "Setup" },
   { icon: CalendarDays, label: "Calendar", href: "/calendar", admin: false, module: "calendar", app: "calendar" },
+  { icon: CalendarCheck, label: "Bookings", href: "/calendar/appointments", admin: false, module: "calendar", app: "calendar" },
   { icon: CalendarClock, label: "Booking pages", href: "/calendar/booking", admin: false, module: "calendar", app: "calendar" },
   { icon: SlidersHorizontal, label: "Calendar settings", href: "/calendar/settings", admin: false, module: "calendar", app: "calendar", group: "Setup" },
   { icon: SlidersHorizontal, label: "HR settings", href: "/hr/settings", admin: false, notAdmin: true, more: true, module: "hr", app: "hr", roles: ["manager"], group: "Setup" },
@@ -452,10 +453,10 @@ export const PHONE_BAR: Partial<Record<AppId, string[]>> = {
   inventory: ["/inventory", "/inventory/items", "/inventory/stock", "/inventory/purchases"],
   hr: ["/hr", "/hr/attendance", "/hr/payroll", "/hr/staff"],
   email: ["/email", "/email/campaigns", "/email/sequences", "/email/lists"],
-  calendar: ["/calendar", "/calendar/booking", "/calendar/settings"],
+  calendar: ["/calendar", "/calendar/appointments", "/calendar/booking", "/calendar/settings"],
 };
 /** Short labels for the phone's bar, where space is tight */
-const PHONE_LABEL: Record<string, string> = { "/crm/inbox": "Inbox", "/crm/repair": "Repairs", "/invoicing": "Overview", "/invoicing/quotes": "Quotes", "/inventory/stock": "Stock", "/inventory/plant": "Plant", "/inventory/plant/production": "Production", "/inventory/plant/inward": "Inward", "/inventory/plant/dispatch": "Dispatch", "/projects/all": "Projects", "/accounts": "Overview", "/hr": "Today", "/hr/me": "Me", "/email": "Inbox", "/email/sequences": "Automated", "/calendar/booking": "Booking", "/calendar/settings": "Settings" };
+const PHONE_LABEL: Record<string, string> = { "/crm/inbox": "Inbox", "/crm/repair": "Repairs", "/invoicing": "Overview", "/invoicing/quotes": "Quotes", "/inventory/stock": "Stock", "/inventory/plant": "Plant", "/inventory/plant/production": "Production", "/inventory/plant/inward": "Inward", "/inventory/plant/dispatch": "Dispatch", "/projects/all": "Projects", "/accounts": "Overview", "/hr": "Today", "/hr/me": "Me", "/email": "Inbox", "/email/sequences": "Automated", "/calendar/booking": "Pages", "/calendar/settings": "Settings" };
 
 const APP_TILE: Record<AppId, { icon: typeof Mail; tone: string }> = {
   crm: { icon: Kanban, tone: "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" },
@@ -522,6 +523,7 @@ const MORE_INFO: Record<string, { group: MoreGroup; desc: string }> = {
   "/hr/me": { group: "Daily work", desc: "Your punches, leave and payslips" },
   "/hr/settings": { group: "Setup", desc: "Shifts, leave, holidays, PF/ESI and workplaces" },
   // Calendar
+  "/calendar/appointments": { group: "Reach customers", desc: "Who booked, who came and who didn't" },
   "/calendar/booking": { group: "Reach customers", desc: "Links customers use to book a meeting" },
   "/calendar/settings": { group: "Setup", desc: "Working hours and calendar feed" },
 };

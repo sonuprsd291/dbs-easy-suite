@@ -133,3 +133,43 @@ test("no reminder right after the confirmation, or from a page with reminders of
   const c = api.cleanBooking({ name: "Quiet still" }, cal.bookingTypes.get(off.id), db.user.findById(host.id));
   assert.ok("value" in c && c.value.guestRemindMins === null); // other edits don't switch it on
 });
+
+test("a page's own questions: checked, kept on the booking, and filling the lead's matching field", async () => {
+  const admin = db.user.findById(host.id);
+  const c = api.cleanBooking({ name: "Quote", minNoticeMins: 0, questions: [{ label: "Budget", kind: "choice", options: ["Low", "High", "High"], required: true }, { label: "Site details", kind: "long" }, { label: " " }, { label: "Only one", kind: "choice", options: ["x"] }] }, null, admin);
+  assert.ok("value" in c);
+  assert.deepEqual(c.value.questions.map((q) => [q.id, q.kind, q.options.length]), [["q1", "choice", 2], ["q2", "long", 0], ["q3", "text", 0]]);
+  const t = cal.bookingTypes.save(c.value, host.id);
+  assert.deepEqual(cal.bookingTypes.get(t.id)!.questions, c.value.questions);
+  assert.match((api.cleanAnswers(t, {}) as { error: string }).error, /Budget/);
+  assert.match((api.cleanAnswers(t, { q1: "Free" }) as { error: string }).error, /pick/);
+  const a = api.cleanAnswers(t, { q1: "High", q2: " Two floors ", q9: "junk" });
+  assert.ok("answers" in a);
+  db.customField.create({ key: "budget", label: "Budget", type: "text" });
+  const r = await api.book(t, at(workday(12), "10:30"), { ...guest("Kiran"), answers: a.answers });
+  assert.ok("event" in r);
+  assert.deepEqual(cal.events.get(r.event.id)!.guestAnswers, [{ q: "Budget", a: "High" }, { q: "Site details", a: "Two floors" }]);
+  assert.equal(JSON.parse(db.lead.findById(r.event.leadId).custom).budget, "High");
+});
+
+test("bookings list: who sees what, and marking attended or no-show", async () => {
+  const mk = (ownerId: string, hours: number, more = {}) => cal.events.create({ title: "Demo: Lata", startAt: new Date(Date.now() + hours * 36e5).toISOString(), endAt: new Date(Date.now() + (hours + 0.5) * 36e5).toISOString(), ownerId, bookingTypeId: "gone", guestName: "Lata", ...more }, [], null);
+  const past = mk(host.id, -5), ahead = mk(other.id, 5);
+  cal.events.create({ title: "Not a booking", startAt: past.startAt, endAt: past.endAt, ownerId: host.id }, [], null);
+  const ids = (who: string[] | null, w: "upcoming" | "past" | "cancelled") => cal.events.bookings(who, w).map((e) => e.id);
+  assert.deepEqual(ids([host.id], "past"), [past.id]);
+  assert.ok(ids([other.id], "upcoming").includes(ahead.id) && !ids([host.id], "upcoming").includes(ahead.id) && ids(null, "upcoming").includes(ahead.id));
+  const me = db.user.findById(host.id);
+  assert.ok("error" in api.setOutcome(ahead, "attended", me)); // hasn't happened
+  const r = api.setOutcome(past, "no_show", me);
+  assert.ok("event" in r && r.event.outcome === "no_show");
+  assert.equal(cal.events.update(past.id, { title: "Renamed" })!.outcome, "no_show");
+  assert.equal(cal.events.update(past.id, { startAt: ahead.startAt, endAt: ahead.endAt })!.outcome, null); // a new time starts over
+  cal.events.update(ahead.id, { status: "cancelled" });
+  assert.ok(ids([other.id], "cancelled").includes(ahead.id) && !ids([other.id], "upcoming").includes(ahead.id));
+});
+
+test("inside a website, the campaign that book.js passes on is used", () => {
+  const u = "https://s.example/b/demo?embed=1&utm_source=google&landing_page=https%3A%2F%2Fshop.example%2F&fbp=fb.1";
+  assert.deepEqual(trackFrom(u, "", "https://shop.example/"), { utm_source: "google", landing_page: "https://shop.example/", fbp: "fb.1", referrer: "https://shop.example/" });
+});

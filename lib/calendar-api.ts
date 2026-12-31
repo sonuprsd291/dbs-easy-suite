@@ -11,7 +11,7 @@ import { notify } from "@/lib/notifications";
 import { appUrl } from "@/lib/app-url";
 import { getBrand } from "@/lib/config";
 import { escapeHtml, isMailConfigured, sendMail } from "@/lib/mailer";
-import { GUEST_REMINDER, bookingTypes, events, hoursOf, type BookingType, type CalEvent, type EventInput, type Response } from "@/lib/calendar-db";
+import { GUEST_REMINDER, bookingTypes, events, hoursOf, type Answer, type BookingType, type CalEvent, type EventInput, type Outcome, type Question, type Response } from "@/lib/calendar-db";
 import {
   REPEATS, addDays, freeSlots, isDate, isInstant, istDate, occurrences, todayIst, type Busy, type Occurrence, type Repeat,
 } from "@/lib/calendar-time";
@@ -226,7 +226,33 @@ export async function bookingSlots(t: BookingType, from: string, days: number, n
 
 // ── booking ──────────────────────────────────────────────────────────────────
 
-export type Guest = { name: string; email: string | null; phone: string | null; notes: string | null };
+export type Guest = { name: string; email: string | null; phone: string | null; notes: string | null; answers?: Answer[] };
+
+/** The booking page's own questions, from the editor. Unfinished ones are dropped. */
+function cleanQuestions(v: unknown): Question[] {
+  if (!Array.isArray(v)) return [];
+  const out: Question[] = [];
+  for (const x of v.slice(0, 8) as Record<string, unknown>[]) {
+    const label = str(x?.label, 200);
+    if (!label) continue;
+    const options = Array.isArray(x.options) ? [...new Set(x.options.map((o) => String(o).trim().slice(0, 100)).filter(Boolean))].slice(0, 12) : [];
+    const kind = x.kind === "long" || (x.kind === "choice" && options.length > 1) ? x.kind : "text";
+    out.push({ id: `q${out.length + 1}`, label, kind, options: kind === "choice" ? options : [], required: !!x.required });
+  }
+  return out;
+}
+/** A customer's answers, checked against the page's questions */
+export function cleanAnswers(t: BookingType, v: unknown): { error: string } | { answers: Answer[] } {
+  const given = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const answers: Answer[] = [];
+  for (const q of t.questions) {
+    const a = str(given[q.id], q.kind === "long" ? 1000 : 300) ?? "";
+    if (!a) { if (q.required) return { error: `Please answer: ${q.label}` }; continue; }
+    if (q.kind === "choice" && !q.options.includes(a)) return { error: `Please pick an answer: ${q.label}` };
+    answers.push({ q: q.label, a });
+  }
+  return { answers };
+}
 
 /**
  * One booking at a time: checking a time is free and taking it can't overlap with another customer doing the
@@ -255,7 +281,7 @@ export async function book(t: BookingType, at: string, g: Guest, ctx: { ip?: str
     return events.create({
       title: `${t.name}: ${g.name}`, description: null, location: t.location, link: t.link, startAt: new Date(start).toISOString(), endAt: new Date(start + t.duration * 60000).toISOString(),
       allDay: false, busy: true, color: t.color, ownerId: host, bookingTypeId: t.id, guestName: g.name, guestEmail: g.email, guestPhone: g.phone, guestNotes: g.notes,
-      remindMins: 30, guestRemindMins: t.guestRemindMins,
+      remindMins: 30, guestRemindMins: t.guestRemindMins, guestAnswers: g.answers ?? [],
     }, [], null, { guestToken: true });
   });
   if (!taken) return { error: TAKEN };
@@ -268,7 +294,9 @@ export async function book(t: BookingType, at: string, g: Guest, ctx: { ip?: str
     try {
       const { createLeadFromRaw } = await import("@/lib/inbound");
       const assignTo = hostUser && userHasApp(toPublicUser(hostUser), "crm") ? host : "";
-      const r = await createLeadFromRaw({ ...ctx.track, name: g.name, email: g.email ?? "", phone: g.phone ?? "", message: g.notes ?? "", form_name: `Booking: ${t.name}` },
+      const r = await createLeadFromRaw({ ...ctx.track, name: g.name, email: g.email ?? "", phone: g.phone ?? "", message: g.notes ?? "", form_name: `Booking: ${t.name}`,
+        // An answer fills the CRM's custom field of the same name, if there is one
+        custom: Object.fromEntries((g.answers ?? []).map((x) => [x.q, x.a])) },
         { ip: ctx.ip, userAgent: ctx.userAgent }, {}, { tags: [], stage: "", assignTo, wa: null });
       if (r.ok && !r.spam) { leadId = r.id; contactId = db.contact.ensureForLead(r.id); }
     } catch (e) { console.warn("[calendar] booking lead:", e instanceof Error ? e.message : e); }
@@ -276,9 +304,19 @@ export async function book(t: BookingType, at: string, g: Guest, ctx: { ip?: str
   if (!contactId) contactId = db.contact.create({ name: g.name, phone: g.phone, email: g.email, labels: ["Lead"], createdBy: host }).contact.id;
 
   const ev = events.update(taken.id, { leadId, contactId }) ?? taken;
-  if (leadId) db.leadNote.add(leadId, null, `Booked “${t.name}” for ${whenText(ev)}${hostUser ? ` with ${hostUser.name}` : ""}${g.notes ? `\nNote: ${g.notes}` : ""}`, "system");
+  if (leadId) db.leadNote.add(leadId, null, `Booked “${t.name}” for ${whenText(ev)}${hostUser ? ` with ${hostUser.name}` : ""}${(g.answers ?? []).map((x) => `\n${x.q}: ${x.a}`).join("")}${g.notes ? `\nNote: ${g.notes}` : ""}`, "system");
   void notify([host], { kind: "calendar", title: `New booking: ${g.name}`, body: `${t.name} · ${whenText(ev)}`, url: `/calendar?event=${ev.id}` });
   void emailGuest(ev, "booked");
+  return { event: ev };
+}
+
+/** Marks whether the customer came (null clears it), and notes it on their lead */
+export function setOutcome(e: CalEvent, outcome: Outcome | null, by: PublicUser): { error: string } | { event: CalEvent } {
+  if (!e.bookingTypeId || e.status !== "confirmed") return { error: "Only a customer's booking can be marked" };
+  if (Date.parse(e.startAt) > Date.now()) return { error: "This meeting hasn't started yet" };
+  if (outcome === e.outcome) return { event: e };
+  const ev = events.update(e.id, { outcome })!;
+  if (ev.leadId && outcome) db.leadNote.add(ev.leadId, by.id, `${outcome === "attended" ? "Came to" : "Didn't show up for"} “${ev.title}” (${whenText(ev)})`, "system");
   return { event: ev };
 }
 
@@ -434,6 +472,7 @@ export function cleanBooking(b: Record<string, unknown>, cur: BookingType | null
       makeLead: b.makeLead !== undefined ? !!b.makeLead : cur?.makeLead ?? true,
       // Pages made before customer reminders existed keep them off until someone picks a time
       guestRemindMins: b.guestRemindMins !== undefined ? (GUEST_REMINDERS.includes(Number(b.guestRemindMins)) ? Number(b.guestRemindMins) : null) : cur ? cur.guestRemindMins : 1440,
+      questions: b.questions !== undefined ? cleanQuestions(b.questions) : cur?.questions ?? [],
       active: b.active !== undefined ? !!b.active : cur?.active ?? true,
     },
   };

@@ -7,7 +7,7 @@ import { Bell, Check, Clock, ExternalLink, Lock, Mail, MapPin, MessageCircle, Pe
 import { PhoneSheet } from "@/components/mobile/ui";
 import { istInstant, istMinutes, isDate, type Repeat } from "@/lib/calendar-time";
 import {
-  BRAND, Field, Initials, REMIND_LABEL, REPEAT_LABEL, SWATCHES, Seg, Toggle, addDays, api, dayOf, fmtDay, ghost, input, primary, todayIst, useConfirm, whenLabel,
+  BRAND, Field, Initials, REMIND_LABEL, REPEAT_LABEL, SWATCHES, Seg, Toggle, addDays, api, dayOf, fmtDay, ghost, input, primary, todayIst, useConfirm, waLink, whenLabel,
   type Attendee, type EventFull, type Meta,
 } from "./shared";
 
@@ -41,11 +41,11 @@ const ANSWER: Record<Attendee["response"], { label: string; cls: string }> = {
   no: { label: "Not going", cls: "bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300" },
   pending: { label: "Not answered", cls: "bg-muted text-muted-foreground" },
 };
-const wa = (phone: string) => { const d = phone.replace(/\D/g, ""); return `https://wa.me/${d.length === 10 ? `91${d}` : d}`; };
 
 function EventDetails({ meta, ev, occ, onEdit, onDone, onError }: { meta: Meta; ev: EventFull; occ: string | null; onEdit: () => void; onDone: (t: string) => void; onError: (t: string) => void }) {
   const { confirm, dialog } = useConfirm();
   const [busy, setBusy] = useState(false);
+  const [opened] = useState(() => Date.now());
   const me = ev.attendees.find((a) => a.userId === meta.me.id);
   // A repeating meeting opened from one day shows that day's times
   const shown = useMemo(() => {
@@ -62,6 +62,12 @@ function EventDetails({ meta, ev, occ, onEdit, onDone, onError }: { meta: Meta; 
     setBusy(false);
     if (r.ok) onDone(response === "yes" ? "See you there" : response === "no" ? "Told them you can't make it" : "Saved as maybe");
     else onError(r.data.error ?? "Couldn't save");
+  }
+  async function mark(outcome: "attended" | "no_show") {
+    setBusy(true);
+    const r = await api(`/api/cal/events/${ev.id}`, { method: "PATCH", body: JSON.stringify({ outcome }) });
+    setBusy(false);
+    if (r.ok) onDone(outcome === "attended" ? "Marked as attended" : "Marked as a no-show"); else onError(r.data.error ?? "Couldn't save");
   }
   async function remove(one: boolean) {
     const customer = !!(ev.guestEmail || ev.bookingTypeId);
@@ -98,7 +104,7 @@ function EventDetails({ meta, ev, occ, onEdit, onDone, onError }: { meta: Meta; 
                 {(ev.guestEmail || ev.guestPhone) && <span className="block truncate text-xs text-muted-foreground">{[ev.guestPhone, ev.guestEmail].filter(Boolean).join(" · ")}</span>}
               </span>
               {ev.guestPhone && <a href={`tel:${ev.guestPhone}`} aria-label="Call" className="m-press grid size-9 place-items-center rounded-full bg-muted"><Phone className="w-4 h-4" /></a>}
-              {ev.guestPhone && <a href={wa(ev.guestPhone)} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp" className="m-press grid size-9 place-items-center rounded-full bg-muted"><MessageCircle className="w-4 h-4" /></a>}
+              {ev.guestPhone && <a href={waLink(ev.guestPhone)} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp" className="m-press grid size-9 place-items-center rounded-full bg-muted"><MessageCircle className="w-4 h-4" /></a>}
               {ev.guestEmail && <a href={`mailto:${ev.guestEmail}`} aria-label="Email" className="m-press grid size-9 place-items-center rounded-full bg-muted"><Mail className="w-4 h-4" /></a>}
             </div>
           )}
@@ -116,6 +122,24 @@ function EventDetails({ meta, ev, occ, onEdit, onDone, onError }: { meta: Meta; 
           ))}
         </ul>
       </section>
+
+      {ev.bookingTypeId && ev.editable && ev.status === "confirmed" && Date.parse(ev.startAt) <= opened && (
+        <section>
+          <p className="m-group-label">Did they come?</p>
+          <div className={busy ? "pointer-events-none opacity-60" : ""}>
+            <Seg label="Did they come?" value={ev.outcome ?? ("" as "attended")} onChange={mark} items={[{ id: "attended", label: "Attended" }, { id: "no_show", label: "No-show" }]} />
+          </div>
+        </section>
+      )}
+
+      {ev.guestAnswers.length > 0 && (
+        <section>
+          <p className="m-group-label">Their answers</p>
+          <dl className="phone-card space-y-3 p-3.5">
+            {ev.guestAnswers.map((x) => <div key={x.q}><dt className="text-xs font-semibold text-muted-foreground">{x.q}</dt><dd className="whitespace-pre-wrap text-[15px]">{x.a}</dd></div>)}
+          </dl>
+        </section>
+      )}
 
       {(ev.description || ev.guestNotes) && (
         <section className="space-y-2">

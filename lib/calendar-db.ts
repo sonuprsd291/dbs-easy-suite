@@ -11,6 +11,10 @@ import { createId } from "@paralleldrive/cuid2";
 import db, { getDb } from "@/lib/db";
 import { DEFAULT_HOURS, cleanHours, occurrences, span, type Hours, type Occurrence, type Repeat } from "@/lib/calendar-time";
 
+export type Outcome = "attended" | "no_show";
+export type Answer = { q: string; a: string };
+/** A question a booking page asks on top of name, email and phone */
+export type Question = { id: string; label: string; kind: "text" | "long" | "choice"; options: string[]; required: boolean };
 export type Response = "pending" | "yes" | "no" | "maybe";
 export type Attendee = { userId: string; name: string; response: Response };
 export type CalEvent = {
@@ -19,6 +23,10 @@ export type CalEvent = {
   repeat: Repeat; repeatUntil: string | null; exdates: string[]; remindMins: number | null;
   /** Email the customer this long before a booking (set when it's booked; null = don't) */
   guestRemindMins: number | null;
+  /** What the customer answered to the booking page's own questions */
+  guestAnswers: Answer[];
+  /** After the meeting: did the customer come? */
+  outcome: Outcome | null;
   ownerId: string; ownerName: string | null; contactId: string | null; contactName: string | null; leadId: string | null;
   bookingTypeId: string | null; guestName: string | null; guestEmail: string | null; guestPhone: string | null; guestNotes: string | null; guestToken: string | null;
   status: "confirmed" | "cancelled"; startDay: string; endDay: string;
@@ -26,12 +34,12 @@ export type CalEvent = {
 };
 export type EventInput = Partial<Pick<CalEvent,
   "title" | "description" | "location" | "link" | "startAt" | "endAt" | "allDay" | "busy" | "color" | "private" | "repeat" | "repeatUntil" |
-  "exdates" | "remindMins" | "guestRemindMins" | "ownerId" | "contactId" | "leadId" | "bookingTypeId" | "guestName" | "guestEmail" | "guestPhone" | "guestNotes" | "status">>;
+  "exdates" | "remindMins" | "guestRemindMins" | "guestAnswers" | "outcome" | "ownerId" | "contactId" | "leadId" | "bookingTypeId" | "guestName" | "guestEmail" | "guestPhone" | "guestNotes" | "status">>;
 
 export type BookingType = {
   id: string; slug: string; name: string; description: string | null; duration: number; step: number; buffer: number;
   minNoticeMins: number; maxDays: number; hosts: string[]; location: string | null; link: string | null; color: string;
-  askPhone: boolean; makeLead: boolean; guestRemindMins: number | null; active: boolean; createdBy: string | null; createdAt: string; updatedAt: string;
+  askPhone: boolean; makeLead: boolean; guestRemindMins: number | null; questions: Question[]; active: boolean; createdBy: string | null; createdAt: string; updatedAt: string;
 };
 export type BookingInput = Partial<Omit<BookingType, "id" | "createdBy" | "createdAt" | "updatedAt">>;
 
@@ -76,6 +84,9 @@ function d() {
     // Customer reminders came later. Pages made before stay without them until someone switches them on.
     if (!has("CalEvent", "guestRemindMins")) g.exec("ALTER TABLE CalEvent ADD COLUMN guestRemindMins INTEGER");
     if (!has("CalBookingType", "guestRemindMins")) g.exec("ALTER TABLE CalBookingType ADD COLUMN guestRemindMins INTEGER");
+    if (!has("CalEvent", "guestAnswers")) g.exec("ALTER TABLE CalEvent ADD COLUMN guestAnswers TEXT NOT NULL DEFAULT '[]'");
+    if (!has("CalEvent", "outcome")) g.exec("ALTER TABLE CalEvent ADD COLUMN outcome TEXT");
+    if (!has("CalBookingType", "questions")) g.exec("ALTER TABLE CalBookingType ADD COLUMN questions TEXT NOT NULL DEFAULT '[]'");
     ready = true;
   }
   return g;
@@ -101,7 +112,7 @@ function toEvents(rows: Row[]): CalEvent[] {
   const att = attendeesOf(rows.map((r) => String(r.id)));
   return rows.map((r) => ({
     ...(r as unknown as CalEvent),
-    allDay: !!r.allDay, busy: !!r.busy, private: !!r.private, exdates: json<string[]>(r.exdates, []),
+    allDay: !!r.allDay, busy: !!r.busy, private: !!r.private, exdates: json<string[]>(r.exdates, []), guestAnswers: json<Answer[]>(r.guestAnswers, []),
     attendees: att.get(String(r.id)) ?? [],
   }));
 }
@@ -137,12 +148,12 @@ export const events = {
     const { startDay, endDay } = span({ startAt: v.startAt, endAt: v.endAt, allDay });
     d().transaction(() => {
       d().prepare(`INSERT INTO CalEvent (id, title, description, location, link, startAt, endAt, allDay, busy, color, private, repeat, repeatUntil, exdates,
-        remindMins, ownerId, contactId, leadId, bookingTypeId, guestName, guestEmail, guestPhone, guestNotes, guestToken, status, startDay, endDay, createdBy, createdAt, updatedAt, guestRemindMins)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+        remindMins, ownerId, contactId, leadId, bookingTypeId, guestName, guestEmail, guestPhone, guestNotes, guestToken, status, startDay, endDay, createdBy, createdAt, updatedAt, guestRemindMins, guestAnswers)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
         id, v.title, v.description ?? null, v.location ?? null, v.link ?? null, v.startAt, v.endAt, allDay ? 1 : 0, (v.busy ?? !allDay) ? 1 : 0,
         v.color ?? null, v.private ? 1 : 0, v.repeat ?? "none", v.repeatUntil ?? null, JSON.stringify(v.exdates ?? []), v.remindMins ?? null,
         v.ownerId, v.contactId ?? null, v.leadId ?? null, v.bookingTypeId ?? null, v.guestName ?? null, v.guestEmail ?? null, v.guestPhone ?? null,
-        v.guestNotes ?? null, opts.guestToken ? crypto.randomBytes(18).toString("base64url") : null, v.status ?? "confirmed", startDay, endDay, by, t, t, v.guestRemindMins ?? null);
+        v.guestNotes ?? null, opts.guestToken ? crypto.randomBytes(18).toString("base64url") : null, v.status ?? "confirmed", startDay, endDay, by, t, t, v.guestRemindMins ?? null, JSON.stringify(v.guestAnswers ?? []));
       skipLateGuestReminder(id, v.startAt, v.guestRemindMins);
       setAttendees(id, attendees.filter((u) => u !== v.ownerId), v.ownerId);
     })();
@@ -152,9 +163,11 @@ export const events = {
     const cur = events.get(id);
     if (!cur) return null;
     const next = { ...cur, ...v };
+    // A new time is a new meeting to turn up to
+    if (v.outcome === undefined && v.startAt !== undefined && v.startAt !== cur.startAt) next.outcome = null;
     const { startDay, endDay } = span(next);
     const cols = ["title", "description", "location", "link", "startAt", "endAt", "allDay", "busy", "color", "private", "repeat", "repeatUntil", "exdates",
-      "remindMins", "guestRemindMins", "ownerId", "contactId", "leadId", "guestName", "guestEmail", "guestPhone", "guestNotes", "status"] as const;
+      "remindMins", "guestRemindMins", "outcome", "ownerId", "contactId", "leadId", "guestName", "guestEmail", "guestPhone", "guestNotes", "status"] as const;
     const val = (k: (typeof cols)[number]) => {
       const x = next[k];
       return typeof x === "boolean" ? (x ? 1 : 0) : Array.isArray(x) ? JSON.stringify(x) : x ?? null;
@@ -178,6 +191,13 @@ export const events = {
   remove(id: string) { d().transaction(() => { d().prepare("DELETE FROM CalReminder WHERE eventId = ?").run(id); d().prepare("DELETE FROM CalEvent WHERE id = ?").run(id); })(); },
   /** Repeating events still running, for the reminder job */
   upcoming(from: string, to: string): CalEvent[] { return events.inRange(null, from, to).filter((e) => e.remindMins != null); },
+  /** Meetings customers booked themselves, for these people (null = everyone's): coming up soonest first, the rest latest first */
+  bookings(people: string[] | null, when: "upcoming" | "past" | "cancelled", limit = 100, at = now()): CalEvent[] {
+    const who = people === null ? "" : `AND (e.ownerId IN (${people.map(() => "?").join(",") || "NULL"}) OR e.id IN (SELECT eventId FROM CalAttendee WHERE userId IN (${people.map(() => "?").join(",") || "NULL"})))`;
+    const where = when === "cancelled" ? "e.status = 'cancelled' AND ? <> ''" : `e.status = 'confirmed' AND e.endAt ${when === "upcoming" ? ">=" : "<"} ?`;
+    return toEvents(d().prepare(`${SELECT} WHERE e.bookingTypeId IS NOT NULL AND ${where} ${who} ORDER BY e.startAt ${when === "upcoming" ? "ASC" : "DESC"} LIMIT ?`)
+      .all(at, ...(people ? [...people, ...people] : []), limit) as Row[]);
+  },
   /** Bookings between two IST days whose customer should get a reminder email */
   guestReminders(from: string, to: string): CalEvent[] {
     return toEvents(d().prepare(`${SELECT} WHERE e.status = 'confirmed' AND e.guestRemindMins IS NOT NULL AND e.guestEmail IS NOT NULL AND e.allDay = 0
@@ -219,7 +239,7 @@ export const setHours = (userId: string, h: Hours) => db.settings.set(`cal.hours
 
 // ── booking pages ────────────────────────────────────────────────────────────
 
-const toType = (r: Row): BookingType => ({ ...(r as unknown as BookingType), hosts: json<string[]>(r.hosts, []), askPhone: !!r.askPhone, makeLead: !!r.makeLead, active: !!r.active });
+const toType = (r: Row): BookingType => ({ ...(r as unknown as BookingType), hosts: json<string[]>(r.hosts, []), questions: json<Question[]>(r.questions, []), askPhone: !!r.askPhone, makeLead: !!r.makeLead, active: !!r.active });
 export const slugify = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
 
 export const bookingTypes = {
@@ -235,15 +255,15 @@ export const bookingTypes = {
   save(v: BookingInput & { name: string; slug: string; hosts: string[] }, by: string | null, id?: string): BookingType {
     const t = now();
     const cur = id ? bookingTypes.get(id) : null;
-    const x = { duration: 30, step: 30, buffer: 0, minNoticeMins: 240, maxDays: 30, color: "#2563eb", askPhone: true, makeLead: true, guestRemindMins: 1440 as number | null, active: true, description: null, location: null, link: null, ...(cur ?? {}), ...v };
-    const vals = [x.slug, x.name, x.description ?? null, x.duration, x.step, x.buffer, x.minNoticeMins, x.maxDays, JSON.stringify(x.hosts), x.location ?? null, x.link ?? null, x.color, x.askPhone ? 1 : 0, x.makeLead ? 1 : 0, x.guestRemindMins ?? null, x.active ? 1 : 0];
+    const x = { duration: 30, step: 30, buffer: 0, minNoticeMins: 240, maxDays: 30, color: "#2563eb", askPhone: true, makeLead: true, guestRemindMins: 1440 as number | null, questions: [] as Question[], active: true, description: null, location: null, link: null, ...(cur ?? {}), ...v };
+    const vals = [x.slug, x.name, x.description ?? null, x.duration, x.step, x.buffer, x.minNoticeMins, x.maxDays, JSON.stringify(x.hosts), x.location ?? null, x.link ?? null, x.color, x.askPhone ? 1 : 0, x.makeLead ? 1 : 0, x.guestRemindMins ?? null, JSON.stringify(x.questions), x.active ? 1 : 0];
     if (cur) {
-      d().prepare(`UPDATE CalBookingType SET slug=?, name=?, description=?, duration=?, step=?, buffer=?, minNoticeMins=?, maxDays=?, hosts=?, location=?, link=?, color=?, askPhone=?, makeLead=?, guestRemindMins=?, active=?, updatedAt=? WHERE id=?`).run(...vals, t, cur.id);
+      d().prepare(`UPDATE CalBookingType SET slug=?, name=?, description=?, duration=?, step=?, buffer=?, minNoticeMins=?, maxDays=?, hosts=?, location=?, link=?, color=?, askPhone=?, makeLead=?, guestRemindMins=?, questions=?, active=?, updatedAt=? WHERE id=?`).run(...vals, t, cur.id);
       return bookingTypes.get(cur.id)!;
     }
     const nid = createId();
-    d().prepare(`INSERT INTO CalBookingType (slug, name, description, duration, step, buffer, minNoticeMins, maxDays, hosts, location, link, color, askPhone, makeLead, guestRemindMins, active, id, createdBy, createdAt, updatedAt)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(...vals, nid, by, t, t);
+    d().prepare(`INSERT INTO CalBookingType (slug, name, description, duration, step, buffer, minNoticeMins, maxDays, hosts, location, link, color, askPhone, makeLead, guestRemindMins, questions, active, id, createdBy, createdAt, updatedAt)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(...vals, nid, by, t, t);
     return bookingTypes.get(nid)!;
   },
   remove(id: string) { d().prepare("DELETE FROM CalBookingType WHERE id = ?").run(id); },
