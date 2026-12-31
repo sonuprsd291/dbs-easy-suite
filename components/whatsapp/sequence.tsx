@@ -9,10 +9,11 @@ import { PhoneSheet } from "@/components/mobile/ui";
 import { WaTemplateFields, tplReady } from "@/components/leads/wa-template-fields";
 import type { WaTemplate } from "@/lib/wa-templates";
 import { api, Field, fullTime, ghost, input, Metric, Notice, Page, pct, primary, ResultCards, Title, Toggle, type Results } from "@/components/marketing/shared";
+import { HandoffCard } from "@/components/marketing/handoff";
 import { costText, NotConnected, phone, reach, type Stats } from "./shared";
 import { newStep, OnPill, TRIGGER_LABEL, type Branch, type Counts, type Meta, type Sequence, type Step, type TriggerType } from "./sequences";
 
-type Person = { id: string; phone: string; name: string | null; leadId: string | null; stepId: string | null; nextAt: string | null; status: "active" | "done" | "stopped"; reason: string | null };
+type Person = { id: string; phone: string; name: string | null; leadId: string | null; stepId: string | null; nextAt: string | null; status: "active" | "done" | "stopped"; reason: string | null; passed: number | null };
 type StepStats = { stepId: string; sent: number; read: number; replied: number; tapped: number; failed: number };
 type Data = { sequence: Sequence; counts: Counts; people: Person[]; steps: StepStats[]; stats: Stats; results: Results; chats: boolean };
 const INVOICE = [["Invoice number", "{{invoice_number}}"], ["Amount due", "{{amount_due}}"], ["Due date", "{{due_date}}"], ["Invoice link", "{{invoice_link}}"]];
@@ -98,6 +99,7 @@ export function WaSequencePage({ id }: { id: string }) {
             <div className="py-2"><Toggle on={s.stopOnReply} onChange={(stopOnReply) => set({ stopOnReply })} label="Stop when they reply" hint="Tapping a button you've set up doesn't stop it" /></div>
             <div className="py-2"><Toggle on={s.optedInOnly} onChange={(optedInOnly) => set({ optedInOnly })} label="Only people with a recorded opt-in" hint="People who opted out are always left out" /></div>
           </div>
+          <HandoffCard from="whatsapp" value={s.handoff} choices={meta.handoffTo} onChange={(handoff) => set({ handoff })} />
           <div className="grid grid-cols-2 gap-2">
             <Metric label="Sent" value={r.sent.toLocaleString("en-IN")} /><Metric label="Read" value={pct(r.read, r.sent)} /><Metric label="Replied" value={pct(data.stats.replied, r.sent)} /><Metric label="Opted out" value={data.stats.optedOut.toLocaleString("en-IN")} />
           </div>
@@ -122,7 +124,7 @@ export function WaSequencePage({ id }: { id: string }) {
             {data.people.map((p) => (
               <li key={p.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
                 <span className="min-w-0 flex-1"><span className="block truncate font-medium">{p.name || phone(p.phone)}</span>{p.name && <span className="block truncate text-xs text-muted-foreground">{phone(p.phone)}</span>}</span>
-                <span className="max-w-[55%] text-right text-xs text-muted-foreground">{p.status === "active" ? `Message ${label(p.stepId) || 1} next${p.nextAt ? `, ${fullTime(p.nextAt)}` : ""}` : p.status === "done" ? "Finished" : `Stopped${p.reason ? `: ${p.reason}` : ""}`}</span>
+                <span className="max-w-[55%] text-right text-xs text-muted-foreground">{p.status === "active" ? `Message ${label(p.stepId) || 1} next${p.nextAt ? `, ${fullTime(p.nextAt)}` : ""}` : p.status === "done" ? (p.passed ? "Finished, carried on by email" : "Finished") : `Stopped${p.reason ? `: ${p.reason}` : ""}`}</span>
                 {data.chats && p.leadId && <Link href={`/crm/leads/${p.leadId}`} aria-label={`Open ${p.name ?? "this person"} in the CRM`} title="Open in the CRM" className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted"><MessageCircle className="w-4 h-4" /></Link>}
                 {p.status === "active" && <button type="button" onClick={() => act({ stop: p.id })} aria-label={`Stop for ${p.name ?? phone(p.phone)}`} title="Stop for this person" className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted"><X className="w-4 h-4" /></button>}
               </li>

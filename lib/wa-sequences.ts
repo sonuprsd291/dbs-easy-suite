@@ -11,6 +11,7 @@ import { fillFor, waNumber, type BroadcastTemplate } from "@/lib/broadcast";
 import { sendTemplateOrText } from "@/lib/wa-templates";
 import { isOptedOut, optedInSet } from "@/lib/wa-consent";
 import { quietNow, waSettings } from "@/lib/wa-marketing-rules";
+import { cleanHandoff, parseHandoff, startsFresh, type Handoff } from "@/lib/marketing/handoff";
 import { invoiceSettled, invoiceValues, triggered, type EventType } from "@/lib/marketing/triggers";
 
 export type WaTrigger = { type: "manual" | "opted_in" | "button" | EventType; value?: string | null };
@@ -20,10 +21,12 @@ const UNITS = { minutes: 60_000, hours: 3_600_000, days: 86_400_000 } as const;
 export type WaBranch = { text: string; do: "goto" | "stop" | "sequence"; to?: string };
 /** `end`: nothing follows this message by itself. Used for messages only a button leads to. */
 export type WaStep = { id: string; wait: number; unit: keyof typeof UNITS; template: BroadcastTemplate; buttons: WaBranch[]; end: boolean };
-export type WaSequence = { id: string; name: string; note: string | null; trigger: WaTrigger; steps: WaStep[]; stopOnReply: boolean; optedInOnly: boolean; active: boolean; watermark: string | null; createdAt: string };
+export type WaSequence = { id: string; name: string; note: string | null; trigger: WaTrigger; steps: WaStep[]; stopOnReply: boolean; optedInOnly: boolean; active: boolean; handoff: Handoff | null; watermark: string | null; createdAt: string };
 export type WaEnrollment = {
   id: string; sequenceId: string; phone: string; name: string | null; company: string | null; contactId: string | null; leadId: string | null; invoiceId: string | null;
   step: number; stepId: string | null; nextAt: string | null; answering: number; status: "active" | "done" | "stopped"; reason: string | null; createdAt: string; updatedAt: string;
+  /** `passed` = carried on by email; `untilPaid` = came from an overdue invoice's series, so stops once it's paid */
+  handedAt: string | null; passed: number | null; untilPaid: number;
 };
 
 const now = () => new Date().toISOString();
@@ -31,11 +34,11 @@ const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const waitOf = (s: WaStep) => s.wait * UNITS[s.unit];
 
-type Row = Omit<WaSequence, "trigger" | "steps" | "stopOnReply" | "optedInOnly" | "active"> & { trigger: string; steps: string; stopOnReply: number; optedInOnly: number; active: number };
+type Row = Omit<WaSequence, "trigger" | "steps" | "stopOnReply" | "optedInOnly" | "active" | "handoff"> & { handoff: string | null; trigger: string; steps: string; stopOnReply: number; optedInOnly: number; active: number };
 const SELECT = "SELECT s.*, b.name, b.note, b.createdAt FROM WaSequence s JOIN Broadcast b ON b.id = s.id";
-const toSeq = (r: Row): WaSequence => ({ ...r, trigger: JSON.parse(r.trigger), steps: JSON.parse(r.steps), stopOnReply: !!r.stopOnReply, optedInOnly: !!r.optedInOnly, active: !!r.active });
+const toSeq = (r: Row): WaSequence => ({ ...r, trigger: JSON.parse(r.trigger), steps: JSON.parse(r.steps), stopOnReply: !!r.stopOnReply, optedInOnly: !!r.optedInOnly, active: !!r.active, handoff: parseHandoff(r.handoff) });
 
-export type SequenceInput = Pick<WaSequence, "name" | "trigger" | "steps" | "stopOnReply" | "optedInOnly" | "active">;
+export type SequenceInput = Pick<WaSequence, "name" | "trigger" | "steps" | "stopOnReply" | "optedInOnly" | "active" | "handoff">;
 export const waSequences = {
   all: () => (getDb().prepare(`${SELECT} ORDER BY b.createdAt DESC`).all() as Row[]).map(toSeq),
   get: (id: string) => { const r = getDb().prepare(`${SELECT} WHERE s.id = ?`).get(id) as Row | undefined; return r ? toSeq(r) : null; },
@@ -43,8 +46,8 @@ export const waSequences = {
     const d = getDb(), id = createId();
     d.transaction(() => {
       d.prepare("INSERT INTO Broadcast (id, name, template, audience, status, total, createdBy, createdAt, updatedAt, app) VALUES (?, ?, '{}', '{}', 'draft', 0, ?, ?, ?, 'sequence')").run(id, v.name, userId, now(), now());
-      d.prepare("INSERT INTO WaSequence (id, trigger, steps, stopOnReply, optedInOnly, active, watermark) VALUES (?,?,?,?,?,?,?)")
-        .run(id, JSON.stringify(v.trigger), JSON.stringify(v.steps), v.stopOnReply ? 1 : 0, v.optedInOnly ? 1 : 0, v.active ? 1 : 0, now());
+      d.prepare("INSERT INTO WaSequence (id, trigger, steps, stopOnReply, optedInOnly, active, watermark, handoff) VALUES (?,?,?,?,?,?,?,?)")
+        .run(id, JSON.stringify(v.trigger), JSON.stringify(v.steps), v.stopOnReply ? 1 : 0, v.optedInOnly ? 1 : 0, v.active ? 1 : 0, now(), v.handoff ? JSON.stringify(v.handoff) : null);
     })();
     return this.get(id)!;
   },
@@ -53,8 +56,9 @@ export const waSequences = {
     const d = getDb(), fresh = (!cur.active && v.active) || JSON.stringify(cur.trigger) !== JSON.stringify(v.trigger);
     d.transaction(() => {
       d.prepare("UPDATE Broadcast SET name = ?, note = CASE WHEN ? THEN NULL ELSE note END, updatedAt = ? WHERE id = ?").run(v.name, v.active ? 1 : 0, now(), cur.id);
-      d.prepare("UPDATE WaSequence SET trigger = ?, steps = ?, stopOnReply = ?, optedInOnly = ?, active = ?, watermark = CASE WHEN ? THEN ? ELSE watermark END WHERE id = ?")
-        .run(JSON.stringify(v.trigger), JSON.stringify(v.steps), v.stopOnReply ? 1 : 0, v.optedInOnly ? 1 : 0, v.active ? 1 : 0, fresh ? 1 : 0, now(), cur.id);
+      d.prepare("UPDATE WaSequence SET trigger = ?, steps = ?, stopOnReply = ?, optedInOnly = ?, active = ?, handoff = ?, watermark = CASE WHEN ? THEN ? ELSE watermark END WHERE id = ?")
+        .run(JSON.stringify(v.trigger), JSON.stringify(v.steps), v.stopOnReply ? 1 : 0, v.optedInOnly ? 1 : 0, v.active ? 1 : 0, v.handoff ? JSON.stringify(v.handoff) : null, fresh ? 1 : 0, now(), cur.id);
+      if (startsFresh(cur.handoff, v.handoff)) d.prepare("UPDATE WaEnrollment SET handedAt = ? WHERE sequenceId = ? AND handedAt IS NULL AND status <> 'active'").run(now(), cur.id);
     })();
     return this.get(cur.id)!;
   },
@@ -95,12 +99,12 @@ export function cleanWaSequence(b: Record<string, unknown>, id: string | null, c
     if (x.do === "goto" && !steps.some((y) => y.id === x.to)) return { error: `Message ${i + 1}: pick what “${x.text}” sends` };
     if (x.do === "sequence" && (x.to === id || !x.to || !waSequences.get(x.to))) return { error: `Message ${i + 1}: pick what “${x.text}” starts` };
   }
-  return { value: { name, trigger, steps, stopOnReply: b.stopOnReply !== false, optedInOnly: b.optedInOnly === true, active: live } };
+  return { value: { name, trigger, steps, stopOnReply: b.stopOnReply !== false, optedInOnly: b.optedInOnly === true, active: live, handoff: cleanHandoff(b.handoff) } };
 }
 
 // ---- People on it ----
 
-type Who = { phone: string | null; name?: string | null; company?: string | null; contactId?: string | null; leadId?: string | null; invoiceId?: string | null };
+type Who = { phone: string | null; name?: string | null; company?: string | null; contactId?: string | null; leadId?: string | null; invoiceId?: string | null; untilPaid?: boolean };
 export const waEnrollments = {
   of: (sequenceId: string) => getDb().prepare("SELECT * FROM WaEnrollment WHERE sequenceId = ? ORDER BY status <> 'active', updatedAt DESC LIMIT 300").all(sequenceId) as WaEnrollment[],
   get: (id: string) => (getDb().prepare("SELECT * FROM WaEnrollment WHERE id = ?").get(id) as WaEnrollment | undefined) ?? null,
@@ -109,8 +113,8 @@ export const waEnrollments = {
     const phone = waNumber(p.phone), first = s.steps[0], d = getDb();
     if (!phone || !first || isOptedOut(phone)) return false;
     if (d.prepare("SELECT 1 FROM WaEnrollment WHERE sequenceId = ? AND phone = ? AND (status = 'active' OR (? AND invoiceId IS ? AND leadId IS ?))").get(s.id, phone, again ? 0 : 1, p.invoiceId ?? null, p.leadId ?? null)) return false;
-    d.prepare("INSERT INTO WaEnrollment (id, sequenceId, phone, name, company, contactId, leadId, invoiceId, step, stepId, nextAt, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?,?,0,?,?,?,?)")
-      .run(createId(), s.id, phone, p.name ?? null, p.company ?? null, p.contactId ?? null, p.leadId ?? null, p.invoiceId ?? null, first.id, new Date(Date.now() + waitOf(first)).toISOString(), now(), now());
+    d.prepare("INSERT INTO WaEnrollment (id, sequenceId, phone, name, company, contactId, leadId, invoiceId, step, stepId, nextAt, createdAt, updatedAt, untilPaid) VALUES (?,?,?,?,?,?,?,?,0,?,?,?,?,?)")
+      .run(createId(), s.id, phone, p.name ?? null, p.company ?? null, p.contactId ?? null, p.leadId ?? null, p.invoiceId ?? null, first.id, new Date(Date.now() + waitOf(first)).toISOString(), now(), now(), p.untilPaid ? 1 : 0);
     return true;
   },
   stop: (id: string, reason: string) => getDb().prepare("UPDATE WaEnrollment SET status = 'stopped', reason = ?, nextAt = NULL, updatedAt = ? WHERE id = ? AND status = 'active'").run(reason, now(), id),
@@ -148,7 +152,7 @@ async function sendOne(e: WaEnrollment, s: WaSequence): Promise<void> {
   if (!step) { d.prepare("UPDATE WaEnrollment SET status = 'done', nextAt = NULL, updatedAt = ? WHERE id = ?").run(now(), e.id); return; }
   if (isOptedOut(e.phone)) { waEnrollments.stop(e.id, "opted out"); return; }
   if (s.optedInOnly && !optedInSet().has(e.phone)) { waEnrollments.stop(e.id, "no opt-in"); return; }
-  if (e.invoiceId && s.trigger.type === "invoice_overdue" && invoiceSettled(e.invoiceId)) { waEnrollments.stop(e.id, "paid"); return; }
+  if (e.invoiceId && (e.untilPaid || s.trigger.type === "invoice_overdue") && invoiceSettled(e.invoiceId)) { waEnrollments.stop(e.id, "paid"); return; }
 
   // Moved on before sending: if the suite stops halfway, one message is missed rather than sent twice
   const next = step.end ? undefined : s.steps[i + 1], rid = createId();
@@ -214,10 +218,10 @@ export function sequenceReply(waId: string, replyTo?: string | null, button?: st
       else if (e.status === "stopped") return;
       else if (x.do === "goto") {
         const i = s.steps.findIndex((y) => y.id === x.to);
-        if (i >= 0) d.prepare("UPDATE WaEnrollment SET status = 'active', reason = NULL, step = ?, stepId = ?, nextAt = ?, answering = 1, updatedAt = ? WHERE id = ?").run(i, s.steps[i].id, at, at, e.id);
+        if (i >= 0) d.prepare("UPDATE WaEnrollment SET status = 'active', reason = NULL, handedAt = NULL, step = ?, stepId = ?, nextAt = ?, answering = 1, updatedAt = ? WHERE id = ?").run(i, s.steps[i].id, at, at, e.id);
       } else {
         const other = x.to ? waSequences.get(x.to) : null;
-        if (other) { waEnrollments.stop(e.id, `moved to ${other.name}`); waEnrollments.start(other, e, true); }
+        if (other) { waEnrollments.stop(e.id, `moved to ${other.name}`); waEnrollments.start(other, { ...e, untilPaid: !!e.untilPaid }, true); }
       }
       soon();
       return;

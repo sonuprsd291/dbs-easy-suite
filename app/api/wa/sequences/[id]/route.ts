@@ -3,6 +3,7 @@ import { audit } from "@/lib/audit";
 import { getWAConfig } from "@/lib/config";
 import { bad, canOpenChats, cleanTemplate, notFound, requireWa, statsOf, waResults } from "@/lib/wa-marketing";
 import { cleanWaSequence, waEnrollments, waSequences } from "@/lib/wa-sequences";
+import { handoffError } from "@/lib/marketing/journeys";
 import { visibleResults } from "@/lib/marketing/visible";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -20,6 +21,8 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   if (!s) return notFound();
   const v = cleanWaSequence({ ...s, ...((await req.json().catch(() => ({}))) as object) }, s.id, cleanTemplate);
   if ("error" in v) return bad(v.error);
+  const no = handoffError("whatsapp", g.user, s.handoff, v.value.handoff);
+  if (no) return bad(no);
   const c = getWAConfig();
   if (v.value.active && !s.active && !(c.phoneNumberId && c.accessToken)) return bad("WhatsApp isn't connected yet. An admin can add it in Settings → WhatsApp.");
   const saved = waSequences.update(s, v.value);

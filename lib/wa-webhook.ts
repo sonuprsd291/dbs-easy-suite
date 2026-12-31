@@ -101,6 +101,7 @@ async function handleInbound(msg: WAMessage, contact?: WAContact) {
   const said = ["unsupported", "request_welcome", "system"].includes(msg.type) ? null : text;
   // Before the broadcast's own count, which is how a second tap on the same button is told apart
   if (!["system", "request_welcome"].includes(msg.type)) try { sequenceReply(waId, msg.context?.id, msg.type === "button" ? text : null); } catch (e) { console.warn("[wa-sequences]", e); }
+  if (!["system", "request_welcome"].includes(msg.type)) void import("@/lib/marketing/journeys").then((j) => j.repliedOn("whatsapp", waId)).catch((e) => console.warn("[journeys]", e));
   try { onReply(waId, msg.context?.id, msg.type === "button" ? text : null); } catch { /* broadcasts not set up */ }
 
   const saved = db.message.create({
