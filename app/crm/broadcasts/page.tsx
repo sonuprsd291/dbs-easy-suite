@@ -1,5 +1,5 @@
-import { BroadcastsPage } from "@/components/inbox/broadcasts-page";
+import { BroadcastsGate } from "@/components/inbox/broadcasts-gate";
 
 export default function Page() {
-  return <BroadcastsPage />;
+  return <BroadcastsGate />;
 }

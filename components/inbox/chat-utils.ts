@@ -9,7 +9,7 @@ export interface InboxMessage {
   /** note = a private team note */
   direction: "inbound" | "outbound" | "note";
   type: string;
-  /** user id, "auto" or "broadcast" */
+  /** user id, "auto", "broadcast" or "sequence" */
   sentBy?: string | null;
   reaction?: string | null;
   theirReaction?: string | null;

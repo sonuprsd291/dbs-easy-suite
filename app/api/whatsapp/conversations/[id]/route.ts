@@ -3,6 +3,7 @@ import db from "@/lib/db";
 import { canSeeConversation, visibleLead } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/audit";
+import { setConsent } from "@/lib/wa-consent";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = requireUser(req);
@@ -30,7 +31,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     db.conversation.linkLead(id, body.leadId);
   }
   if (body.status === "open" || body.status === "closed") db.conversation.setStatus(id, body.status);
-  if (typeof body.optedOut === "boolean") db.conversation.setOptedOut(id, body.optedOut);
+  if (typeof body.optedOut === "boolean") setConsent(cur.waId, body.optedOut ? "out" : "in", { source: "chat", userId: auth.user.id });
   if (typeof body.unread === "boolean") { db.conversation.setUnread(id, body.unread); if (!body.unread) db.notification.markGroupRead(auth.user.id, `chat:${id}`); }
   const conv = db.conversation.findById(id);
   return NextResponse.json(conv);

@@ -29,7 +29,7 @@ const PUBLIC_API = [
   "/api/pub-book", // Calendar booking pages: customers pick a time (rate-limited; a booking's own secret link manages it)
 ];
 // Signed in, admin role only
-const ADMIN_PAGES = ["/settings", "/users", "/crm/automations", "/crm/settings", "/crm/team-performance", "/invoicing/settings", "/invoicing/automations", "/projects/settings", "/paid/settings"];
+const ADMIN_PAGES = ["/settings", "/users", "/crm/automations", "/crm/settings", "/crm/team-performance", "/invoicing/settings", "/invoicing/automations", "/projects/settings", "/crm/paid"];
 
 const under = (path: string, list: string[]) => list.some((p) => path === p || path.startsWith(p + "/"));
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);

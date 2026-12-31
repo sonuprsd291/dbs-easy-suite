@@ -2,7 +2,8 @@
 
 /** Ads settings: whose ads this workspace shows. One key opens one client; an agency adds one per client. */
 import { useEffect, useState } from "react";
-import { Plus } from "lucide-react";
+import Link from "next/link";
+import { ChevronLeft, Plus } from "lucide-react";
 import { Field, Notice, Page, Title, Toggle, api, ghost, input, primary, small, useConfirm } from "@/components/calendar/shared";
 
 type Client = { id: string; client: string; url: string; own: boolean };
@@ -22,6 +23,7 @@ export function PaidSettings() {
 
   return (
     <Page>
+      <Link href="/crm/paid" className="inline-flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground"><ChevronLeft className="w-4 h-4" />Ads</Link>
       <Title title="Ads settings" />
       {!clients ? <div className="phone-card h-64 animate-pulse" /> : (
         <>

@@ -1,5 +1,5 @@
 import { Shell } from "@/components/email/shared";
-import { EmailSegments } from "@/components/email/segments";
+import { Segments } from "@/components/marketing/segments";
 
 export const metadata = { title: "Segments" };
-export default function Page() { return <Shell><EmailSegments /></Shell>; }
+export default function Page() { return <Shell><Segments app="email" /></Shell>; }

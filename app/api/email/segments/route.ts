@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { bad, requireEmail } from "@/lib/email-api";
-import { segmentFields, segmentOptions } from "@/lib/email-segments";
+import { segmentFields, segmentOptions } from "@/lib/marketing/options";
 import { cleanRules, loadPeople, resolveSegment, segments } from "@/lib/marketing/segments";
 
 /** Saved segments with how many people are in each now, and what a filter can be built from */

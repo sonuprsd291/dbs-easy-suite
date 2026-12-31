@@ -1,11 +1,9 @@
 /** What each email campaign and sequence led to: leads, won deals and payments, credited as in lib/marketing/attribution.ts. */
-import type { PublicUser } from "@/lib/db";
-import { userHasApp } from "@/lib/apps";
-import { enabledModules } from "@/lib/licence";
 import { edb } from "@/lib/email-db";
-import { acted, credit, noResults, opened, type Results, type Touch } from "@/lib/marketing/attribution";
+import { acted, credit, opened, type Results, type Touch } from "@/lib/marketing/attribution";
 import { loadOutcomes, personKeys } from "@/lib/marketing/outcomes";
 import { toMs } from "@/lib/marketing/segments";
+export { visibleResults } from "@/lib/marketing/visible";
 
 let cache: { at: number; map: Map<string, Results> } | null = null;
 
@@ -29,11 +27,4 @@ export function emailResults(fresh = false): Map<string, Results> {
   const map = touches.length ? credit(touches, loadOutcomes(since)) : new Map<string, Results>();
   cache = { at: Date.now(), map };
   return map;
-}
-
-/** Lead results only for people who may open the CRM, money only for people who may open Billing. Null = not shown. */
-export function visibleResults(u: PublicUser, r: Results = noResults()) {
-  const mods = enabledModules() as string[], can = (app: string) => mods.includes(app) && userHasApp(u, app);
-  const crm = can("crm"), billing = can("invoice");
-  return { leads: crm ? r.leads : null, won: crm ? r.won : null, wonValue: crm ? r.wonValue : null, sales: billing ? r.sales : null, revenue: billing ? r.revenue : null };
 }

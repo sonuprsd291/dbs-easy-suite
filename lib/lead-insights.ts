@@ -39,7 +39,7 @@ export function leadTimeline(leadId: string, limit = 400): TimelineEvent[] {
   for (const m of leadMessages(leadId)) {
     const text = messageWords(m);
     if (!text) continue;
-    ev.push({ at: m.createdAt, kind: m.direction === "inbound" ? "message_in" : m.direction === "note" ? "team_note" : "message_out", by: m.direction === "inbound" ? "Customer" : m.sentBy === "auto" ? "Auto-reply" : m.sentBy === "broadcast" ? "Broadcast" : m.sentBy ? db.user.findById(m.sentBy)?.name ?? null : null, text: text.slice(0, 2000) });
+    ev.push({ at: m.createdAt, kind: m.direction === "inbound" ? "message_in" : m.direction === "note" ? "team_note" : "message_out", by: m.direction === "inbound" ? "Customer" : m.sentBy === "auto" ? "Auto-reply" : m.sentBy === "broadcast" ? "Broadcast" : m.sentBy === "sequence" ? "Automated message" : m.sentBy ? db.user.findById(m.sentBy)?.name ?? null : null, text: text.slice(0, 2000) });
   }
   for (const t of db.task.list({ leadId, status: "all" })) {
     ev.push({ at: t.createdAt, kind: "task", by: t.assigneeName, text: `Task: ${t.title}${t.dueAt ? ` (due ${t.dueAt.slice(0, 10)})` : ""}` });

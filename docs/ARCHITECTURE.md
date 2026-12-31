@@ -17,7 +17,7 @@ key = all available modules on, so existing installs are unchanged.
 | invoice | DBS Easy Invoice | built (branch feature/invoice): GST quotes + invoices, PDF, share link, payments; lib/gst.ts, lib/invoice-db.ts, lib/invoice-pdf.ts, /invoices, /i/<token> |
 | inventory | DBS Easy Inventory | planned |
 | calendar | DBS Easy Calendar | built (off by default): meetings with repeats, reminders, team guests and customer links; Month/Week/Day/List; team free/busy; read-only dates from CRM, Projects, HR and Invoice; public booking pages that create a lead; .ics feed. lib/calendar-time.ts (IST time, repeats, free slots), lib/calendar-db.ts, lib/calendar-api.ts, /calendar, /api/cal, /b/<slug>, /b/x/<token> |
-| paid | DBS Easy Ads | built (off by default): Google and Meta spend from the DBS Marketing Hub beside the CRM's leads and sales, and ad changes approved by an admin before they go live. The Hub talks to the ad platforms; this app only talks to the Hub, with a key for one client. lib/paid-rules.ts (matching), lib/paid-hub.ts (the connection), /paid, /api/paid. Paths say "paid" because ad blockers stop /ads/ |
+| whatsapp | DBS Easy WhatsApp | built (off by default): broadcasts to live segments at a set time, opt-in and opt-out records, quiet hours, a weekly limit per person, follow-ups by what people did, and the leads and sales each broadcast brought; automated series with triggers, waits, button answers and stop on reply; what Meta charged. Sends through the CRM's WhatsApp connection and opens chats in the CRM: no inbox of its own. While it is on, people who have it use it in place of the CRM's Broadcasts page. lib/wa-marketing.ts (drafts, audiences, results), lib/wa-sequences.ts (automated messages; their sends are BroadcastRecipient rows under a Broadcast with app = 'sequence'), lib/marketing/triggers.ts (what starts a series, shared with Email), lib/marketing/journeys.ts (the one place that knows both marketing apps: a series that ends unanswered carries on in the other, and a reply in one stops both), lib/broadcast.ts (sending, shared with the CRM), lib/wa-marketing-rules.ts, lib/wa-consent.ts, /whatsapp, /api/wa |
 
 ## Rules for a new module
 1. Register it in `lib/modules.ts` and set `available: true` when shippable.
@@ -31,7 +31,15 @@ key = all available modules on, so existing installs are unchanged.
 ## Shared marketing (`lib/marketing/`)
 Used by every marketing app, so audiences and results mean the same thing in each.
 - `segments.ts`: saved filters over contacts, leads, payments and message activity, worked out when used. `fields.ts` lists the filters.
+- `lib/email-blocks.ts` builds emails from blocks: the design is kept as a comment inside the body and removed before sending, so a body is always plain HTML to everything else.
 - `attribution.ts`: which message gets the credit for a lead, a won deal or a sale. `outcomes.ts` reads those from the CRM and Billing.
+- `options.ts`: what a filter can offer this person. `visible.ts`: which results they may see. Screens: `components/marketing/`.
+
+## Ads in the CRM (`/crm/paid`)
+Google and Meta spend beside the CRM's leads and sales, for admins. The DBS Marketing Hub talks to the ad platforms; the CRM
+reads one client at a time from it, with a key per client (`lib/paid-hub.ts`), and matches leads to campaigns in
+`lib/paid-rules.ts`. A lead's page shows its campaign and about what it cost. Ad changes are approved in the Hub. Paths say
+"paid" because ad blockers stop `/ads/`.
 
 ## Industry packs
 

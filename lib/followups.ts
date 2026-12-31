@@ -60,7 +60,7 @@ function leadItems(user: PublicUser | null, log: ReturnType<typeof lately>): Ite
   const ids = query<{ id: string }>(
     `SELECT l.id FROM Lead l JOIN Stage s ON s.id = l.stageId
      WHERE s.type NOT IN ('won', 'lost') AND l.nextFollowUpAt IS NOT NULL AND l.nextFollowUpAt <= ?
-       AND NOT EXISTS (SELECT 1 FROM Conversation c WHERE c.leadId = l.id AND c.optedOut = 1)
+       AND NOT EXISTS (SELECT 1 FROM Conversation c WHERE c.leadId = l.id AND (c.optedOut = 1 OR EXISTS (SELECT 1 FROM WaConsent w WHERE w.waId = c.waId AND w.status = 'out')))
        AND NOT EXISTS (SELECT 1 FROM Conversation c JOIN Message m ON m.conversationId = c.id WHERE c.leadId = l.id AND m.direction = 'outbound'
          AND m.status <> 'failed' AND m.createdAt > l.nextFollowUpAt AND m.sentBy IN (SELECT id FROM User))
      ORDER BY l.nextFollowUpAt DESC LIMIT 500`, now);
