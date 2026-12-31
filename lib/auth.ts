@@ -104,7 +104,7 @@ export function requireUser(req: NextRequest): Guard {
   const path = req.nextUrl.pathname;
   const app = apiApp(path);
   const allowedApps = path === "/api/whatsapp/templates" || path === "/api/whatsapp/templates/media"
-    ? ["crm", "invoice"]
+    ? ["crm", "invoice", "whatsapp"]
     : app ? [app] : [];
   if (allowedApps.length) {
     const permitted = allowedApps.filter(module => userHasApp(user, module));

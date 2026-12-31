@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { suppression } from "@/lib/email-db";
 import { bad, requireEmail } from "@/lib/email-api";
-import { segmentFields } from "@/lib/email-segments";
+import { segmentFields } from "@/lib/marketing/options";
 import { cleanRules, resolveSegment } from "@/lib/marketing/segments";
 
 /** Who these filters match right now, before saving: the count and the first few */

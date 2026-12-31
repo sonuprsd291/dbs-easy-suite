@@ -12,11 +12,13 @@ import { getBrand } from "./config";
 import { maybeAutoReply } from "./ooo";
 import { handleFlow } from "./wa-flow";
 import { sendWhatsAppText } from "./whatsapp";
+import { onOptOut } from "./broadcast";
+import { isOptedOut, setConsent } from "./wa-consent";
 import { DEFAULT_OPT_IN, DEFAULT_OPT_OUT, DEFAULT_WELCOME, fillAuto, matchRule, norm, type KeywordRule } from "./wa-auto-rules";
 
 export type { KeywordRule };
 
-const STOP = new Set(["stop", "unsubscribe", "stop all", "opt out", "optout"]);
+const STOP = new Set(["stop", "unsubscribe", "stop all", "opt out", "optout", "stop promotions"]);
 const START = new Set(["start", "subscribe", "unstop"]);
 
 export function autoConfig() {
@@ -40,7 +42,7 @@ function recentlySent(conversationId: string, body: string) {
   )[0];
 }
 
-export async function runAutoReplies(conv: { id: string; phone: string; leadId?: string | null }, o: { text: string | null; name: string | null; leadId: string | null; firstMessage: boolean; heldBack?: boolean }): Promise<"optout" | "optin" | "flow" | "keyword" | "welcome" | "away" | null> {
+export async function runAutoReplies(conv: { id: string; waId?: string; phone: string; leadId?: string | null }, o: { text: string | null; name: string | null; leadId: string | null; firstMessage: boolean; heldBack?: boolean }): Promise<"optout" | "optin" | "flow" | "keyword" | "welcome" | "away" | null> {
   try {
     const c = autoConfig();
     const leadId = o.leadId ?? conv.leadId ?? undefined;
@@ -48,13 +50,15 @@ export async function runAutoReplies(conv: { id: string; phone: string; leadId?:
     const t = norm(o.text ?? "");
 
     if (c.optOut && STOP.has(t)) {
-      db.conversation.setOptedOut(conv.id, true);
+      const waId = conv.waId ?? conv.phone;
+      setConsent(waId, "out", { source: "reply", note: o.text?.trim() });
+      onOptOut(waId);
       if (leadId) db.leadNote.add(leadId, null, "Replied STOP on WhatsApp: left out of broadcasts", "system");
       await send(DEFAULT_OPT_OUT);
       return "optout";
     }
-    if (c.optOut && START.has(t) && db.conversation.findById(conv.id, 1)?.optedOut) {
-      db.conversation.setOptedOut(conv.id, false);
+    if (c.optOut && START.has(t) && isOptedOut(conv.waId ?? conv.phone)) {
+      setConsent(conv.waId ?? conv.phone, "in", { source: "reply", note: o.text?.trim() });
       if (leadId) db.leadNote.add(leadId, null, "Replied START on WhatsApp: gets broadcasts again", "system");
       await send(DEFAULT_OPT_IN);
       return "optin";

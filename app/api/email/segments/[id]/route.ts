@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { campaigns } from "@/lib/email-db";
 import { bad, notFound, requireEmail } from "@/lib/email-api";
-import { segmentFields } from "@/lib/email-segments";
-import { cleanRules, segments } from "@/lib/marketing/segments";
+import { segmentFields } from "@/lib/marketing/options";
+import { cleanRules, segmentInUse, segments } from "@/lib/marketing/segments";
 
 type Ctx = { params: Promise<{ id: string }> };
 export async function GET(req: NextRequest, { params }: Ctx) {
@@ -28,8 +27,8 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
   if ("error" in g) return g.error;
   const s = segments.get((await params).id);
   if (!s) return notFound();
-  const used = campaigns.all().find((c) => c.status === "scheduled" && c.segmentIds.includes(s.id));
-  if (used) return bad(`"${used.name}" is scheduled to go to this segment. Change that campaign first`, 409);
+  const used = segmentInUse(s.id);
+  if (used) return bad(`"${used}" is scheduled to go to this segment. Change that first`, 409);
   segments.remove(s.id);
   return NextResponse.json({ ok: true });
 }

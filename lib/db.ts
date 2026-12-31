@@ -389,7 +389,18 @@ function migrate(d: Database.Database) {
     );
     CREATE INDEX IF NOT EXISTS idx_bcr_b ON BroadcastRecipient(broadcastId, status);
     CREATE INDEX IF NOT EXISTS idx_bcr_wa ON BroadcastRecipient(waMessageId);
-    CREATE INDEX IF NOT EXISTS idx_bcr_phone ON BroadcastRecipient(phone, sentAt);`);
+    CREATE INDEX IF NOT EXISTS idx_bcr_phone ON BroadcastRecipient(phone, sentAt);
+    CREATE TABLE IF NOT EXISTS WaConsent (
+      waId TEXT PRIMARY KEY, status TEXT NOT NULL, source TEXT NOT NULL, note TEXT, userId TEXT, at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS WaConsentLog (
+      id TEXT PRIMARY KEY, waId TEXT NOT NULL, status TEXT NOT NULL, source TEXT NOT NULL, note TEXT, userId TEXT, at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_waconsentlog ON WaConsentLog(waId, at);`);
+  // The WhatsApp app: drafts and send times, what a person did with a broadcast. `app` = 'whatsapp' when made there, empty for the CRM's own
+  const bcCols = cols("Broadcast"), bcrCols = cols("BroadcastRecipient");
+  for (const c of ["app", "scheduledAt", "startedAt", "note", "updatedAt"]) if (!bcCols.includes(c)) d.exec(`ALTER TABLE Broadcast ADD COLUMN ${c} TEXT`);
+  for (const c of ["contactId", "company", "readAt", "button", "optedOutAt"]) if (!bcrCols.includes(c)) d.exec(`ALTER TABLE BroadcastRecipient ADD COLUMN ${c} TEXT`);
   // Stage.type = what the stage means for ad conversions: open | qualified | won | lost
   if (!cols("Stage").includes("type")) {
     d.exec("ALTER TABLE Stage ADD COLUMN type TEXT NOT NULL DEFAULT 'open'");
