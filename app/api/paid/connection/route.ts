@@ -9,14 +9,14 @@ const listed = () => ({ clients: connections().map(({ id, client, url, own }) =>
 
 export async function GET(req: NextRequest) {
   await request();
-  const g = requirePaid(req, "admin");
+  const g = requirePaid(req);
   if ("error" in g) return g.error;
   return NextResponse.json(listed());
 }
 
 /** Adds a client's ads, or replaces that client's key. The key itself says which client it is for. */
 export async function PUT(req: NextRequest) {
-  const g = requirePaid(req, "admin");
+  const g = requirePaid(req);
   if ("error" in g) return g.error;
   const b = await req.json().catch(() => null) as { url?: unknown; key?: unknown; own?: unknown } | null;
   const url = cleanHubUrl(b?.url), key = typeof b?.key === "string" ? b.key.trim() : "";
@@ -35,7 +35,7 @@ export async function PUT(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const g = requirePaid(req, "admin");
+  const g = requirePaid(req);
   if ("error" in g) return g.error;
   const c = connections().find((x) => x.id === req.nextUrl.searchParams.get("client"));
   if (!c) return bad("That client isn't connected any more", 404);
