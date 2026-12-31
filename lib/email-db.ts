@@ -81,6 +81,10 @@ export function edb() {
   if (!camp.includes("segmentIds")) d.exec("ALTER TABLE EmailCampaign ADD COLUMN segmentIds TEXT NOT NULL DEFAULT '[]'");
   if (!camp.includes("note")) d.exec("ALTER TABLE EmailCampaign ADD COLUMN note TEXT");
   d.exec("CREATE INDEX IF NOT EXISTS idx_erec_mid ON EmailRecipient(messageId)");
+  // Subject tests, sending again to people who didn't open, and the weekly limit (looked up by address)
+  if (!rec.includes("variant")) d.exec("ALTER TABLE EmailRecipient ADD COLUMN variant TEXT");
+  for (const c of ["ab", "abWinner", "abDecideAt", "resendOf"]) if (!camp.includes(c)) d.exec(`ALTER TABLE EmailCampaign ADD COLUMN ${c} TEXT`);
+  d.exec("CREATE INDEX IF NOT EXISTS idx_erec_person ON EmailRecipient(email, sentAt)");
   ready = true;
   return d;
 }
@@ -293,20 +297,25 @@ export const templates = {
   remove: (id: string) => edb().prepare("DELETE FROM EmailTemplate WHERE id = ?").run(id),
 };
 
+/** A subject test: `percent` of the people get one of the two subjects, then after `hours` the rest get the better one */
+export type AbTest = { subjectB: string; percent: number; hours: number; metric: "opened" | "clicked" };
 export type CampaignStatus = "draft" | "scheduled" | "sending" | "paused" | "sent";
 export type Campaign = {
   id: string; name: string; mailboxId: string | null; subject: string; body: string; listIds: string[]; segmentIds: string[]; status: CampaignStatus;
   /** Why it's waiting or was paused by itself */
   note: string | null;
+  ab: AbTest | null; abWinner: "a" | "b" | null; abDecideAt: string | null;
+  /** Goes to the people who got this campaign and didn't open it, instead of to lists and segments */
+  resendOf: string | null;
   scheduledAt: string | null; startedAt: string | null; finishedAt: string | null; createdBy: string | null; createdAt: string; updatedAt: string;
 };
-type CampaignRow = Omit<Campaign, "listIds" | "segmentIds"> & { listIds: string; segmentIds: string };
-const toCampaign = (r: CampaignRow): Campaign => ({ ...r, listIds: JSON.parse(r.listIds || "[]") as string[], segmentIds: JSON.parse(r.segmentIds || "[]") as string[] });
-export type Stats = { total: number; queued: number; sent: number; failed: number; skipped: number; opened: number; clicked: number; unsubscribed: number; replied: number; bounced: number };
-const STATS_SQL = `COUNT(*) AS total, SUM(status = 'queued') AS queued, SUM(status IN ('sent','bounced')) AS sent, SUM(status = 'failed') AS failed, SUM(status = 'skipped') AS skipped,
+type CampaignRow = Omit<Campaign, "listIds" | "segmentIds" | "ab"> & { listIds: string; segmentIds: string; ab: string | null };
+const toCampaign = (r: CampaignRow): Campaign => ({ ...r, listIds: JSON.parse(r.listIds || "[]") as string[], segmentIds: JSON.parse(r.segmentIds || "[]") as string[], ab: r.ab ? (JSON.parse(r.ab) as AbTest) : null });
+export type Stats = { total: number; queued: number; held: number; sent: number; failed: number; skipped: number; opened: number; clicked: number; unsubscribed: number; replied: number; bounced: number };
+const STATS_SQL = `COUNT(*) AS total, SUM(status = 'queued') AS queued, SUM(status = 'held') AS held, SUM(status IN ('sent','bounced')) AS sent, SUM(status = 'failed') AS failed, SUM(status = 'skipped') AS skipped,
   SUM(openedAt IS NOT NULL) AS opened, SUM(clickedAt IS NOT NULL) AS clicked, SUM(unsubscribedAt IS NOT NULL) AS unsubscribed,
   SUM(repliedAt IS NOT NULL) AS replied, SUM(status = 'bounced') AS bounced`;
-const zeroStats = (s: Partial<Stats>): Stats => ({ total: s.total ?? 0, queued: s.queued ?? 0, sent: s.sent ?? 0, failed: s.failed ?? 0, skipped: s.skipped ?? 0, opened: s.opened ?? 0, clicked: s.clicked ?? 0, unsubscribed: s.unsubscribed ?? 0, replied: s.replied ?? 0, bounced: s.bounced ?? 0 });
+const zeroStats = (s: Partial<Stats>): Stats => ({ total: s.total ?? 0, queued: s.queued ?? 0, held: s.held ?? 0, sent: s.sent ?? 0, failed: s.failed ?? 0, skipped: s.skipped ?? 0, opened: s.opened ?? 0, clicked: s.clicked ?? 0, unsubscribed: s.unsubscribed ?? 0, replied: s.replied ?? 0, bounced: s.bounced ?? 0 });
 
 export const campaigns = {
   all: () => (edb().prepare("SELECT * FROM EmailCampaign ORDER BY createdAt DESC").all() as CampaignRow[]).map(toCampaign),
@@ -314,11 +323,11 @@ export const campaigns = {
   save(v: Partial<Campaign> & { name: string; subject: string; body: string }, by: string | null): Campaign {
     const id = v.id ?? createId();
     if (v.id && this.get(v.id)) {
-      edb().prepare("UPDATE EmailCampaign SET name = ?, mailboxId = ?, subject = ?, body = ?, listIds = ?, segmentIds = ?, scheduledAt = ?, updatedAt = ? WHERE id = ?")
-        .run(v.name, v.mailboxId ?? null, v.subject, v.body, JSON.stringify(v.listIds ?? []), JSON.stringify(v.segmentIds ?? []), v.scheduledAt ?? null, now(), id);
+      edb().prepare("UPDATE EmailCampaign SET name = ?, mailboxId = ?, subject = ?, body = ?, listIds = ?, segmentIds = ?, ab = ?, resendOf = ?, scheduledAt = ?, updatedAt = ? WHERE id = ?")
+        .run(v.name, v.mailboxId ?? null, v.subject, v.body, JSON.stringify(v.listIds ?? []), JSON.stringify(v.segmentIds ?? []), v.ab ? JSON.stringify(v.ab) : null, v.resendOf ?? null, v.scheduledAt ?? null, now(), id);
     } else {
-      edb().prepare("INSERT INTO EmailCampaign (id, name, mailboxId, subject, body, listIds, segmentIds, status, scheduledAt, createdBy, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?, 'draft', ?,?,?,?)")
-        .run(id, v.name, v.mailboxId ?? null, v.subject, v.body, JSON.stringify(v.listIds ?? []), JSON.stringify(v.segmentIds ?? []), v.scheduledAt ?? null, by, now(), now());
+      edb().prepare("INSERT INTO EmailCampaign (id, name, mailboxId, subject, body, listIds, segmentIds, ab, resendOf, status, scheduledAt, createdBy, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?,?,?, 'draft', ?,?,?,?)")
+        .run(id, v.name, v.mailboxId ?? null, v.subject, v.body, JSON.stringify(v.listIds ?? []), JSON.stringify(v.segmentIds ?? []), v.ab ? JSON.stringify(v.ab) : null, v.resendOf ?? null, v.scheduledAt ?? null, by, now(), now());
     }
     return this.get(id)!;
   },
@@ -330,6 +339,21 @@ export const campaigns = {
   setNote: (id: string, note: string | null) => edb().prepare("UPDATE EmailCampaign SET note = ? WHERE id = ? AND note IS NOT ?").run(note, id, note),
   remove(id: string) { const d = edb(); d.transaction(() => { d.prepare("DELETE FROM EmailRecipient WHERE campaignId = ?").run(id); d.prepare("DELETE FROM EmailCampaign WHERE id = ?").run(id); })(); },
   stats: (id: string): Stats => zeroStats(edb().prepare(`SELECT ${STATS_SQL} FROM EmailRecipient WHERE campaignId = ?`).get(id) as Partial<Stats>),
+  setDecideAt: (id: string, at: string) => edb().prepare("UPDATE EmailCampaign SET abDecideAt = ? WHERE id = ?").run(at, id),
+  /** Everyone who was waiting for the test gets the winning subject. They're marked "rest" so the two sides stay comparable. */
+  setWinner(id: string, winner: "a" | "b") {
+    const d = edb();
+    d.transaction(() => {
+      d.prepare("UPDATE EmailCampaign SET abWinner = ?, updatedAt = ? WHERE id = ?").run(winner, now(), id);
+      d.prepare("UPDATE EmailRecipient SET status = 'queued', variant = 'rest' WHERE campaignId = ? AND status = 'held'").run(id);
+    })();
+  },
+  variantStats: (id: string): { a: Stats; b: Stats } => {
+    const of = (v: string) => zeroStats(edb().prepare(`SELECT ${STATS_SQL} FROM EmailRecipient WHERE campaignId = ? AND variant = ?`).get(id, v) as Partial<Stats>);
+    return { a: of("a"), b: of("b") };
+  },
+  /** People who got it and neither opened nor clicked it */
+  notOpened: (id: string) => edb().prepare("SELECT email, name, contactId FROM EmailRecipient WHERE campaignId = ? AND status = 'sent' AND openedAt IS NULL AND clickedAt IS NULL").all(id) as { email: string; name: string | null; contactId: string | null }[],
   recipients: (id: string, filter: string, limit = 200) => edb().prepare(`SELECT * FROM EmailRecipient WHERE campaignId = ? ${filter === "opened" ? "AND openedAt IS NOT NULL" : filter === "clicked" ? "AND clickedAt IS NOT NULL" : filter === "replied" ? "AND repliedAt IS NOT NULL" : filter === "failed" ? "AND status IN ('failed','skipped','bounced')" : filter === "unsubscribed" ? "AND unsubscribedAt IS NOT NULL" : ""} ORDER BY COALESCE(sentAt, createdAt) DESC LIMIT ?`).all(id, limit) as Recipient[],
 };
 
@@ -337,17 +361,25 @@ export type Recipient = {
   id: string; campaignId: string | null; enrollmentId: string | null; email: string; name: string | null; contactId: string | null; token: string; status: string; error: string | null;
   sentAt: string | null; openedAt: string | null; opens: number; clickedAt: string | null; clicks: number; unsubscribedAt: string | null; createdAt: string;
   messageId: string | null; repliedAt: string | null; bouncedAt: string | null;
+  /** Subject test: "a" or "b" while testing, "rest" for those who got the winner */
+  variant: string | null;
 };
 export const newToken = () => crypto.randomBytes(18).toString("base64url");
 export const recipients = {
   byToken: (t: string) => (edb().prepare("SELECT * FROM EmailRecipient WHERE token = ?").get(t) as Recipient | undefined) ?? null,
-  add(v: { campaignId?: string | null; enrollmentId?: string | null; email: string; name: string | null; contactId: string | null; status?: string }): Recipient {
+  add(v: { campaignId?: string | null; enrollmentId?: string | null; email: string; name: string | null; contactId: string | null; status?: string; variant?: string | null }): Recipient {
     const id = createId();
-    edb().prepare("INSERT INTO EmailRecipient (id, campaignId, enrollmentId, email, name, contactId, token, status, createdAt) VALUES (?,?,?,?,?,?,?,?,?)")
-      .run(id, v.campaignId ?? null, v.enrollmentId ?? null, cleanAddr(v.email), v.name, v.contactId, newToken(), v.status ?? "queued", now());
+    edb().prepare("INSERT INTO EmailRecipient (id, campaignId, enrollmentId, email, name, contactId, token, status, variant, createdAt) VALUES (?,?,?,?,?,?,?,?,?,?)")
+      .run(id, v.campaignId ?? null, v.enrollmentId ?? null, cleanAddr(v.email), v.name, v.contactId, newToken(), v.status ?? "queued", v.variant ?? null, now());
     return edb().prepare("SELECT * FROM EmailRecipient WHERE id = ?").get(id) as Recipient;
   },
-  queued: (campaignId: string, limit: number) => edb().prepare("SELECT * FROM EmailRecipient WHERE campaignId = ? AND status = 'queued' ORDER BY createdAt LIMIT ?").all(campaignId, limit) as Recipient[],
+  queued: (campaignId: string, limit: number) => edb().prepare("SELECT * FROM EmailRecipient WHERE campaignId = ? AND status = 'queued' ORDER BY createdAt, rowid LIMIT ?").all(campaignId, limit) as Recipient[],
+  /** Campaign emails each address got in the last 7 days (automated emails don't count) */
+  weekly(email?: string): Map<string, number> {
+    const rows = edb().prepare(`SELECT email, COUNT(*) AS n FROM EmailRecipient WHERE campaignId IS NOT NULL AND status IN ('sent','bounced') AND sentAt > ? ${email ? "AND email = ?" : ""} GROUP BY email`)
+      .all(new Date(Date.now() - 7 * 86_400_000).toISOString(), ...(email ? [cleanAddr(email)] : [])) as { email: string; n: number }[];
+    return new Map(rows.map((r) => [r.email, r.n]));
+  },
   done: (id: string, status: "sent" | "failed" | "skipped", error: string | null = null, messageId: string | null = null) =>
     edb().prepare("UPDATE EmailRecipient SET status = ?, error = ?, messageId = ?, sentAt = CASE WHEN ? = 'sent' THEN ? ELSE sentAt END WHERE id = ?").run(status, error, messageId, status, now(), id),
   /** The marketing email one of these Message-IDs belongs to */
@@ -431,8 +463,10 @@ export const enrollments = {
 
 // ── settings ─────────────────────────────────────────────────────────────────
 
-export type EmailSettings = { footer: string; address: string; trackOpens: boolean; trackClicks: boolean; newLeads: boolean };
-const DEFAULTS: EmailSettings = { footer: "", address: "", trackOpens: true, trackClicks: true, newLeads: false };
+export type EmailSettings = { footer: string; address: string; trackOpens: boolean; trackClicks: boolean; newLeads: boolean;
+  /** Most campaign emails one person gets in 7 days; 0 = no limit */
+  maxPerWeek: number };
+const DEFAULTS: EmailSettings = { footer: "", address: "", trackOpens: true, trackClicks: true, newLeads: false, maxPerWeek: 0 };
 export function emailSettings(): EmailSettings {
   try { return { ...DEFAULTS, ...JSON.parse(db.settings.get("email.settings") || "{}") }; } catch { return DEFAULTS; }
 }

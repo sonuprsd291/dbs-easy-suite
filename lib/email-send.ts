@@ -12,6 +12,7 @@ import { simpleParser, type AddressObject } from "mailparser";
 import { createId } from "@paralleldrive/cuid2";
 import { UPLOAD_DIR } from "@/lib/db";
 import { appUrl } from "@/lib/app-url";
+import { stripDesign } from "@/lib/email-blocks";
 import { deadAddress, isAutoReply, parseBounce, statusIn } from "@/lib/email-bounce";
 import {
   campaigns, cleanAddr, emailSettings, enrollments, mailboxes, messages, recipients, suppression, threads,
@@ -282,7 +283,7 @@ export const unsubscribeUrl = (token: string) => `${appUrl()}/e/u/${token}`;
 /** A campaign/sequence body ready to send to one person: merged, links tracked, open pixel, unsubscribe footer */
 export function renderFor(body: string, subject: string, p: Person, r: Recipient) {
   const s = emailSettings();
-  let html = merge(body, p, true);
+  let html = merge(stripDesign(body), p, true);
   if (s.trackClicks) html = html.replace(/href="(https?:\/\/[^"]+)"/gi, (_m, u: string) => `href="${escapeHtml(clickUrl(r.token, u.replace(/&amp;/g, "&")))}"`);
   const unsub = unsubscribeUrl(r.token);
   const footer = `<div style="margin-top:28px;padding-top:12px;border-top:1px solid #e5e7eb;color:#6b7280;font-size:12px;line-height:1.5">${s.footer ? `${textToHtml(s.footer)}` : ""}${s.address ? `<p style="margin:4px 0">${escapeHtml(s.address)}</p>` : ""}<p style="margin:4px 0">Don't want these emails? <a href="${unsub}" style="color:#6b7280">Unsubscribe</a></p></div>`;

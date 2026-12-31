@@ -1,4 +1,5 @@
 /** DBS Easy Email: who may do what, input checks, and the background jobs (reading mail, campaigns, sequences). */
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import db, { getDb, toPublicUser, type PublicUser } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
@@ -7,11 +8,14 @@ import { enabledModules } from "@/lib/licence";
 import { notify } from "@/lib/notifications";
 import { businessToday } from "@/lib/business-date";
 import { appUrl } from "@/lib/app-url";
+import { abSize } from "@/lib/email-ab";
 import {
   campaigns, cleanAddr, emailSettings, enrollments, isEmail, lists, mailboxes, recipients, sequences, suppression,
-  type Campaign, type Mailbox, type MailboxInput, type Sequence, type Step, type Thread, type Trigger,
+  type AbTest, type Campaign, type Mailbox, type MailboxInput, type Sequence, type Step, type Thread, type Trigger,
 } from "@/lib/email-db";
 import { MailboxDown, sendTracked, syncMailbox } from "@/lib/email-send";
+import { htmlHasContent } from "@/lib/email-html";
+import { stripDesign, unfilled } from "@/lib/email-blocks";
 import { loadPeople, resolveSegment, segments, type Person } from "@/lib/marketing/segments";
 
 export type EmailRole = "manager" | "member";
@@ -61,6 +65,14 @@ export function cleanMailbox(b: Record<string, unknown>, partial: boolean): { er
   return { value: v };
 }
 
+/** A subject test from a request; null = no test */
+export function cleanAb(v: unknown): AbTest | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const num = (x: unknown, lo: number, hi: number, d: number) => Math.max(lo, Math.min(hi, Math.round(Number(x) || d)));
+  return { subjectB: str(o.subjectB, 250) ?? "", percent: num(o.percent, 10, 100, 20), hours: num(o.hours, 1, 72, 4), metric: o.metric === "clicked" ? "clicked" : "opened" };
+}
+
 const STEP_UNITS = ["hours", "days"] as const;
 export const TRIGGERS: Trigger["type"][] = ["manual", "lead_created", "lead_stage", "contact_label", "invoice_sent", "invoice_overdue"];
 export function cleanSequence(b: Record<string, unknown>): { error: string } | { value: Omit<Sequence, "id" | "watermark" | "createdAt" | "updatedAt"> } {
@@ -75,7 +87,8 @@ export function cleanSequence(b: Record<string, unknown>): { error: string } | {
   for (const [i, s] of raw.slice(0, 20).entries()) {
     const o = (s ?? {}) as Record<string, unknown>;
     const subject = str(o.subject, 250), body = typeof o.body === "string" ? o.body.slice(0, 200_000) : "";
-    if (!subject || !body.replace(/<[^>]+>/g, "").trim()) return { error: `Email ${i + 1} needs a subject and some text` };
+    if (b.active) { const gap = unfilled(subject ?? "", body); if (gap) return { error: `Email ${i + 1}: fill in ${gap} first` }; }
+    if (!subject || !htmlHasContent(stripDesign(body))) return { error: `Email ${i + 1} needs a subject and some text` };
     const wait = Math.max(0, Math.min(365, Math.round(Number(o.wait) || 0)));
     steps.push({ id: str(o.id, 40) || Math.random().toString(36).slice(2, 10), wait, unit: STEP_UNITS.includes(o.unit as "days") ? (o.unit as "days") : "days", subject, body });
   }
@@ -127,8 +140,12 @@ function take(m: Mailbox): boolean {
 
 export type AudienceMember = { email: string; name: string | null; contactId: string | null; blocked: boolean };
 /** Everyone on these lists and in these segments right now, each address once. `blocked` = unsubscribed or bounced. */
-export function audienceOf(c: Pick<Campaign, "listIds" | "segmentIds">): AudienceMember[] {
+export function audienceOf(c: Pick<Campaign, "listIds" | "segmentIds"> & { resendOf?: string | null }): AudienceMember[] {
   const seen = new Map<string, AudienceMember>();
+  if (c.resendOf) {
+    for (const p of campaigns.notOpened(c.resendOf)) if (!seen.has(p.email)) seen.set(p.email, { ...p, blocked: suppression.has(p.email) });
+    return [...seen.values()];
+  }
   for (const lid of c.listIds) for (const p of lists.members(lid, "", 1_000_000)) if (!seen.has(p.email)) seen.set(p.email, { email: p.email, name: p.name, contactId: p.contactId, blocked: !!p.suppressed });
   const chosen = c.segmentIds.map((id) => segments.get(id)).filter((s) => !!s);
   if (chosen.length) {
@@ -142,12 +159,37 @@ export function audienceOf(c: Pick<Campaign, "listIds" | "segmentIds">): Audienc
 export function queueCampaign(id: string): number {
   const c = campaigns.get(id);
   if (!c) return 0;
-  const people = audienceOf(c);
-  getDb().transaction(() => { for (const p of people) recipients.add({ campaignId: c.id, email: p.email, name: p.name, contactId: p.contactId, status: p.blocked ? "skipped" : "queued" }); })();
-  return people.filter((p) => !p.blocked).length;
+  const people = audienceOf(c), able = people.filter((p) => !p.blocked);
+  // A subject test needs its two groups picked at random, not in list order
+  if (c.ab) for (let i = able.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [able[i], able[j]] = [able[j], able[i]]; }
+  const tested = c.ab ? abSize(able.length, c.ab.percent) * 2 : 0;
+  getDb().transaction(() => {
+    for (const p of people) if (p.blocked) recipients.add({ campaignId: c.id, email: p.email, name: p.name, contactId: p.contactId, status: "skipped" });
+    able.forEach((p, i) => recipients.add({ campaignId: c.id, email: p.email, name: p.name, contactId: p.contactId, ...(c.ab ? (i < tested ? { variant: i % 2 ? "b" : "a" } : { status: "held" }) : {}) }));
+  })();
+  return able.length;
 }
 
-async function runCampaigns() {
+/** The subject this person gets */
+const subjectFor = (c: Campaign, r: { variant: string | null }) => (c.ab && (r.variant === "b" || (r.variant === "rest" && c.abWinner === "b")) ? c.ab.subjectB : c.subject);
+
+/** The better subject so far. A tie, or nothing to go by, goes to the first one. */
+export function betterSubject(c: Campaign): "a" | "b" {
+  const { a, b } = campaigns.variantStats(c.id), m = c.ab?.metric ?? "opened";
+  const rate = (s: typeof a) => (s.sent ? s[m] / s.sent : 0);
+  return rate(b) > rate(a) ? "b" : "a";
+}
+
+/** Nothing left to send now. Done, unless people are waiting for a subject test: then it starts the clock, or picks the winner. */
+export function settleCampaign(c: Campaign): "sent" | "waiting" | "winner" {
+  if (!c.ab || !campaigns.stats(c.id).held) { campaigns.setStatus(c.id, "sent"); return "sent"; }
+  if (!c.abDecideAt) { campaigns.setDecideAt(c.id, new Date(Date.now() + c.ab.hours * 3_600_000).toISOString()); return "waiting"; }
+  if (c.abDecideAt > new Date().toISOString()) return "waiting";
+  campaigns.setWinner(c.id, betterSubject(c));
+  return "winner";
+}
+
+export async function runCampaigns() {
   const nowIso = new Date().toISOString();
   for (const c of campaigns.all()) {
     if (c.status === "scheduled" && c.scheduledAt && c.scheduledAt <= nowIso) { queueCampaign(c.id); campaigns.setStatus(c.id, "sending"); c.status = "sending"; }
@@ -155,11 +197,13 @@ async function runCampaigns() {
     const m = c.mailboxId ? mailboxes.get(c.mailboxId) : null;
     if (!m) { campaigns.setStatus(c.id, "paused"); continue; }
     const batch = recipients.queued(c.id, m.perMinute);
-    if (!batch.length) { campaigns.setStatus(c.id, "sent"); continue; }
+    if (!batch.length) { settleCampaign(c); continue; }
+    const max = emailSettings().maxPerWeek;
     for (const r of batch) {
+      if (max && (recipients.weekly(r.email).get(r.email) ?? 0) >= max) { recipients.done(r.id, "skipped", `Already got ${max} campaign email${max === 1 ? "" : "s"} this week`); continue; }
       if (!take(m)) break;
       const contact = r.contactId ? db.contact.findById(r.contactId) : null;
-      const res = await sendTracked(m, c.body, c.subject, { email: r.email, name: r.name ?? contact?.name ?? null, company: contact?.company ?? null }, r);
+      const res = await sendTracked(m, c.body, subjectFor(c, r), { email: r.email, name: r.name ?? contact?.name ?? null, company: contact?.company ?? null }, r);
       if (res instanceof MailboxDown) { rest(m); campaigns.setNote(c.id, `${res.message} Trying again every 10 minutes.`); break; }
       if (res === "sent") campaigns.setNote(c.id, null);
       // Paused by a person (or by too many bounces) while this batch was going out
