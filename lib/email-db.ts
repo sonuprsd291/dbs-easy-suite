@@ -74,6 +74,13 @@ export function edb() {
   if (!msgCols.includes("openedAt")) d.exec("ALTER TABLE EmailMessage ADD COLUMN openedAt TEXT");
   if (!msgCols.includes("opens")) d.exec("ALTER TABLE EmailMessage ADD COLUMN opens INTEGER NOT NULL DEFAULT 0");
   d.exec("CREATE INDEX IF NOT EXISTS idx_emsg_read ON EmailMessage(readToken)");
+  // Replies and bounces come back quoting the Message-ID we sent; segments are live audiences (lib/marketing/segments.ts)
+  const cols = (t: string) => (d.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
+  const rec = cols("EmailRecipient"), camp = cols("EmailCampaign");
+  for (const c of ["messageId", "repliedAt", "bouncedAt"]) if (!rec.includes(c)) d.exec(`ALTER TABLE EmailRecipient ADD COLUMN ${c} TEXT`);
+  if (!camp.includes("segmentIds")) d.exec("ALTER TABLE EmailCampaign ADD COLUMN segmentIds TEXT NOT NULL DEFAULT '[]'");
+  if (!camp.includes("note")) d.exec("ALTER TABLE EmailCampaign ADD COLUMN note TEXT");
+  d.exec("CREATE INDEX IF NOT EXISTS idx_erec_mid ON EmailRecipient(messageId)");
   ready = true;
   return d;
 }
@@ -137,7 +144,7 @@ export const mailboxes = {
   },
   /** Mail sent from this box since midnight UTC-ish (last 24 hours), for the daily cap */
   sentToday: (id: string) => (edb().prepare("SELECT COUNT(*) AS n FROM EmailMessage WHERE mailboxId = ? AND direction = 'outbound' AND createdAt > ?").get(id, new Date(Date.now() - 86_400_000).toISOString()) as { n: number }).n
-    + (edb().prepare("SELECT COUNT(*) AS n FROM EmailRecipient r WHERE r.sentAt > ? AND r.status IN ('sent','opened','clicked') AND (r.campaignId IN (SELECT id FROM EmailCampaign WHERE mailboxId = ?) OR r.enrollmentId IN (SELECT e.id FROM EmailEnrollment e JOIN EmailSequence s ON s.id = e.sequenceId WHERE s.mailboxId = ?))")
+    + (edb().prepare("SELECT COUNT(*) AS n FROM EmailRecipient r WHERE r.sentAt > ? AND r.status IN ('sent','bounced') AND (r.campaignId IN (SELECT id FROM EmailCampaign WHERE mailboxId = ?) OR r.enrollmentId IN (SELECT e.id FROM EmailEnrollment e JOIN EmailSequence s ON s.id = e.sequenceId WHERE s.mailboxId = ?))")
       .get(new Date(Date.now() - 86_400_000).toISOString(), id, id) as { n: number }).n,
 };
 
@@ -288,15 +295,18 @@ export const templates = {
 
 export type CampaignStatus = "draft" | "scheduled" | "sending" | "paused" | "sent";
 export type Campaign = {
-  id: string; name: string; mailboxId: string | null; subject: string; body: string; listIds: string[]; status: CampaignStatus;
+  id: string; name: string; mailboxId: string | null; subject: string; body: string; listIds: string[]; segmentIds: string[]; status: CampaignStatus;
+  /** Why it's waiting or was paused by itself */
+  note: string | null;
   scheduledAt: string | null; startedAt: string | null; finishedAt: string | null; createdBy: string | null; createdAt: string; updatedAt: string;
 };
-type CampaignRow = Omit<Campaign, "listIds"> & { listIds: string };
-const toCampaign = (r: CampaignRow): Campaign => ({ ...r, listIds: JSON.parse(r.listIds || "[]") as string[] });
-export type Stats = { total: number; queued: number; sent: number; failed: number; skipped: number; opened: number; clicked: number; unsubscribed: number };
-const STATS_SQL = `COUNT(*) AS total, SUM(status = 'queued') AS queued, SUM(status = 'sent') AS sent, SUM(status = 'failed') AS failed, SUM(status = 'skipped') AS skipped,
-  SUM(openedAt IS NOT NULL) AS opened, SUM(clickedAt IS NOT NULL) AS clicked, SUM(unsubscribedAt IS NOT NULL) AS unsubscribed`;
-const zeroStats = (s: Partial<Stats>): Stats => ({ total: s.total ?? 0, queued: s.queued ?? 0, sent: s.sent ?? 0, failed: s.failed ?? 0, skipped: s.skipped ?? 0, opened: s.opened ?? 0, clicked: s.clicked ?? 0, unsubscribed: s.unsubscribed ?? 0 });
+type CampaignRow = Omit<Campaign, "listIds" | "segmentIds"> & { listIds: string; segmentIds: string };
+const toCampaign = (r: CampaignRow): Campaign => ({ ...r, listIds: JSON.parse(r.listIds || "[]") as string[], segmentIds: JSON.parse(r.segmentIds || "[]") as string[] });
+export type Stats = { total: number; queued: number; sent: number; failed: number; skipped: number; opened: number; clicked: number; unsubscribed: number; replied: number; bounced: number };
+const STATS_SQL = `COUNT(*) AS total, SUM(status = 'queued') AS queued, SUM(status IN ('sent','bounced')) AS sent, SUM(status = 'failed') AS failed, SUM(status = 'skipped') AS skipped,
+  SUM(openedAt IS NOT NULL) AS opened, SUM(clickedAt IS NOT NULL) AS clicked, SUM(unsubscribedAt IS NOT NULL) AS unsubscribed,
+  SUM(repliedAt IS NOT NULL) AS replied, SUM(status = 'bounced') AS bounced`;
+const zeroStats = (s: Partial<Stats>): Stats => ({ total: s.total ?? 0, queued: s.queued ?? 0, sent: s.sent ?? 0, failed: s.failed ?? 0, skipped: s.skipped ?? 0, opened: s.opened ?? 0, clicked: s.clicked ?? 0, unsubscribed: s.unsubscribed ?? 0, replied: s.replied ?? 0, bounced: s.bounced ?? 0 });
 
 export const campaigns = {
   all: () => (edb().prepare("SELECT * FROM EmailCampaign ORDER BY createdAt DESC").all() as CampaignRow[]).map(toCampaign),
@@ -304,11 +314,11 @@ export const campaigns = {
   save(v: Partial<Campaign> & { name: string; subject: string; body: string }, by: string | null): Campaign {
     const id = v.id ?? createId();
     if (v.id && this.get(v.id)) {
-      edb().prepare("UPDATE EmailCampaign SET name = ?, mailboxId = ?, subject = ?, body = ?, listIds = ?, scheduledAt = ?, updatedAt = ? WHERE id = ?")
-        .run(v.name, v.mailboxId ?? null, v.subject, v.body, JSON.stringify(v.listIds ?? []), v.scheduledAt ?? null, now(), id);
+      edb().prepare("UPDATE EmailCampaign SET name = ?, mailboxId = ?, subject = ?, body = ?, listIds = ?, segmentIds = ?, scheduledAt = ?, updatedAt = ? WHERE id = ?")
+        .run(v.name, v.mailboxId ?? null, v.subject, v.body, JSON.stringify(v.listIds ?? []), JSON.stringify(v.segmentIds ?? []), v.scheduledAt ?? null, now(), id);
     } else {
-      edb().prepare("INSERT INTO EmailCampaign (id, name, mailboxId, subject, body, listIds, status, scheduledAt, createdBy, createdAt, updatedAt) VALUES (?,?,?,?,?,?, 'draft', ?,?,?,?)")
-        .run(id, v.name, v.mailboxId ?? null, v.subject, v.body, JSON.stringify(v.listIds ?? []), v.scheduledAt ?? null, by, now(), now());
+      edb().prepare("INSERT INTO EmailCampaign (id, name, mailboxId, subject, body, listIds, segmentIds, status, scheduledAt, createdBy, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?, 'draft', ?,?,?,?)")
+        .run(id, v.name, v.mailboxId ?? null, v.subject, v.body, JSON.stringify(v.listIds ?? []), JSON.stringify(v.segmentIds ?? []), v.scheduledAt ?? null, by, now(), now());
     }
     return this.get(id)!;
   },
@@ -317,14 +327,16 @@ export const campaigns = {
     edb().prepare("UPDATE EmailCampaign SET status = ?, scheduledAt = ?, startedAt = ?, finishedAt = ?, updatedAt = ? WHERE id = ?").run(status,
       extra.scheduledAt === undefined ? c.scheduledAt : extra.scheduledAt, status === "sending" && !c.startedAt ? now() : c.startedAt, status === "sent" ? now() : c.finishedAt, now(), id);
   },
+  setNote: (id: string, note: string | null) => edb().prepare("UPDATE EmailCampaign SET note = ? WHERE id = ? AND note IS NOT ?").run(note, id, note),
   remove(id: string) { const d = edb(); d.transaction(() => { d.prepare("DELETE FROM EmailRecipient WHERE campaignId = ?").run(id); d.prepare("DELETE FROM EmailCampaign WHERE id = ?").run(id); })(); },
   stats: (id: string): Stats => zeroStats(edb().prepare(`SELECT ${STATS_SQL} FROM EmailRecipient WHERE campaignId = ?`).get(id) as Partial<Stats>),
-  recipients: (id: string, filter: string, limit = 200) => edb().prepare(`SELECT * FROM EmailRecipient WHERE campaignId = ? ${filter === "opened" ? "AND openedAt IS NOT NULL" : filter === "clicked" ? "AND clickedAt IS NOT NULL" : filter === "failed" ? "AND status IN ('failed','skipped')" : filter === "unsubscribed" ? "AND unsubscribedAt IS NOT NULL" : ""} ORDER BY COALESCE(sentAt, createdAt) DESC LIMIT ?`).all(id, limit) as Recipient[],
+  recipients: (id: string, filter: string, limit = 200) => edb().prepare(`SELECT * FROM EmailRecipient WHERE campaignId = ? ${filter === "opened" ? "AND openedAt IS NOT NULL" : filter === "clicked" ? "AND clickedAt IS NOT NULL" : filter === "replied" ? "AND repliedAt IS NOT NULL" : filter === "failed" ? "AND status IN ('failed','skipped','bounced')" : filter === "unsubscribed" ? "AND unsubscribedAt IS NOT NULL" : ""} ORDER BY COALESCE(sentAt, createdAt) DESC LIMIT ?`).all(id, limit) as Recipient[],
 };
 
 export type Recipient = {
   id: string; campaignId: string | null; enrollmentId: string | null; email: string; name: string | null; contactId: string | null; token: string; status: string; error: string | null;
   sentAt: string | null; openedAt: string | null; opens: number; clickedAt: string | null; clicks: number; unsubscribedAt: string | null; createdAt: string;
+  messageId: string | null; repliedAt: string | null; bouncedAt: string | null;
 };
 export const newToken = () => crypto.randomBytes(18).toString("base64url");
 export const recipients = {
@@ -336,8 +348,16 @@ export const recipients = {
     return edb().prepare("SELECT * FROM EmailRecipient WHERE id = ?").get(id) as Recipient;
   },
   queued: (campaignId: string, limit: number) => edb().prepare("SELECT * FROM EmailRecipient WHERE campaignId = ? AND status = 'queued' ORDER BY createdAt LIMIT ?").all(campaignId, limit) as Recipient[],
-  done: (id: string, status: "sent" | "failed" | "skipped", error: string | null = null) =>
-    edb().prepare("UPDATE EmailRecipient SET status = ?, error = ?, sentAt = CASE WHEN ? = 'sent' THEN ? ELSE sentAt END WHERE id = ?").run(status, error, status, now(), id),
+  done: (id: string, status: "sent" | "failed" | "skipped", error: string | null = null, messageId: string | null = null) =>
+    edb().prepare("UPDATE EmailRecipient SET status = ?, error = ?, messageId = ?, sentAt = CASE WHEN ? = 'sent' THEN ? ELSE sentAt END WHERE id = ?").run(status, error, messageId, status, now(), id),
+  /** The marketing email one of these Message-IDs belongs to */
+  byMessageIds(ids: string[]): Recipient | null {
+    for (const id of ids.slice(-30).reverse()) { const r = edb().prepare("SELECT * FROM EmailRecipient WHERE messageId = ?").get(id) as Recipient | undefined; if (r) return r; }
+    return null;
+  },
+  replied: (id: string, at: string) => edb().prepare("UPDATE EmailRecipient SET repliedAt = COALESCE(repliedAt, ?), openedAt = COALESCE(openedAt, ?) WHERE id = ?").run(at, at, id),
+  bounced: (id: string, reason: string) => edb().prepare("UPDATE EmailRecipient SET status = 'bounced', error = ?, bouncedAt = COALESCE(bouncedAt, ?) WHERE id = ?").run(reason, now(), id),
+  remove: (id: string) => edb().prepare("DELETE FROM EmailRecipient WHERE id = ?").run(id),
   opened: (id: string) => edb().prepare("UPDATE EmailRecipient SET opens = opens + 1, openedAt = COALESCE(openedAt, ?) WHERE id = ?").run(now(), id),
   clicked: (id: string) => edb().prepare("UPDATE EmailRecipient SET clicks = clicks + 1, clickedAt = COALESCE(clickedAt, ?), openedAt = COALESCE(openedAt, ?) WHERE id = ?").run(now(), now(), id),
   unsubscribed: (id: string) => edb().prepare("UPDATE EmailRecipient SET unsubscribedAt = COALESCE(unsubscribedAt, ?) WHERE id = ?").run(now(), id),
