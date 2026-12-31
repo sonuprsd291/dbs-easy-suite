@@ -51,7 +51,7 @@ test("quiet hours can run past midnight", async () => {
   const s = cleanWaSettings({ quietFrom: "21:00", quietTo: "09:00" }), ist = (t: string) => Date.parse(`2026-12-31T${t}:00+05:30`);
   assert.deepEqual(["20:59", "21:00", "03:00", "08:59", "09:00"].map((t) => quietNow(s, ist(t))), [false, true, true, true, false]);
   assert.equal(quietNow({ ...s, quiet: false }, ist("03:00")), false);
-  assert.deepEqual(cleanWaSettings({ quietFrom: "25:00", maxPerWeek: -3 }), { quiet: true, quietFrom: "21:00", quietTo: "09:00", maxPerWeek: 0 });
+  assert.deepEqual(cleanWaSettings({ quietFrom: "25:00", maxPerWeek: -3 }), { quiet: true, quietFrom: "21:00", quietTo: "09:00", maxPerWeek: 0, rates: { marketing: 0.8631, utility: 0.115, service: 0.115 } });
 });
 
 test("a broadcast end to end: segment, opt-outs, ticks, a button, STOP and a sale", async () => {

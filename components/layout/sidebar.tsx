@@ -93,6 +93,7 @@ const BASE_NAV: NavItem[] = [
   { icon: Megaphone, label: "Ads", href: "/paid", admin: false, module: "paid", app: "paid" },
   { icon: SlidersHorizontal, label: "Ads settings", href: "/paid/settings", admin: true, module: "paid", app: "paid", group: "Setup" },
   { icon: Megaphone, label: "Broadcasts", href: "/whatsapp", admin: false, module: "whatsapp", app: "whatsapp" },
+  { icon: Workflow, label: "Automated messages", href: "/whatsapp/sequences", admin: false, module: "whatsapp", app: "whatsapp" },
   { icon: Filter, label: "Segments", href: "/whatsapp/segments", admin: false, module: "whatsapp", app: "whatsapp" },
   { icon: UserCheck, label: "Opt-ins", href: "/whatsapp/opt-ins", admin: false, module: "whatsapp", app: "whatsapp" },
   { icon: LayoutTemplate, label: "Templates", href: "/whatsapp/templates", admin: false, module: "whatsapp", app: "whatsapp" },
@@ -461,10 +462,10 @@ export const PHONE_BAR: Partial<Record<AppId, string[]>> = {
   email: ["/email", "/email/campaigns", "/email/sequences", "/email/lists"],
   calendar: ["/calendar", "/calendar/booking", "/calendar/settings"],
   paid: ["/paid", "/paid/settings"],
-  whatsapp: ["/whatsapp", "/whatsapp/segments", "/whatsapp/opt-ins", "/whatsapp/templates"],
+  whatsapp: ["/whatsapp", "/whatsapp/sequences", "/whatsapp/segments", "/whatsapp/opt-ins"],
 };
 /** Short labels for the phone's bar, where space is tight */
-const PHONE_LABEL: Record<string, string> = { "/crm/inbox": "Inbox", "/crm/repair": "Repairs", "/invoicing": "Overview", "/invoicing/quotes": "Quotes", "/inventory/stock": "Stock", "/inventory/plant": "Plant", "/inventory/plant/production": "Production", "/inventory/plant/inward": "Inward", "/inventory/plant/dispatch": "Dispatch", "/projects/all": "Projects", "/accounts": "Overview", "/hr": "Today", "/hr/me": "Me", "/email": "Inbox", "/email/sequences": "Automated", "/calendar/booking": "Booking", "/calendar/settings": "Settings", "/paid/settings": "Settings" };
+const PHONE_LABEL: Record<string, string> = { "/whatsapp/sequences": "Automated", "/crm/inbox": "Inbox", "/crm/repair": "Repairs", "/invoicing": "Overview", "/invoicing/quotes": "Quotes", "/inventory/stock": "Stock", "/inventory/plant": "Plant", "/inventory/plant/production": "Production", "/inventory/plant/inward": "Inward", "/inventory/plant/dispatch": "Dispatch", "/projects/all": "Projects", "/accounts": "Overview", "/hr": "Today", "/hr/me": "Me", "/email": "Inbox", "/email/sequences": "Automated", "/calendar/booking": "Booking", "/calendar/settings": "Settings", "/paid/settings": "Settings" };
 
 const APP_TILE: Record<AppId, { icon: typeof Mail; tone: string }> = {
   crm: { icon: Kanban, tone: "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" },
@@ -536,7 +537,7 @@ const MORE_INFO: Record<string, { group: MoreGroup; desc: string }> = {
   "/calendar/booking": { group: "Reach customers", desc: "Links customers use to book a meeting" },
   "/calendar/settings": { group: "Setup", desc: "Working hours and calendar feed" },
   "/paid/settings": { group: "Setup", desc: "Whose ads show here" },
-  "/whatsapp/settings": { group: "Setup", desc: "Quiet hours and weekly limit" },
+  "/whatsapp/settings": { group: "Setup", desc: "Quiet hours, weekly limit and message prices" },
 };
 const GROUP_TONE: Record<MoreGroup, string> = {
   "Daily work": "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300",

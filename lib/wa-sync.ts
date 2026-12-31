@@ -52,6 +52,7 @@ export interface WAStatus {
   recipient_id: string;
   status: "sent" | "delivered" | "read" | "failed";
   timestamp: string;
+  pricing?: { billable?: boolean; type?: string; category?: string };
 }
 
 /** What WhatsApp holds back from business apps, in words a teammate understands. */

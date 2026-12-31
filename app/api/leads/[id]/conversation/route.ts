@@ -14,7 +14,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const limit = Math.min(1000, Math.max(10, Number(req.nextUrl.searchParams.get("limit")) || 300));
   const msgs = leadMessages(id).slice(-limit).map((m) => ({
     at: m.createdAt, channel: m.channel, direction: m.direction, type: m.type, text: m.body || (m.transcript ? `(voice note) ${m.transcript}` : ""),
-    by: m.direction === "inbound" ? "customer" : m.sentBy === "auto" ? "auto-reply" : m.sentBy === "broadcast" ? "broadcast" : m.sentBy ? names.get(m.sentBy) ?? "team" : "team",
+    by: m.direction === "inbound" ? "customer" : m.sentBy === "auto" ? "auto-reply" : m.sentBy === "broadcast" ? "broadcast" : m.sentBy === "sequence" ? "automated message" : m.sentBy ? names.get(m.sentBy) ?? "team" : "team",
     status: (m as unknown as { status?: string }).status ?? undefined, error: m.error ?? undefined,
   }));
   return NextResponse.json({ messages: msgs });

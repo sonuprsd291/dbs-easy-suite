@@ -17,6 +17,8 @@ export function setConsent(waId: string, status: ConsentStatus, o: { source: Con
     const conv = db.conversation.findByWaId(waId);
     if (conv) db.conversation.setOptedOut(conv.id, status === "out");
     if (!/^\d{8,15}$/.test(waId)) return; // an Instagram or Messenger chat
+    // Whatever is still on its way to them stops, the STOP itself having first counted as a reply
+    if (status === "out") d.prepare("UPDATE WaEnrollment SET status = 'stopped', reason = 'opted out', nextAt = NULL, updatedAt = ? WHERE phone = ? AND (status = 'active' OR (reason = 'replied' AND updatedAt > ?))").run(at, waId, new Date(Date.now() - 10_000).toISOString());
     const v = [waId, status, o.source, o.note?.slice(0, 200) || null, o.userId ?? null, at];
     d.prepare("INSERT INTO WaConsent (waId, status, source, note, userId, at) VALUES (?,?,?,?,?,?) ON CONFLICT(waId) DO UPDATE SET status = excluded.status, source = excluded.source, note = excluded.note, userId = excluded.userId, at = excluded.at").run(...v);
     d.prepare("INSERT INTO WaConsentLog (id, waId, status, source, note, userId, at) VALUES (?,?,?,?,?,?,?)").run(createId(), ...v);
