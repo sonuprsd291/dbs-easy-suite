@@ -22,12 +22,20 @@ import {
 export const FILE_DIR = path.join(UPLOAD_DIR, "email");
 const TIMEOUTS = { connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 30000 };
 
+/** Messages passed to the connection in full: from then on one may be delivered, whatever happens to the connection */
+const handedOver = new WeakSet<object>();
 const transports = new Map<string, { key: string; t: Transporter }>();
 function transport(m: Mailbox) {
   const key = `${m.smtpHost}:${m.smtpPort}:${m.smtpSecure}:${m.username}:${m.password}`;
   const hit = transports.get(m.id);
   if (hit?.key === key) return hit.t;
   const t = nodemailer.createTransport({ host: m.smtpHost, port: m.smtpPort, secure: m.smtpSecure, auth: { user: m.username, pass: m.password }, ...TIMEOUTS });
+  // The message is read to its end only after the server has asked for it, never when the login or the address was refused
+  t.use("stream", (mail, done) => {
+    const message = mail.message, open = message.createReadStream.bind(message), raw = mail.data.raw;
+    message.createReadStream = (o) => { const s = open(o); if (raw && typeof raw === "object") s.once("end", () => handedOver.add(raw)); return s; };
+    done();
+  });
   transports.set(m.id, { key, t });
   return t;
 }
@@ -53,7 +61,7 @@ export class MailboxDown extends Error {}
 function mailboxProblem(e: unknown): boolean {
   const err = e as { code?: string; responseCode?: number; command?: string; message?: string };
   if (/5\.4\.5|(daily|hourly|sending|message) (user )?(sending )?(limit|quota)|rate limit|too many (messages|emails)/i.test(err?.message ?? "") || err?.responseCode === 421) return true;
-  // Once the message itself was handed over it may have gone out: never send it twice
+  // The server answered and refused this message
   if (err?.command === "DATA" || err?.code === "EENVELOPE" || err?.code === "EMESSAGE") return false;
   return ["EAUTH", "ECONNECTION", "ETIMEDOUT", "ESOCKET", "EDNS", "ETLS", "ECONNREFUSED", "ECONNRESET", "ENOTFOUND", "EAI_AGAIN"].includes(err?.code ?? "");
 }
@@ -107,6 +115,8 @@ export async function sendFrom(m: Mailbox, mail: OutMail): Promise<{ messageId: 
   try {
     await transport(m).sendMail({ envelope: { from: m.address, to: [mail.to, mail.cc, mail.bcc].filter(Boolean).join(",") }, raw });
   } catch (e) {
+    // No answer after the whole message was handed over: it may have gone out, so never send it twice
+    if (handedOver.has(raw) && !(e as { responseCode?: number })?.responseCode) throw new Error("The connection dropped before the mail server confirmed this email. It may have arrived, so it wasn't sent again.");
     throw mailboxProblem(e) ? new MailboxDown(friendly(e, "smtp")) : new Error(friendly(e, "smtp"));
   }
   // The returned copy is the one filed in Sent
