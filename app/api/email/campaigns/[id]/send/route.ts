@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { campaigns, lists, mailboxes, newToken } from "@/lib/email-db";
-import { bad, notFound, queueCampaign, requireEmail } from "@/lib/email-api";
+import { campaigns, mailboxes, newToken } from "@/lib/email-db";
+import { audienceOf, bad, notFound, queueCampaign, requireEmail } from "@/lib/email-api";
 import { renderFor, sendFrom } from "@/lib/email-send";
 import { audit } from "@/lib/audit";
 import { addresses } from "@/lib/email-out";
@@ -17,8 +17,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!m) return "Pick a mailbox to send from";
     if (!c.subject.trim()) return "Add a subject";
     if (!c.body.replace(/<[^>]+>/g, "").trim()) return "Write the email";
-    if (!c.listIds.length) return "Pick who gets it (a list)";
-    if (!c.listIds.some((id) => (lists.get(id)?.members ?? 0) > 0)) return "The lists you picked are empty";
+    if (!c.listIds.length && !c.segmentIds.length) return "Pick who gets it (a list or a segment)";
+    // A segment can fill up before a scheduled send, so only sending now needs someone in it
+    if ((b.action === "send" || !c.segmentIds.length) && !audienceOf(c).some((p) => !p.blocked)) return "Nobody would get it: the lists and segments you picked are empty";
     return null;
   };
   switch (b.action) {
@@ -56,6 +57,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       if (c.status !== "paused") return bad("It isn't paused");
       if (!m) return bad("Pick a mailbox to send from");
       campaigns.setStatus(c.id, "sending");
+      campaigns.setNote(c.id, null);
       return NextResponse.json({ ok: true, campaign: campaigns.get(c.id) });
   }
   return bad("Unknown action");

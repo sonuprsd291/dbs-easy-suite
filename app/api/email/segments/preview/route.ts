@@ -1,0 +1,16 @@
+import { NextRequest, NextResponse } from "next/server";
+import { suppression } from "@/lib/email-db";
+import { bad, requireEmail } from "@/lib/email-api";
+import { segmentFields } from "@/lib/email-segments";
+import { cleanRules, resolveSegment } from "@/lib/marketing/segments";
+
+/** Who these filters match right now, before saving: the count and the first few */
+export async function POST(req: NextRequest) {
+  const g = requireEmail(req, "manage");
+  if ("error" in g) return g.error;
+  const b = (await req.json().catch(() => ({}))) as { rules?: unknown };
+  const r = cleanRules(b.rules, segmentFields(g.user));
+  if ("error" in r) return bad(r.error);
+  const people = resolveSegment(r.value, "email");
+  return NextResponse.json({ count: people.length, blocked: people.filter((p) => suppression.has(p.address)).length, sample: people.slice(0, 20).map((p) => ({ email: p.address, name: p.name, company: p.company })) });
+}

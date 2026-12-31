@@ -27,6 +27,11 @@ key = all available modules on, so existing installs are unchanged.
 5. Link to Core records by `contactId` / `companyId`, never copy customer details.
 6. Database moves to Postgres before the second module ships (SQLite is fine for CRM alone).
 
+## Shared marketing (`lib/marketing/`)
+Used by every marketing app, so audiences and results mean the same thing in each.
+- `segments.ts`: saved filters over contacts, leads, payments and message activity, worked out when used. `fields.ts` lists the filters.
+- `attribution.ts`: which message gets the credit for a lead, a won deal or a sale. `outcomes.ts` reads those from the CRM and Billing.
+
 ## Industry packs
 
 A pack adds features for one kind of business (e.g. repair centres) to an app, without changing the base.

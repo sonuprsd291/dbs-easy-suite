@@ -12,8 +12,9 @@ import { simpleParser, type AddressObject } from "mailparser";
 import { createId } from "@paralleldrive/cuid2";
 import { UPLOAD_DIR } from "@/lib/db";
 import { appUrl } from "@/lib/app-url";
+import { deadAddress, isAutoReply, parseBounce, statusIn } from "@/lib/email-bounce";
 import {
-  cleanAddr, emailSettings, enrollments, mailboxes, messages, recipients, suppression, threads,
+  campaigns, cleanAddr, emailSettings, enrollments, mailboxes, messages, recipients, suppression, threads,
   type Attachment, type Mailbox, type Recipient, type Thread,
 } from "@/lib/email-db";
 
@@ -44,6 +45,16 @@ function friendly(e: unknown, what: "smtp" | "imap"): string {
   if (/ETIMEDOUT|timeout|ECONNREFUSED|ECONNRESET/i.test(msg)) return `The ${what.toUpperCase()} server didn't answer. Check the server address and port (and SSL).`;
   if (/certificate|self.signed|SSL|TLS|wrong version/i.test(msg)) return `Secure connection failed. Try the other port or switch SSL ${what === "smtp" ? "(465 = SSL on, 587 = SSL off)" : "(993 = SSL on)"}.`;
   return (err?.message || "Something went wrong").slice(0, 300);
+}
+
+/** The mailbox itself can't send right now (login refused, server down, daily limit reached), so nothing is wrong with the person */
+export class MailboxDown extends Error {}
+function mailboxProblem(e: unknown): boolean {
+  const err = e as { code?: string; responseCode?: number; command?: string; message?: string };
+  if (/5\.4\.5|(daily|hourly|sending|message) (user )?(sending )?(limit|quota)|rate limit|too many (messages|emails)/i.test(err?.message ?? "") || err?.responseCode === 421) return true;
+  // Once the message itself was handed over it may have gone out: never send it twice
+  if (err?.command === "DATA" || err?.code === "EENVELOPE" || err?.code === "EMESSAGE") return false;
+  return ["EAUTH", "ECONNECTION", "ETIMEDOUT", "ESOCKET", "EDNS", "ETLS", "ECONNREFUSED", "ECONNRESET", "ENOTFOUND", "EAI_AGAIN"].includes(err?.code ?? "");
 }
 
 /** Checks both logins without sending anything */
@@ -95,7 +106,7 @@ export async function sendFrom(m: Mailbox, mail: OutMail): Promise<{ messageId: 
   try {
     await transport(m).sendMail({ envelope: { from: m.address, to: [mail.to, mail.cc, mail.bcc].filter(Boolean).join(",") }, raw });
   } catch (e) {
-    throw new Error(friendly(e, "smtp"));
+    throw mailboxProblem(e) ? new MailboxDown(friendly(e, "smtp")) : new Error(friendly(e, "smtp"));
   }
   // The returned copy is the one filed in Sent
   const kept = mail.keptHtml != null ? await new MailComposer({ ...opts, date, html: mail.keptHtml }).compile().build() : raw;
@@ -179,8 +190,37 @@ export async function syncMailbox(m: Mailbox, onNew?: NewMailHook): Promise<{ ad
   } finally { syncing.delete(m.id); }
 }
 
+/**
+ * A delivery failure for a campaign or automated email: marks that person as bounced, and blocks the address if it's
+ * dead. Only notices quoting a Message-ID we sent count, so nobody can get an address blocked with a made-up one.
+ * Failures of ordinary mail stay in the inbox, where the sender needs to see them.
+ */
+function handleBounce(source: Buffer): boolean {
+  const b = parseBounce(source.subarray(0, 512 * 1024).toString("latin1"));
+  if (!b) return false;
+  const r = recipients.byMessageIds(b.messageIds);
+  if (!r) return false;
+  if (r.status !== "bounced") {
+    recipients.bounced(r.id, b.reason);
+    if (b.dead) { suppression.add(r.email, "bounced"); enrollments.stopFor(r.email, "bounced"); }
+    if (r.campaignId) guardCampaign(r.campaignId);
+  }
+  return true;
+}
+/** Too many dead addresses gets the whole mailbox marked as a spammer, so the campaign stops and waits for a person */
+const BOUNCE_MIN = 10, BOUNCE_SHARE = 0.08;
+function guardCampaign(id: string) {
+  const c = campaigns.get(id);
+  if (c?.status !== "sending") return;
+  const s = campaigns.stats(id);
+  if (s.bounced < BOUNCE_MIN || s.bounced / s.sent < BOUNCE_SHARE) return;
+  campaigns.setStatus(id, "paused");
+  campaigns.setNote(id, `Paused: ${s.bounced} of ${s.sent} emails bounced. Clean up the list before you resume, or your emails may start going to spam.`);
+}
+
 /** One raw message into its thread. Returns false when we already have it. */
 export async function storeIncoming(m: Mailbox, source: Buffer, uid: number | null, internalDate: string | null, onNew?: NewMailHook): Promise<boolean> {
+  if (handleBounce(source)) return false;
   const p = await simpleParser(source, { skipImageLinks: true });
   const messageId = p.messageId ?? null;
   if (messages.exists(m.id, messageId)) return false;
@@ -208,8 +248,12 @@ export async function storeIncoming(m: Mailbox, source: Buffer, uid: number | nu
     subject, text: p.text ?? (html ? htmlToText(html) : ""), html, attachments: atts, uid, sentBy: null, status: ours ? "sent" : "received", error: null, kind: "mail", createdAt: at,
   });
   if (!ours) {
-    // Someone wrote back: stop their follow-up sequences
-    enrollments.stopFor(fromAddr, "replied");
+    // Someone wrote back (an out-of-office doesn't count): stop their follow-up sequences, and note which email they answered
+    if (!isAutoReply(p.headers)) {
+      enrollments.stopFor(fromAddr, "replied");
+      const r = recipients.byMessageIds(refs);
+      if (r && r.email === fromAddr) recipients.replied(r.id, at);
+    }
     onNew?.(threads.get(t.id)!, fromAddr);
   }
   return true;
@@ -247,19 +291,21 @@ export function renderFor(body: string, subject: string, p: Person, r: Recipient
   return { html, subject: merge(subject, p, false), unsub: `${appUrl()}/api/e/u/${r.token}` };
 }
 
-/** Sends one tracked marketing / sequence email. Skips suppressed addresses. */
-export async function sendTracked(m: Mailbox, body: string, subject: string, p: Person, r: Recipient): Promise<"sent" | "skipped" | "failed"> {
+/** Sends one tracked marketing / sequence email. Skips suppressed addresses. Returns the problem when the mailbox itself is down. */
+export async function sendTracked(m: Mailbox, body: string, subject: string, p: Person, r: Recipient): Promise<"sent" | "skipped" | "failed" | MailboxDown> {
   if (suppression.has(p.email)) { recipients.done(r.id, "skipped", "Unsubscribed or bounced earlier"); return "skipped"; }
   const out = renderFor(body, subject, p, r);
   try {
-    await sendFrom(m, { to: p.name ? `"${p.name.replace(/"/g, "")}" <${p.email}>` : p.email, subject: out.subject, html: out.html, listUnsubscribe: out.unsub });
-    recipients.done(r.id, "sent");
+    const { messageId } = await sendFrom(m, { to: p.name ? `"${p.name.replace(/"/g, "")}" <${p.email}>` : p.email, subject: out.subject, html: out.html, listUnsubscribe: out.unsub });
+    recipients.done(r.id, "sent", null, messageId);
     return "sent";
   } catch (e) {
+    // The person stays in the queue
+    if (e instanceof MailboxDown) return e;
     const msg = e instanceof Error ? e.message : "Couldn't send";
     recipients.done(r.id, "failed", msg);
     // A hard bounce at send time (mailbox doesn't exist) stops future sends to it
-    if (/550|5\.1\.1|does not exist|no such user|user unknown/i.test(msg)) suppression.add(p.email, "bounced");
+    if (deadAddress(statusIn(msg), msg)) suppression.add(p.email, "bounced");
     return "failed";
   }
 }
