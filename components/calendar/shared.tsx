@@ -27,7 +27,7 @@ export type EventFull = {
 };
 export type BookingType = {
   id: string; slug: string; name: string; description: string | null; duration: number; step: number; buffer: number; minNoticeMins: number; maxDays: number;
-  hosts: string[]; location: string | null; link: string | null; color: string; askPhone: boolean; makeLead: boolean; active: boolean; canEdit: boolean;
+  hosts: string[]; location: string | null; link: string | null; color: string; askPhone: boolean; makeLead: boolean; guestRemindMins: number | null; active: boolean; canEdit: boolean;
 };
 
 export function useCalMeta() {
