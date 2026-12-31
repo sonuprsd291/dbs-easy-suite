@@ -11,7 +11,7 @@ import { notify } from "@/lib/notifications";
 import { appUrl } from "@/lib/app-url";
 import { getBrand } from "@/lib/config";
 import { escapeHtml, isMailConfigured, sendMail } from "@/lib/mailer";
-import { bookingTypes, events, hoursOf, type BookingType, type CalEvent, type EventInput, type Response } from "@/lib/calendar-db";
+import { GUEST_REMINDER, bookingTypes, events, hoursOf, type BookingType, type CalEvent, type EventInput, type Response } from "@/lib/calendar-db";
 import {
   REPEATS, addDays, freeSlots, isDate, isInstant, istDate, occurrences, todayIst, type Busy, type Occurrence, type Repeat,
 } from "@/lib/calendar-time";
@@ -43,6 +43,7 @@ export function calPeople(): { id: string; name: string }[] {
 
 const COLOR = /^#[0-9a-f]{6}$/i;
 const REMINDERS = [0, 5, 10, 15, 30, 60, 120, 1440];
+const GUEST_REMINDERS = [60, 180, 1440, 2880];
 const url = (v: unknown) => { const s = str(v, 500); if (!s) return null; try { const u = new URL(s); return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : null; } catch { return null; } };
 
 /** Event details from a request. `partial` keeps what isn't sent. */
@@ -187,10 +188,10 @@ export async function overlays(u: PublicUser, from: string, to: string, layers: 
 // ── free and busy ────────────────────────────────────────────────────────────
 
 /** When someone is taken between two IST days: their busy events, plus HR holidays and their approved leave */
-export async function busyOf(userId: string, from: string, to: string): Promise<Busy[]> {
+export async function busyOf(userId: string, from: string, to: string, exceptEventId?: string): Promise<Busy[]> {
   const out: Busy[] = [];
   for (const e of events.inRange([userId], from, to)) {
-    if (!e.busy) continue;
+    if (!e.busy || e.id === exceptEventId) continue;
     if (e.ownerId !== userId && e.attendees.find((a) => a.userId === userId)?.response === "no") continue;
     for (const o of occurrences(e, from, to)) {
       out.push(e.allDay ? { start: Date.parse(o.startDay + "T00:00:00+05:30"), end: Date.parse(addDays(o.endDay, 1) + "T00:00:00+05:30") } : { start: Date.parse(o.start), end: Date.parse(o.end) });
@@ -208,12 +209,12 @@ export async function busyOf(userId: string, from: string, to: string): Promise<
   return out;
 }
 
-/** Open times on a booking page, by IST day, with the hosts free at each */
-export async function bookingSlots(t: BookingType, from: string, days: number, now = Date.now()) {
+/** Open times on a booking page, by IST day, with the hosts free at each. `exceptEventId`: a booking being moved doesn't block itself. */
+export async function bookingSlots(t: BookingType, from: string, days: number, now = Date.now(), exceptEventId?: string) {
   const to = addDays(from, days - 1);
   const rules = { duration: t.duration, step: t.step, buffer: t.buffer, minNoticeMins: t.minNoticeMins, maxDays: t.maxDays };
   const hosts = t.hosts.filter((h) => calPeople().some((p) => p.id === h));
-  const per = await Promise.all(hosts.map(async (h) => ({ h, hours: hoursOf(h), busy: await busyOf(h, addDays(from, -1), addDays(to, 1)) })));
+  const per = await Promise.all(hosts.map(async (h) => ({ h, hours: hoursOf(h), busy: await busyOf(h, addDays(from, -1), addDays(to, 1), exceptEventId) })));
   const out: { date: string; slots: { at: string; hosts: string[] }[] }[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) {
     const by = new Map<number, string[]>();
@@ -227,37 +228,89 @@ export async function bookingSlots(t: BookingType, from: string, days: number, n
 
 export type Guest = { name: string; email: string | null; phone: string | null; notes: string | null };
 
+/**
+ * One booking at a time: checking a time is free and taking it can't overlap with another customer doing the
+ * same. On globalThis because each API route may load its own copy of this file.
+ */
+const locks = globalThis as unknown as { __calBooking?: Promise<unknown> };
+function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
+  const run = (locks.__calBooking ?? Promise.resolve()).then(work, work);
+  locks.__calBooking = run.catch(() => undefined);
+  return run;
+}
+const TAKEN = "Sorry, that time was just taken. Please pick another.";
+
 /** Book a time on a booking page: checks it's still free, picks a host, files the customer, tells everyone. */
-export async function book(t: BookingType, at: string, g: Guest, ctx: { ip?: string | null; userAgent?: string | null } = {}): Promise<{ error: string } | { event: CalEvent }> {
+export async function book(t: BookingType, at: string, g: Guest, ctx: { ip?: string | null; userAgent?: string | null; track?: Record<string, string> } = {}): Promise<{ error: string } | { event: CalEvent }> {
   const start = Date.parse(at);
   if (!isInstant(at) || isNaN(start)) return { error: "Pick a time" };
   const day = istDate(start);
-  const slots = (await bookingSlots(t, day, 1)).find((d) => d.date === day)?.slots ?? [];
-  const slot = slots.find((s) => Date.parse(s.at) === start);
-  if (!slot) return { error: "Sorry, that time was just taken. Please pick another." };
-  // Share bookings out: the free host with the fewest coming up
-  const today = todayIst();
-  const host = slot.hosts.map((h, i) => ({ h, i, n: events.bookingCount(h, today) })).sort((a, b) => a.n - b.n || a.i - b.i)[0].h;
+  const taken = await oneAtATime(async () => {
+    const slots = (await bookingSlots(t, day, 1)).find((d) => d.date === day)?.slots ?? [];
+    const slot = slots.find((s) => Date.parse(s.at) === start);
+    if (!slot) return null;
+    // Share bookings out: the free host with the fewest coming up
+    const today = todayIst();
+    const host = slot.hosts.map((h, i) => ({ h, i, n: events.bookingCount(h, today) })).sort((a, b) => a.n - b.n || a.i - b.i)[0].h;
+    return events.create({
+      title: `${t.name}: ${g.name}`, description: null, location: t.location, link: t.link, startAt: new Date(start).toISOString(), endAt: new Date(start + t.duration * 60000).toISOString(),
+      allDay: false, busy: true, color: t.color, ownerId: host, bookingTypeId: t.id, guestName: g.name, guestEmail: g.email, guestPhone: g.phone, guestNotes: g.notes,
+      remindMins: 30, guestRemindMins: t.guestRemindMins,
+    }, [], null, { guestToken: true });
+  });
+  if (!taken) return { error: TAKEN };
+  const host = taken.ownerId, hostUser = db.user.findById(host);
 
-  // The customer: a CRM lead when the CRM is on (one open lead per phone is respected there), else a contact
+  // The customer: a CRM lead when the CRM is on (one open lead per phone is respected there), else a contact.
+  // A new lead goes to the person taking the meeting, when they use the CRM.
   let leadId: string | null = null, contactId: string | null = null;
   if (t.makeLead && acceptsIncoming("crm")) {
     try {
       const { createLeadFromRaw } = await import("@/lib/inbound");
-      const r = await createLeadFromRaw({ name: g.name, email: g.email ?? "", phone: g.phone ?? "", message: g.notes ?? "", source: "form", form_name: `Booking: ${t.name}` }, { ip: ctx.ip, userAgent: ctx.userAgent });
+      const assignTo = hostUser && userHasApp(toPublicUser(hostUser), "crm") ? host : "";
+      const r = await createLeadFromRaw({ ...ctx.track, name: g.name, email: g.email ?? "", phone: g.phone ?? "", message: g.notes ?? "", form_name: `Booking: ${t.name}` },
+        { ip: ctx.ip, userAgent: ctx.userAgent }, {}, { tags: [], stage: "", assignTo, wa: null });
       if (r.ok && !r.spam) { leadId = r.id; contactId = db.contact.ensureForLead(r.id); }
     } catch (e) { console.warn("[calendar] booking lead:", e instanceof Error ? e.message : e); }
   }
   if (!contactId) contactId = db.contact.create({ name: g.name, phone: g.phone, email: g.email, labels: ["Lead"], createdBy: host }).contact.id;
 
-  const end = new Date(start + t.duration * 60000).toISOString();
-  const ev = events.create({
-    title: `${t.name}: ${g.name}`, description: null, location: t.location, link: t.link, startAt: new Date(start).toISOString(), endAt: end, allDay: false, busy: true,
-    color: t.color, ownerId: host, contactId, leadId, bookingTypeId: t.id, guestName: g.name, guestEmail: g.email, guestPhone: g.phone, guestNotes: g.notes, remindMins: 30,
-  }, [], null, { guestToken: true });
-  if (leadId) db.leadNote.add(leadId, null, `Booked “${t.name}” for ${whenText(ev)}${g.notes ? `\nNote: ${g.notes}` : ""}`, "system");
+  const ev = events.update(taken.id, { leadId, contactId }) ?? taken;
+  if (leadId) db.leadNote.add(leadId, null, `Booked “${t.name}” for ${whenText(ev)}${hostUser ? ` with ${hostUser.name}` : ""}${g.notes ? `\nNote: ${g.notes}` : ""}`, "system");
   void notify([host], { kind: "calendar", title: `New booking: ${g.name}`, body: `${t.name} · ${whenText(ev)}`, url: `/calendar?event=${ev.id}` });
   void emailGuest(ev, "booked");
+  return { event: ev };
+}
+
+/**
+ * The booking page a customer can move this booking on: same rules, same person, same length as the meeting has
+ * now. Null when it can't be moved (over, cancelled, or the page is off or deleted).
+ */
+export function movableOn(e: CalEvent, now = Date.now()): BookingType | null {
+  if (e.status !== "confirmed" || e.allDay || e.repeat !== "none" || Date.parse(e.startAt) <= now || !e.bookingTypeId) return null;
+  const t = bookingTypes.get(e.bookingTypeId);
+  if (!t?.active || !calPeople().some((p) => p.id === e.ownerId)) return null;
+  return { ...t, hosts: [e.ownerId], duration: Math.round((Date.parse(e.endAt) - Date.parse(e.startAt)) / 60000) };
+}
+
+/** A customer moves their own booking to another free time */
+export async function reschedule(id: string, at: string): Promise<{ error: string; status: number } | { event: CalEvent }> {
+  const start = Date.parse(at);
+  if (!isInstant(at) || isNaN(start)) return { error: "Pick a time", status: 400 };
+  const day = istDate(start);
+  const r = await oneAtATime(async () => {
+    const cur = events.get(id), t = cur && movableOn(cur);
+    if (!cur || !t) return { error: "This meeting can't be moved any more", status: 400 };
+    if (Date.parse(cur.startAt) === start) return { error: "That's the time you already have", status: 400 };
+    const free = (await bookingSlots(t, day, 1, Date.now(), id)).some((d) => d.slots.some((s) => Date.parse(s.at) === start));
+    if (!free) return { error: TAKEN, status: 409 };
+    return { cur, event: events.update(id, { startAt: new Date(start).toISOString(), endAt: new Date(start + t.duration * 60000).toISOString() })! };
+  });
+  if ("error" in r) return r as { error: string; status: number };
+  const { cur, event: ev } = r, who = ev.guestName ?? "The customer";
+  if (ev.leadId) db.leadNote.add(ev.leadId, null, `${who} moved “${ev.title}” from ${whenText(cur)} to ${whenText(ev)}`, "system");
+  void notify([ev.ownerId, ...ev.attendees.map((a) => a.userId)], { kind: "calendar", title: `Booking moved: ${ev.guestName ?? ev.title}`, body: `Now ${whenText(ev)}`, url: `/calendar?event=${ev.id}` });
+  void emailGuest(ev, "moved");
   return { event: ev };
 }
 
@@ -291,27 +344,29 @@ export function inviteIcs(e: CalEvent, method: "REQUEST" | "CANCEL", organizer: 
 }
 
 /** Email the outside guest (booking confirmation, invite, change or cancellation), when email is set up. Never throws. */
-export async function emailGuest(e: CalEvent, kind: "booked" | "invite" | "moved" | "cancelled") {
+export async function emailGuest(e: CalEvent, kind: "booked" | "invite" | "moved" | "cancelled" | "reminder") {
   if (!e.guestEmail || !isMailConfigured()) return;
   try {
     const brand = getBrand();
-    const head = { booked: "You're booked", invite: "You're invited", moved: "Your meeting has moved", cancelled: "Your meeting is cancelled" }[kind];
+    const head = { booked: "You're booked", invite: "You're invited", moved: "Your meeting has moved", cancelled: "Your meeting is cancelled", reminder: "Reminder" }[kind];
     const manage = e.guestToken && kind !== "cancelled" ? `${appUrl()}/b/x/${e.guestToken}` : null;
+    const change = movableOn(e) ? "Need to change or cancel?" : "Need to cancel?";
     const lines = [
       `${head}: ${e.title.replace(/:\s*[^:]+$/, "") || e.title}`, whenText(e),
       ...(e.location ? [`Where: ${e.location}`] : []), ...(e.link ? [`Join: ${e.link}`] : []),
-      ...(manage ? ["", `Need to cancel? ${manage}`] : []), "", brand.name,
+      ...(manage ? ["", `${change} ${manage}`] : []), "", brand.name,
     ];
     const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;color:#0f172a">
       <p style="font-size:18px;font-weight:700;margin:0 0 8px">${escapeHtml(head)}</p>
       <p style="margin:0 0 4px"><b>${escapeHtml(e.title)}</b></p><p style="margin:0 0 12px">${escapeHtml(whenText(e))}</p>
       ${e.location ? `<p style="margin:0 0 4px">Where: ${escapeHtml(e.location)}</p>` : ""}
       ${e.link ? `<p style="margin:0 0 12px"><a href="${escapeHtml(e.link)}" style="color:${escapeHtml(brand.color)}">Join the meeting</a></p>` : ""}
-      ${manage ? `<p style="margin:16px 0 0;font-size:13px;color:#64748b">Need to cancel? <a href="${escapeHtml(manage)}" style="color:#64748b">Manage your booking</a></p>` : ""}
+      ${manage ? `<p style="margin:16px 0 0;font-size:13px;color:#64748b">${change} <a href="${escapeHtml(manage)}" style="color:#64748b">Manage your booking</a></p>` : ""}
       <p style="margin:16px 0 0;font-size:13px;color:#64748b">${escapeHtml(brand.name)}</p></div>`;
     await sendMail({
       to: e.guestEmail, subject: `${head}: ${whenText(e)}`, text: lines.join("\n"), html,
-      attachments: [{ filename: "invite.ics", content: Buffer.from(inviteIcs(e, kind === "cancelled" ? "CANCEL" : "REQUEST", brand.name)), contentType: `text/calendar; method=${kind === "cancelled" ? "CANCEL" : "REQUEST"}; charset=utf-8` }],
+      // A reminder has nothing new for their calendar
+      ...(kind === "reminder" ? {} : { attachments: [{ filename: "invite.ics", content: Buffer.from(inviteIcs(e, kind === "cancelled" ? "CANCEL" : "REQUEST", brand.name)), contentType: `text/calendar; method=${kind === "cancelled" ? "CANCEL" : "REQUEST"}; charset=utf-8` }] }),
     });
   } catch (err) { console.warn("[calendar] guest email:", err instanceof Error ? err.message : err); }
 }
@@ -340,6 +395,13 @@ export async function runCalendarReminders(now = Date.now()) {
       const mins = Math.max(0, Math.round((start - now) / 60000));
       void notify(to, { kind: "calendar", title: e.title, body: e.allDay ? "Today" : mins <= 1 ? "Starting now" : `Starts in ${mins >= 60 ? `${Math.round(mins / 60)} hour${Math.round(mins / 60) === 1 ? "" : "s"}` : `${mins} minutes`}${e.location ? ` · ${e.location}` : ""}`, url: `/calendar?event=${e.id}` });
     }
+  }
+  // Customers' reminder emails (each booking once; again if it moves)
+  if (isMailConfigured()) for (const e of events.guestReminders(istDate(now), istDate(now + 3 * 864e5))) {
+    const start = Date.parse(e.startAt);
+    if (now < start - e.guestRemindMins! * 60000 || now >= start || events.reminded(e.id, GUEST_REMINDER)) continue;
+    events.markReminded(e.id, GUEST_REMINDER);
+    await emailGuest(e, "reminder");
   }
   if (now - lastPrune > 864e5) { lastPrune = now; events.pruneReminders(new Date(now - 30 * 864e5).toISOString()); }
 }
@@ -370,6 +432,8 @@ export function cleanBooking(b: Record<string, unknown>, cur: BookingType | null
       color: typeof b.color === "string" && COLOR.test(b.color) ? b.color : cur?.color ?? "#2563eb",
       askPhone: b.askPhone !== undefined ? !!b.askPhone : cur?.askPhone ?? true,
       makeLead: b.makeLead !== undefined ? !!b.makeLead : cur?.makeLead ?? true,
+      // Pages made before customer reminders existed keep them off until someone picks a time
+      guestRemindMins: b.guestRemindMins !== undefined ? (GUEST_REMINDERS.includes(Number(b.guestRemindMins)) ? Number(b.guestRemindMins) : null) : cur ? cur.guestRemindMins : 1440,
       active: b.active !== undefined ? !!b.active : cur?.active ?? true,
     },
   };

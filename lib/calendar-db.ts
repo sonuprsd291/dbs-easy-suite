@@ -17,6 +17,8 @@ export type CalEvent = {
   id: string; title: string; description: string | null; location: string | null; link: string | null;
   startAt: string; endAt: string; allDay: boolean; busy: boolean; color: string | null; private: boolean;
   repeat: Repeat; repeatUntil: string | null; exdates: string[]; remindMins: number | null;
+  /** Email the customer this long before a booking (set when it's booked; null = don't) */
+  guestRemindMins: number | null;
   ownerId: string; ownerName: string | null; contactId: string | null; contactName: string | null; leadId: string | null;
   bookingTypeId: string | null; guestName: string | null; guestEmail: string | null; guestPhone: string | null; guestNotes: string | null; guestToken: string | null;
   status: "confirmed" | "cancelled"; startDay: string; endDay: string;
@@ -24,12 +26,12 @@ export type CalEvent = {
 };
 export type EventInput = Partial<Pick<CalEvent,
   "title" | "description" | "location" | "link" | "startAt" | "endAt" | "allDay" | "busy" | "color" | "private" | "repeat" | "repeatUntil" |
-  "exdates" | "remindMins" | "ownerId" | "contactId" | "leadId" | "bookingTypeId" | "guestName" | "guestEmail" | "guestPhone" | "guestNotes" | "status">>;
+  "exdates" | "remindMins" | "guestRemindMins" | "ownerId" | "contactId" | "leadId" | "bookingTypeId" | "guestName" | "guestEmail" | "guestPhone" | "guestNotes" | "status">>;
 
 export type BookingType = {
   id: string; slug: string; name: string; description: string | null; duration: number; step: number; buffer: number;
   minNoticeMins: number; maxDays: number; hosts: string[]; location: string | null; link: string | null; color: string;
-  askPhone: boolean; makeLead: boolean; active: boolean; createdBy: string | null; createdAt: string; updatedAt: string;
+  askPhone: boolean; makeLead: boolean; guestRemindMins: number | null; active: boolean; createdBy: string | null; createdAt: string; updatedAt: string;
 };
 export type BookingInput = Partial<Omit<BookingType, "id" | "createdBy" | "createdAt" | "updatedAt">>;
 
@@ -70,6 +72,10 @@ function d() {
         active INTEGER NOT NULL DEFAULT 1, createdBy TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL
       );
     `);
+    const has = (table: string, col: string) => (g.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === col);
+    // Customer reminders came later. Pages made before stay without them until someone switches them on.
+    if (!has("CalEvent", "guestRemindMins")) g.exec("ALTER TABLE CalEvent ADD COLUMN guestRemindMins INTEGER");
+    if (!has("CalBookingType", "guestRemindMins")) g.exec("ALTER TABLE CalBookingType ADD COLUMN guestRemindMins INTEGER");
     ready = true;
   }
   return g;
@@ -131,12 +137,13 @@ export const events = {
     const { startDay, endDay } = span({ startAt: v.startAt, endAt: v.endAt, allDay });
     d().transaction(() => {
       d().prepare(`INSERT INTO CalEvent (id, title, description, location, link, startAt, endAt, allDay, busy, color, private, repeat, repeatUntil, exdates,
-        remindMins, ownerId, contactId, leadId, bookingTypeId, guestName, guestEmail, guestPhone, guestNotes, guestToken, status, startDay, endDay, createdBy, createdAt, updatedAt)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+        remindMins, ownerId, contactId, leadId, bookingTypeId, guestName, guestEmail, guestPhone, guestNotes, guestToken, status, startDay, endDay, createdBy, createdAt, updatedAt, guestRemindMins)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
         id, v.title, v.description ?? null, v.location ?? null, v.link ?? null, v.startAt, v.endAt, allDay ? 1 : 0, (v.busy ?? !allDay) ? 1 : 0,
         v.color ?? null, v.private ? 1 : 0, v.repeat ?? "none", v.repeatUntil ?? null, JSON.stringify(v.exdates ?? []), v.remindMins ?? null,
         v.ownerId, v.contactId ?? null, v.leadId ?? null, v.bookingTypeId ?? null, v.guestName ?? null, v.guestEmail ?? null, v.guestPhone ?? null,
-        v.guestNotes ?? null, opts.guestToken ? crypto.randomBytes(18).toString("base64url") : null, v.status ?? "confirmed", startDay, endDay, by, t, t);
+        v.guestNotes ?? null, opts.guestToken ? crypto.randomBytes(18).toString("base64url") : null, v.status ?? "confirmed", startDay, endDay, by, t, t, v.guestRemindMins ?? null);
+      skipLateGuestReminder(id, v.startAt, v.guestRemindMins);
       setAttendees(id, attendees.filter((u) => u !== v.ownerId), v.ownerId);
     })();
     return events.get(id)!;
@@ -147,7 +154,7 @@ export const events = {
     const next = { ...cur, ...v };
     const { startDay, endDay } = span(next);
     const cols = ["title", "description", "location", "link", "startAt", "endAt", "allDay", "busy", "color", "private", "repeat", "repeatUntil", "exdates",
-      "remindMins", "ownerId", "contactId", "leadId", "guestName", "guestEmail", "guestPhone", "guestNotes", "status"] as const;
+      "remindMins", "guestRemindMins", "ownerId", "contactId", "leadId", "guestName", "guestEmail", "guestPhone", "guestNotes", "status"] as const;
     const val = (k: (typeof cols)[number]) => {
       const x = next[k];
       return typeof x === "boolean" ? (x ? 1 : 0) : Array.isArray(x) ? JSON.stringify(x) : x ?? null;
@@ -159,6 +166,7 @@ export const events = {
       if (v.startAt !== undefined && v.startAt !== cur.startAt) {
         d().prepare("UPDATE CalAttendee SET response = 'pending' WHERE eventId = ? AND response <> 'no'").run(id);
         d().prepare("DELETE FROM CalReminder WHERE eventId = ?").run(id);
+        skipLateGuestReminder(id, next.startAt, next.guestRemindMins);
       }
       if (attendees) setAttendees(id, attendees.filter((u) => u !== next.ownerId), next.ownerId);
     })();
@@ -170,6 +178,11 @@ export const events = {
   remove(id: string) { d().transaction(() => { d().prepare("DELETE FROM CalReminder WHERE eventId = ?").run(id); d().prepare("DELETE FROM CalEvent WHERE id = ?").run(id); })(); },
   /** Repeating events still running, for the reminder job */
   upcoming(from: string, to: string): CalEvent[] { return events.inRange(null, from, to).filter((e) => e.remindMins != null); },
+  /** Bookings between two IST days whose customer should get a reminder email */
+  guestReminders(from: string, to: string): CalEvent[] {
+    return toEvents(d().prepare(`${SELECT} WHERE e.status = 'confirmed' AND e.guestRemindMins IS NOT NULL AND e.guestEmail IS NOT NULL AND e.allDay = 0
+      AND e.repeat = 'none' AND e.startDay BETWEEN ? AND ?`).all(from, to) as Row[]);
+  },
   reminded(eventId: string, occ: string): boolean { return !!d().prepare("SELECT 1 FROM CalReminder WHERE eventId = ? AND occ = ?").get(eventId, occ); },
   markReminded(eventId: string, occ: string) { d().prepare("INSERT OR IGNORE INTO CalReminder (eventId, occ, sentAt) VALUES (?,?,?)").run(eventId, occ, now()); },
   pruneReminders(before: string) { d().prepare("DELETE FROM CalReminder WHERE sentAt < ?").run(before); },
@@ -178,6 +191,13 @@ export const events = {
     return (d().prepare("SELECT COUNT(*) AS n FROM CalEvent WHERE ownerId = ? AND bookingTypeId IS NOT NULL AND status = 'confirmed' AND startDay >= ?").get(userId, from) as { n: number }).n;
   },
 };
+
+/** The key a customer's reminder is logged under, next to the team's reminders */
+export const GUEST_REMINDER = "guest";
+/** Booked or moved inside the reminder time: the confirmation email has just gone, so a reminder on top would be noise */
+function skipLateGuestReminder(eventId: string, startAt: string, mins: number | null | undefined) {
+  if (mins != null && Date.parse(startAt) - mins * 60_000 <= Date.now()) events.markReminded(eventId, GUEST_REMINDER);
+}
 
 /** Keeps the guest list as given; people already there keep their answer. The owner is never a guest of their own event. */
 function setAttendees(eventId: string, userIds: string[], ownerId: string) {
@@ -215,15 +235,15 @@ export const bookingTypes = {
   save(v: BookingInput & { name: string; slug: string; hosts: string[] }, by: string | null, id?: string): BookingType {
     const t = now();
     const cur = id ? bookingTypes.get(id) : null;
-    const x = { duration: 30, step: 30, buffer: 0, minNoticeMins: 240, maxDays: 30, color: "#2563eb", askPhone: true, makeLead: true, active: true, description: null, location: null, link: null, ...(cur ?? {}), ...v };
-    const vals = [x.slug, x.name, x.description ?? null, x.duration, x.step, x.buffer, x.minNoticeMins, x.maxDays, JSON.stringify(x.hosts), x.location ?? null, x.link ?? null, x.color, x.askPhone ? 1 : 0, x.makeLead ? 1 : 0, x.active ? 1 : 0];
+    const x = { duration: 30, step: 30, buffer: 0, minNoticeMins: 240, maxDays: 30, color: "#2563eb", askPhone: true, makeLead: true, guestRemindMins: 1440 as number | null, active: true, description: null, location: null, link: null, ...(cur ?? {}), ...v };
+    const vals = [x.slug, x.name, x.description ?? null, x.duration, x.step, x.buffer, x.minNoticeMins, x.maxDays, JSON.stringify(x.hosts), x.location ?? null, x.link ?? null, x.color, x.askPhone ? 1 : 0, x.makeLead ? 1 : 0, x.guestRemindMins ?? null, x.active ? 1 : 0];
     if (cur) {
-      d().prepare(`UPDATE CalBookingType SET slug=?, name=?, description=?, duration=?, step=?, buffer=?, minNoticeMins=?, maxDays=?, hosts=?, location=?, link=?, color=?, askPhone=?, makeLead=?, active=?, updatedAt=? WHERE id=?`).run(...vals, t, cur.id);
+      d().prepare(`UPDATE CalBookingType SET slug=?, name=?, description=?, duration=?, step=?, buffer=?, minNoticeMins=?, maxDays=?, hosts=?, location=?, link=?, color=?, askPhone=?, makeLead=?, guestRemindMins=?, active=?, updatedAt=? WHERE id=?`).run(...vals, t, cur.id);
       return bookingTypes.get(cur.id)!;
     }
     const nid = createId();
-    d().prepare(`INSERT INTO CalBookingType (slug, name, description, duration, step, buffer, minNoticeMins, maxDays, hosts, location, link, color, askPhone, makeLead, active, id, createdBy, createdAt, updatedAt)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(...vals, nid, by, t, t);
+    d().prepare(`INSERT INTO CalBookingType (slug, name, description, duration, step, buffer, minNoticeMins, maxDays, hosts, location, link, color, askPhone, makeLead, guestRemindMins, active, id, createdBy, createdAt, updatedAt)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(...vals, nid, by, t, t);
     return bookingTypes.get(nid)!;
   },
   remove(id: string) { d().prepare("DELETE FROM CalBookingType WHERE id = ?").run(id); },

@@ -79,13 +79,14 @@ export function BookingPages() {
 
 const DURATIONS = [15, 20, 30, 45, 60, 90, 120];
 const NOTICE: [number, string][] = [[0, "Any time"], [60, "1 hour ahead"], [240, "4 hours ahead"], [1440, "1 day ahead"], [2880, "2 days ahead"]];
+const GUEST_REMIND: [number | null, string][] = [[null, "No reminder"], [60, "1 hour before"], [180, "3 hours before"], [1440, "1 day before"], [2880, "2 days before"]];
 
 function EditType({ meta, t, onClose, onDone }: { meta: Meta; t: BookingType | null; onClose: () => void; onDone: (text: string) => void }) {
   const { confirm, dialog } = useConfirm();
   const [f, setF] = useState({
     name: t?.name ?? "", slug: t?.slug ?? "", description: t?.description ?? "", duration: t?.duration ?? 30, location: t?.location ?? "", link: t?.link ?? "",
     hosts: t?.hosts ?? [meta.me.id], minNoticeMins: t?.minNoticeMins ?? 240, maxDays: t?.maxDays ?? 30, buffer: t?.buffer ?? 0, step: t?.step ?? 30,
-    askPhone: t?.askPhone ?? true, makeLead: t?.makeLead ?? true, color: t?.color ?? SWATCHES[0],
+    askPhone: t?.askPhone ?? true, makeLead: t?.makeLead ?? true, guestRemindMins: t ? t.guestRemindMins : 1440, color: t?.color ?? SWATCHES[0],
   });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -148,6 +149,10 @@ function EditType({ meta, t, onClose, onDone }: { meta: Meta; t: BookingType | n
           <Field label="Gap between meetings"><select className={input} value={f.buffer} onChange={(e) => set("buffer", Number(e.target.value))}>{[0, 5, 10, 15, 30, 60].map((d) => <option key={d} value={d}>{d ? `${d} min` : "None"}</option>)}</select></Field>
           <Field label="Start times every"><select className={input} value={f.step} onChange={(e) => set("step", Number(e.target.value))}>{[15, 30, 60].map((d) => <option key={d} value={d}>{d} min</option>)}</select></Field>
         </div>
+
+        <Field label="Reminder email to the customer" hint={meta.mail ? "With a link to change or cancel. Applies to new bookings." : "Needs email: an admin can set it up in Settings"}>
+          <select className={input} value={f.guestRemindMins ?? ""} onChange={(e) => set("guestRemindMins", e.target.value ? Number(e.target.value) : null)}>{GUEST_REMIND.map(([m, l]) => <option key={l} value={m ?? ""}>{l}</option>)}</select>
+        </Field>
 
         <div className="m-list">
           <Toggle on={f.askPhone} onChange={(v) => set("askPhone", v)} label="Ask for their phone number" />
