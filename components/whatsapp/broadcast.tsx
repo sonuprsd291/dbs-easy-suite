@@ -8,7 +8,7 @@ import { Calendar, Copy, Loader2, MessageCircle, Pause, Play, Reply, Send, Squar
 import { ChipRow, PhoneSheet } from "@/components/mobile/ui";
 import { WaTemplateFields, tplReady, type WaTpl } from "@/components/leads/wa-template-fields";
 import { api, Field, fullTime, ghost, input, Metric, Notice, Page, pct, primary, ResultCards, Title, type Results } from "@/components/marketing/shared";
-import { people, phone, reach, StatusPill, type Stats, type Status } from "./shared";
+import { costText, people, phone, reach, StatusPill, type Stats, type Status } from "./shared";
 
 type Audience = { everyone: boolean; segmentIds: string[]; excludeIds: string[]; optedInOnly: boolean; follow: { id: string; group: string; button?: string } | null };
 type Broadcast = { id: string; app: string | null; name: string; status: Status; template: WaTpl; audience: Audience; note: string | null; scheduledAt: string | null; startedAt: string | null; finishedAt: string | null; createdAt: string };
@@ -202,6 +202,7 @@ function Check({ on, onChange, label, n, hint }: { on: boolean; onChange: (v: bo
 function Sent({ data, act, make, remove, show, setShow }: Common & { show: string; setShow: (v: string) => void }) {
   const { broadcast: b, stats: s, results, recipients, chats, quietUntil } = data;
   const [sheet, setSheet] = useState(false);
+  const cost = costText(s.cost);
   const r = reach(s), notSent = s.failed + s.skipped, live = b.status === "sending" || b.status === "paused";
   const follow = (group: string, button?: string) => make({ name: `${b.name}: follow-up`.slice(0, 80), audience: { follow: { id: b.id, group, button } } });
   const groups = [
@@ -232,6 +233,7 @@ function Sent({ data, act, make, remove, show, setShow }: Common & { show: strin
         <Metric label="Read" value={pct(r.read, r.sent)} sub={people(r.read)} />
         <Metric label="Replied" value={pct(s.replied, r.sent)} sub={people(s.replied)} />
         <Metric label="Opted out" value={s.optedOut.toLocaleString("en-IN")} />
+        {cost && <Metric label="Meta's charge" {...cost} />}
       </div>
       {s.buttons.length > 0 && (
         <section className="space-y-2">

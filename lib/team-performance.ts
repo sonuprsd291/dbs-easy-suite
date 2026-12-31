@@ -104,7 +104,7 @@ function buildReport(days: number, now: number, offsetDays = 0) {
       WHERE m.createdAt < ? AND julianday(m.createdAt) IS NOT NULL AND (
         (m.direction = 'inbound' AND m.type NOT IN ('reaction', 'system'))
         OR (m.direction = 'outbound' AND m.status IN ('sent', 'delivered', 'read')
-          AND m.sentBy IS NOT NULL AND m.sentBy NOT IN ('', 'auto', 'broadcast'))
+          AND m.sentBy IS NOT NULL AND m.sentBy NOT IN ('', 'auto', 'broadcast', 'sequence'))
       )
     ), turns AS (
       SELECT *, COALESCE(SUM(humanReply) OVER (

@@ -106,8 +106,8 @@ export async function register() {
   setTimeout(email, 35_000);
   setInterval(email, 60_000).unref();
 
-  // WhatsApp app: start broadcasts at their time, and carry on after a restart or quiet hours
-  const waMkt = () => Promise.resolve().then(async () => { if (enabledModules().includes("whatsapp")) return (await import("@/lib/wa-marketing")).runWaMarketing(); }).catch((e) => console.warn("[whatsapp-marketing] run failed:", e));
+  // WhatsApp app: start broadcasts at their time, and carry on after a restart or quiet hours; start and send automated messages
+  const waMkt = () => Promise.resolve().then(async () => { if (enabledModules().includes("whatsapp")) { (await import("@/lib/wa-marketing")).runWaMarketing(); await (await import("@/lib/wa-sequences")).runWaSequences(); } }).catch((e) => console.warn("[whatsapp-marketing] run failed:", e));
   setTimeout(waMkt, 45_000);
   setInterval(waMkt, 60_000).unref();
 

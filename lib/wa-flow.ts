@@ -72,7 +72,7 @@ function closing(cfg: FlowConfig, lead: FullLead) {
 
 /** A team member wrote in the chat since the flow started: they take over. */
 const humanJoined = (convId: string, since: string) => !!db.query<{ x: number }>(
-  "SELECT 1 AS x FROM Message WHERE conversationId = ? AND direction = 'outbound' AND sentBy IS NOT NULL AND sentBy NOT IN ('auto', 'broadcast') AND createdAt > ? LIMIT 1", convId, since)[0];
+  "SELECT 1 AS x FROM Message WHERE conversationId = ? AND direction = 'outbound' AND sentBy IS NOT NULL AND sentBy NOT IN ('auto', 'broadcast', 'sequence') AND createdAt > ? LIMIT 1", convId, since)[0];
 
 /** The customer already has a device in for repair (any of their leads): they're not a new enquiry, so no questions. */
 const inForRepair = (phone: string) => {

@@ -401,6 +401,20 @@ function migrate(d: Database.Database) {
   const bcCols = cols("Broadcast"), bcrCols = cols("BroadcastRecipient");
   for (const c of ["app", "scheduledAt", "startedAt", "note", "updatedAt"]) if (!bcCols.includes(c)) d.exec(`ALTER TABLE Broadcast ADD COLUMN ${c} TEXT`);
   for (const c of ["contactId", "company", "readAt", "button", "optedOutAt"]) if (!bcrCols.includes(c)) d.exec(`ALTER TABLE BroadcastRecipient ADD COLUMN ${c} TEXT`);
+  // Automated messages: a sequence keeps its sends in BroadcastRecipient too (its own Broadcast row has app = 'sequence'), and what Meta charged
+  for (const [c, t] of [["enrollmentId", "TEXT"], ["stepId", "TEXT"], ["category", "TEXT"], ["cost", "REAL"], ["charged", "INTEGER"]] as const) if (!bcrCols.includes(c)) d.exec(`ALTER TABLE BroadcastRecipient ADD COLUMN ${c} ${t}`);
+  d.exec(`CREATE TABLE IF NOT EXISTS WaSequence (
+      id TEXT PRIMARY KEY REFERENCES Broadcast(id) ON DELETE CASCADE, trigger TEXT NOT NULL, steps TEXT NOT NULL, stopOnReply INTEGER NOT NULL DEFAULT 1,
+      optedInOnly INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 0, watermark TEXT
+    );
+    CREATE TABLE IF NOT EXISTS WaEnrollment (
+      id TEXT PRIMARY KEY, sequenceId TEXT NOT NULL REFERENCES WaSequence(id) ON DELETE CASCADE, phone TEXT NOT NULL, name TEXT, company TEXT,
+      contactId TEXT, leadId TEXT, invoiceId TEXT, step INTEGER NOT NULL DEFAULT 0, stepId TEXT, nextAt TEXT, answering INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'active', reason TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_waenrol_due ON WaEnrollment(status, nextAt);
+    CREATE INDEX IF NOT EXISTS idx_waenrol_seq ON WaEnrollment(sequenceId, phone);
+    CREATE INDEX IF NOT EXISTS idx_waenrol_phone ON WaEnrollment(phone, status);`);
   // Stage.type = what the stage means for ad conversions: open | qualified | won | lost
   if (!cols("Stage").includes("type")) {
     d.exec("ALTER TABLE Stage ADD COLUMN type TEXT NOT NULL DEFAULT 'open'");
@@ -533,7 +547,7 @@ export interface Message {
   type: string;
   body: string | null;
   mediaUrl: string | null;
-  /** user id, "auto" (auto-reply) or "broadcast" */
+  /** user id, "auto" (auto-reply), "broadcast" or "sequence" (automated WhatsApp messages) */
   sentBy?: string | null;
   /** our emoji reaction, and the customer's */
   reaction?: string | null;

@@ -6,8 +6,6 @@ import { requireUser } from "@/lib/auth";
 import { userHasApp } from "@/lib/apps";
 import { enabledModules } from "@/lib/licence";
 import { notify } from "@/lib/notifications";
-import { businessToday } from "@/lib/business-date";
-import { appUrl } from "@/lib/app-url";
 import { abSize } from "@/lib/email-ab";
 import {
   campaigns, cleanAddr, emailSettings, enrollments, isEmail, lists, mailboxes, recipients, sequences, suppression,
@@ -17,6 +15,7 @@ import { MailboxDown, sendTracked, syncMailbox } from "@/lib/email-send";
 import { htmlHasContent } from "@/lib/email-html";
 import { stripDesign, unfilled } from "@/lib/email-blocks";
 import { loadPeople, resolveSegment, segments, type Person } from "@/lib/marketing/segments";
+import { invoiceSettled, invoiceValues, triggered } from "@/lib/marketing/triggers";
 
 export type EmailRole = "manager" | "member";
 export const emailRole = (u: Pick<PublicUser, "role" | "appRoles">): EmailRole => (u.role === "admin" || u.appRoles?.email === "manager" ? "manager" : "member");
@@ -214,32 +213,14 @@ export async function runCampaigns() {
 
 /** Looks for new events since each active sequence's watermark and starts people on it */
 function startSequences() {
-  const crm = enabledModules().includes("crm"), billing = enabledModules().includes("invoice");
-  const d = getDb();
   for (const s of sequences.all()) {
     if (!s.active || !s.steps.length) continue;
-    const since = s.watermark ?? new Date().toISOString();
     const nowIso = new Date().toISOString();
-    type P = { email: string | null; name: string | null; contactId?: string | null; leadId?: string | null; invoiceId?: string | null };
-    let people: P[] = [];
     try {
-      if (s.trigger.type === "lead_created" && crm)
-        people = d.prepare("SELECT email, name, contactId, id AS leadId FROM Lead WHERE createdAt > ? AND createdAt <= ? AND email IS NOT NULL AND email <> ''").all(since, nowIso) as P[];
-      else if (s.trigger.type === "lead_stage" && crm)
-        people = d.prepare("SELECT email, name, contactId, id AS leadId FROM Lead WHERE stageId = ? AND stageChangedAt > ? AND stageChangedAt <= ? AND email IS NOT NULL AND email <> ''").all(s.trigger.value, since, nowIso) as P[];
-      else if (s.trigger.type === "contact_label")
-        people = (d.prepare("SELECT email, name, id AS contactId, labels FROM Contact WHERE updatedAt > ? AND updatedAt <= ? AND email IS NOT NULL AND email <> ''").all(since, nowIso) as (P & { labels: string | null })[])
-          .filter((c) => { try { return (JSON.parse(c.labels || "[]") as string[]).some((l) => l.toLowerCase() === (s.trigger.value ?? "").toLowerCase()); } catch { return false; } });
-      else if (s.trigger.type === "invoice_sent" && billing)
-        people = d.prepare("SELECT customerEmail AS email, customerName AS name, contactId, leadId, id AS invoiceId FROM Invoice WHERE type = 'invoice' AND sentAt > ? AND sentAt <= ? AND customerEmail IS NOT NULL AND customerEmail <> ''").all(since, nowIso) as P[];
-      else if (s.trigger.type === "invoice_overdue" && billing) {
-        // Became overdue since the last look: due date passed, still owing
-        const today = businessToday(), from = since.slice(0, 10);
-        people = d.prepare("SELECT customerEmail AS email, customerName AS name, contactId, leadId, id AS invoiceId FROM Invoice WHERE type = 'invoice' AND status IN ('sent','partial','overdue') AND paid < total AND dueDate >= ? AND dueDate < ? AND customerEmail IS NOT NULL AND customerEmail <> '' AND archivedAt IS NULL").all(from, today) as P[];
-      }
+      const { people, next } = triggered(s.trigger, s.watermark ?? nowIso, nowIso);
+      for (const p of people) if (p.email) enrollments.enroll(s, { email: p.email, name: p.name, contactId: p.contactId ?? null, leadId: p.leadId ?? null, invoiceId: p.invoiceId ?? null });
+      sequences.setWatermark(s.id, next);
     } catch (e) { console.warn("[email] trigger", s.name, e instanceof Error ? e.message : e); }
-    for (const p of people) if (p.email) enrollments.enroll(s, { email: p.email, name: p.name, contactId: p.contactId ?? null, leadId: p.leadId ?? null, invoiceId: p.invoiceId ?? null });
-    sequences.setWatermark(s.id, s.trigger.type === "invoice_overdue" ? `${businessToday()}T00:00:00.000Z` : nowIso);
   }
 }
 
@@ -253,10 +234,7 @@ async function sendSequenceSteps() {
     const m = s.mailboxId ? mailboxes.get(s.mailboxId) : mailboxes.all()[0];
     if (!m || !take(m)) continue;
     // The thing that started it has moved on: an overdue invoice got paid
-    if (e.invoiceId) {
-      try { const inv = getDb().prepare("SELECT paid, total, status FROM Invoice WHERE id = ?").get(e.invoiceId) as { paid: number; total: number; status: string } | undefined;
-        if (s.trigger.type === "invoice_overdue" && (!inv || inv.paid >= inv.total || inv.status === "cancelled")) { enrollments.stop(e.id, "paid"); continue; } } catch { /* no billing */ }
-    }
+    if (e.invoiceId && s.trigger.type === "invoice_overdue" && invoiceSettled(e.invoiceId)) { enrollments.stop(e.id, "paid"); continue; }
     const r = recipients.add({ enrollmentId: e.id, email: e.email, name: e.name, contactId: e.contactId });
     const contact = e.contactId ? db.contact.findById(e.contactId) : null;
     const extra = invoiceValues(e.invoiceId);
@@ -267,21 +245,6 @@ async function sendSequenceSteps() {
     const next = s.steps[e.step + 1];
     enrollments.advance(e.id, e.step + 1, next ? new Date(Date.now() + next.wait * (next.unit === "days" ? 86_400_000 : 3_600_000)).toISOString() : null);
   }
-}
-
-/** {{invoice_number}}, {{amount_due}}, {{due_date}}, {{invoice_link}} for invoice sequences */
-function invoiceValues(id: string | null): Record<string, string> {
-  if (!id) return {};
-  try {
-    const inv = getDb().prepare("SELECT number, total, paid, dueDate, publicToken FROM Invoice WHERE id = ?").get(id) as { number: string; total: number; paid: number; dueDate: string | null; publicToken: string } | undefined;
-    if (!inv) return {};
-    const due = Math.max(0, inv.total - inv.paid) / 100;
-    return {
-      invoice_number: inv.number, amount_due: `₹${due.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`,
-      due_date: inv.dueDate ? new Date(inv.dueDate + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "",
-      invoice_link: `${appUrl()}/i/${inv.publicToken}`,
-    };
-  } catch { return {}; }
 }
 
 export const emailUsers = () => db.user.findAll().filter((u) => u.active).map(toPublicUser).filter((u) => userHasApp(u, "email")).map((u) => ({ id: u.id, name: u.name, role: emailRole(u) }));
