@@ -2,12 +2,12 @@
 
 import { InstallableApps } from "@/components/layout/installable-apps";
 import Link from "next/link";
-import { BookOpenCheck, Boxes, CalendarDays, FileText, FolderKanban, Kanban, Mail, MessagesSquare, UsersRound, type LucideIcon } from "lucide-react";
+import { BookOpenCheck, Boxes, CalendarDays, FileText, FolderKanban, Kanban, Mail, Megaphone, MessagesSquare, UsersRound, type LucideIcon } from "lucide-react";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { APPS, appsForUser, type AppId } from "@/lib/apps";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 
-const ICON: Record<AppId, LucideIcon> = { crm: Kanban, invoice: FileText, projects: FolderKanban, accounts: BookOpenCheck, inventory: Boxes, hr: UsersRound, email: Mail, calendar: CalendarDays };
+const ICON: Record<AppId, LucideIcon> = { crm: Kanban, invoice: FileText, projects: FolderKanban, accounts: BookOpenCheck, inventory: Boxes, hr: UsersRound, email: Mail, calendar: CalendarDays, paid: Megaphone };
 
 export function AppLauncher() {
   const { modules, licensed, loaded, brandName, brandColor } = usePublicConfig();

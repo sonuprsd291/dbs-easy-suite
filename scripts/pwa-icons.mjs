@@ -57,6 +57,11 @@ const apps = {
     <rect class="c" x="11" y="24" width="6" height="5" rx="1.5" opacity=".35"/><rect class="c" x="21" y="24" width="6" height="5" rx="1.5" opacity=".35"/>
     <rect class="c" x="31" y="24" width="6" height="5" rx="1.5"/><rect class="c" x="11" y="33" width="6" height="5" rx="1.5" opacity=".35"/>
     <rect class="c" x="21" y="33" width="6" height="5" rx="1.5" opacity=".35"/>`],
+  // Ads: a megaphone with sound waves
+  paid: ["#be123c", "#fb7185", `
+    <path class="b" d="M12 30h8l3 12a2 2 0 0 1-2 2h-4a3 3 0 0 1-3-2.4z"/>
+    <path class="a" d="M8 16h11L36 6v34L19 30H8a4 4 0 0 1-4-4v-6a4 4 0 0 1 4-4z"/>
+    <path class="b" d="M39 16a8 8 0 0 1 0 14z"/>`],
 };
 
 // Status-bar versions where the colour layers would merge into one block

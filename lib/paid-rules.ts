@@ -1,0 +1,145 @@
+/**
+ * DBS Easy Ads: pure rules, no database and no network. What the Marketing Hub sends, checked field by field, and how
+ * ad spend is matched with the CRM's leads.
+ *
+ * Paths and ids say "paid", not "ads": ad blockers stop addresses like /ads/ and /api/ads/.
+ */
+import type { FeedLead } from "@/lib/marketing-feed";
+
+export type Platform = "google_ads" | "meta";
+export const PLATFORMS: Platform[] = ["google_ads", "meta"];
+export const PLATFORM_LABEL: Record<Platform, string> = { google_ads: "Google Ads", meta: "Meta Ads" };
+export type Range = { start: string; end: string };
+
+export type Result = { leads: number; won: number; wonValue: number };
+export type HubCampaign = { id: string; platform: Platform; name: string; status: string | null; spend: number; clicks: number; leads: number; crm: Result | null };
+export type HubChange = { id: string; platform: string; action: string; title: string; reason: string; status: string; error: string | null; createdAt: string | null };
+export type HubAds = {
+  clientId: string; client: string; currency: string; range: Range; syncedAt: string | null; canApprove: boolean;
+  /** `crm`: what the client's own CRM made of the leads, as the Hub knows it; null when the Hub has no CRM for them.
+   *  `campaignRange`: campaign figures can cover other dates than `range` (the Hub keeps the last 7 days per campaign). */
+  platforms: { platform: Platform; spend: number; prevSpend: number | null; clicks: number; impressions: number; leads: number; crm: Result | null; campaignRange: Range }[];
+  campaigns: HubCampaign[];
+  waiting: HubChange[]; recent: HubChange[];
+};
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {});
+const list = (v: unknown, max: number) => (Array.isArray(v) ? v.slice(0, max).map(obj) : []);
+const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+const amount = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
+const isPlatform = (v: unknown): v is Platform => PLATFORMS.includes(v as Platform);
+const rangeOf = (v: unknown): Range | null => { const o = obj(v), start = text(o.start, 10), end = text(o.end, 10); return DAY.test(start) && DAY.test(end) && start <= end ? { start, end } : null; };
+const result = (v: unknown): Result | null => { if (!v || typeof v !== "object") return null; const o = obj(v); return { leads: amount(o.leads), won: amount(o.won), wonValue: amount(o.wonValue) }; };
+const change = (o: Record<string, unknown>): HubChange => ({
+  id: text(o.id, 60), platform: text(o.platform, 30), action: text(o.action, 40), title: text(o.title, 300), reason: text(o.reason, 2000),
+  status: text(o.status, 30), error: text(o.error, 500) || null, createdAt: text(o.createdAt, 40) || null,
+});
+export const CHANGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The Hub's answer in the shape above, or null when it isn't one. Unknown fields are dropped. */
+export function parseHubAds(raw: unknown): HubAds | null {
+  const o = obj(raw), range = rangeOf(o.range);
+  const clientId = text(o.clientId, 60);
+  if (!range || !CHANGE_ID.test(clientId) || !Array.isArray(o.platforms) || !Array.isArray(o.campaigns) || !Array.isArray(o.waiting)) return null;
+  const currency = text(o.currency, 3).toUpperCase();
+  return {
+    clientId, client: text(o.client, 120) || "Client", currency: /^[A-Z]{3}$/.test(currency) ? currency : "INR", range, syncedAt: text(o.syncedAt, 40) || null, canApprove: o.canApprove === true,
+    platforms: list(o.platforms, 10).filter((p) => isPlatform(p.platform)).map((p) => ({
+      platform: p.platform as Platform, spend: amount(p.spend), prevSpend: typeof p.prevSpend === "number" ? amount(p.prevSpend) : null,
+      clicks: amount(p.clicks), impressions: amount(p.impressions), leads: amount(p.leads), crm: result(p.crm), campaignRange: rangeOf(p.campaignRange) ?? range,
+    })),
+    campaigns: list(o.campaigns, 200).filter((c) => isPlatform(c.platform)).map((c) => ({
+      id: text(c.id, 60), platform: c.platform as Platform, name: text(c.name, 300) || "Unnamed campaign", status: text(c.status, 40) || null,
+      spend: amount(c.spend), clicks: amount(c.clicks), leads: amount(c.leads), crm: result(c.crm),
+    })),
+    waiting: list(o.waiting, 50).map(change).filter((c) => CHANGE_ID.test(c.id)),
+    recent: list(o.recent, 20).map(change).filter((c) => CHANGE_ID.test(c.id)),
+  };
+}
+
+type LeadSource = Pick<FeedLead, "source" | "utm" | "clicks">;
+const lc = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
+const PAID_MEDIUM = /^(cpc|ppc|paid|paid[-_ ]?(ad|ads|social|search)|cpm|display|instant[-_]form|lead[-_]?ad|click[-_]to[-_]whatsapp|ad|ads|sponsored)$/;
+
+/**
+ * Which ad platform brought a lead, or null when ads didn't. Same rules as the Marketing Hub (lib/crm-attribution-math.ts
+ * there), so both show the same number of leads: UTM tags first, then click ids, then where the CRM got it.
+ */
+export function platformOf(l: LeadSource): Platform | null {
+  const src = lc(l.utm.source), med = lc(l.utm.medium), origin = lc(l.source);
+  if (med === "click-to-whatsapp" || l.clicks.whatsappAd) return "meta";
+  if (src === "indiamart" || origin === "indiamart") return null;
+  const paid = PAID_MEDIUM.test(med);
+  if (/^(google|adwords|gads|youtube)$/.test(src) && (paid || l.clicks.google)) return "google_ads";
+  if (/^(facebook|fb|ig|instagram|meta|messenger|an)$/.test(src) && (paid || med === "")) return origin === "meta" || paid ? "meta" : null;
+  if (/^(bing|microsoft)$/.test(src) && (paid || l.clicks.microsoft)) return null;
+  if (/^(organic|seo|email|e-mail|newsletter|social|organic[-_]social|organic-lead-form)$/.test(med) || src) return null;
+  if (l.clicks.google) return "google_ads";
+  if (l.clicks.microsoft) return null;
+  if (origin === "meta") return "meta";
+  if (l.clicks.meta) return null; // Facebook adds fbclid to every link, paid or not
+  return origin === "google" ? "google_ads" : null;
+}
+
+export type Lead = Pick<FeedLead, "createdAt" | "source" | "utm" | "clicks" | "stage" | "value" | "invoiced">;
+const none = (): Result => ({ leads: 0, won: 0, wonValue: 0 });
+const add = (r: Result, l: Lead) => { r.leads++; if (l.stage.type === "won") { r.won++; r.wonValue += l.invoiced || l.value; } };
+
+/** The day in India of a stored time ("2026-12-01 20:00:00" is UTC) */
+export function dayInIndia(at: string): string {
+  const t = Date.parse(/[TZ]/.test(at) ? at : at.replace(" ", "T") + "Z");
+  return Number.isNaN(t) ? "" : new Date(t + 330 * 60_000).toISOString().slice(0, 10);
+}
+const inside = (l: Lead, r: Range) => { const d = dayInIndia(l.createdAt); return d >= r.start && d <= r.end; };
+
+const cost = (spend: number, n: number) => (n > 0 ? spend / n : null);
+/** Cost per lead and per sale from the CRM's own count; with no CRM, from the ad platform's. */
+const costs = (spend: number, adLeads: number, crm: Result | null) => ({ costPerLead: cost(spend, crm ? crm.leads : adLeads), costPerSale: crm ? cost(spend, crm.won) : null });
+
+export type AdsOverview = ReturnType<typeof buildOverview>;
+
+/**
+ * Hub spend beside CRM results. `leads`: this workspace's own leads, when these are its own ads. Null for another client's
+ * ads (or with the CRM app off): then the Hub's figures from that client's CRM are used.
+ */
+export function buildOverview(hub: HubAds, leads: Lead[] | null) {
+  const byPlatform: Record<Platform, Result> = { google_ads: none(), meta: none() }, byCampaign = new Map<HubCampaign, Result>(hub.campaigns.map((c) => [c, none()]));
+  // Two campaigns can share a name: then a name alone doesn't say which one brought the lead
+  const names = new Map<string, HubCampaign | null>();
+  for (const c of hub.campaigns) { const k = `${c.platform}|${lc(c.name)}`; names.set(k, names.has(k) ? null : c); }
+  const ids = new Map(hub.campaigns.filter((c) => c.id).map((c) => [`${c.platform}|${c.id}`, c]));
+  const windows = new Map(hub.platforms.map((p) => [p.platform, p.campaignRange]));
+  for (const l of leads ?? []) {
+    const p = platformOf(l);
+    if (!p) continue;
+    if (inside(l, hub.range)) add(byPlatform[p], l);
+    if (!inside(l, windows.get(p) ?? hub.range)) continue;
+    const name = l.utm.campaign?.trim() ?? "";
+    const c = ids.get(`${p}|${l.utm.id ?? ""}`) ?? ids.get(`${p}|${name}`) ?? names.get(`${p}|${lc(name)}`);
+    if (c) add(byCampaign.get(c)!, l);
+  }
+  const platforms = hub.platforms.map((p) => { const crm = leads ? byPlatform[p.platform] : p.crm; return { ...p, label: PLATFORM_LABEL[p.platform], crm, ...costs(p.spend, p.leads, crm) }; });
+  const sum = (f: (p: (typeof platforms)[number]) => number) => platforms.reduce((n, p) => n + f(p), 0);
+  const spend = sum((p) => p.spend), adLeads = sum((p) => p.leads);
+  const crm = platforms.every((p) => p.crm) && (leads || platforms.length) ? { leads: sum((p) => p.crm!.leads), won: sum((p) => p.crm!.won), wonValue: sum((p) => p.crm!.wonValue) } : null;
+  const prevSpend = platforms.length && platforms.every((p) => p.prevSpend !== null) ? sum((p) => p.prevSpend!) : null;
+  // Leads that reached the CRM without saying which campaign sent them: "0 leads" beside every campaign would be wrong,
+  // so that platform's campaigns show the ad platform's own count
+  const crmOf = (c: HubCampaign) => (leads ? byCampaign.get(c)! : c.crm);
+  const named = new Set(hub.campaigns.filter((c) => crmOf(c)?.leads).map((c) => c.platform));
+  const unnamed = new Set(platforms.filter((p) => p.crm?.leads && !named.has(p.platform)).map((p) => p.platform));
+  return {
+    client: hub.client, currency: hub.currency, range: hub.range, syncedAt: hub.syncedAt,
+    total: { spend, prevSpend, adLeads, crm, ...costs(spend, adLeads, crm) },
+    platforms,
+    campaigns: hub.campaigns.map((c) => { const r = unnamed.has(c.platform) ? null : crmOf(c); return { ...c, crm: r, ...costs(c.spend, c.leads, r) }; }).sort((a, b) => b.spend - a.spend),
+    waiting: hub.waiting, recent: hub.recent,
+  };
+}
+
+/** The last `days` days ending yesterday (ad platforms finish a day after it ends), India time. */
+export function lastDays(days: number, now = Date.now()): Range {
+  const d = (n: number) => new Date(now + 330 * 60_000 - n * 864e5).toISOString().slice(0, 10);
+  return { start: d(days), end: d(1) };
+}
