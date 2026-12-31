@@ -9,12 +9,14 @@ import { ChipRow, PhoneSheet } from "@/components/mobile/ui";
 import { usePhoneAction } from "@/components/mobile/phone-action";
 import { EmailEditor, EmailFrame } from "./editor";
 import { STARTER, useTemplates } from "./templates";
-import { api, CAMPAIGN_STATUS, Empty, Field, fullTime, ghost, input, Metric, Notice, Page, pct, pill, primary, Title, useEmailMeta, type Stats } from "./shared";
+import { api, CAMPAIGN_STATUS, Empty, Field, fullTime, ghost, input, Metric, Notice, Page, pct, pill, primary, ResultCards, rupees, Title, useEmailMeta, type Results, type Stats } from "./shared";
 
-type Row = { id: string; name: string; subject: string; status: string; scheduledAt: string | null; startedAt: string | null; finishedAt: string | null; createdAt: string; from: string | null; lists: string[]; stats: Stats };
-type Campaign = { id: string; name: string; mailboxId: string | null; subject: string; body: string; listIds: string[]; status: string; scheduledAt: string | null; startedAt: string | null; finishedAt: string | null };
-type Recipient = { id: string; email: string; name: string | null; status: string; error: string | null; sentAt: string | null; openedAt: string | null; clickedAt: string | null; unsubscribedAt: string | null };
+type Row = { id: string; name: string; subject: string; status: string; scheduledAt: string | null; startedAt: string | null; finishedAt: string | null; createdAt: string; from: string | null; lists: string[]; segments: string[]; note: string | null; stats: Stats; results: Results };
+type Campaign = { id: string; name: string; mailboxId: string | null; subject: string; body: string; listIds: string[]; segmentIds: string[]; note: string | null; status: string; scheduledAt: string | null; startedAt: string | null; finishedAt: string | null };
+type Recipient = { id: string; email: string; name: string | null; status: string; error: string | null; sentAt: string | null; openedAt: string | null; clickedAt: string | null; repliedAt: string | null; unsubscribedAt: string | null };
 type ListRow = { id: string; name: string; members: number };
+type SegmentRow = { id: string; name: string; people: number };
+const ppl = (n: number) => `${n.toLocaleString("en-IN")} ${n === 1 ? "person" : "people"}`;
 
 export function EmailCampaigns() {
   const router = useRouter();
@@ -42,13 +44,15 @@ export function EmailCampaigns() {
                 <span className="min-w-0 flex-1 basis-60">
                   <span className="flex items-center gap-2"><span className="truncate font-semibold">{c.name}</span><span className={`${pill} ${s.cls}`}>{s.label}</span></span>
                   <span className="block truncate text-sm text-muted-foreground">{c.subject || "No subject yet"}</span>
-                  <span className="block text-xs text-muted-foreground">{c.status === "scheduled" && c.scheduledAt ? `Goes ${fullTime(c.scheduledAt)}` : c.finishedAt ? `Sent ${fullTime(c.finishedAt)}` : c.startedAt ? `Started ${fullTime(c.startedAt)}` : c.lists.join(", ") || "No list picked"}</span>
+                  <span className="block text-xs text-muted-foreground">{c.status === "scheduled" && c.scheduledAt ? `Goes ${fullTime(c.scheduledAt)}` : c.finishedAt ? `Sent ${fullTime(c.finishedAt)}` : c.startedAt ? `Started ${fullTime(c.startedAt)}` : [...c.lists, ...c.segments].join(", ") || "No one picked yet"}</span>
                 </span>
                 {c.status !== "draft" && c.status !== "scheduled" && (
                   <span className="flex gap-5 text-center text-sm tabular-nums">
                     <span><span className="block font-bold">{sent.toLocaleString("en-IN")}</span><span className="text-xs text-muted-foreground">sent</span></span>
                     <span><span className="block font-bold">{pct(c.stats.opened, sent)}</span><span className="text-xs text-muted-foreground">opened</span></span>
                     <span><span className="block font-bold">{pct(c.stats.clicked, sent)}</span><span className="text-xs text-muted-foreground">clicked</span></span>
+                    {c.results.revenue != null ? <span><span className="block font-bold">{rupees(c.results.revenue)}</span><span className="text-xs text-muted-foreground">payments</span></span>
+                      : c.results.leads != null && <span><span className="block font-bold">{c.results.leads}</span><span className="text-xs text-muted-foreground">leads</span></span>}
                   </span>
                 )}
               </Link></li>
@@ -68,6 +72,9 @@ export function EmailCampaign({ id }: { id: string }) {
   const [stats, setStats] = useState<Stats | null>(null);
   const [recipients, setRecipients] = useState<Recipient[]>([]);
   const [lists, setLists] = useState<ListRow[]>([]);
+  const [segs, setSegs] = useState<SegmentRow[]>([]);
+  const [results, setResults] = useState<Results | null>(null);
+  const [reach, setReach] = useState<{ count: number; blocked: number } | null>(null);
   const [show, setShow] = useState("all");
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState("");
@@ -76,14 +83,21 @@ export function EmailCampaign({ id }: { id: string }) {
   const [testTo, setTestTo] = useState("");
   const [at, setAt] = useState("");
   const load = useCallback(() => {
-    void api<{ campaign: Campaign; stats: Stats; recipients: Recipient[] }>(`/api/email/campaigns/${id}?show=${show}`).then((r) => {
+    void api<{ campaign: Campaign; stats: Stats; results: Results; recipients: Recipient[] }>(`/api/email/campaigns/${id}?show=${show}`).then((r) => {
       if (!r.ok) return;
-      setStats(r.data.stats); setRecipients(r.data.recipients);
+      setStats(r.data.stats); setResults(r.data.results); setRecipients(r.data.recipients);
       setC((cur) => (cur && dirty ? { ...cur, status: r.data.campaign.status } : r.data.campaign));
     });
   }, [id, show, dirty]);
   useEffect(load, [load]);
-  useEffect(() => { void api<{ lists: ListRow[] }>("/api/email/lists").then((r) => r.ok && setLists(r.data.lists)); }, []);
+  useEffect(() => { void api<{ lists: ListRow[] }>("/api/email/lists").then((r) => r.ok && setLists(r.data.lists)); void api<{ segments: SegmentRow[] }>("/api/email/segments").then((r) => r.ok && setSegs(r.data.segments)); }, []);
+  const picked = c && (c.status === "draft" || c.status === "scheduled") ? JSON.stringify({ listIds: c.listIds, segmentIds: c.segmentIds }) : "";
+  useEffect(() => {
+    if (!picked) return;
+    let stale = false;
+    void api<{ count: number; blocked: number }>("/api/email/audience", { method: "POST", body: picked }).then((r) => { if (r.ok && !stale) setReach(r.data); });
+    return () => { stale = true; };
+  }, [picked]);
   const live = c && (c.status === "sending" || c.status === "paused" || c.status === "sent");
   useEffect(() => { if (!live) return; const t = setInterval(load, 10_000); return () => clearInterval(t); }, [live, load]);
 
@@ -91,7 +105,7 @@ export function EmailCampaign({ id }: { id: string }) {
   async function save(quiet = false) {
     if (!c) return false;
     setBusy("save");
-    const r = await api<{ campaign: Campaign }>(`/api/email/campaigns/${id}`, { method: "PATCH", body: JSON.stringify({ name: c.name, subject: c.subject, body: c.body, mailboxId: c.mailboxId, listIds: c.listIds }) });
+    const r = await api<{ campaign: Campaign }>(`/api/email/campaigns/${id}`, { method: "PATCH", body: JSON.stringify({ name: c.name, subject: c.subject, body: c.body, mailboxId: c.mailboxId, listIds: c.listIds, segmentIds: c.segmentIds }) });
     setBusy("");
     if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Couldn't save" }); return false; }
     setDirty(false);
@@ -120,7 +134,7 @@ export function EmailCampaign({ id }: { id: string }) {
 
   if (!c) return <Page><div className="phone-card h-64 animate-pulse" /></Page>;
   const s = CAMPAIGN_STATUS[c.status] ?? CAMPAIGN_STATUS.draft;
-  const people = c.listIds.reduce((n, lid) => n + (lists.find((l) => l.id === lid)?.members ?? 0), 0);
+  const people = reach?.count ?? 0;
   const editable = c.status === "draft" || c.status === "scheduled";
 
   if (!editable && stats) {
@@ -135,21 +149,25 @@ export function EmailCampaign({ id }: { id: string }) {
           </>} />
         <p className="text-sm text-muted-foreground">{c.subject}{c.startedAt ? ` · started ${fullTime(c.startedAt)}` : ""}{c.finishedAt ? ` · finished ${fullTime(c.finishedAt)}` : ""}</p>
         {c.status === "sending" && <p className="rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-800 dark:bg-sky-500/10 dark:text-sky-300">Sending a few a minute so your mailbox stays in good standing: {stats.queued.toLocaleString("en-IN")} still to go.</p>}
-        <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
+        {c.note && <p role="status" className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">{c.note}</p>}
+        <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3">
           <Metric label="Sent" value={sent.toLocaleString("en-IN")} sub={`of ${stats.total.toLocaleString("en-IN")}`} />
-          <Metric label="Opened" value={pct(stats.opened, sent)} sub={`${stats.opened} people`} />
-          <Metric label="Clicked" value={pct(stats.clicked, sent)} sub={`${stats.clicked} people`} />
+          <Metric label="Opened" value={pct(stats.opened, sent)} sub={ppl(stats.opened)} />
+          <Metric label="Clicked" value={pct(stats.clicked, sent)} sub={ppl(stats.clicked)} />
+          <Metric label="Replied" value={pct(stats.replied, sent)} sub={ppl(stats.replied)} />
           <Metric label="Unsubscribed" value={stats.unsubscribed} sub={stats.failed + stats.skipped ? `${stats.failed + stats.skipped} not sent` : undefined} />
+          <Metric label="Bounced" value={pct(stats.bounced, sent)} sub={ppl(stats.bounced)} />
         </div>
+        {results && <ResultCards results={results} />}
         <p className="text-xs text-muted-foreground">Opens are approximate: some email apps hide them, others open every email by themselves.</p>
-        <ChipRow label="Show" value={show} onChange={setShow} items={[{ id: "all", label: "Everyone" }, { id: "opened", label: "Opened" }, { id: "clicked", label: "Clicked" }, { id: "unsubscribed", label: "Unsubscribed" }, { id: "failed", label: "Not sent" }]} />
+        <ChipRow label="Show" value={show} onChange={setShow} items={[{ id: "all", label: "Everyone" }, { id: "opened", label: "Opened" }, { id: "clicked", label: "Clicked" }, { id: "replied", label: "Replied" }, { id: "unsubscribed", label: "Unsubscribed" }, { id: "failed", label: "Not delivered" }]} />
         <ul className="phone-card divide-y">
           {!recipients.length && <li className="px-4 py-6 text-center text-sm text-muted-foreground">No one here.</li>}
           {recipients.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center gap-x-3 px-4 py-2.5 text-sm">
               <span className="min-w-0 flex-1"><span className="block truncate font-medium">{r.name || r.email}</span>{r.name && <span className="block truncate text-xs text-muted-foreground">{r.email}</span>}</span>
               <span className="text-xs text-muted-foreground">
-                {r.status === "queued" ? "Waiting" : r.status === "failed" ? <span className="text-red-600" title={r.error ?? ""}>Not sent{r.error ? `: ${r.error.slice(0, 60)}` : ""}</span> : r.status === "skipped" ? "Skipped (unsubscribed)" : r.unsubscribedAt ? "Unsubscribed" : r.clickedAt ? "Clicked" : r.openedAt ? "Opened" : "Sent"}
+                {r.status === "queued" ? "Waiting" : r.status === "failed" ? <span className="text-red-600" title={r.error ?? ""}>Not sent{r.error ? `: ${r.error.slice(0, 60)}` : ""}</span> : r.status === "bounced" ? <span className="text-red-600" title={r.error ?? ""}>Bounced</span> : r.status === "skipped" ? "Skipped (unsubscribed or bounced earlier)" : r.unsubscribedAt ? "Unsubscribed" : r.repliedAt ? "Replied" : r.clickedAt ? "Clicked" : r.openedAt ? "Opened" : "Sent"}
               </span>
             </li>
           ))}
@@ -188,8 +206,14 @@ export function EmailCampaign({ id }: { id: string }) {
           </Field>
           <div>
             <p className="mb-1.5 text-[13px] font-semibold text-muted-foreground">Send to</p>
-            {!lists.length ? <p className="text-sm text-muted-foreground"><Link href="/email/lists" className="font-semibold text-indigo-600">Make a list</Link> first.</p> : (
+            {!lists.length && !segs.length ? <p className="text-sm text-muted-foreground"><Link href="/email/segments" className="font-semibold text-indigo-600">Make a segment</Link> or <Link href="/email/lists" className="font-semibold text-indigo-600">a list</Link> first.</p> : (
               <ul className="phone-card divide-y">
+                {segs.map((l) => (
+                  <li key={l.id}><label className="flex items-center gap-2.5 px-3 py-2.5 text-sm">
+                    <input type="checkbox" checked={c.segmentIds.includes(l.id)} onChange={(e) => set({ segmentIds: e.target.checked ? [...c.segmentIds, l.id] : c.segmentIds.filter((x) => x !== l.id) })} />
+                    <span className="min-w-0 flex-1">{l.name} <span className="text-xs text-muted-foreground">segment</span></span><span className="tabular-nums text-muted-foreground">{l.people}</span>
+                  </label></li>
+                ))}
                 {lists.map((l) => (
                   <li key={l.id}><label className="flex items-center gap-2.5 px-3 py-2.5 text-sm">
                     <input type="checkbox" checked={c.listIds.includes(l.id)} onChange={(e) => set({ listIds: e.target.checked ? [...c.listIds, l.id] : c.listIds.filter((x) => x !== l.id) })} />
@@ -198,7 +222,7 @@ export function EmailCampaign({ id }: { id: string }) {
                 ))}
               </ul>
             )}
-            {people > 0 && <p className="mt-1.5 text-xs text-muted-foreground">Up to {people.toLocaleString("en-IN")} people (anyone on two lists gets it once; unsubscribed people are skipped).</p>}
+            {reach && (people > 0 || reach.blocked > 0) && <p className="mt-1.5 text-xs text-muted-foreground">{people.toLocaleString("en-IN")} people will get it, each once{reach.blocked ? `; ${reach.blocked.toLocaleString("en-IN")} unsubscribed or bounced are left out` : ""}.{c.segmentIds.length ? " Segments are counted again when it goes." : ""}</p>}
           </div>
           <div className="space-y-2">
             <button type="button" onClick={() => setSheet("send")} className={`${primary} w-full`}><Send className="w-4 h-4" /> Send now</button>
@@ -231,7 +255,7 @@ export function EmailCampaign({ id }: { id: string }) {
       {sheet === "send" && (
         <PhoneSheet title="Send this campaign?" onClose={() => setSheet("")}>
           <div className="space-y-3">
-            <p className="text-sm">It goes to up to <b>{people.toLocaleString("en-IN")}</b> people from <b>{meta?.mailboxes.find((m) => m.id === c.mailboxId)?.address ?? "no mailbox"}</b>, a few a minute. You can pause it any time.</p>
+            <p className="text-sm">It goes to <b>{people.toLocaleString("en-IN")}</b> people from <b>{meta?.mailboxes.find((m) => m.id === c.mailboxId)?.address ?? "no mailbox"}</b>, a few a minute. You can pause it any time.</p>
             <button type="button" onClick={() => act("send")} disabled={!!busy} className={`${primary} w-full`}>{busy === "send" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} Send to {people.toLocaleString("en-IN")} people</button>
           </div>
         </PhoneSheet>

@@ -8,10 +8,11 @@ import { notify } from "@/lib/notifications";
 import { businessToday } from "@/lib/business-date";
 import { appUrl } from "@/lib/app-url";
 import {
-  campaigns, cleanAddr, emailSettings, enrollments, isEmail, lists, mailboxes, recipients, sequences,
-  type Mailbox, type MailboxInput, type Sequence, type Step, type Thread, type Trigger,
+  campaigns, cleanAddr, emailSettings, enrollments, isEmail, lists, mailboxes, recipients, sequences, suppression,
+  type Campaign, type Mailbox, type MailboxInput, type Sequence, type Step, type Thread, type Trigger,
 } from "@/lib/email-db";
-import { sendTracked, syncMailbox } from "@/lib/email-send";
+import { MailboxDown, sendTracked, syncMailbox } from "@/lib/email-send";
+import { loadPeople, resolveSegment, segments, type Person } from "@/lib/marketing/segments";
 
 export type EmailRole = "manager" | "member";
 export const emailRole = (u: Pick<PublicUser, "role" | "appRoles">): EmailRole => (u.role === "admin" || u.appRoles?.email === "manager" ? "manager" : "member");
@@ -110,7 +111,11 @@ export async function runEmail() {
 
 /** Sent this minute, per mailbox, across campaigns and sequences */
 const minuteBudget = new Map<string, { at: number; left: number }>();
+/** Mailboxes that just refused to send: left alone for a while instead of trying every person on the list */
+const resting = new Map<string, number>();
+const rest = (m: Mailbox) => resting.set(m.id, Date.now() + 10 * 60_000);
 function take(m: Mailbox): boolean {
+  if ((resting.get(m.id) ?? 0) > Date.now()) return false;
   const minute = Math.floor(Date.now() / 60_000);
   const b = minuteBudget.get(m.id);
   if (!b || b.at !== minute) minuteBudget.set(m.id, { at: minute, left: m.perMinute });
@@ -120,19 +125,26 @@ function take(m: Mailbox): boolean {
   return true;
 }
 
-/** People on a campaign's lists (deduplicated), queued once when it starts */
+export type AudienceMember = { email: string; name: string | null; contactId: string | null; blocked: boolean };
+/** Everyone on these lists and in these segments right now, each address once. `blocked` = unsubscribed or bounced. */
+export function audienceOf(c: Pick<Campaign, "listIds" | "segmentIds">): AudienceMember[] {
+  const seen = new Map<string, AudienceMember>();
+  for (const lid of c.listIds) for (const p of lists.members(lid, "", 1_000_000)) if (!seen.has(p.email)) seen.set(p.email, { email: p.email, name: p.name, contactId: p.contactId, blocked: !!p.suppressed });
+  const chosen = c.segmentIds.map((id) => segments.get(id)).filter((s) => !!s);
+  if (chosen.length) {
+    const people: Person[] = loadPeople("email");
+    for (const s of chosen) for (const p of resolveSegment(s.rules, "email", people)) if (!seen.has(p.address)) seen.set(p.address, { email: p.address, name: p.name, contactId: p.contactId, blocked: suppression.has(p.address) });
+  }
+  return [...seen.values()];
+}
+
+/** The campaign's audience, queued once when it starts. Returns how many will get it. */
 export function queueCampaign(id: string): number {
   const c = campaigns.get(id);
   if (!c) return 0;
-  const seen = new Set<string>();
-  let n = 0;
-  for (const lid of c.listIds) for (const p of lists.members(lid, "", 1_000_000)) {
-    if (seen.has(p.email)) continue;
-    seen.add(p.email);
-    recipients.add({ campaignId: c.id, email: p.email, name: p.name, contactId: p.contactId, status: p.suppressed ? "skipped" : "queued" });
-    n++;
-  }
-  return n;
+  const people = audienceOf(c);
+  getDb().transaction(() => { for (const p of people) recipients.add({ campaignId: c.id, email: p.email, name: p.name, contactId: p.contactId, status: p.blocked ? "skipped" : "queued" }); })();
+  return people.filter((p) => !p.blocked).length;
 }
 
 async function runCampaigns() {
@@ -147,7 +159,11 @@ async function runCampaigns() {
     for (const r of batch) {
       if (!take(m)) break;
       const contact = r.contactId ? db.contact.findById(r.contactId) : null;
-      await sendTracked(m, c.body, c.subject, { email: r.email, name: r.name ?? contact?.name ?? null, company: contact?.company ?? null }, r);
+      const res = await sendTracked(m, c.body, c.subject, { email: r.email, name: r.name ?? contact?.name ?? null, company: contact?.company ?? null }, r);
+      if (res instanceof MailboxDown) { rest(m); campaigns.setNote(c.id, `${res.message} Trying again every 10 minutes.`); break; }
+      if (res === "sent") campaigns.setNote(c.id, null);
+      // Paused by a person (or by too many bounces) while this batch was going out
+      if (campaigns.get(c.id)?.status !== "sending") break;
     }
   }
 }
@@ -201,6 +217,8 @@ async function sendSequenceSteps() {
     const contact = e.contactId ? db.contact.findById(e.contactId) : null;
     const extra = invoiceValues(e.invoiceId);
     const res = await sendTracked(m, step.body, step.subject, { email: e.email, name: e.name ?? contact?.name ?? null, company: contact?.company ?? null, ...extra }, r);
+    // Nobody misses a step because the mailbox was down: this one goes when it's back
+    if (res instanceof MailboxDown) { rest(m); recipients.remove(r.id); continue; }
     if (res === "skipped") { enrollments.stop(e.id, "unsubscribed"); continue; }
     const next = s.steps[e.step + 1];
     enrollments.advance(e.id, e.step + 1, next ? new Date(Date.now() + next.wait * (next.unit === "days" ? 86_400_000 : 3_600_000)).toISOString() : null);
