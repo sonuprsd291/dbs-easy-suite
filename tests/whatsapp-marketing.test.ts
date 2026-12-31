@@ -194,6 +194,22 @@ test("the overview adds up one period, credits what came in it, and hides what s
   assert.equal(overview(admin, 7, now).results.leads, 1, "only the lead that came in this week");
   const x = overview(only, 30, now);
   assert.deepEqual([x.results.leads, x.results.revenue, x.best], [null, null, []]);
+  // The same numbers in detail, with an automated message beside the broadcast
+  const { analytics } = await import("../lib/wa-analytics"), w = await import("../lib/wa-sequences");
+  const v = w.cleanWaSequence({ name: "Welcome", trigger: { type: "manual" }, steps: [{ id: "s1", template: { ...T, name: "hello" } }] }, null, m.cleanTemplate);
+  assert.ok("value" in v);
+  const s = w.waSequences.create(v.value, "u");
+  d.prepare("INSERT INTO BroadcastRecipient (id, broadcastId, stepId, phone, status, sentAt, readAt, repliedAt, charged, cost) VALUES ('r6', ?, 's1', '919811100006', 'read', ?, ?, ?, 1, 0.5)").run(s.id, at(3), at(3), at(3));
+  const l6 = db.lead.create({ name: "Six", phone: "9811100006", stageId: stage, source: "x" } as never); d.prepare("UPDATE Lead SET createdAt = ? WHERE id = ?").run(at(1), l6.id);
+  d.prepare("UPDATE BroadcastRecipient SET error = 'Not on WhatsApp' WHERE id = 'r4'").run();
+  const y = analytics(admin, 30, now), row = (r: (typeof y.by.message)[number]) => [r.name, r.sent, r.results.leads, r.perLead];
+  assert.deepEqual(y.by.message.map(row), [["Offer", 3, 2, null], ["Welcome", 1, 1, 0.5]], "no cost per lead while a charge isn't known");
+  assert.deepEqual(y.by.template.map((r) => r.name), [T.name, "hello"]); assert.ok(y.by.audience.some((r) => r.name === "Automated messages"));
+  assert.deepEqual([y.total.sent, y.total.delivered, y.total.read, y.total.failed], [4, 3, 2, 1]); assert.deepEqual(y.failures, [{ reason: "Not on WhatsApp", n: 1 }]);
+  assert.equal(y.trend.length, 30); assert.equal(analytics(admin, 90, now).trend.length, 13);
+  for (const days of [7, 30, 90]) { const z = analytics(admin, days, now); assert.equal(z.trend.reduce((n, t) => n + t.sent, 0), z.total.sent, "the chart adds up to the total"); }
+  assert.equal(overview(admin, 30, now).now.sent, y.total.sent, "both pages agree");
+  assert.equal(analytics(only, 30, now).total.perLead, null);
   m.broadcasts.move(b.id, ["done"], "paused", { note: "Payment problem" });
   assert.deepEqual(overview(admin, 30, now).alerts.map((a) => [a.bad, a.text]), [[true, "Offer: Payment problem"]]);
 });

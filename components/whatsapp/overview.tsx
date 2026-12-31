@@ -94,7 +94,7 @@ function ResultsNow({ d, days, setDays }: { d: Data; days: Days; setDays: (v: Da
   return (
     <section className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-bold">Results</h2>
+        <h2 className="flex items-baseline gap-3 text-lg font-bold">Results <Link href="/whatsapp/analytics" className="text-sm font-semibold text-indigo-600 dark:text-indigo-400">Details</Link></h2>
         <div className="w-60"><Seg<Days> label="Period" value={days} onChange={setDays} items={[{ id: "7", label: "7 days" }, { id: "30", label: "30 days" }, { id: "90", label: "90 days" }]} /></div>
       </div>
       {quiet ? <p className="phone-card px-4 py-5 text-sm text-muted-foreground">Nothing was sent in the last {d.days} days.</p> : (

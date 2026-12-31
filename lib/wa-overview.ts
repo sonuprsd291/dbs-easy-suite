@@ -8,8 +8,11 @@ import { visibleResults } from "@/lib/marketing/visible";
 import { noResults, type Results } from "@/lib/marketing/attribution";
 import type { Alert } from "@/lib/wa-health";
 
-const DAY = 864e5;
+const DAY = 864e5, IST = 330 * 60_000;
 export const PERIODS = [7, 30, 90];
+export const periodOf = (raw: string | null) => (PERIODS.includes(Number(raw)) ? Number(raw) : 30);
+/** Whole days in India: 7 days = today and the six before it */
+export const periodStart = (days: number, now = Date.now()) => Math.floor((now + IST) / DAY) * DAY - IST - (days - 1) * DAY;
 export type Totals = { sent: number; read: number; replied: number; failed: number; optedOut: number; cost: Cost };
 
 /** Messages sent in a period (broadcasts and automated ones), and what people did with those messages since */
@@ -26,7 +29,7 @@ const sum = (all: Iterable<Results>) => { const t = noResults(); for (const r of
 const row = (b: WaBroadcast) => { const s = statsOf(b); return { id: b.id, name: b.name, status: b.status, scheduledAt: b.scheduledAt, at: b.startedAt ?? b.createdAt, total: b.total, left: s.queued, sent: s.sent + s.delivered + s.read, read: s.read, replied: s.replied }; };
 
 export function overview(user: PublicUser, days: number, now = Date.now()) {
-  const from = now - days * DAY, all = broadcasts.all(), series = waSequences.all();
+  const from = periodStart(days, now), all = broadcasts.all(), series = waSequences.all();
   const by = periodResults(from, now), names = new Map<string, { name: string; href: string }>([...all.map((b) => [b.id, { name: b.name, href: `/whatsapp/broadcasts/${b.id}` }] as const), ...series.map((s) => [s.id, { name: s.name, href: `/whatsapp/sequences/${s.id}` }] as const)]);
   // Money first, then leads: only what this person may see decides the order
   const best = [...by].flatMap(([id, r]) => { const n = names.get(id); return n ? [{ id, ...n, results: visibleResults(user, r) }] : []; })
