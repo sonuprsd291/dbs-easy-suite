@@ -11,7 +11,7 @@
     "postinstall": "prisma generate",
     "predev": "node scripts/build-wp-plugin.mjs",
     "prebuild": "node scripts/build-wp-plugin.mjs",
-    "test": "tsx --test tests/unit.test.ts tests/email-send.test.ts tests/social-subscribe.test.ts tests/meta-lead-log.test.ts tests/mcp.test.ts tests/ai-features.test.ts tests/ga4.test.ts tests/wp-plugin-download.test.ts tests/inbound-retry.test.ts tests/paid.test.ts",
+    "test": "tsx --test tests/unit.test.ts tests/email-send.test.ts tests/email-marketing.test.ts tests/social-subscribe.test.ts tests/meta-lead-log.test.ts tests/mcp.test.ts tests/ai-features.test.ts tests/ga4.test.ts tests/wp-plugin-download.test.ts tests/inbound-retry.test.ts tests/paid.test.ts",
     "test:e2e": "node tests/e2e.mjs"
   },
   "dependencies": {

@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { ClipboardList, Fingerprint, IndianRupee, Plane, UsersRound, FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff, UserRound, AtSign, Plus, ChevronRight, Wrench, Inbox, Send, LayoutTemplate, Workflow, Smartphone, CalendarDays, CalendarClock } from "lucide-react";
+import { ClipboardList, Fingerprint, IndianRupee, Plane, UsersRound, FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff, UserRound, AtSign, Plus, ChevronRight, Wrench, Inbox, Send, LayoutTemplate, Workflow, Smartphone, CalendarDays, CalendarClock, Filter } from "lucide-react";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -81,6 +81,7 @@ const BASE_NAV: NavItem[] = [
   { icon: Fingerprint, label: "My attendance", href: "/hr/me", admin: false, module: "hr", app: "hr" },
   { icon: Inbox, label: "Inbox", href: "/email", admin: false, module: "email", app: "email" },
   { icon: Send, label: "Campaigns", href: "/email/campaigns", admin: false, module: "email", app: "email", roles: ["manager"], group: "Marketing" },
+  { icon: Filter, label: "Segments", href: "/email/segments", admin: false, more: true, module: "email", app: "email", roles: ["manager"], group: "Marketing" },
   { icon: UsersRound, label: "Lists", href: "/email/lists", admin: false, module: "email", app: "email", roles: ["manager"], group: "Marketing" },
   { icon: LayoutTemplate, label: "Templates", href: "/email/templates", admin: false, more: true, module: "email", app: "email", roles: ["manager"], group: "Marketing" },
   { icon: Workflow, label: "Automated emails", href: "/email/sequences", admin: false, module: "email", app: "email", roles: ["manager"], group: "Marketing" },

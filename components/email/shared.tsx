@@ -28,7 +28,10 @@ export type Message = {
   id: string; direction: "inbound" | "outbound"; fromAddr: string; fromName: string | null; toAddr: string | null; cc: string | null; subject: string | null;
   text: string | null; html: string | null; attachments: Attachment[]; sentBy: string | null; status: string; error: string | null; kind: "mail" | "note"; createdAt: string; openedAt?: string | null; opens?: number;
 };
-export type Stats = { total: number; queued: number; sent: number; failed: number; skipped: number; opened: number; clicked: number; unsubscribed: number };
+export type Stats = { total: number; queued: number; sent: number; failed: number; skipped: number; opened: number; clicked: number; unsubscribed: number; replied: number; bounced: number };
+/** What followed: null = an app that is off, or that this person may not open */
+export type Results = { leads: number | null; won: number | null; wonValue: number | null; sales: number | null; revenue: number | null };
+export const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 
 export function useEmailMeta() {
   const [meta, setMeta] = useState<Meta | null>(null);
@@ -66,6 +69,22 @@ export function Metric({ label, value, sub }: { label: string; value: string | n
       <p className="mt-0.5 text-2xl font-extrabold tabular-nums">{value}</p>
       {sub && <p className="text-xs text-muted-foreground">{sub}</p>}
     </div>
+  );
+}
+
+/** Leads, won deals and money that followed a campaign or sequence */
+export function ResultCards({ results: r }: { results: Results }) {
+  if (r.leads == null && r.revenue == null) return null;
+  return (
+    <section className="space-y-2">
+      <h2 className="text-lg font-bold">What it led to</h2>
+      <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3">
+        {r.leads != null && <Metric label="New leads" value={r.leads.toLocaleString("en-IN")} />}
+        {r.won != null && <Metric label="Deals won" value={r.won.toLocaleString("en-IN")} sub={r.wonValue ? `worth ${rupees(r.wonValue)}` : undefined} />}
+        {r.revenue != null && <Metric label="Payments" value={rupees(r.revenue)} sub={`${r.sales ?? 0} invoice${r.sales === 1 ? "" : "s"} paid, incl. GST`} />}
+      </div>
+      <p className="text-xs text-muted-foreground">Counted when it happens within 30 days of a click or reply, or 7 days of an open. If someone acted on several emails, the last one gets the credit. Deals and payments can be the same sale, so don&apos;t add them together.</p>
+    </section>
   );
 }
 

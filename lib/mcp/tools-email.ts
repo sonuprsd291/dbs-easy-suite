@@ -52,9 +52,9 @@ export const EMAIL_TOOLS: Tool[] = [
   },
   {
     name: "list_campaigns", title: "Email campaigns", app: "email", readOnly: true,
-    description: "Email campaigns with their status and results: sent, opened, clicked, unsubscribed. For Email managers.",
+    description: "Email campaigns with their status and results: sent, opened, clicked, replied, bounced, unsubscribed, and the leads, won deals and payments that followed (amounts in rupees). For Email managers.",
     input: S.obj({}),
-    run: async (ctx) => (must(await ctx.call(campaignsRoute.GET, "/api/email/campaigns")) as { campaigns: Row[] }).campaigns.slice(0, 100).map((c) => pick(c, ["id", "name", "subject", "status", "from", "lists", "scheduledAt", "startedAt", "finishedAt", "stats"])),
+    run: async (ctx) => (must(await ctx.call(campaignsRoute.GET, "/api/email/campaigns")) as { campaigns: Row[] }).campaigns.slice(0, 100).map((c) => { const r = c.results as Row; return { ...pick(c, ["id", "name", "subject", "status", "from", "lists", "segments", "scheduledAt", "startedAt", "finishedAt", "note", "stats"]), leads: r.leads, deals_won: r.won, won_value_rupees: r.wonValue, invoices_paid: r.sales, payments_rupees: r.revenue }; }),
   },
   {
     name: "list_email_lists", title: "Email lists", app: "email", readOnly: true,

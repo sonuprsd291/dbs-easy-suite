@@ -8,12 +8,12 @@ import { ArrowDown, Clock, Loader2, Plus, Trash2, UserPlus, Workflow, X } from "
 import { PhoneSheet } from "@/components/mobile/ui";
 import { usePhoneAction } from "@/components/mobile/phone-action";
 import { EmailEditor } from "./editor";
-import { api, Empty, Field, fullTime, ghost, input, INVOICE_FIELDS, Metric, Notice, Page, pct, pill, primary, Title, Toggle, useEmailMeta, type Meta, type Stats } from "./shared";
+import { api, Empty, Field, fullTime, ghost, input, INVOICE_FIELDS, Metric, Notice, Page, pct, pill, primary, ResultCards, rupees, Title, Toggle, useEmailMeta, type Meta, type Results, type Stats } from "./shared";
 
 type Trigger = { type: "manual" | "lead_created" | "lead_stage" | "contact_label" | "invoice_sent" | "invoice_overdue"; value?: string | null };
 type Step = { id: string; wait: number; unit: "hours" | "days"; subject: string; body: string };
 type Sequence = { id: string; name: string; mailboxId: string | null; trigger: Trigger; steps: Step[]; stopOnReply: boolean; active: boolean; createdAt: string };
-type Row = Sequence & { from: string | null; people: { active: number | null; done: number | null; stopped: number | null }; stats: Stats };
+type Row = Sequence & { from: string | null; people: { active: number | null; done: number | null; stopped: number | null }; stats: Stats; results: Results };
 type Person = { id: string; email: string; name: string | null; step: number; nextAt: string | null; status: string; reason: string | null; createdAt: string };
 
 const TRIGGER_LABEL: Record<Trigger["type"], string> = {
@@ -69,6 +69,8 @@ export function EmailSequences() {
                   <span><span className="block font-bold">{s.people.active ?? 0}</span><span className="text-xs text-muted-foreground">in progress</span></span>
                   <span><span className="block font-bold">{s.stats.sent}</span><span className="text-xs text-muted-foreground">sent</span></span>
                   <span><span className="block font-bold">{pct(s.stats.opened, s.stats.sent)}</span><span className="text-xs text-muted-foreground">opened</span></span>
+                  {s.results.revenue != null ? <span><span className="block font-bold">{rupees(s.results.revenue)}</span><span className="text-xs text-muted-foreground">payments</span></span>
+                    : s.results.leads != null && <span><span className="block font-bold">{s.results.leads}</span><span className="text-xs text-muted-foreground">leads</span></span>}
                 </span>
               </Link></li>
             ))}
@@ -86,13 +88,14 @@ export function EmailSequence({ id }: { id: string }) {
   const [s, setS] = useState<Sequence | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
+  const [results, setResults] = useState<Results | null>(null);
   const [dirty, setDirty] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const load = useCallback((keep = false) => {
-    void api<{ sequence: Sequence; people: Person[]; stats: Stats }>(`/api/email/sequences/${id}`).then((r) => { if (r.ok) { if (!keep) setS(r.data.sequence); setPeople(r.data.people); setStats(r.data.stats); } });
+    void api<{ sequence: Sequence; people: Person[]; stats: Stats; results: Results }>(`/api/email/sequences/${id}`).then((r) => { if (r.ok) { if (!keep) setS(r.data.sequence); setPeople(r.data.people); setStats(r.data.stats); setResults(r.data.results); } });
   }, [id]);
   useEffect(() => load(), [load]);
   const set = (p: Partial<Sequence>) => { setS((x) => (x ? { ...x, ...p } : x)); setDirty(true); };
@@ -167,11 +170,12 @@ export function EmailSequence({ id }: { id: string }) {
             </select>
           </Field>
           <div className="phone-card"><Toggle on={s.stopOnReply} onChange={(v) => set({ stopOnReply: v })} label="Stop when they reply" hint="Their reply comes into the Inbox; the rest isn't sent" /></div>
-          {stats && <div className="grid grid-cols-2 gap-2"><Metric label="Sent" value={stats.sent} /><Metric label="Opened" value={pct(stats.opened, stats.sent)} /></div>}
+          {stats && <div className="grid grid-cols-2 gap-2"><Metric label="Sent" value={stats.sent} /><Metric label="Opened" value={pct(stats.opened, stats.sent)} /><Metric label="Replied" value={pct(stats.replied, stats.sent)} /><Metric label="Bounced" value={pct(stats.bounced, stats.sent)} /></div>}
           <button type="button" onClick={() => setAdding(true)} className={`${ghost} w-full`}><UserPlus className="w-4 h-4" /> Add people by hand</button>
           <button type="button" onClick={remove} className="flex w-full items-center justify-center gap-1.5 py-2 text-sm font-semibold text-red-600"><Trash2 className="w-4 h-4" /> Delete</button>
         </aside>
       </div>
+      {results && !!stats?.sent && <ResultCards results={results} />}
       <section className="space-y-2">
         <h2 className="text-lg font-bold">People</h2>
         {!people.length ? <p className="text-sm text-muted-foreground">{s.active ? "No one yet. They're added when it next starts." : "Switch it on to start, or add people by hand."}</p> : (
