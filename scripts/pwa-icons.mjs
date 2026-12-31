@@ -62,6 +62,11 @@ const apps = {
     <path class="b" d="M12 30h8l3 12a2 2 0 0 1-2 2h-4a3 3 0 0 1-3-2.4z"/>
     <path class="a" d="M8 16h11L36 6v34L19 30H8a4 4 0 0 1-4-4v-6a4 4 0 0 1 4-4z"/>
     <path class="b" d="M39 16a8 8 0 0 1 0 14z"/>`],
+  // WhatsApp marketing: a chat bubble going out to many
+  whatsapp: ["#15803d", "#4ade80", `
+    <path class="a" d="M20 5C10.6 5 3 12 3 20.7c0 3.4 1.2 6.5 3.2 9L4 38l9-2.6a18 18 0 0 0 7 1.3c9.4 0 17-7 17-15.9S29.4 5 20 5z"/>
+    <path class="b" d="M40 17a15 15 0 0 1-2 22l2 6-7-2a20 20 0 0 1-10-1c10-1 18-9 17-25z"/>
+    <circle class="c" cx="13" cy="21" r="2"/><circle class="c" cx="20" cy="21" r="2"/><circle class="c" cx="27" cy="21" r="2"/>`],
 };
 
 // Status-bar versions where the colour layers would merge into one block

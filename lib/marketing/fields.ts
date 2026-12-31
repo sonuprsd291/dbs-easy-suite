@@ -6,7 +6,7 @@ export type OptionSource = "stages" | "stageTypes" | "sources" | "owners" | "tag
 export type FieldDef = {
   id: string; label: string; group: string; kind: FieldKind; options?: OptionSource;
   /** The app the information comes from; the field is offered only when that app is on */
-  needs?: "crm" | "invoice" | "email";
+  needs?: "crm" | "invoice" | "email" | "whatsapp";
   /** Describes one enquiry, so all such rules must fit the same lead */
   lead?: boolean;
   ops: { id: Op; label: string }[];
@@ -33,6 +33,9 @@ export const FIELDS: FieldDef[] = [
   { id: "last_paid", label: "Last paid", group: "Purchases", kind: "days", needs: "invoice", ops: AGE },
   { id: "email_opened", label: "Opened your email", group: "Email activity", kind: "days", needs: "email", ops: RECENT },
   { id: "email_clicked", label: "Clicked your email", group: "Email activity", kind: "days", needs: "email", ops: RECENT },
+  { id: "wa_read", label: "Read your broadcast", group: "WhatsApp activity", kind: "days", needs: "whatsapp", ops: RECENT },
+  { id: "wa_replied", label: "Replied to your broadcast", group: "WhatsApp activity", kind: "days", needs: "whatsapp", ops: RECENT },
+  { id: "wa_consent", label: "Opted in to WhatsApp offers", group: "WhatsApp activity", kind: "yesno", needs: "whatsapp", ops: [{ id: "yes", label: "yes" }, { id: "no", label: "no" }] },
 ];
 export const fieldDef = (id: string) => FIELDS.find((f) => f.id === id);
 export const STAGE_TYPES = [{ id: "open", name: "Open" }, { id: "qualified", name: "Qualified" }, { id: "won", name: "Won" }, { id: "lost", name: "Lost" }];

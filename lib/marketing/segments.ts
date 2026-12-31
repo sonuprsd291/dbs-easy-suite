@@ -9,6 +9,7 @@ import { createId } from "@paralleldrive/cuid2";
 import { getDb } from "@/lib/db";
 import { parseTags } from "@/lib/tags";
 import { enabledModules } from "@/lib/licence";
+import { optedInSet } from "@/lib/wa-consent";
 import { FIELDS, fieldDef, type FieldDef, type Rule, type SegmentRules } from "./fields";
 
 export type Channel = "email" | "whatsapp";
@@ -17,7 +18,7 @@ type LeadFacts = { id: string; stageId: string; stageType: string; source: strin
 export type Person = {
   address: string; name: string | null; company: string | null; contactId: string | null; leadId: string | null;
   labels: string[]; contactCreated: number | null; leads: LeadFacts[];
-  paid: number; lastPaid: number | null; opened: number | null; clicked: number | null; chatted: number | null;
+  paid: number; lastPaid: number | null; opened: number | null; clicked: number | null; chatted: number | null; waRead: number | null; waReplied: number | null; waIn: boolean;
 };
 
 let ready = false;
@@ -51,7 +52,7 @@ export function loadPeople(channel: Channel): Person[] {
   const byContact = new Map<string, Person>(), byLead = new Map<string, Person>(), byEmail = new Map<string, Person>(), byPhone = new Map<string, Person>();
   const person = (key: string, address: string) => {
     let p = people.get(key);
-    if (!p) people.set(key, p = { address, name: null, company: null, contactId: null, leadId: null, labels: [], contactCreated: null, leads: [], paid: 0, lastPaid: null, opened: null, clicked: null, chatted: null });
+    if (!p) people.set(key, p = { address, name: null, company: null, contactId: null, leadId: null, labels: [], contactCreated: null, leads: [], paid: 0, lastPaid: null, opened: null, clicked: null, chatted: null, waRead: null, waReplied: null, waIn: false });
     return p;
   };
   const known = (p: Person, email: string | null, phone: string | null) => {
@@ -109,6 +110,14 @@ export function loadPeople(channel: Channel): Person[] {
       if (p) { p.opened = latest(p.opened, toMs(r.o)); p.clicked = latest(p.clicked, toMs(r.c)); }
     }
   }
+
+  if (mods.includes("whatsapp")) {
+    for (const r of d.prepare("SELECT phone, MAX(COALESCE(readAt, CASE WHEN status = 'read' THEN sentAt END)) AS r, MAX(repliedAt) AS a FROM BroadcastRecipient WHERE status = 'read' OR repliedAt IS NOT NULL GROUP BY phone").all() as { phone: string; r: string | null; a: string | null }[]) {
+      const p = byPhone.get(phoneKey(r.phone) ?? "");
+      if (p) { p.waRead = latest(p.waRead, latest(toMs(r.r), toMs(r.a))); p.waReplied = latest(p.waReplied, toMs(r.a)); }
+    }
+    for (const w of optedInSet()) { const p = byPhone.get(phoneKey(w) ?? ""); if (p) p.waIn = true; }
+  }
   return [...people.values()];
 }
 
@@ -143,6 +152,9 @@ function personFits(r: Rule, p: Person, now: number): boolean {
     case "email_opened": return recent(p.opened);
     case "email_clicked": return recent(p.clicked);
     case "chatted": return recent(p.chatted);
+    case "wa_read": return recent(p.waRead);
+    case "wa_replied": return recent(p.waReplied);
+    case "wa_consent": return r.op === "yes" ? p.waIn : !p.waIn;
   }
   return false;
 }
@@ -213,3 +225,16 @@ export const segments = {
   },
   remove: (id: string) => sdb().prepare("DELETE FROM MarketingSegment WHERE id = ?").run(id),
 };
+
+/** The name of something waiting to go out to this segment, in any app. It must be changed before the segment can be deleted. */
+export function segmentInUse(id: string): string | null {
+  const d = getDb();
+  const uses = (raw: string | null, pick: (o: never) => unknown) => { try { const l = pick(JSON.parse(raw || "[]") as never); return Array.isArray(l) && l.includes(id); } catch { return false; } };
+  if (has("EmailCampaign")) {
+    const c = (d.prepare("SELECT name, segmentIds AS s FROM EmailCampaign WHERE status = 'scheduled'").all() as { name: string; s: string }[]).find((x) => uses(x.s, (o) => o));
+    if (c) return c.name;
+  }
+  type A = { segmentIds?: string[]; excludeIds?: string[] };
+  return (d.prepare("SELECT name, audience AS a FROM Broadcast WHERE status = 'scheduled'").all() as { name: string; a: string }[])
+    .find((x) => uses(x.a, (o: A) => [...(o.segmentIds ?? []), ...(o.excludeIds ?? [])]))?.name ?? null;
+}

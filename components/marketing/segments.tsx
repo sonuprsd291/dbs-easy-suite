@@ -1,6 +1,6 @@
 "use client";
 
-/** Segments: live groups of people picked by filters (stage, source, purchases, email activity). They update by themselves. */
+/** Segments: live groups of people picked by filters (stage, source, purchases, message activity). They update by themselves. */
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -9,10 +9,17 @@ import { usePhoneAction } from "@/components/mobile/phone-action";
 import { fieldDef, FIELDS, type OptionSource, type Rule, type SegmentRules } from "@/lib/marketing/fields";
 import { api, Empty, Field, ghost, input, Notice, Page, primary, Seg, Title } from "./shared";
 
+/** Which app the screen is in: its own pages, API and way of reaching people */
+export type SegmentsIn = "email" | "whatsapp";
+const IN = {
+  email: { base: at.base, api: at.api, eyebrow: "Email marketing", reach: at.reach, blocked: "of them unsubscribed or bounced and won't be emailed." },
+  whatsapp: { base: "/whatsapp/segments", api: "/api/wa/segments", eyebrow: "WhatsApp marketing", reach: "People with a phone number.", blocked: "of them opted out and won't be messaged." },
+};
+
 type Options = Record<OptionSource, { id: string; name: string }[]>;
 type Segment = { id: string; name: string; rules: SegmentRules; people: number };
 type Data = { segments: Segment[]; fields: string[]; options: Options };
-type Preview = { count: number; blocked: number; sample: { email: string; name: string | null; company: string | null }[] };
+type Preview = { count: number; blocked: number; sample: { email?: string; phone?: string; name: string | null; company: string | null }[] };
 
 const rupees = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 /** "Lead source is any of Meta, Website" */
@@ -31,39 +38,42 @@ const PRESETS: { name: string; needs: string[]; rules: SegmentRules }[] = [
   { name: "Customers to win back", needs: ["last_paid"], rules: { match: "all", rules: [{ field: "last_paid", op: "not_within", value: 180 }] } },
   { name: "Interested but never bought", needs: ["bought", "email_clicked"], rules: { match: "all", rules: [{ field: "email_clicked", op: "within", value: 60 }, { field: "bought", op: "no" }] } },
   { name: "Lost leads to try again", needs: ["stage_type"], rules: { match: "all", rules: [{ field: "stage_type", op: "in", value: ["lost"] }, { field: "lead_created", op: "not_within", value: 60 }] } },
+  { name: "Read your broadcast, never bought", needs: ["wa_read", "bought"], rules: { match: "all", rules: [{ field: "wa_read", op: "within", value: 30 }, { field: "bought", op: "no" }] } },
+  { name: "Chatted lately, still open", needs: ["chatted", "stage_type"], rules: { match: "all", rules: [{ field: "chatted", op: "within", value: 30 }, { field: "stage_type", op: "in", value: ["open", "qualified"] }] } },
 ];
 
-function useSegments() {
+function useSegments(app: SegmentsIn) {
   const [data, setData] = useState<Data | null>(null);
-  const load = useCallback(() => { void api<Data>("/api/email/segments").then((r) => r.ok && setData(r.data)); }, []);
+  const load = useCallback(() => { void api<Data>(IN[app].api).then((r) => r.ok && setData(r.data)); }, [app]);
   useEffect(load, [load]);
   return data;
 }
 
-export function EmailSegments() {
+export function Segments({ app }: { app: SegmentsIn }) {
+  const at = IN[app];
   const router = useRouter();
-  const data = useSegments();
+  const data = useSegments(app);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  usePhoneAction({ label: "New segment", icon: Plus, onClick: () => router.push("/email/segments/new") });
+  usePhoneAction({ label: "New segment", icon: Plus, onClick: () => router.push(`${at.base}/new`) });
   const presets = data ? PRESETS.filter((p) => p.needs.every((f) => data.fields.includes(f))) : [];
   async function preset(p: (typeof PRESETS)[number]) {
-    const r = await api<{ segment: Segment }>("/api/email/segments", { method: "POST", body: JSON.stringify({ name: p.name, rules: p.rules }) });
-    if (r.ok) router.push(`/email/segments/${r.data.segment.id}`); else setMsg({ ok: false, text: r.data.error ?? "Couldn't save" });
+    const r = await api<{ segment: Segment }>(at.api, { method: "POST", body: JSON.stringify({ name: p.name, rules: p.rules }) });
+    if (r.ok) router.push(`${at.base}/${r.data.segment.id}`); else setMsg({ ok: false, text: r.data.error ?? "Couldn't save" });
   }
-  const add = <Link href="/email/segments/new" className={primary}><Plus className="w-4 h-4" /> New segment</Link>;
+  const add = <Link href={`${at.base}/new`} className={primary}><Plus className="w-4 h-4" /> New segment</Link>;
   return (
     <Page>
-      <Title title="Segments" eyebrow="Email marketing" actions={<span className="max-md:hidden">{add}</span>} />
+      <Title title="Segments" eyebrow={at.eyebrow} actions={<span className="max-md:hidden">{add}</span>} />
       <p className="text-sm text-muted-foreground">Groups that keep themselves up to date. When a lead changes stage or a customer pays, they join or leave by themselves.</p>
       {!data ? <div className="phone-card h-40 animate-pulse" /> : !data.segments.length ? (
-        <Empty icon={Filter} title="No segments yet" text="Pick people by pipeline stage, source, purchases or email activity. Start with one of these, or build your own.">
+        <Empty icon={Filter} title="No segments yet" text="Pick people by pipeline stage, source, purchases or what they did with your messages. Start with one of these, or build your own.">
           <div className="flex flex-wrap justify-center gap-2">{presets.map((p) => <button key={p.name} type="button" onClick={() => preset(p)} className={ghost}>{p.name}</button>)}{add}</div>
         </Empty>
       ) : (
         <>
           <ul className="space-y-2">
             {data.segments.map((s) => (
-              <li key={s.id}><Link href={`/email/segments/${s.id}`} className="phone-card flex items-center gap-3 p-4 hover:bg-muted/60">
+              <li key={s.id}><Link href={`${at.base}/${s.id}`} className="phone-card flex items-center gap-3 p-4 hover:bg-muted/60">
                 <span className="min-w-0 flex-1"><span className="block font-semibold">{s.name}</span><span className="line-clamp-2 text-sm text-muted-foreground">{s.rules.rules.map((r) => words(r, data.options)).join(s.rules.match === "all" ? " and " : " or ")}</span></span>
                 <span className="shrink-0 text-sm tabular-nums text-muted-foreground">{s.people.toLocaleString("en-IN")} people</span>
               </Link></li>
@@ -82,9 +92,10 @@ const blank = (field: string): Rule => {
   return { field, op: f.ops[0].id, ...(f.kind === "list" ? { value: [] } : f.kind === "days" ? { value: 30 } : f.kind === "money" ? { value: 10000 } : {}) };
 };
 
-export function EmailSegment({ id }: { id: string }) {
+export function SegmentEditor({ app, id }: { app: SegmentsIn; id: string }) {
+  const at = IN[app];
   const router = useRouter();
-  const data = useSegments();
+  const data = useSegments(app);
   const isNew = id === "new";
   const [draft, setDraft] = useState<{ name: string; rules: SegmentRules } | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -98,15 +109,15 @@ export function EmailSegment({ id }: { id: string }) {
     if (!key) return;
     let stale = false;
     const t = setTimeout(() => {
-      void api<Preview>("/api/email/segments/preview", { method: "POST", body: `{"rules":${key}}` }).then((r) => {
+      void api<Preview>(`${at.api}/preview`, { method: "POST", body: `{"rules":${key}}` }).then((r) => {
         if (stale) return;
         setPreview(r.ok ? r.data : null); setWhy(r.ok ? "" : r.data.error ?? "Couldn't check");
       });
     }, 300);
     return () => { stale = true; clearTimeout(t); };
-  }, [key]);
+  }, [key, at]);
 
-  if (data && !isNew && !saved) return <Page><Title title="Segment" back={{ href: "/email/segments", label: "Segments" }} /><p className="text-sm text-muted-foreground">This segment was deleted.</p></Page>;
+  if (data && !isNew && !saved) return <Page><Title title="Segment" back={{ href: at.base, label: "Segments" }} /><p className="text-sm text-muted-foreground">This segment was deleted.</p></Page>;
   if (!cur || !data) return <Page><div className="phone-card h-64 animate-pulse" /></Page>;
   const setRules = (rules: Rule[], match = cur.rules.match) => setDraft({ ...cur, rules: { match, rules } });
   const setRule = (i: number, p: Partial<Rule>) => setRules(cur.rules.rules.map((r, j) => (j === i ? { ...r, ...p } : r)));
@@ -116,19 +127,19 @@ export function EmailSegment({ id }: { id: string }) {
   async function save() {
     if (!cur) return;
     setBusy(true);
-    const r = await api<{ segment: Segment }>(isNew ? "/api/email/segments" : `/api/email/segments/${id}`, { method: isNew ? "POST" : "PATCH", body: JSON.stringify(cur) });
+    const r = await api<{ segment: Segment }>(isNew ? at.api : `${at.api}/${id}`, { method: isNew ? "POST" : "PATCH", body: JSON.stringify(cur) });
     setBusy(false);
     if (!r.ok) { setMsg({ ok: false, text: r.data.error ?? "Couldn't save" }); return; }
-    router.push("/email/segments");
+    router.push(at.base);
   }
   async function remove() {
     if (!window.confirm("Delete this segment? The people stay in your contacts.")) return;
-    const r = await api(`/api/email/segments/${id}`, { method: "DELETE" });
-    if (r.ok) router.push("/email/segments"); else setMsg({ ok: false, text: r.data.error ?? "Couldn't delete" });
+    const r = await api(`${at.api}/${id}`, { method: "DELETE" });
+    if (r.ok) router.push(at.base); else setMsg({ ok: false, text: r.data.error ?? "Couldn't delete" });
   }
   return (
     <Page wide>
-      <Title title={isNew ? "New segment" : saved!.name} back={{ href: "/email/segments", label: "Segments" }}
+      <Title title={isNew ? "New segment" : saved!.name} back={{ href: at.base, label: "Segments" }}
         actions={<button type="button" onClick={save} disabled={busy || (!isNew && !draft)} className={primary}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Save</button>} />
       <div className="grid gap-5 lg:grid-cols-[1fr_20rem]">
         <div className="min-w-0 space-y-4">
@@ -167,11 +178,11 @@ export function EmailSegment({ id }: { id: string }) {
           <div className="phone-card p-4">
             <p className="text-[13px] font-semibold text-muted-foreground">In it right now</p>
             <p className="text-3xl font-extrabold tabular-nums">{preview ? preview.count.toLocaleString("en-IN") : "–"}</p>
-            <p className="text-xs text-muted-foreground">{why || (preview?.blocked ? `${preview.blocked.toLocaleString("en-IN")} of them unsubscribed or bounced and won't be emailed.` : "People with an email address.")}</p>
+            <p className="text-xs text-muted-foreground">{why || (preview?.blocked ? `${preview.blocked.toLocaleString("en-IN")} ${at.blocked}` : at.reach)}</p>
           </div>
           {preview && preview.sample.length > 0 && (
             <ul className="phone-card divide-y">
-              {preview.sample.slice(0, 8).map((p) => <li key={p.email} className="px-4 py-2 text-sm"><span className="block truncate font-medium">{p.name || p.email}</span><span className="block truncate text-xs text-muted-foreground">{p.email}</span></li>)}
+              {preview.sample.slice(0, 8).map((p) => <li key={p.email ?? p.phone} className="px-4 py-2 text-sm"><span className="block truncate font-medium">{p.name || (p.email ?? p.phone)}</span><span className="block truncate text-xs text-muted-foreground">{p.email ?? p.phone}</span></li>)}
               {preview.count > 8 && <li className="px-4 py-2 text-xs text-muted-foreground">and {(preview.count - 8).toLocaleString("en-IN")} more</li>}
             </ul>
           )}

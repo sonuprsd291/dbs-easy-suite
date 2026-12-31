@@ -1,4 +1,4 @@
-/** What an Email manager can build a segment from: the fields of apps they may open, and the choices for each. */
+/** What someone can build a segment from: the fields of apps they may open, and the choices for each. */
 import db, { getDb, type PublicUser } from "@/lib/db";
 import { userHasApp } from "@/lib/apps";
 import { enabledModules } from "@/lib/licence";
