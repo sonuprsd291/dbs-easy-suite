@@ -2,7 +2,7 @@
 
 /** Connect the business's mailboxes (info@, support@…) with their email login, and choose who works in each. */
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, ChevronDown, Loader2, Mail, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronDown, CircleHelp, Copy, Loader2, Mail, Plus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { PhoneSheet } from "@/components/mobile/ui";
 import { usePhoneAction } from "@/components/mobile/phone-action";
 import { api, Empty, Field, input, Notice, Page, primary, ghost, Title, Toggle, useEmailMeta, fullTime, type Mailbox, type Meta } from "./shared";
@@ -101,6 +101,7 @@ export function EmailMailboxes() {
                   <button type="button" onClick={() => setEdit(fromBox(m))} className="h-9 rounded-lg border px-3 text-sm font-medium hover:bg-muted">Edit</button>
                 </div>
               </div>
+              <DomainCheck id={m.id} />
             </li>
           ))}
         </ul>
@@ -279,6 +280,46 @@ function Section({ open, onToggle, title, sub, fixed, children }: { open: boolea
         {!fixed && <ChevronDown className={`w-4 h-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />}
       </button>
       {open && <div className="space-y-3 px-4 pb-4">{children}</div>}
+    </div>
+  );
+}
+
+type Check = { id: string; label: string; state: "good" | "warn" | "bad" | "unknown"; text: string; fix?: { host: string; value: string } };
+/** Do inboxes trust this address? Its domain's SPF, DKIM and DMARC records, with what to add */
+function DomainCheck({ id }: { id: string }) {
+  const [busy, setBusy] = useState(false), [err, setErr] = useState(""), [copied, setCopied] = useState("");
+  const [r, setR] = useState<{ domain: string; checks: Check[] } | null>(null);
+  async function run() {
+    setBusy(true); setErr("");
+    const x = await api<{ domain: string; checks: Check[] }>(`/api/email/mailboxes/${id}/health`);
+    setBusy(false);
+    if (x.ok) setR(x.data); else setErr(x.data.error ?? "Couldn't check");
+  }
+  const icon = { good: <CheckCircle2 className="w-4 h-4 text-emerald-600" />, warn: <AlertCircle className="w-4 h-4 text-amber-600" />, bad: <AlertCircle className="w-4 h-4 text-red-600" />, unknown: <CircleHelp className="w-4 h-4 text-muted-foreground" /> };
+  return (
+    <div className="mt-3 border-t pt-3">
+      <button type="button" onClick={run} disabled={busy} className="inline-flex items-center gap-1.5 text-sm font-semibold text-indigo-600">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />} {r ? "Check again" : "Will my emails reach the inbox? Check the domain"}</button>
+      {err && <p role="alert" className="mt-1 text-sm text-red-600">{err}</p>}
+      {r && (
+        <ul className="mt-2 space-y-2.5" aria-label={`Checks for ${r.domain}`}>
+          {r.checks.map((c) => (
+            <li key={c.id} className="flex gap-2 text-sm">
+              <span className="mt-0.5 shrink-0">{icon[c.state]}</span>
+              <div className="min-w-0 flex-1">
+                <p className="font-medium">{c.label}</p>
+                <p className="text-muted-foreground">{c.text}</p>
+                {c.fix && (
+                  <div className="mt-1.5 flex items-center gap-2 rounded-lg bg-muted px-2.5 py-1.5 text-xs">
+                    <span className="min-w-0 flex-1 break-all">Add a TXT record named <b>{c.fix.host}</b> with <code>{c.fix.value}</code></span>
+                    <button type="button" onClick={() => { void navigator.clipboard?.writeText(c.fix!.value); setCopied(c.id); }} aria-label={`Copy the ${c.id.toUpperCase()} value`} className="shrink-0 font-semibold text-indigo-600">{copied === c.id ? "Copied" : <Copy className="w-3.5 h-3.5" />}</button>
+                  </div>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {r?.checks.some((c) => c.fix) && <p className="mt-2 text-xs text-muted-foreground">Add these where you manage {r.domain} (your domain or hosting company&apos;s DNS settings). Changes can take a few hours to show here.</p>}
     </div>
   );
 }

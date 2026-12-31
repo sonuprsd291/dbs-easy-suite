@@ -30,6 +30,7 @@ key = all available modules on, so existing installs are unchanged.
 ## Shared marketing (`lib/marketing/`)
 Used by every marketing app, so audiences and results mean the same thing in each.
 - `segments.ts`: saved filters over contacts, leads, payments and message activity, worked out when used. `fields.ts` lists the filters.
+- `lib/email-blocks.ts` builds emails from blocks: the design is kept as a comment inside the body and removed before sending, so a body is always plain HTML to everything else.
 - `attribution.ts`: which message gets the credit for a lead, a won deal or a sale. `outcomes.ts` reads those from the CRM and Billing.
 
 ## Industry packs

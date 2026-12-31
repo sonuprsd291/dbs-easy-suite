@@ -17,6 +17,7 @@ export async function PUT(req: NextRequest) {
     address: typeof b.address === "string" ? b.address.slice(0, 300) : cur.address,
     trackOpens: b.trackOpens === undefined ? cur.trackOpens : !!b.trackOpens,
     trackClicks: b.trackClicks === undefined ? cur.trackClicks : !!b.trackClicks,
+    maxPerWeek: b.maxPerWeek === undefined ? cur.maxPerWeek : Math.max(0, Math.min(50, Math.round(Number(b.maxPerWeek) || 0))),
     newLeads: b.newLeads === undefined ? cur.newLeads : !!b.newLeads,
   };
   saveEmailSettings(s);

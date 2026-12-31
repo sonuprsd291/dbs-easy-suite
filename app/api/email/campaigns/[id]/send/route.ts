@@ -1,25 +1,32 @@
 import { NextRequest, NextResponse } from "next/server";
-import { campaigns, mailboxes, newToken } from "@/lib/email-db";
-import { audienceOf, bad, notFound, queueCampaign, requireEmail } from "@/lib/email-api";
+import { campaigns, emailSettings, mailboxes, newToken } from "@/lib/email-db";
+import { audienceOf, bad, betterSubject, notFound, queueCampaign, requireEmail } from "@/lib/email-api";
 import { renderFor, sendFrom } from "@/lib/email-send";
+import { stripDesign, unfilled } from "@/lib/email-blocks";
+import { htmlHasContent } from "@/lib/email-html";
 import { audit } from "@/lib/audit";
 import { addresses } from "@/lib/email-out";
 
-/** { action: "test", to } | { action: "send" } | { action: "schedule", at } | { action: "pause" } | { action: "resume" } */
+/** { action: "test", to } | { action: "send" } | { action: "schedule", at } | { action: "pause" } | { action: "resume" } |
+ * { action: "winner", winner?: "a" | "b" } (a subject test: send the rest now) | { action: "resend" } (a new draft for people who didn't open) */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const g = requireEmail(req, "manage");
   if ("error" in g) return g.error;
   const c = campaigns.get((await params).id);
   if (!c) return notFound();
-  const b = (await req.json().catch(() => ({}))) as { action?: string; to?: string; at?: string };
+  const b = (await req.json().catch(() => ({}))) as { action?: string; to?: string; at?: string; winner?: string };
   const m = c.mailboxId ? mailboxes.get(c.mailboxId) : null;
   const ready = () => {
     if (!m) return "Pick a mailbox to send from";
     if (!c.subject.trim()) return "Add a subject";
-    if (!c.body.replace(/<[^>]+>/g, "").trim()) return "Write the email";
-    if (!c.listIds.length && !c.segmentIds.length) return "Pick who gets it (a list or a segment)";
+    if (!htmlHasContent(stripDesign(c.body))) return "Write the email";
+    const gap = unfilled(c.subject, c.ab?.subjectB ?? "", c.body);
+    if (gap) return `Fill in ${gap} first`;
+    if (c.ab && !c.ab.subjectB.trim()) return "Add the second subject, or switch the test off";
+    if (c.ab && !emailSettings()[c.ab.metric === "clicked" ? "trackClicks" : "trackOpens"]) return `Switch on "Count ${c.ab.metric === "clicked" ? "link clicks" : "opens"}" in Email settings, or the test can't pick a winner`;
+    if (!c.resendOf && !c.listIds.length && !c.segmentIds.length) return "Pick who gets it (a list or a segment)";
     // A segment can fill up before a scheduled send, so only sending now needs someone in it
-    if ((b.action === "send" || !c.segmentIds.length) && !audienceOf(c).some((p) => !p.blocked)) return "Nobody would get it: the lists and segments you picked are empty";
+    if ((b.action === "send" || !c.segmentIds.length) && !audienceOf(c).some((p) => !p.blocked)) return c.resendOf ? "Nobody is left: everyone opened it, or has unsubscribed" : "Nobody would get it: the lists and segments you picked are empty";
     return null;
   };
   switch (b.action) {
@@ -59,6 +66,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       campaigns.setStatus(c.id, "sending");
       campaigns.setNote(c.id, null);
       return NextResponse.json({ ok: true, campaign: campaigns.get(c.id) });
+    case "winner": {
+      if (!c.ab || (c.status !== "sending" && c.status !== "paused") || !campaigns.stats(c.id).held) return bad("There's no subject test waiting");
+      const w = b.winner === "a" || b.winner === "b" ? b.winner : betterSubject(c);
+      campaigns.setWinner(c.id, w);
+      audit(g.user.id, "email.campaign.winner", `${c.name} → ${w.toUpperCase()}`);
+      return NextResponse.json({ ok: true, campaign: campaigns.get(c.id) });
+    }
+    case "resend": {
+      if (c.status !== "sent") return bad("Wait until it has gone to everyone");
+      if (!emailSettings().trackOpens || !campaigns.stats(c.id).opened) return bad("No opens were counted for this campaign, so there's no telling who missed it");
+      if (!audienceOf({ listIds: [], segmentIds: [], resendOf: c.id }).some((p) => !p.blocked)) return bad("Nobody is left: everyone opened it, or has unsubscribed");
+      const again = campaigns.save({ name: `${c.name} (again)`.slice(0, 120), subject: c.ab && c.abWinner === "b" ? c.ab.subjectB : c.subject, body: c.body, mailboxId: c.mailboxId, resendOf: c.id }, g.user.id);
+      return NextResponse.json({ ok: true, campaign: again }, { status: 201 });
+    }
   }
   return bad("Unknown action");
 }
