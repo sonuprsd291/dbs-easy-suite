@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Briefcase, CheckSquare, FileText, Users } from "lucide-react";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { useCurrentUser } from "@/components/auth/use-current-user";
-import { enabledApps } from "@/lib/apps";
+import { ASK_FIRST, enabledApps } from "@/lib/apps";
 import { AppAccess } from "./team-list";
 import { Avatar, RoleBadge, btnGhost, btnPrimary, call, fmtWhen, input, type AppRoles, type Person } from "./shared";
 import { SelectField } from "@/components/ui/select-field";
@@ -115,7 +115,7 @@ function AccessTab({ p, save }: { p: Person; save: Save }) {
   const { modules } = usePublicConfig();
   const apps = enabledApps(modules);
   const [role, setRole] = useState<"admin" | "user">(p.role);
-  const [picked, setPicked] = useState<string[]>(p.apps ?? apps.map((a) => a.module));
+  const [picked, setPicked] = useState<string[]>(p.apps ?? apps.filter((a) => !ASK_FIRST.includes(a.module)).map((a) => a.module));
   const [roles, setRoles] = useState<AppRoles>(p.appRoles);
   const [busy, setBusy] = useState(false);
   return (

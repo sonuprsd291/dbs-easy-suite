@@ -61,7 +61,7 @@ export function useInvoiceRole(): "accountant" | "sales" | "viewer" | "branch" |
   return r === "sales" && user.appRoles?.crm === "branch" ? "branch" : r;
 }
 
-type ConfirmOpts = { title: string; body?: string; action: string; danger?: boolean };
+type ConfirmOpts = { title: string; body?: string; action: string; danger?: boolean; /** The button that does nothing */ cancel?: string };
 
 /** In-app replacement for window.confirm: `if (!(await confirm({...}))) return;` and render {dialog}. */
 export function useConfirm() {
@@ -83,7 +83,7 @@ export function useConfirm() {
       <div role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" onClick={(e) => e.stopPropagation()} className="relative w-full max-w-sm rounded-2xl border bg-background p-5 space-y-4 shadow-xl">
         <div className="space-y-1"><h2 id="confirm-title" className="text-base font-semibold">{opts.title}</h2>{opts.body && <p className="text-sm text-muted-foreground">{opts.body}</p>}</div>
         <div className="flex justify-end gap-2">
-          <button type="button" className={btnGhost} onClick={() => close(false)}>Keep it</button>
+          <button type="button" className={btnGhost} onClick={() => close(false)}>{opts.cancel ?? "Keep it"}</button>
           <button ref={okRef} type="button" className={opts.danger ? `${btnPrimary} !bg-red-600 hover:!bg-red-700` : btnPrimary} onClick={() => close(true)}>{opts.action}</button>
         </div>
       </div>

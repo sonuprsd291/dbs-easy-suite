@@ -5,6 +5,7 @@ import { clientIp } from "@/lib/auth";
 import { publicRateLimited } from "@/lib/inbound";
 import { getBrand } from "@/lib/config";
 import { book, bookingSlots, calOn } from "@/lib/calendar-api";
+import { cleanTrack } from "@/lib/booking-track";
 import { bookingTypes } from "@/lib/calendar-db";
 import { addDays, isDate, todayIst } from "@/lib/calendar-time";
 
@@ -49,7 +50,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   if (!name) return NextResponse.json({ error: "Please enter your name" }, { status: 400 });
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ error: "Please enter a valid email so we can send the details" }, { status: 400 });
   if (t.askPhone && phone.replace(/\D/g, "").length < 7) return NextResponse.json({ error: "Please enter your phone number" }, { status: 400 });
-  const r = await book(t, s("at", 40), { name, email, phone: phone || null, notes: notes || null }, { ip: clientIp(req), userAgent: req.headers.get("user-agent") });
+  const r = await book(t, s("at", 40), { name, email, phone: phone || null, notes: notes || null }, { ip: clientIp(req), userAgent: req.headers.get("user-agent"), track: cleanTrack(b.track) });
   if ("error" in r) return NextResponse.json({ error: r.error }, { status: 409 });
   return NextResponse.json({ ok: true, start: r.event.startAt, end: r.event.endAt, manage: `/b/x/${r.event.guestToken}`, location: r.event.location, link: r.event.link, emailed: isMailConfigured() });
 }
