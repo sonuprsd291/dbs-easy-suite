@@ -57,7 +57,7 @@ export function cleanTemplate(v: unknown): { error: string } | { value: Broadcas
 const toRow = (r: BroadcastRow): WaBroadcast => ({ ...r, template: { ...NO_TEMPLATE, ...obj(r.template) }, audience: cleanWaAudience(obj(r.audience)) });
 export const broadcasts = {
   /** All of them, the ones sent from the CRM before this app was on included */
-  all: () => (getDb().prepare("SELECT * FROM Broadcast WHERE app IS NOT 'sequence' ORDER BY createdAt DESC LIMIT 200").all() as BroadcastRow[]).map(toRow),
+  all: (limit = 200) => (getDb().prepare("SELECT * FROM Broadcast WHERE app IS NOT 'sequence' ORDER BY createdAt DESC LIMIT ?").all(limit) as BroadcastRow[]).map(toRow),
   get: (id: string) => { const r = getDb().prepare("SELECT * FROM Broadcast WHERE id = ? AND app IS NOT 'sequence'").get(id) as BroadcastRow | undefined; return r ? toRow(r) : null; },
   create(v: { name: string; template?: BroadcastTemplate; audience?: WaAudience; userId: string }): WaBroadcast {
     const id = createId(), now = new Date().toISOString();
@@ -183,24 +183,38 @@ export type WaRecipient = { id: string; leadId: string | null; name: string | nu
 export const recipientsOf = (id: string, show: string) => getDb().prepare(`SELECT id, leadId, name, phone, status, error, sentAt, repliedAt, button, optedOutAt FROM BroadcastRecipient
   WHERE broadcastId = ? AND ${SHOW[show] ?? SHOW.all} ORDER BY sentAt IS NULL, sentAt DESC, rowid LIMIT 300`).all(id) as WaRecipient[];
 
-let cache: { at: number; map: Map<string, Results> } | null = null;
-/** What each broadcast led to, by its id, credited as in lib/marketing/attribution.ts. Worked out at most once a minute. */
-export function waResults(fresh = false): Map<string, Results> {
-  if (!fresh && cache && Date.now() - cache.at < 60_000) return cache.map;
-  const rows = getDb().prepare(`SELECT r.broadcastId, r.phone, r.contactId, COALESCE(r.readAt, CASE WHEN r.status = 'read' THEN r.sentAt END) AS readAt, r.repliedAt
-    FROM BroadcastRecipient r WHERE r.optedOutAt IS NULL AND (r.status = 'read' OR r.repliedAt IS NOT NULL)`).all() as { broadcastId: string; phone: string; contactId: string | null; readAt: string | null; repliedAt: string | null }[];
+/** One message of a series (or a broadcast, which has only one) */
+export const messageKey = (broadcastId: string, stepId: string | null) => `${broadcastId}|${stepId ?? ""}`;
+/** Everyone who read or answered a message, for giving it the credit */
+function readTouches(perMessage = false): { touches: Touch[]; since: number } {
+  const rows = getDb().prepare(`SELECT r.broadcastId, r.stepId, r.phone, r.contactId, COALESCE(r.readAt, CASE WHEN r.status = 'read' THEN r.sentAt END) AS readAt, r.repliedAt
+    FROM BroadcastRecipient r WHERE r.optedOutAt IS NULL AND (r.status = 'read' OR r.repliedAt IS NOT NULL)`).all() as { broadcastId: string; stepId: string | null; phone: string; contactId: string | null; readAt: string | null; repliedAt: string | null }[];
   const touches: Touch[] = [];
   let since = Infinity;
   for (const r of rows) {
     const keys = personKeys(r);
     for (const [at, make] of [[r.readAt, opened], [r.repliedAt, acted]] as const) {
       const t = toMs(at);
-      if (t != null) { touches.push(make(r.broadcastId, keys, t)); since = Math.min(since, t); }
+      if (t != null) { touches.push(make(perMessage ? messageKey(r.broadcastId, r.stepId) : r.broadcastId, keys, t)); since = Math.min(since, t); }
     }
   }
+  return { touches, since };
+}
+
+let cache: { at: number; map: Map<string, Results> } | null = null;
+/** What each broadcast led to, by its id, credited as in lib/marketing/attribution.ts. Worked out at most once a minute. */
+export function waResults(fresh = false): Map<string, Results> {
+  if (!fresh && cache && Date.now() - cache.at < 60_000) return cache.map;
+  const { touches, since } = readTouches();
   const map = touches.length ? credit(touches, loadOutcomes(since)) : new Map<string, Results>();
   cache = { at: Date.now(), map };
   return map;
+}
+
+/** The same, for the leads, won deals and invoices of one period only, whenever the message itself went. `perMessage` = by messageKey */
+export function periodResults(from: number, to: number, perMessage = false): Map<string, Results> {
+  const { touches, since } = readTouches(perMessage);
+  return touches.length ? credit(touches, loadOutcomes(Math.max(since, from)).filter((o) => o.at <= to)) : new Map();
 }
 
 /** Is a chat with these people open to this person in the CRM? */

@@ -6,11 +6,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Megaphone, Plus } from "lucide-react";
 import { usePhoneAction } from "@/components/mobile/phone-action";
-import { api, Empty, fullTime, Metric, Notice, Page, pct, primary, rupees, Title } from "@/components/marketing/shared";
+import { api, Empty, fullTime, Notice, Page, pct, primary, rupees, Title } from "@/components/marketing/shared";
 import { NotConnected, people, reach, StatusPill, type Row } from "./shared";
 
-type Month = { broadcasts: number; sent: number; read: number; replied: number; leads: number | null; revenue: number | null };
-type Data = { broadcasts: Row[]; connected: boolean; consent: { in: number; out: number }; month: Month };
+type Data = { broadcasts: Row[]; connected: boolean; consent: { in: number; out: number } };
 
 export function WaBroadcasts() {
   const router = useRouter();
@@ -25,7 +24,6 @@ export function WaBroadcasts() {
     if (r.ok) router.push(`/whatsapp/broadcasts/${r.data.broadcast.id}`); else setMsg({ ok: false, text: r.data.error ?? "Couldn't start one" });
   }
   usePhoneAction({ label: "New broadcast", icon: Plus, onClick: () => void create() });
-  const m = data?.month;
   return (
     <Page wide>
       <Title title="Broadcasts" eyebrow="WhatsApp marketing" actions={<button type="button" onClick={create} className={`max-md:hidden ${primary}`}><Plus className="w-4 h-4" /> New broadcast</button>} />
@@ -36,17 +34,6 @@ export function WaBroadcasts() {
         </Empty>
       ) : (
         <>
-          {m && m.broadcasts > 0 && (
-            <section className="space-y-2">
-              <h2 className="text-lg font-bold">Last 30 days</h2>
-              <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
-                <Metric label="Messages sent" value={m.sent.toLocaleString("en-IN")} sub={`${m.broadcasts} broadcast${m.broadcasts === 1 ? "" : "s"}`} />
-                <Metric label="Read" value={pct(m.read, m.sent)} sub={`${pct(m.replied, m.sent)} replied`} />
-                {m.leads != null && <Metric label="New leads" value={m.leads.toLocaleString("en-IN")} />}
-                {m.revenue != null && <Metric label="Payments" value={rupees(m.revenue)} />}
-              </div>
-            </section>
-          )}
           <ul className="space-y-2">
             {data.broadcasts.map((b) => {
               const r = reach(b.stats), gone = b.status !== "draft" && b.status !== "scheduled";

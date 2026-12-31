@@ -173,3 +173,55 @@ test("the CRM's own list leaves out drafts and scheduled broadcasts from the app
   assert.equal(userHasApp({ role: "user", apps: null }, "whatsapp"), false, "an admin gives this app out");
   assert.equal(apiApp("/api/wa/broadcasts"), "whatsapp"); assert.equal(apiApp("/api/whatsapp/send"), "crm");
 });
+
+test("the overview adds up one period, credits what came in it, and hides what someone may not see", async () => {
+  const { db, d, m } = await world();
+  const { overview, totals } = await import("../lib/wa-overview");
+  const now = Date.now(), at = (days: number) => new Date(now - days * 864e5).toISOString();
+  d.prepare("DELETE FROM BroadcastRecipient").run(); d.prepare("DELETE FROM Broadcast").run();
+  const b = m.broadcasts.create({ name: "Offer", template: T, audience: m.cleanWaAudience(null), userId: "u" });
+  d.prepare("UPDATE Broadcast SET status = 'done', startedAt = ? WHERE id = ?").run(at(40), b.id);
+  const add = (id: string, phone: string, status: string, sent: number, o: { read?: number; reply?: number; cost?: number | null; out?: boolean } = {}) =>
+    d.prepare("INSERT INTO BroadcastRecipient (id, broadcastId, phone, status, sentAt, readAt, repliedAt, optedOutAt, charged, cost) VALUES (?,?,?,?,?,?,?,?,?,?)").run(id, b.id, phone, status, at(sent), o.read == null ? null : at(o.read), o.reply == null ? null : at(o.reply), o.out ? at(sent) : null, o.cost === undefined ? null : 1, o.cost ?? null);
+  add("r1", "919811100001", "read", 40, { read: 39, reply: 20 }); // sent before the 30 days, answered inside them
+  add("r2", "919811100002", "read", 5, { read: 5, cost: 0.86 }); add("r3", "919811100003", "delivered", 4, { cost: null }); add("r4", "919811100004", "failed", 3); add("r5", "919811100005", "sent", 2, { out: true });
+  assert.deepEqual(totals(now - 30 * 864e5, now), { sent: 3, read: 1, replied: 0, failed: 1, optedOut: 1, cost: { rupees: 0.86, charged: 2, unknown: 1 } });
+  const stage = (d.prepare("SELECT id FROM Stage WHERE type = 'open' LIMIT 1").get() as { id: string }).id;
+  for (const [phone, days] of [["9811100001", 10], ["9811100002", 1], ["9811100003", 1]] as const) { const l = db.lead.create({ name: phone, phone, stageId: stage, source: "x" } as never); d.prepare("UPDATE Lead SET createdAt = ? WHERE id = ?").run(at(days), l.id); }
+  const admin = { id: "a", role: "admin", apps: null } as never, only = { id: "x", role: "user", apps: JSON.stringify(["whatsapp"]) } as never;
+  const o = overview(admin, 30, now);
+  assert.deepEqual([o.results.leads, o.before.sent, o.best.map((x) => x.name), o.latest[0].sent], [2, 1, ["Offer"], 4]);
+  assert.equal(overview(admin, 7, now).results.leads, 1, "only the lead that came in this week");
+  const x = overview(only, 30, now);
+  assert.deepEqual([x.results.leads, x.results.revenue, x.best], [null, null, []]);
+  // The same numbers in detail, with an automated message beside the broadcast
+  const { analytics } = await import("../lib/wa-analytics"), w = await import("../lib/wa-sequences");
+  const v = w.cleanWaSequence({ name: "Welcome", trigger: { type: "manual" }, steps: [{ id: "s1", template: { ...T, name: "hello" } }] }, null, m.cleanTemplate);
+  assert.ok("value" in v);
+  const s = w.waSequences.create(v.value, "u");
+  d.prepare("INSERT INTO BroadcastRecipient (id, broadcastId, stepId, phone, status, sentAt, readAt, repliedAt, charged, cost) VALUES ('r6', ?, 's1', '919811100006', 'read', ?, ?, ?, 1, 0.5)").run(s.id, at(3), at(3), at(3));
+  const l6 = db.lead.create({ name: "Six", phone: "9811100006", stageId: stage, source: "x" } as never); d.prepare("UPDATE Lead SET createdAt = ? WHERE id = ?").run(at(1), l6.id);
+  d.prepare("UPDATE BroadcastRecipient SET error = 'Not on WhatsApp' WHERE id = 'r4'").run();
+  const y = analytics(admin, 30, now), row = (r: (typeof y.by.message)[number]) => [r.name, r.sent, r.results.leads, r.perLead];
+  assert.deepEqual(y.by.message.map(row), [["Offer", 3, 2, null], ["Welcome", 1, 1, 0.5]], "no cost per lead while a charge isn't known");
+  assert.deepEqual(y.by.template.map((r) => r.name), [T.name, "hello"]); assert.ok(y.by.audience.some((r) => r.name === "Automated messages"));
+  assert.deepEqual([y.total.sent, y.total.delivered, y.total.read, y.total.failed], [4, 3, 2, 1]); assert.deepEqual(y.failures, [{ reason: "Not on WhatsApp", n: 1 }]);
+  assert.equal(y.trend.length, 30); assert.equal(analytics(admin, 90, now).trend.length, 13);
+  for (const days of [7, 30, 90]) { const z = analytics(admin, days, now); assert.equal(z.trend.reduce((n, t) => n + t.sent, 0), z.total.sent, "the chart adds up to the total"); }
+  assert.equal(overview(admin, 30, now).now.sent, y.total.sent, "both pages agree");
+  assert.equal(analytics(only, 30, now).total.perLead, null);
+  m.broadcasts.move(b.id, ["done"], "paused", { note: "Payment problem" });
+  assert.deepEqual(overview(admin, 30, now).alerts.map((a) => [a.bad, a.text]), [[true, "Offer: Payment problem"]]);
+});
+
+test("Meta's own warnings: blocked, wrong currency for India, low quality", async () => {
+  const { readHealth } = await import("../lib/wa-health");
+  const number = { display_phone_number: "+91 98765 00000", quality_rating: "GREEN" }, ids = (r: Parameters<typeof readHealth>[0]) => readHealth(r).alerts.map((a) => a.id);
+  assert.deepEqual(ids({ number, account: { currency: "INR", country: "IN", health_status: { can_send_message: "AVAILABLE" } } }), []);
+  assert.deepEqual(ids({ number, account: { currency: "USD" } }), ["currency"], "an Indian number when Meta doesn't name the country");
+  assert.deepEqual(ids({ number, account: { currency: "USD", country: "US" } }), []);
+  assert.deepEqual(ids({ number: { ...number, quality_rating: "RED" }, account: null }), ["quality"]);
+  assert.equal(readHealth({ number, account: null }).partial, true);
+  const h = readHealth({ number, account: { currency: "INR", health_status: { can_send_message: "BLOCKED", entities: [{ can_send_message: "BLOCKED", errors: [{ error_description: "No payment method", possible_solution: "Add one." }] }] } } });
+  assert.equal(h.alerts[0].text, "Meta is blocking messages from this account. No payment method. Add one.");
+});

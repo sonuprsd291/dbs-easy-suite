@@ -13,6 +13,6 @@ export function BroadcastsGate() {
   const { user, loading } = useCurrentUser();
   const { modules, loaded } = usePublicConfig();
   const ready = !loading && loaded, moved = ready && appsForUser(modules, user).some((a) => a.id === "whatsapp");
-  useEffect(() => { if (moved) router.replace("/whatsapp"); }, [moved, router]);
+  useEffect(() => { if (moved) router.replace("/whatsapp/broadcasts"); }, [moved, router]);
   return ready && !moved ? <BroadcastsPage /> : <div className="app-shell bg-background" aria-busy />;
 }
