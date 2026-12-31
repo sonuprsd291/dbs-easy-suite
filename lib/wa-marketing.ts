@@ -57,8 +57,8 @@ export function cleanTemplate(v: unknown): { error: string } | { value: Broadcas
 const toRow = (r: BroadcastRow): WaBroadcast => ({ ...r, template: { ...NO_TEMPLATE, ...obj(r.template) }, audience: cleanWaAudience(obj(r.audience)) });
 export const broadcasts = {
   /** All of them, the ones sent from the CRM before this app was on included */
-  all: () => (getDb().prepare("SELECT * FROM Broadcast ORDER BY createdAt DESC LIMIT 200").all() as BroadcastRow[]).map(toRow),
-  get: (id: string) => { const r = getDb().prepare("SELECT * FROM Broadcast WHERE id = ?").get(id) as BroadcastRow | undefined; return r ? toRow(r) : null; },
+  all: () => (getDb().prepare("SELECT * FROM Broadcast WHERE app IS NOT 'sequence' ORDER BY createdAt DESC LIMIT 200").all() as BroadcastRow[]).map(toRow),
+  get: (id: string) => { const r = getDb().prepare("SELECT * FROM Broadcast WHERE id = ? AND app IS NOT 'sequence'").get(id) as BroadcastRow | undefined; return r ? toRow(r) : null; },
   create(v: { name: string; template?: BroadcastTemplate; audience?: WaAudience; userId: string }): WaBroadcast {
     const id = createId(), now = new Date().toISOString();
     getDb().prepare("INSERT INTO Broadcast (id, name, template, audience, status, total, createdBy, createdAt, updatedAt, app) VALUES (?, ?, ?, ?, 'draft', 0, ?, ?, ?, 'whatsapp')")
@@ -99,7 +99,8 @@ const GROUP_SQL: Record<Follow["group"], string> = {
   replied: "repliedAt IS NOT NULL", button: "button = @button", failed: "status = 'failed'",
 };
 
-export function reachOf(a: WaAudience): Reach {
+/** `cap` = leave out people who had their share of broadcasts this week */
+export function reachOf(a: WaAudience, cap = true): Reach {
   const people = loadPeople("whatsapp");
   const picked = new Map<string, { raw: string; person: Person | undefined }>();
   const add = (raw: string, person: Person | undefined) => { const k = phoneKey(raw) ?? raw; if (!picked.has(k)) picked.set(k, { raw, person }); };
@@ -112,7 +113,7 @@ export function reachOf(a: WaAudience): Reach {
   else for (const id of a.segmentIds) { const s = segments.get(id); if (s) for (const p of resolveSegment(s.rules, "whatsapp", people)) add(p.address, p); }
   for (const id of a.excludeIds) { const s = segments.get(id); if (s) for (const p of resolveSegment(s.rules, "whatsapp", people)) picked.delete(phoneKey(p.address)!); }
 
-  const out = optedOutSet(), yes = a.optedInOnly ? optedInSet() : null, capped = cappedSet(waSettings().maxPerWeek);
+  const out = optedOutSet(), yes = a.optedInOnly ? optedInSet() : null, capped = cappedSet(cap ? waSettings().maxPerWeek : 0);
   const r: Reach = { recipients: [], skipped: { noPhone: 0, optedOut: 0, notOptedIn: 0, tooMany: 0 } };
   for (const { raw, person: p } of picked.values()) {
     const phone = waNumber(raw);
@@ -160,13 +161,17 @@ export function runWaMarketing(now = Date.now()) {
 
 // ---- Results ----
 
-export type WaStats = Counts & { total: number; optedOut: number; buttons: { text: string; people: number }[] };
+export type WaStats = Counts & { total: number; optedOut: number; buttons: { text: string; people: number }[]; cost: Cost };
+/** `rupees` before GST, for the `charged` messages we have a rate for; `unknown` = charged without one */
+export type Cost = { rupees: number; charged: number; unknown: number };
+export const costFor = (id: string): Cost => getDb().prepare("SELECT COALESCE(SUM(cost), 0) AS rupees, COALESCE(SUM(charged), 0) AS charged, COALESCE(SUM(charged = 1 AND cost IS NULL), 0) AS unknown FROM BroadcastRecipient WHERE broadcastId = ?").get(id) as Cost;
 export function statsOf(b: Pick<WaBroadcast, "id" | "total">): WaStats {
   const d = getDb();
   return {
     ...counts(b.id), total: b.total,
     optedOut: (d.prepare("SELECT COUNT(*) AS n FROM BroadcastRecipient WHERE broadcastId = ? AND optedOutAt IS NOT NULL").get(b.id) as { n: number }).n,
     buttons: d.prepare("SELECT button AS text, COUNT(*) AS people FROM BroadcastRecipient WHERE broadcastId = ? AND button IS NOT NULL GROUP BY button ORDER BY people DESC").all(b.id) as { text: string; people: number }[],
+    cost: costFor(b.id),
   };
 }
 

@@ -12,7 +12,7 @@ import { DEFAULT_COUNTRY_CODE } from "./config";
 import { parseTags } from "./tags";
 import { sendWhatsAppText } from "./whatsapp";
 import { isOptedOut, optedOutSet, setConsent } from "./wa-consent";
-import { overCap, quietNow, stopHere, waSettings } from "./wa-marketing-rules";
+import { costOf, overCap, quietNow, stopHere, waSettings } from "./wa-marketing-rules";
 
 export type Audience = {
   stageIds?: string[]; sources?: string[]; owners?: string[]; // owner ids, "none" = unassigned
@@ -22,7 +22,7 @@ export type BroadcastTemplate = { name: string; language: string; params: string
 export type BroadcastRow = {
   id: string; name: string; template: string; audience: string; status: "draft" | "scheduled" | "sending" | "paused" | "done" | "cancelled";
   total: number; createdBy: string | null; createdAt: string; finishedAt: string | null;
-  /** "whatsapp" = made in the WhatsApp app; empty = the CRM's own Broadcasts page */
+  /** "whatsapp" = made in the WhatsApp app; "sequence" = holds the sends of an automated sequence (lib/wa-sequences.ts); empty = the CRM's own Broadcasts page */
   app: string | null; scheduledAt: string | null; startedAt: string | null; note: string | null; updatedAt: string | null;
 };
 export type Counts = { queued: number; sent: number; delivered: number; read: number; failed: number; replied: number; skipped: number };
@@ -76,8 +76,8 @@ export function resolveAudience(a: Audience, visible: (l: FullLead) => boolean) 
 }
 
 /** {{name}}, {{first_name}}, {{company}}, {{phone}}, {{business}} in a template value, for one lead. */
-export function fillFor(text: string, lead: { name: string; company?: string | null; phone?: string | null }) {
-  const vars: Record<string, string> = { name: lead.name, first_name: lead.name.trim().split(/\s+/)[0] ?? "", company: lead.company ?? "", phone: lead.phone ?? "", business: getSeller().name || getBrand().name };
+export function fillFor(text: string, lead: { name: string; company?: string | null; phone?: string | null }, extra: Record<string, string> = {}) {
+  const vars: Record<string, string> = { name: lead.name, first_name: lead.name.trim().split(/\s+/)[0] ?? "", company: lead.company ?? "", phone: lead.phone ?? "", business: getSeller().name || getBrand().name, ...extra };
   return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k: string) => (k in vars ? vars[k] : m));
 }
 
@@ -185,6 +185,15 @@ export function onStatus(waMessageId: string, status: string, why?: string | nul
   } else if ((RANK[status] ?? -1) > (RANK[r.status] ?? 99)) {
     d.prepare("UPDATE BroadcastRecipient SET status = ?, readAt = CASE WHEN ? = 'read' THEN ? ELSE readAt END WHERE id = ?").run(status, status, new Date().toISOString(), r.id);
   }
+}
+
+/** Meta says with the first tick whether it charged for the message, and as what. Kept at the rate set at that moment. */
+export function onCharge(waMessageId: string, p: { type?: string; billable?: boolean; category?: string }) {
+  const d = getDb();
+  const r = d.prepare("SELECT id, phone FROM BroadcastRecipient WHERE waMessageId = ? AND charged IS NULL").get(waMessageId) as { id: string; phone: string } | undefined;
+  if (!r || !p.category) return;
+  const charged = p.type ? p.type === "regular" : p.billable === true;
+  d.prepare("UPDATE BroadcastRecipient SET category = ?, charged = ?, cost = ? WHERE id = ?").run(p.category, charged ? 1 : 0, costOf(r.phone, p.category, charged, waSettings().rates), r.id);
 }
 
 /**

@@ -84,7 +84,7 @@ export function ChatPanel({
   const [mode, setMode] = useState<"reply" | "note">("reply");
   const team = useTeam();
   const { user: me } = useCurrentUser();
-  const nameOf = useCallback((id?: string | null) => (id === "auto" ? "Auto-reply" : id === "broadcast" ? "Broadcast" : id ? team.find((t) => t.id === id)?.name ?? null : null), [team]);
+  const nameOf = useCallback((id?: string | null) => (id === "auto" ? "Auto-reply" : id === "broadcast" ? "Broadcast" : id === "sequence" ? "Automated message" : id ? team.find((t) => t.id === id)?.name ?? null : null), [team]);
 
   // Quick replies: type "/" to pick a saved message
   const [saved, setSaved] = useState<Template[]>([]);
@@ -748,7 +748,7 @@ function Bubble({ msg, first, onOpenImage, onMediaLoad, quoted, who, onReply, on
             </div>
           </>
         )}
-        {sender && <p className={`text-[11px] font-medium ${hasMedia ? "px-2 pt-1" : ""} ${msg.sentBy === "auto" ? "text-violet-600 dark:text-violet-300" : msg.sentBy === "broadcast" ? "text-sky-700 dark:text-sky-300" : "text-green-700 dark:text-green-300"}`}>{sender}</p>}
+        {sender && <p className={`text-[11px] font-medium ${hasMedia ? "px-2 pt-1" : ""} ${msg.sentBy === "auto" ? "text-violet-600 dark:text-violet-300" : msg.sentBy === "broadcast" || msg.sentBy === "sequence" ? "text-sky-700 dark:text-sky-300" : "text-green-700 dark:text-green-300"}`}>{sender}</p>}
         {quoted !== undefined && (
           <div className="mb-1 rounded-md border-l-4 border-green-500 bg-black/5 dark:bg-white/10 px-2.5 py-1.5 text-xs">
             <p className="font-medium text-green-700 dark:text-green-400">{quoted ? (quoted.direction === "outbound" ? "You" : who) : "Earlier message"}</p>

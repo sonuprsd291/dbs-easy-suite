@@ -20,7 +20,7 @@ export const APPS: { id: AppId; name: string; short: string; tagline: string; ho
     prefixes: ["/email"], color: "#0284c7" },
   { id: "calendar", name: "DBS Easy Calendar", short: "Calendar", tagline: "Meetings, team schedule and booking pages", home: "/calendar", module: "calendar",
     prefixes: ["/calendar"], color: "#0e7490" },
-  { id: "whatsapp", name: "DBS Easy WhatsApp", short: "WhatsApp", tagline: "Broadcasts, segments and opt-ins", home: "/whatsapp", module: "whatsapp",
+  { id: "whatsapp", name: "DBS Easy WhatsApp", short: "WhatsApp", tagline: "Broadcasts, automated messages and opt-ins", home: "/whatsapp", module: "whatsapp",
     prefixes: ["/whatsapp"], color: "#16a34a" },
 ];
 

@@ -6,11 +6,18 @@ import { CAMPAIGN_STATUS, pill, type Results } from "@/components/marketing/shar
 import { useCurrentUser } from "@/components/auth/use-current-user";
 
 export type Status = "draft" | "scheduled" | "sending" | "paused" | "done" | "cancelled";
-export type Stats = { total: number; queued: number; sent: number; delivered: number; read: number; failed: number; skipped: number; replied: number; optedOut: number; buttons: { text: string; people: number }[] };
+export type Stats = { total: number; queued: number; sent: number; delivered: number; read: number; failed: number; skipped: number; replied: number; optedOut: number; buttons: { text: string; people: number }[]; cost: Cost };
+export type Cost = { rupees: number; charged: number; unknown: number };
 export type Row = { id: string; name: string; status: Status; template: string; createdAt: string; scheduledAt: string | null; startedAt: string | null; finishedAt: string | null; note: string | null; by: string | null; to: string; stats: Stats; results: Results };
 
 /** Meta counts up: a read message was also delivered and sent */
 export const reach = (s: Stats) => ({ sent: s.sent + s.delivered + s.read, delivered: s.delivered + s.read, read: s.read });
+/** Meta's charge, as an estimate: "₹12.40" and what it covers. Null until Meta has said it charged for something. */
+export function costText(c: Cost): { value: string; sub: string } | null {
+  if (!c.charged) return null;
+  const known = c.charged - c.unknown;
+  return { value: known ? `₹${c.rupees.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "–", sub: `${known.toLocaleString("en-IN")} charged, before GST${c.unknown ? `. ${c.unknown.toLocaleString("en-IN")} more at rates not set here` : ""}` };
+}
 export const people = (n: number) => `${n.toLocaleString("en-IN")} ${n === 1 ? "person" : "people"}`;
 export const phone = (d: string) => (/^91\d{10}$/.test(d) ? `+91 ${d.slice(2, 7)} ${d.slice(7)}` : `+${d}`);
 

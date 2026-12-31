@@ -6,7 +6,8 @@ import db from "@/lib/db";
 import { downloadMedia, ensureLeadForConversation, waNumber } from "@/lib/whatsapp";
 import { autoVoiceOn, transcribeMessage } from "@/lib/voice-text";
 import { runAutoReplies } from "@/lib/wa-auto";
-import { onReply, onStatus } from "@/lib/broadcast";
+import { onCharge, onReply, onStatus } from "@/lib/broadcast";
+import { sequenceReply } from "@/lib/wa-sequences";
 import { setConsent } from "@/lib/wa-consent";
 import { handleEchoes, handleHistory, handleStateSync, parseContent, type WAContact, type WAMessage, type WAStatus } from "@/lib/wa-sync";
 import { fireConversions } from "@/lib/conversions";
@@ -43,7 +44,7 @@ export async function processWhatsAppPayload(body: any): Promise<void> {
       for (const s of statuses) {
         if (s.id && s.status) {
           const why = s.status === "failed" ? (s as { errors?: WAError[] }).errors?.[0] : undefined;
-          db.message.updateStatusByWaId(s.id, s.status, why ? failReason(why) : null); try { onStatus(s.id, s.status, why ? failReason(why) : null, why?.code); } catch { /* not a broadcast */ }
+          db.message.updateStatusByWaId(s.id, s.status, why ? failReason(why) : null); try { onStatus(s.id, s.status, why ? failReason(why) : null, why?.code); if (s.pricing) onCharge(s.id, s.pricing); } catch { /* not a broadcast */ }
           // Billing: tell the sender when an invoice message wasn't delivered
           if (s.status === "failed") { void import("@/lib/invoice-send").then((m) => m.invoiceWaStatus(s.id, s.status, why ? failReason(why) : undefined)).catch(() => {}); }
         }
@@ -98,6 +99,8 @@ async function handleInbound(msg: WAMessage, contact?: WAContact) {
   const { type, text, mediaId, mediaMime, mediaName } = parseContent(msg);
   // What the customer actually typed: a message WhatsApp held back isn't an answer to the bot's question
   const said = ["unsupported", "request_welcome", "system"].includes(msg.type) ? null : text;
+  // Before the broadcast's own count, which is how a second tap on the same button is told apart
+  if (!["system", "request_welcome"].includes(msg.type)) try { sequenceReply(waId, msg.context?.id, msg.type === "button" ? text : null); } catch (e) { console.warn("[wa-sequences]", e); }
   try { onReply(waId, msg.context?.id, msg.type === "button" ? text : null); } catch { /* broadcasts not set up */ }
 
   const saved = db.message.create({
