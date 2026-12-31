@@ -4,16 +4,19 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Calendar, Copy, Loader2, MessageCircle, Pause, Play, Reply, Send, Square, Trash2 } from "lucide-react";
+import { Calendar, Copy, Download, Loader2, MessageCircle, Pause, Play, Reply, Send, Square, Trash2 } from "lucide-react";
+import { downloadCsv } from "@/components/accounts/shared";
+import { ChartCard, Columns, Empty as NoChart, HBars, LineChart } from "@/components/dashboard/charts";
 import { ChipRow, PhoneSheet } from "@/components/mobile/ui";
 import { WaTemplateFields, tplReady, type WaTpl } from "@/components/leads/wa-template-fields";
 import { api, Field, fullTime, ghost, input, Metric, Notice, Page, pct, primary, ResultCards, Title, type Results } from "@/components/marketing/shared";
+import type { BroadcastReport } from "@/lib/wa-broadcast-report";
 import { costText, people, phone, reach, StatusPill, type Stats, type Status } from "./shared";
 
 type Audience = { everyone: boolean; segmentIds: string[]; excludeIds: string[]; optedInOnly: boolean; follow: { id: string; group: string; button?: string } | null };
 type Broadcast = { id: string; app: string | null; name: string; status: Status; template: WaTpl; audience: Audience; note: string | null; scheduledAt: string | null; startedAt: string | null; finishedAt: string | null; createdAt: string };
-type Recipient = { id: string; leadId: string | null; name: string | null; phone: string; status: string; error: string | null; repliedAt: string | null; button: string | null; optedOutAt: string | null };
-type Data = { broadcast: Broadcast; stats: Stats; results: Results; recipients: Recipient[]; followName: string | null; chats: boolean; quietUntil: string | null };
+type Recipient = { id: string; leadId: string | null; name: string | null; phone: string; status: string; error: string | null; sentAt: string | null; readAt: string | null; repliedAt: string | null; button: string | null; optedOutAt: string | null };
+type Data = { broadcast: Broadcast; stats: Stats; results: Results; report: BroadcastReport | null; recipients: Recipient[]; followName: string | null; chats: boolean; quietUntil: string | null };
 type Reach = { count: number; sample: string[]; skipped: { noPhone: number; optedOut: number; notOptedIn: number; tooMany: number } };
 type Seg = { id: string; name: string; people: number };
 
@@ -199,10 +202,78 @@ function Check({ on, onChange, label, n, hint }: { on: boolean; onChange: (v: bo
   );
 }
 
-function Sent({ data, act, make, remove, show, setShow }: Common & { show: string; setShow: (v: string) => void }) {
-  const { broadcast: b, stats: s, results, recipients, chats, quietUntil } = data;
+const num = (n: number) => n.toLocaleString("en-IN");
+const hourName = (h: number) => `${h % 12 || 12} ${h < 12 ? "am" : "pm"}`;
+const took = (m: number) => (m < 60 ? `${m} minute${m === 1 ? "" : "s"}` : m < 48 * 60 ? `${Math.round(m / 60)} hour${Math.round(m / 60) === 1 ? "" : "s"}` : `${Math.round(m / 1440)} days`);
+const rate = (n: number, of: number) => (of ? (n / of) * 100 : 0);
+
+function outcome(p: Recipient) {
+  if (p.status === "queued") return "Waiting";
+  if (p.status === "failed") return `Not sent${p.error ? `: ${p.error}` : ""}`;
+  if (p.status === "skipped") return `Left out${p.error ? `: ${p.error.toLowerCase()}` : ""}`;
+  return p.optedOutAt ? "Opted out" : p.button ? `Tapped “${p.button}”` : p.repliedAt ? "Replied" : p.status === "read" ? "Read" : p.status === "delivered" ? "Delivered" : "Sent";
+}
+const outcomeAt = (p: Recipient) => (p.status === "failed" || p.status === "skipped" ? null : p.optedOutAt ?? p.repliedAt ?? (p.status === "read" ? p.readAt : p.sentAt));
+
+function Graphs({ s, report }: { s: Stats; report: BroadcastReport }) {
+  const r = reach(s), { timeline, hours, others, missed } = report;
+  const half = (n: number, m: number | null, one: string, many: string) => (!m ? "" : n === 1 ? `${one} after ${took(m)}` : `${many} within ${took(m)}`);
+  const speed = [half(r.read, report.readMinutes, "Read", "Half of those who read it did so"), half(s.replied, report.replyMinutes, "replied", "half of the replies came")].filter(Boolean).join("; ");
+  const busiest = Math.max(...hours), untimed = report.untimed ? `${people(report.untimed)} read it before the app kept read times, so they aren't in this graph.` : "";
+  const versus = others && ([["Read", r.read, others.read], ["Replied", s.replied, others.replied], ["Opted out", s.optedOut, others.optedOut]] as const);
+  return (
+    <div className="viz-root space-y-4">
+      <ChartCard title="Reads and replies after sending" subtitle={speed ? `${speed[0].toUpperCase()}${speed.slice(1)}.` : "People, by time since they were sent it"}
+        table={timeline.length ? { head: ["Time since sending", "Read", "Replied"], rows: timeline.map((x) => [x.label, x.read, x.replied]) } : undefined}>
+        {timeline.length ? <LineChart data={timeline} series={[{ key: "read", label: "Read", color: "var(--s1)" }, { key: "replied", label: "Replied", color: "var(--s2)" }]} /> : <NoChart>{untimed || "No reads or replies yet."}</NoChart>}
+        {timeline.length > 0 && untimed && <p className="mt-2 text-xs text-muted-foreground">{untimed}</p>}
+      </ChartCard>
+      <div className="grid gap-4 md:grid-cols-2">
+        <ChartCard title="How far it got" subtitle="Some people hide read receipts, so more may have read it">
+          <HBars max={Math.max(1, s.total)} rows={([["On the list", s.total], ["Sent", r.sent], ["Delivered", r.delivered], ["Read", r.read], ["Replied", s.replied]] as const).map(([label, value]) => ({ label, value, display: label === "On the list" ? num(value) : `${num(value)} (${pct(value, label === "Sent" ? s.total : r.sent)})` }))} />
+        </ChartCard>
+        <ChartCard title="When people read it" subtitle={busiest ? `Busiest: ${hourName(hours.indexOf(busiest))} to ${hourName((hours.indexOf(busiest) + 1) % 24)}, India time` : "By hour of the day, India time"}
+          table={busiest ? { head: ["Hour", "Read"], rows: hours.map((n, h) => [hourName(h), n]) } : undefined}>
+          {busiest ? <Columns name="People who read it, by hour of the day" height={190} data={hours.map((value, h) => ({ label: hourName(h), value }))} /> : <NoChart>{untimed || "No reads yet."}</NoChart>}
+        </ChartCard>
+        {versus && (
+          <ChartCard title="Against your other broadcasts" subtitle={`Share of messages sent. The others are ${num(others.broadcasts)} broadcast${others.broadcasts === 1 ? "" : "s"}, ${num(others.sent)} message${others.sent === 1 ? "" : "s"}`}>
+            <HBars max={100} rows={versus.flatMap(([label, mine, theirs]) => [
+              { label: `${label}: this one`, value: rate(mine, r.sent), display: pct(mine, r.sent) },
+              { label: `${label}: the others`, value: rate(theirs, others.sent), display: pct(theirs, others.sent), color: "var(--muted-foreground)" },
+            ])} />
+          </ChartCard>
+        )}
+        {s.buttons.length > 0 && (
+          <ChartCard title="Buttons tapped" subtitle="Share of messages sent">
+            <HBars max={Math.max(1, r.sent)} rows={s.buttons.map((x) => ({ label: x.text, value: x.people, display: `${num(x.people)} (${pct(x.people, r.sent)})` }))} />
+          </ChartCard>
+        )}
+        {missed.length > 0 && (
+          <ChartCard title="Why some people didn't get it" subtitle={people(s.failed + s.skipped)}>
+            <ul className="divide-y text-sm">{missed.map((f) => <li key={f.reason} className="flex items-start gap-3 py-2"><span className="min-w-0 flex-1 break-words">{f.reason}</span><span className="font-semibold tabular-nums">{num(f.n)}</span></li>)}</ul>
+          </ChartCard>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Sent({ data, act, make, remove, setMsg, show, setShow }: Common & { show: string; setShow: (v: string) => void }) {
+  const { broadcast: b, stats: s, results, report, recipients, chats, quietUntil } = data;
   const [sheet, setSheet] = useState(false);
   const cost = costText(s.cost);
+  // Only when every charge is known, else it would look cheaper than it was
+  const perLead = results.leads && s.cost.charged && !s.cost.unknown && report && !report.unreported ? s.cost.rupees / results.leads : null;
+  async function download() {
+    const r = await api<{ recipients: Recipient[] }>(`/api/wa/broadcasts/${b.id}?show=${show}&download=1`);
+    if (!r.ok) return setMsg({ ok: false, text: r.data.error ?? "Couldn't download the list" });
+    const at = (t: string | null) => (t ? fullTime(t) : "");
+    downloadCsv(`${b.name.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").toLowerCase() || "broadcast"}-people.csv`, [
+      ["Name", "Phone", "Result", "Sent", "Read", "Replied", "Button", "Opted out"],
+      ...r.data.recipients.map((p) => [p.name, p.phone, outcome(p), p.status === "failed" ? "" : at(p.sentAt), p.status === "read" ? at(p.readAt) || "Yes" : "", at(p.repliedAt), p.button, at(p.optedOutAt)]),
+    ]);
+  }
   const r = reach(s), notSent = s.failed + s.skipped, live = b.status === "sending" || b.status === "paused";
   const follow = (group: string, button?: string) => make({ name: `${b.name}: follow-up`.slice(0, 80), audience: { follow: { id: b.id, group, button } } });
   const groups = [
@@ -233,16 +304,14 @@ function Sent({ data, act, make, remove, show, setShow }: Common & { show: strin
         <Metric label="Read" value={pct(r.read, r.sent)} sub={people(r.read)} />
         <Metric label="Replied" value={pct(s.replied, r.sent)} sub={people(s.replied)} />
         <Metric label="Opted out" value={s.optedOut.toLocaleString("en-IN")} />
-        {cost && <Metric label="Meta's charge" {...cost} />}
+        {cost && <Metric label="Meta's charge" value={cost.value} sub={perLead ? `${cost.sub}. ₹${perLead.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} for each new lead` : cost.sub} />}
       </div>
-      {s.buttons.length > 0 && (
-        <section className="space-y-2">
-          <h2 className="text-lg font-bold">Buttons tapped</h2>
-          <ul className="phone-card divide-y">{s.buttons.map((x) => <li key={x.text} className="flex items-center justify-between px-4 py-2.5 text-sm"><span className="font-medium">{x.text}</span><span className="tabular-nums text-muted-foreground">{people(x.people)} · {pct(x.people, r.sent)}</span></li>)}</ul>
-        </section>
-      )}
+      {report && r.sent + s.failed + s.skipped > 0 && <Graphs s={s} report={report} />}
       <ResultCards results={results} how="a reply, or 7 days of reading it" what="broadcasts" />
-      <p className="text-xs text-muted-foreground">People who turned off read receipts count as delivered, not read.</p>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-lg font-bold">People</h2>
+        {recipients.length > 0 && <button type="button" onClick={download} className={`max-md:hidden ${ghost}`}><Download className="w-4 h-4" /> Download</button>}
+      </div>
       <ChipRow label="Show" value={show} onChange={setShow} items={[{ id: "all", label: "Everyone" }, { id: "read", label: "Read" }, { id: "not_read", label: "Not read" }, { id: "replied", label: "Replied" }, { id: "opted_out", label: "Opted out" }, { id: "failed", label: "Not sent" }]} />
       <ul className="phone-card divide-y">
         {!recipients.length && <li className="px-4 py-6 text-center text-sm text-muted-foreground">No one here.</li>}
@@ -250,7 +319,7 @@ function Sent({ data, act, make, remove, show, setShow }: Common & { show: strin
           <li key={p.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
             <span className="min-w-0 flex-1"><span className="block truncate font-medium">{p.name || phone(p.phone)}</span>{p.name && <span className="block truncate text-xs text-muted-foreground">{phone(p.phone)}</span>}</span>
             <span className={`min-w-0 max-w-[55%] text-right text-xs ${p.status === "failed" ? "text-red-600" : "text-muted-foreground"}`}>
-              {p.status === "queued" ? "Waiting" : p.status === "failed" ? `Not sent${p.error ? `: ${p.error}` : ""}` : p.status === "skipped" ? `Left out${p.error ? `: ${p.error.toLowerCase()}` : ""}` : p.optedOutAt ? "Opted out" : p.button ? `Tapped “${p.button}”` : p.repliedAt ? "Replied" : p.status === "read" ? "Read" : p.status === "delivered" ? "Delivered" : "Sent"}
+              {outcome(p)}{outcomeAt(p) && <span className="block tabular-nums">{fullTime(outcomeAt(p)!)}</span>}
             </span>
             {chats && p.leadId && <Link href={`/crm/leads/${p.leadId}`} aria-label={`Open ${p.name ?? "this person"} in the CRM`} title="Open in the CRM" className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted"><MessageCircle className="w-4 h-4" /></Link>}
           </li>

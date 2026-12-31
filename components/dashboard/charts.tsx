@@ -138,7 +138,8 @@ export function LineChart({ data, series, height = 220, format = fmtInt }: { dat
   const max = niceMax(Math.max(1, ...data.flatMap((d) => series.map((s) => Number(d[s.key]) || 0))));
   const x = (i: number) => L + (data.length <= 1 ? iw / 2 : (i / (data.length - 1)) * iw);
   const y = (v: number) => T + ih - (v / max) * ih;
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * max);
+  // Counts get whole numbers only: a quarter of a person means nothing
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * max).filter((t) => format !== fmtInt || Number.isInteger(t));
   const every = Math.max(1, Math.ceil(data.length / Math.max(2, Math.floor(iw / 64))));
   const path = (k: string) => data.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(Number(d[k]) || 0).toFixed(1)}`).join("");
   const onMove = (e: React.PointerEvent<SVGRectElement>) => {
@@ -190,7 +191,7 @@ export function Columns({ data, color = "var(--s1)", height = 200, format = fmtI
     <div ref={ref} className="relative" onPointerLeave={() => setHover(null)}>
       {w > 0 && (
         <svg width={w} height={height} role="img" aria-label={name}>
-          {[0, 0.5, 1].map((f) => <g key={f}><line x1={L} x2={w - R} y1={T + ih - f * ih} y2={T + ih - f * ih} stroke="var(--grid)" /><text x={L - 6} y={T + ih - f * ih + 4} textAnchor="end" fontSize={11} fill="var(--muted-foreground)" className="tnum">{tick(f * max)}</text></g>)}
+          {[0, 0.5, 1].filter((f) => format !== fmtInt || Number.isInteger(f * max)).map((f) => <g key={f}><line x1={L} x2={w - R} y1={T + ih - f * ih} y2={T + ih - f * ih} stroke="var(--grid)" /><text x={L - 6} y={T + ih - f * ih + 4} textAnchor="end" fontSize={11} fill="var(--muted-foreground)" className="tnum">{tick(f * max)}</text></g>)}
           {data.map((d, i) => {
             const bh = Math.max(d.value > 0 ? 2 : 0, (d.value / max) * ih), bx = L + i * slot + (slot - bw) / 2, by = T + ih - bh, r = Math.min(4, bh, bw / 2);
             return (

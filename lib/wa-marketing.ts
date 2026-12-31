@@ -179,9 +179,9 @@ const SHOW: Record<string, string> = {
   all: "1", read: "status = 'read'", not_read: "status IN ('sent', 'delivered')", replied: "repliedAt IS NOT NULL",
   opted_out: "optedOutAt IS NOT NULL", failed: "status IN ('failed', 'skipped')", queued: "status = 'queued'",
 };
-export type WaRecipient = { id: string; leadId: string | null; name: string | null; phone: string; status: string; error: string | null; sentAt: string | null; repliedAt: string | null; button: string | null; optedOutAt: string | null };
-export const recipientsOf = (id: string, show: string) => getDb().prepare(`SELECT id, leadId, name, phone, status, error, sentAt, repliedAt, button, optedOutAt FROM BroadcastRecipient
-  WHERE broadcastId = ? AND ${SHOW[show] ?? SHOW.all} ORDER BY sentAt IS NULL, sentAt DESC, rowid LIMIT 300`).all(id) as WaRecipient[];
+export type WaRecipient = { id: string; leadId: string | null; name: string | null; phone: string; status: string; error: string | null; sentAt: string | null; readAt: string | null; repliedAt: string | null; button: string | null; optedOutAt: string | null };
+export const recipientsOf = (id: string, show: string, limit = 300) => getDb().prepare(`SELECT id, leadId, name, phone, status, error, sentAt, readAt, repliedAt, button, optedOutAt FROM BroadcastRecipient
+  WHERE broadcastId = ? AND ${SHOW[show] ?? SHOW.all} ORDER BY sentAt IS NULL, sentAt DESC, rowid LIMIT ?`).all(id, limit) as WaRecipient[];
 
 /** One message of a series (or a broadcast, which has only one) */
 export const messageKey = (broadcastId: string, stepId: string | null) => `${broadcastId}|${stepId ?? ""}`;

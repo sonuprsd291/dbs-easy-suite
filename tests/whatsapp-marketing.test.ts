@@ -225,3 +225,36 @@ test("Meta's own warnings: blocked, wrong currency for India, low quality", asyn
   const h = readHealth({ number, account: { currency: "INR", health_status: { can_send_message: "BLOCKED", entities: [{ can_send_message: "BLOCKED", errors: [{ error_description: "No payment method", possible_solution: "Add one." }] }] } } });
   assert.equal(h.alerts[0].text, "Meta is blocking messages from this account. No payment method. Add one.");
 });
+
+test("one broadcast's graphs: reads and replies build up, hours are India time, failures are grouped", async () => {
+  const { d, m } = await world();
+  const { broadcastReport } = await import("../lib/wa-broadcast-report");
+  const make = (name: string) => { const b = m.broadcasts.create({ name, template: T, audience: m.cleanWaAudience({ everyone: true }), userId: "u" }); d.prepare("UPDATE Broadcast SET status = 'done' WHERE id = ?").run(b.id); return b.id; };
+  const start = Date.parse("2026-11-20T19:59:00Z"), at = (min: number | null) => (min == null ? null : new Date(start + min * 60_000).toISOString()); // 1:29 am in India
+  let i = 0;
+  const person = (id: string, status: string, read: number | null = null, reply: number | null = null, error: string | null = null, charged: number | null = 1) =>
+    d.prepare("INSERT INTO BroadcastRecipient (id, broadcastId, phone, status, sentAt, readAt, repliedAt, error, charged) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(`g${++i}`, id, `9190000${10000 + i}`, status, status === "skipped" ? null : at(0), at(read), at(reply), error, charged);
+
+  const one = make("One person");
+  person(one, "read", 1, 2);
+  const small = broadcastReport(one);
+  assert.deepEqual(small.timeline.map((x) => x.label), ["Sent", "5 min", "10 min", "15 min", "20 min", "25 min", "30 min"]);
+  assert.deepEqual([small.timeline[0], small.timeline[1], small.timeline[6]].map((x) => [x.read, x.replied]), [[0, 0], [1, 1], [1, 1]]);
+  assert.deepEqual([small.readMinutes, small.replyMinutes, small.hours[1], small.hours.reduce((a, b) => a + b)], [1, 2, 1, 1]);
+  assert.equal(broadcastReport(one, start + 3 * 60_000).timeline.length, 2, "the graph never runs past the present");
+
+  const big = make("Bigger");
+  person(big, "read", 10); person(big, "read", 60, 90); person(big, "read", 26 * 60); person(big, "read", 20 * 1440); person(big, "read"); person(big, "delivered", null, 30, null, null); person(big, "sent");
+  person(big, "failed", 5, null, "Not on WhatsApp"); person(big, "failed", null, null, "Not on WhatsApp"); person(big, "failed"); person(big, "skipped", null, null, "Opted out");
+  const r = broadcastReport(big), end = r.timeline.at(-1)!;
+  assert.deepEqual([end.label, end.read, end.replied], ["1d 3h", 3, 2], "a read three weeks later doesn't stretch the graph");
+  assert.deepEqual([r.untimed, r.unreported, r.readMinutes, r.replyMinutes], [1, 1, 810, 60]);
+  assert.deepEqual(r.missed, [{ reason: "Not on WhatsApp", n: 2 }, { reason: "Opted out", n: 1 }, { reason: "WhatsApp gave no reason", n: 1 }]);
+  assert.ok(r.others && r.others.broadcasts >= 1 && r.others.read >= 1);
+
+  const unread = make("Nobody yet");
+  person(unread, "delivered");
+  assert.deepEqual([broadcastReport(unread).timeline, broadcastReport(unread).readMinutes], [[], null]);
+  assert.equal(m.recipientsOf(big, "all", 3).length, 3);
+  assert.equal(m.recipientsOf(big, "all", -1).length, 11, "a download has everyone");
+});
