@@ -12,7 +12,7 @@ import { api, Empty, Field, ghost, input, Notice, Page, primary, Seg, Title } fr
 /** Which app the screen is in: its own pages, API and way of reaching people */
 export type SegmentsIn = "email" | "whatsapp";
 const IN = {
-  email: { base: at.base, api: at.api, eyebrow: "Email marketing", reach: at.reach, blocked: "of them unsubscribed or bounced and won't be emailed." },
+  email: { base: "/email/segments", api: "/api/email/segments", eyebrow: "Email marketing", reach: "People with an email address.", blocked: "of them unsubscribed or bounced and won't be emailed." },
   whatsapp: { base: "/whatsapp/segments", api: "/api/wa/segments", eyebrow: "WhatsApp marketing", reach: "People with a phone number.", blocked: "of them opted out and won't be messaged." },
 };
 

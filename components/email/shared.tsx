@@ -29,7 +29,7 @@ export type Message = {
   id: string; direction: "inbound" | "outbound"; fromAddr: string; fromName: string | null; toAddr: string | null; cc: string | null; subject: string | null;
   text: string | null; html: string | null; attachments: Attachment[]; sentBy: string | null; status: string; error: string | null; kind: "mail" | "note"; createdAt: string; openedAt?: string | null; opens?: number;
 };
-export type Stats = { total: number; queued: number; sent: number; failed: number; skipped: number; opened: number; clicked: number; unsubscribed: number; replied: number; bounced: number };
+export type Stats = { total: number; queued: number; held: number; sent: number; failed: number; skipped: number; opened: number; clicked: number; unsubscribed: number; replied: number; bounced: number };
 
 export function useEmailMeta() {
   const [meta, setMeta] = useState<Meta | null>(null);

@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { ArrowDown, Clock, Loader2, Plus, Trash2, UserPlus, Workflow, X } from "lucide-react";
 import { PhoneSheet } from "@/components/mobile/ui";
 import { usePhoneAction } from "@/components/mobile/phone-action";
-import { EmailEditor } from "./editor";
+import { EmailBody } from "./blocks";
 import { api, Empty, Field, fullTime, ghost, input, INVOICE_FIELDS, Metric, Notice, Page, pct, pill, primary, ResultCards, rupees, Title, Toggle, useEmailMeta, type Meta, type Results, type Stats } from "./shared";
 
 type Trigger = { type: "manual" | "lead_created" | "lead_stage" | "contact_label" | "invoice_sent" | "invoice_overdue"; value?: string | null };
@@ -154,7 +154,7 @@ export function EmailSequence({ id }: { id: string }) {
                 {(open === st.id || !st.subject) && (
                   <div className="mt-3 space-y-3">
                     <Field label="Subject"><input value={st.subject} onChange={(e) => setStep(i, { subject: e.target.value })} className={input} /></Field>
-                    <EmailEditor value={st.body} onChange={(body) => setStep(i, { body })} extraFields={invoice ? INVOICE_FIELDS : []} minHeight={200} />
+                    <EmailBody value={st.body} onChange={(body) => setStep(i, { body })} extraFields={invoice ? INVOICE_FIELDS : []} minHeight={200} />
                   </div>
                 )}
               </div>

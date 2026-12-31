@@ -18,6 +18,7 @@ key = all available modules on, so existing installs are unchanged.
 | inventory | DBS Easy Inventory | planned |
 | calendar | DBS Easy Calendar | built (off by default): meetings with repeats, reminders, team guests and customer links; Month/Week/Day/List; team free/busy; read-only dates from CRM, Projects, HR and Invoice; public booking pages that create a lead; .ics feed. lib/calendar-time.ts (IST time, repeats, free slots), lib/calendar-db.ts, lib/calendar-api.ts, /calendar, /api/cal, /b/<slug>, /b/x/<token> |
 | paid | DBS Easy Ads | built (off by default): Google and Meta spend from the DBS Marketing Hub beside the CRM's leads and sales, and ad changes approved by an admin before they go live. The Hub talks to the ad platforms; this app only talks to the Hub, with a key for one client. lib/paid-rules.ts (matching), lib/paid-hub.ts (the connection), /paid, /api/paid. Paths say "paid" because ad blockers stop /ads/ |
+| whatsapp | DBS Easy WhatsApp | built (off by default): broadcasts to live segments at a set time, opt-in and opt-out records, quiet hours, a weekly limit per person, follow-ups by what people did, and the leads and sales each broadcast brought. Sends through the CRM's WhatsApp connection and opens chats in the CRM: no inbox of its own. While it is on, people who have it use it in place of the CRM's Broadcasts page. lib/wa-marketing.ts (drafts, audiences, results), lib/broadcast.ts (sending, shared with the CRM), lib/wa-marketing-rules.ts, lib/wa-consent.ts, /whatsapp, /api/wa |
 
 ## Rules for a new module
 1. Register it in `lib/modules.ts` and set `available: true` when shippable.
@@ -31,7 +32,9 @@ key = all available modules on, so existing installs are unchanged.
 ## Shared marketing (`lib/marketing/`)
 Used by every marketing app, so audiences and results mean the same thing in each.
 - `segments.ts`: saved filters over contacts, leads, payments and message activity, worked out when used. `fields.ts` lists the filters.
+- `lib/email-blocks.ts` builds emails from blocks: the design is kept as a comment inside the body and removed before sending, so a body is always plain HTML to everything else.
 - `attribution.ts`: which message gets the credit for a lead, a won deal or a sale. `outcomes.ts` reads those from the CRM and Billing.
+- `options.ts`: what a filter can offer this person. `visible.ts`: which results they may see. Screens: `components/marketing/`.
 
 ## Industry packs
 

@@ -106,6 +106,11 @@ export async function register() {
   setTimeout(email, 35_000);
   setInterval(email, 60_000).unref();
 
+  // WhatsApp app: start broadcasts at their time, and carry on after a restart or quiet hours
+  const waMkt = () => Promise.resolve().then(async () => { if (enabledModules().includes("whatsapp")) return (await import("@/lib/wa-marketing")).runWaMarketing(); }).catch((e) => console.warn("[whatsapp-marketing] run failed:", e));
+  setTimeout(waMkt, 45_000);
+  setInterval(waMkt, 60_000).unref();
+
   // Calendar: reminders before meetings (each time once)
   const cal = () => Promise.resolve().then(async () => { if (enabledModules().includes("calendar")) return (await import("@/lib/calendar-api")).runCalendarReminders(); }).catch((e) => console.warn("[calendar] reminders failed:", e));
   setTimeout(cal, 40_000);
