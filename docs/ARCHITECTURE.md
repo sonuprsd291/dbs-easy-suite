@@ -17,6 +17,7 @@ key = all available modules on, so existing installs are unchanged.
 | invoice | DBS Easy Invoice | built (branch feature/invoice): GST quotes + invoices, PDF, share link, payments; lib/gst.ts, lib/invoice-db.ts, lib/invoice-pdf.ts, /invoices, /i/<token> |
 | inventory | DBS Easy Inventory | planned |
 | calendar | DBS Easy Calendar | built (off by default): meetings with repeats, reminders, team guests and customer links; Month/Week/Day/List; team free/busy; read-only dates from CRM, Projects, HR and Invoice; public booking pages that create a lead; .ics feed. lib/calendar-time.ts (IST time, repeats, free slots), lib/calendar-db.ts, lib/calendar-api.ts, /calendar, /api/cal, /b/<slug>, /b/x/<token> |
+| paid | DBS Easy Ads | built (off by default): Google and Meta spend from the DBS Marketing Hub beside the CRM's leads and sales, and ad changes approved by an admin before they go live. The Hub talks to the ad platforms; this app only talks to the Hub, with a key for one client. lib/paid-rules.ts (matching), lib/paid-hub.ts (the connection), /paid, /api/paid. Paths say "paid" because ad blockers stop /ads/ |
 
 ## Rules for a new module
 1. Register it in `lib/modules.ts` and set `available: true` when shippable.

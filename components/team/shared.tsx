@@ -1,6 +1,8 @@
 "use client";
 
 /** Team screens: shared types, labels and small pieces. */
+import { userHasApp } from "@/lib/apps";
+
 export type AppRoles = { crm?: "manager" | "branch" | "sales" | "technician"; invoice?: "accountant" | "sales" | "viewer"; projects?: "manager" | "member"; accounts?: "accountant" | "staff" | "viewer"; hr?: "manager" | "member"; email?: "manager" | "member"; calendar?: "manager" | "member"; inventory?: "manager" | "staff" | "viewer" | "head" | "supervisor" | "store" | "dispatch" | "sales" | "procurement" | "accounts" | "auditor" };
 export type Person = {
   id: string; name: string; email: string; role: "admin" | "user"; owner: boolean; active: boolean; totpEnabled: boolean;
@@ -67,7 +69,7 @@ export const appRoleLabel = (module: string, p: Pick<Person, "role" | "appRoles"
   return def?.options.find((o) => o.value === v)?.label ?? "";
 };
 
-export const hasApp = (p: Pick<Person, "role" | "apps">, module: string) => p.role === "admin" || !p.apps || p.apps.includes(module);
+export const hasApp = (p: Pick<Person, "role" | "apps">, module: string) => userHasApp(p, module);
 
 export function Avatar({ name, size = 36 }: { name: string; size?: number }) {
   const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") || "?";
