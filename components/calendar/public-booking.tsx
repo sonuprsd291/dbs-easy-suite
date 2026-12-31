@@ -4,14 +4,16 @@
  * The page customers open from a booking link (no login): pick a day, pick a time, say who you are, done.
  * In the business's own colours and logo. Times are India time.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, CalendarCheck, CalendarPlus, ChevronLeft, ChevronRight, Clock, Loader2, MapPin, UserRound, Video, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { trackFrom } from "@/lib/booking-track";
+import { ArrowLeft, CalendarCheck, CalendarClock, CalendarPlus, ChevronLeft, ChevronRight, Clock, Loader2, MapPin, UserRound, Video } from "lucide-react";
 
 type Brand = { name: string; color: string; logo?: string | null };
-type Page = {
-  brand: Brand; today: string; last: string; from: string;
+/** Two weeks of open times */
+type Times = { today: string; last: string; from: string; days: { date: string; slots: string[] }[] };
+type Page = Times & {
+  brand: Brand;
   type: { name: string; description: string | null; duration: number; location: string | null; video: boolean; color: string; askPhone: boolean; host: string | null };
-  days: { date: string; slots: string[] }[];
 };
 type Done = { start: string; end: string; manage: string; location: string | null; link: string | null; emailed?: boolean };
 
@@ -29,8 +31,6 @@ const field = "h-12 w-full rounded-2xl border border-border/70 bg-card px-4 text
 export function PublicBooking({ slug }: { slug: string }) {
   const [page, setPage] = useState<Page | null>(null);
   const [missing, setMissing] = useState(false);
-  const [from, setFrom] = useState<string | null>(null);
-  const [day, setDay] = useState<string | null>(null);
   const [slot, setSlot] = useState<string | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const [loading, setLoading] = useState(false);
@@ -40,18 +40,12 @@ export function PublicBooking({ slug }: { slug: string }) {
     const r = await fetch(`/api/pub-book/${encodeURIComponent(slug)}?days=14${start ? `&from=${start}` : ""}`, { cache: "no-store" }).catch(() => null);
     setLoading(false);
     if (!r || !r.ok) { setMissing(true); return; }
-    const p = (await r.json()) as Page;
-    setPage(p); setFrom(p.from);
-    // Open on the first day with a free time
-    setDay((cur) => (cur && p.days.some((d) => d.date === cur && d.slots.length) ? cur : p.days.find((d) => d.slots.length)?.date ?? null));
+    setPage((await r.json()) as Page);
   }, [slug]);
   useEffect(() => { void load(null); }, [load]);
   useEffect(() => { if (page) document.title = `${page.type.name} · ${page.brand.name}`; }, [page]);
 
   const accent = page?.brand.color || "#2563eb";
-  const slots = useMemo(() => page?.days.find((d) => d.date === day)?.slots ?? [], [page, day]);
-  const canBack = !!page && !!from && from > page.today;
-  const canOn = !!page && !!from && addDays(from, 14) <= page.last;
 
   if (missing) return <Shell><div className="phone-card p-8 text-center pop-in"><span className="empty-icon"><CalendarCheck className="w-6 h-6" /></span><p className="font-semibold">This booking page isn&apos;t available</p><p className="mt-1 text-sm text-muted-foreground">The link may have changed. Please ask for a new one.</p></div></Shell>;
   if (!page) return <Shell><div className="phone-card h-96 animate-pulse" /></Shell>;
@@ -73,52 +67,64 @@ export function PublicBooking({ slug }: { slug: string }) {
       </div>
 
       {done ? <Confirmed page={page} done={done} accent={accent} /> : slot ? (
-        <Details page={page} slot={slot} slug={slug} accent={accent} onBack={() => setSlot(null)} onDone={setDone} onTaken={() => { setSlot(null); void load(from); }} />
+        <Details page={page} slot={slot} slug={slug} accent={accent} onBack={() => setSlot(null)} onDone={setDone} onTaken={() => { setSlot(null); void load(page.from); }} />
       ) : (
-        <div className="space-y-4 fade-in-fast">
-          <section className="phone-card space-y-3 p-4">
-            <div className="flex items-center justify-between">
-              <p className="font-semibold">{day ? dayLabel(day, { month: "long", year: "numeric" }) : "Pick a day"}</p>
-              <div className="flex gap-1">
-                <button type="button" aria-label="Earlier days" disabled={!canBack || loading} onClick={() => void load(addDays(from!, -14))} className="m-press grid size-9 place-items-center rounded-full bg-muted disabled:opacity-40"><ChevronLeft className="w-4 h-4" /></button>
-                <button type="button" aria-label="Later days" disabled={!canOn || loading} onClick={() => void load(addDays(from!, 14))} className="m-press grid size-9 place-items-center rounded-full bg-muted disabled:opacity-40"><ChevronRight className="w-4 h-4" /></button>
-              </div>
-            </div>
-            <div className={`grid grid-cols-7 gap-1.5 transition-opacity ${loading ? "opacity-50" : ""}`}>
-              {page.days.map((d) => {
-                const free = d.slots.length > 0, on = d.date === day;
-                return (
-                  <button key={d.date} type="button" disabled={!free} onClick={() => setDay(d.date)} aria-pressed={on} aria-label={`${dayLabel(d.date, { weekday: "long", day: "numeric", month: "long" })}${free ? "" : ", fully booked"}`}
-                    className={`m-press flex flex-col items-center rounded-2xl py-2 transition-colors disabled:opacity-35 ${on ? "text-white shadow-md" : free ? "bg-muted/60 hover:bg-muted" : ""}`}
-                    style={on ? { backgroundColor: accent } : undefined}>
-                    <span className="text-[11px] font-semibold uppercase opacity-80">{dayLabel(d.date, { weekday: "short" }).slice(0, 3)}</span>
-                    <span className="text-[17px] font-bold tabular-nums">{Number(d.date.slice(8))}</span>
-                    <span className={`mt-0.5 size-1 rounded-full ${free ? "" : "opacity-0"}`} style={{ backgroundColor: on ? "#fff" : accent }} />
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-          <section className="space-y-2">
-            <p className="px-1 text-[13px] font-semibold text-muted-foreground">{day ? `${dayLabel(day, { weekday: "long", day: "numeric", month: "long" })} · India time` : "No free times in these two weeks"}</p>
-            {day && slots.length > 0 ? (
-              <div key={day} className="grid grid-cols-3 gap-2 sm:grid-cols-4 fade-in-fast">
-                {slots.map((s) => (
-                  <button key={s} type="button" onClick={() => setSlot(s)} className="m-press h-12 rounded-2xl border-2 bg-card text-[15px] font-semibold tabular-nums transition-colors hover:text-white"
-                    style={{ borderColor: `color-mix(in oklab, ${accent} 45%, transparent)`, color: accent }}
-                    onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = accent; e.currentTarget.style.color = "#fff"; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = ""; e.currentTarget.style.color = accent; }}>
-                    {time(s)}
-                  </button>
-                ))}
-              </div>
-            ) : !day && canOn ? (
-              <button type="button" onClick={() => void load(addDays(from!, 14))} className="phone-card w-full p-4 text-[15px] font-semibold" style={{ color: accent }}>See the next two weeks</button>
-            ) : null}
-          </section>
-        </div>
+        <PickTime times={page} accent={accent} loading={loading} onFrom={(d) => void load(d)} onPick={setSlot} />
       )}
     </Shell>
+  );
+}
+
+/** Pick a day, then a time. Opens on the first day with a free time. */
+function PickTime({ times, accent, loading, onFrom, onPick }: { times: Times; accent: string; loading: boolean; onFrom: (d: string) => void; onPick: (at: string) => void }) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const open = times.days.filter((d) => d.slots.length);
+  const cur = open.find((d) => d.date === picked) ?? open[0];
+  const day = cur?.date ?? null, slots = cur?.slots ?? [];
+  const canBack = times.from > times.today, canOn = addDays(times.from, 14) <= times.last;
+  return (
+    <div className="space-y-4 fade-in-fast">
+      <section className="phone-card space-y-3 p-4">
+        <div className="flex items-center justify-between">
+          <p className="font-semibold">{day ? dayLabel(day, { month: "long", year: "numeric" }) : "Pick a day"}</p>
+          <div className="flex gap-1">
+            <button type="button" aria-label="Earlier days" disabled={!canBack || loading} onClick={() => onFrom(addDays(times.from, -14))} className="m-press grid size-9 place-items-center rounded-full bg-muted disabled:opacity-40"><ChevronLeft className="w-4 h-4" /></button>
+            <button type="button" aria-label="Later days" disabled={!canOn || loading} onClick={() => onFrom(addDays(times.from, 14))} className="m-press grid size-9 place-items-center rounded-full bg-muted disabled:opacity-40"><ChevronRight className="w-4 h-4" /></button>
+          </div>
+        </div>
+        <div className={`grid grid-cols-7 gap-1.5 transition-opacity ${loading ? "opacity-50" : ""}`}>
+          {times.days.map((d) => {
+            const free = d.slots.length > 0, on = d.date === day;
+            return (
+              <button key={d.date} type="button" disabled={!free} onClick={() => setPicked(d.date)} aria-pressed={on} aria-label={`${dayLabel(d.date, { weekday: "long", day: "numeric", month: "long" })}${free ? "" : ", fully booked"}`}
+                className={`m-press flex flex-col items-center rounded-2xl py-2 transition-colors disabled:opacity-35 ${on ? "text-white shadow-md" : free ? "bg-muted/60 hover:bg-muted" : ""}`}
+                style={on ? { backgroundColor: accent } : undefined}>
+                <span className="text-[11px] font-semibold uppercase opacity-80">{dayLabel(d.date, { weekday: "short" }).slice(0, 3)}</span>
+                <span className="text-[17px] font-bold tabular-nums">{Number(d.date.slice(8))}</span>
+                <span className={`mt-0.5 size-1 rounded-full ${free ? "" : "opacity-0"}`} style={{ backgroundColor: on ? "#fff" : accent }} />
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="space-y-2">
+        <p className="px-1 text-[13px] font-semibold text-muted-foreground">{day ? `${dayLabel(day, { weekday: "long", day: "numeric", month: "long" })} · India time` : "No free times in these two weeks"}</p>
+        {day && slots.length > 0 ? (
+          <div key={day} className="grid grid-cols-3 gap-2 sm:grid-cols-4 fade-in-fast">
+            {slots.map((s) => (
+              <button key={s} type="button" onClick={() => onPick(s)} className="m-press h-12 rounded-2xl border-2 bg-card text-[15px] font-semibold tabular-nums transition-colors hover:text-white"
+                style={{ borderColor: `color-mix(in oklab, ${accent} 45%, transparent)`, color: accent }}
+                onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = accent; e.currentTarget.style.color = "#fff"; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = ""; e.currentTarget.style.color = accent; }}>
+                {time(s)}
+              </button>
+            ))}
+          </div>
+        ) : !day && canOn ? (
+          <button type="button" onClick={() => onFrom(addDays(times.from, 14))} className="phone-card w-full p-4 text-[15px] font-semibold" style={{ color: accent }}>See the next two weeks</button>
+        ) : null}
+      </section>
+    </div>
   );
 }
 
@@ -132,7 +138,7 @@ function Details({ page, slot, slug, accent, onBack, onDone, onTaken }: { page: 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true); setErr("");
-    const r = await fetch(`/api/pub-book/${encodeURIComponent(slug)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...f, at: slot }) }).catch(() => null);
+    const r = await fetch(`/api/pub-book/${encodeURIComponent(slug)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...f, at: slot, track: trackFrom(window.location.href, document.cookie, document.referrer) }) }).catch(() => null);
     setBusy(false);
     const d = r ? await r.json().catch(() => ({})) : {};
     if (r?.ok && d.start) { onDone(d as Done); return; }
@@ -166,7 +172,7 @@ function Confirmed({ page, done, accent }: { page: Page; done: Done; accent: str
       {done.location && <p className="inline-flex items-center gap-1.5 text-[14px] text-muted-foreground"><MapPin className="w-4 h-4" />{done.location}</p>}
       <div className="grid gap-2">
         <a href={gcal(`${page.type.name} · ${page.brand.name}`, done.start, done.end, done.location ?? done.link)} target="_blank" rel="noopener noreferrer" className="m-press flex h-12 items-center justify-center gap-2 rounded-2xl border border-border/70 bg-card text-[15px] font-semibold"><CalendarPlus className="w-5 h-5" /> Add to Google Calendar</a>
-        <a href={done.manage} className="text-[13px] font-semibold text-muted-foreground"><X className="mr-1 inline w-3.5 h-3.5" />Can&apos;t make it? Cancel</a>
+        <a href={done.manage} className="text-[13px] font-semibold text-muted-foreground">Need to change or cancel?</a>
       </div>
     </div>
   );
@@ -174,13 +180,32 @@ function Confirmed({ page, done, accent }: { page: Page; done: Done; accent: str
 
 /** A customer's own booking, behind its private link */
 export function ManageBooking({ token }: { token: string }) {
-  const [d, setD] = useState<{ brand: Brand; booking: { title: string; start: string; end: string; location: string | null; link: string | null; status: string; name: string | null; past: boolean } } | null>(null);
+  const [d, setD] = useState<{ brand: Brand; booking: { title: string; start: string; end: string; location: string | null; link: string | null; status: string; name: string | null; past: boolean; movable: boolean } } | null>(null);
   const [missing, setMissing] = useState(false);
   const [sure, setSure] = useState(false);
+  const [times, setTimes] = useState<Times | null>(null); // open while picking a new time
+  const [slot, setSlot] = useState<string | null>(null);
+  const [moved, setMoved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const load = useCallback(() => { void fetch(`/api/pub-book/x/${encodeURIComponent(token)}`, { cache: "no-store" }).then(async (r) => { if (r.ok) setD(await r.json()); else setMissing(true); }).catch(() => setMissing(true)); }, [token]);
   useEffect(load, [load]);
+  async function findTimes(from?: string) {
+    setBusy(true); setErr("");
+    const r = await fetch(`/api/pub-book/x/${encodeURIComponent(token)}?days=14${from ? `&from=${from}` : ""}`, { cache: "no-store" }).catch(() => null);
+    setBusy(false);
+    const move = r?.ok ? ((await r.json()) as { move: Times | null }).move : null;
+    if (move) { setTimes(move); setSlot(null); } else setErr("Couldn't load the free times. Please try again.");
+  }
+  async function move() {
+    setBusy(true); setErr("");
+    const r = await fetch(`/api/pub-book/x/${encodeURIComponent(token)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "reschedule", at: slot }) }).catch(() => null);
+    setBusy(false);
+    if (r?.ok) { setTimes(null); setSlot(null); setMoved(true); load(); return; }
+    const error = (r && (await r.json().catch(() => ({}))).error) || "Couldn't move it. Please try again.";
+    if (r?.status === 409) await findTimes(times?.from); // just taken: show what's still free
+    setErr(error);
+  }
   async function cancel() {
     setBusy(true); setErr("");
     const r = await fetch(`/api/pub-book/x/${encodeURIComponent(token)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "cancel" }) }).catch(() => null);
@@ -193,11 +218,12 @@ export function ManageBooking({ token }: { token: string }) {
   return (
     <Shell brand={d.brand}>
       <div className="phone-card space-y-4 p-6 pop-in">
-        <span className={`inline-block rounded-full px-2.5 py-1 text-[12px] font-semibold ${off ? "bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300" : "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"}`}>{off ? "Cancelled" : b.past ? "Done" : "Booked"}</span>
+        <span className={`inline-block rounded-full px-2.5 py-1 text-[12px] font-semibold ${off ? "bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300" : "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"}`}>{off ? "Cancelled" : b.past ? "Done" : moved ? "Moved" : "Booked"}</span>
         <div><p className="font-heading text-[22px] font-extrabold leading-tight">{b.title}</p><p className="mt-1 text-[15px]">{longWhen(b.start, b.end)} <span className="text-muted-foreground">(India time)</span></p></div>
         {b.location && <p className="inline-flex items-center gap-1.5 text-[14px] text-muted-foreground"><MapPin className="w-4 h-4" />{b.location}</p>}
         {b.link && !off && !b.past && <a href={b.link} target="_blank" rel="noopener noreferrer" className="m-press flex h-12 items-center justify-center gap-2 rounded-2xl text-[15px] font-semibold text-white" style={{ backgroundColor: accent }}><Video className="w-5 h-5" /> Video call link</a>}
-        {!off && !b.past && (sure ? (
+        {b.movable && !sure && !times && <button type="button" disabled={busy} onClick={() => void findTimes()} className="m-press flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-border/70 bg-card text-[15px] font-semibold disabled:opacity-60">{busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <CalendarClock className="w-5 h-5" />} Change time</button>}
+        {!off && !b.past && !times && (sure ? (
           <div className="space-y-2 fade-in-fast">
             <p className="text-[15px]">Cancel this meeting? {d.brand.name} will be told.</p>
             <div className="grid grid-cols-2 gap-2">
@@ -206,8 +232,19 @@ export function ManageBooking({ token }: { token: string }) {
             </div>
           </div>
         ) : <button type="button" onClick={() => setSure(true)} className="text-[14px] font-semibold text-red-600">Can&apos;t make it? Cancel</button>)}
+        {slot && (
+          <div className="space-y-3 fade-in-fast">
+            <div className="rounded-2xl p-3.5 text-[15px]" style={{ backgroundColor: `color-mix(in oklab, ${accent} 10%, transparent)` }}><span className="block text-[13px] text-muted-foreground">New time</span><span className="font-semibold">{longWhen(slot, new Date(Date.parse(slot) + Date.parse(b.end) - Date.parse(b.start)).toISOString())}</span></div>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setSlot(null)} className="m-press h-12 rounded-2xl border border-border/70 bg-card text-[15px] font-semibold">Back</button>
+              <button type="button" disabled={busy} onClick={move} className="m-press h-12 rounded-2xl text-[15px] font-semibold text-white disabled:opacity-60" style={{ backgroundColor: accent }}>{busy ? "Moving…" : "Move meeting"}</button>
+            </div>
+          </div>
+        )}
+        {times && !slot && <button type="button" onClick={() => { setTimes(null); setErr(""); }} className="text-[14px] font-semibold" style={{ color: accent }}>Keep my current time</button>}
         {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
       </div>
+      {times && !slot && <PickTime times={times} accent={accent} loading={busy} onFrom={(f) => void findTimes(f)} onPick={(at) => { setErr(""); setSlot(at); }} />}
     </Shell>
   );
 }
