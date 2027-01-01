@@ -1,4 +1,4 @@
-// Draws the DBS Easy Business Suite logo: the mark (four app tiles forming a "D") and the wordmark, with the
+// Draws the DBS Easy Business Suite logo: the mark (a "D" with the apps nested inside) and the wordmark, with the
 // text turned into outlines so the SVG looks the same everywhere. Writes SVGs and PNGs into the output folder.
 // node scripts/suite-logo.mjs <plus-jakarta-sans 800 .woff2> <600 .woff2> <out dir>
 import { createRequire } from "node:module";
@@ -10,31 +10,24 @@ const { chromium } = require("playwright");
 const [, , bold, semi, out] = process.argv;
 fs.mkdirSync(out, { recursive: true });
 
-// The mark on a 48 grid: a letter D (straight left side, round right side, its inner hole) split into four tiles. A fresh id per use keeps several marks on one page apart.
-let markN = 0;
-const tiles = (c) => {
-  const id = `dbsD${markN++}`;
-  const D = "M10.5 6H24A18 18 0 0 1 24 42H10.5A4.5 4.5 0 0 1 6 37.5V10.5A4.5 4.5 0 0 1 10.5 6Z M15 15V33H24A9 9 0 0 0 24 15Z";
-  return `<defs><clipPath id="${id}"><path d="${D}" clip-rule="evenodd"/></clipPath></defs>
-  <g clip-path="url(#${id})">
-    <rect x="4" y="4" width="18.5" height="18.5" fill="${c[0]}"/>
-    <rect x="25.5" y="4" width="20" height="18.5" fill="${c[1]}"/>
-    <rect x="4" y="25.5" width="18.5" height="20" fill="${c[2]}"/>
-    <rect x="25.5" y="25.5" width="20" height="20" fill="${c[3]}"/>
-  </g>`;
-};
+// The mark: one D with the apps nested inside it, each layer a smaller D sharing the same spine and arc centre (one
+// suite, everything inside). On a 48 grid: 33 × 36 at (6, 6), three layers in even steps of 6.
+const MARK_W = 33, MARK_CX = 6 + MARK_W / 2;
+const half = (r) => `V${24 - r}H21A${r} ${r} 0 0 1 21 ${24 + r}H6Z`; // a D of radius r, flat on the spine
+const tiles = (c) => `<path fill-rule="evenodd" fill="${c[0]}" d="M11 6H21A18 18 0 0 1 21 42H11A5 5 0 0 1 6 37V11A5 5 0 0 1 11 6Z M6 ${24 + 11.7}${half(11.7)}"/>
+  <path fill-rule="evenodd" fill="${c[1]}" d="M6 36${half(12)} M6 ${24 + 5.7}${half(5.7)}"/>
+  <path fill="${c[2]}" d="M6 30${half(6)}"/>`;
 
-// Same palette as the Marketing Hub logo: flat electric blue, solid white and one amber accent
-const BLUE = "#1746FF", AMBER = "#FFB800";
-const COLOURS = [BLUE, AMBER, BLUE, BLUE];
-const COLOURS_DARK = ["#ffffff", AMBER, "#ffffff", "#ffffff"]; // for dark backgrounds and on the blue icon
+const VIOLET = "#5B21FF", PINK = "#FF4D8D", GOLD = "#FFC93C";
+const COLOURS = [VIOLET, PINK, GOLD];
+const COLOURS_DARK = ["#ffffff", PINK, GOLD]; // for dark backgrounds and on the violet icon
 
-// App-style icon: solid blue, white D. `k` = size of the D; .8 stays inside Android's round crop. `rx` = corner radius.
+// App-style icon: solid violet, white outer D. `k` = size of the D; .8 stays inside Android's round crop. `rx` = corner radius.
 const markIcon = (size, k = 0.8, rx = 0) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 48 48">
-  <rect width="48" height="48" rx="${rx}" fill="${BLUE}"/>
-  <g transform="translate(${(24 - 24 * k).toFixed(2)} ${(24 - 24 * k).toFixed(2)}) scale(${k})">${tiles(COLOURS_DARK)}</g></svg>`;
-// Mark on its own (for light backgrounds): blue with the amber accent
-const markColour = (size, c = COLOURS) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="3.75 3.75 40.5 40.5">${tiles(c)}</svg>`;
+  <rect width="48" height="48" rx="${rx}" fill="${VIOLET}"/>
+  <g transform="translate(${(24 - MARK_CX * k).toFixed(2)} ${(24 - 24 * k).toFixed(2)}) scale(${k})">${tiles(COLOURS_DARK)}</g></svg>`;
+// Mark on its own (for light backgrounds): violet outside, pink and gold inside
+const markColour = (size, c = COLOURS) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="${MARK_CX - 20.25} 3.75 40.5 40.5">${tiles(c)}</svg>`;
 
 // Wordmark as outlines, measured from the real glyph shapes (ink box), not the font's advance widths
 const fB = fontkit.openSync(bold), fS = fontkit.openSync(semi);
@@ -54,25 +47,25 @@ function textPath(font, text, size, tracking = 0) {
 }
 
 /*
- * Lockup construction (all from one unit, the D's stroke "s" = 9/36 of the mark's height):
+ * Lockup construction (all from one unit, "s" = 9/36 of the mark's height):
  * - Mark height = text block height: top of the "DBS Easy" capitals to the baseline of "BUSINESS SUITE".
  * - Gap between mark and text = 0.75 s; gap between the two lines = 1.3 × the subtitle's cap height.
  * - Both lines start on the same ink edge; the subtitle is tracked out to end on the same edge as "DBS Easy".
  * - Clear space = s on every side; the viewBox is cut to that, so the logo centres correctly wherever it is placed.
  */
 function lockup(dark) {
-  const ink = dark ? "#ffffff" : "#0f172a", sub = dark ? "#8FA8FF" : BLUE;
+  const ink = dark ? "#ffffff" : "#0f172a", sub = dark ? "#C4B0FF" : VIOLET;
   const t1 = textPath(fB, "DBS Easy", 40, -0.6);
   const base2 = textPath(fS, "BUSINESS SUITE", 13, 0);
   const C1 = -t1.box.y1;                                 // cap top of line 1 above its baseline (ink)
   const C2 = -base2.box.y1;                              // cap height of line 2 (ink)
   const H = C1 + 1.3 * C2 + C2;                          // mark height = text block
-  const scale = H / 36, s = 9 * scale;                   // D is 36 units tall, stroke 9
+  const scale = H / 36, s = 9 * scale;                   // D is 36 units tall
   const w1 = t1.box.x2 - t1.box.x1;
   const n = "BUSINESS SUITE".length - 1;
   const track = (w1 - (base2.box.x2 - base2.box.x1)) / n; // spread line 2 to line 1's width
   const t2 = textPath(fS, "BUSINESS SUITE", 13, track);
-  const pad = s, markW = 36 * scale, gap = 0.75 * s;
+  const pad = s, markW = MARK_W * scale, gap = 0.75 * s;
   const tx = pad + markW + gap;
   const y1 = pad + C1, y2 = pad + H;
   const W = tx + w1 + pad, Ht = pad + H + pad;
