@@ -94,18 +94,18 @@ export async function analyseLead(leadId: string): Promise<LeadAnalysis | null> 
   const facts = leadFacts(leadId);
   if (!facts) return null;
   const r = await aiJson<Record<string, unknown>>(
-    `${aboutBusiness()}You are an experienced sales manager reviewing one lead for an Indian business. From the lead's details, timeline, WhatsApp chat and the handling facts, reply as
-{"summary": "2-3 short sentences: who they are, what they want, where things stand",
+    `${aboutBusiness()}You are an experienced sales manager reviewing one lead for an Indian business. From the lead's details, form answers, timeline, WhatsApp chat and the handling facts, reply as
+{"summary": "2-3 short sentences: who they are (business, role, place), what they want, where things stand",
  "intent": "what the customer actually wants to buy or achieve, one line",
  "score": 0-100 (how likely they buy soon: engagement, clear need, budget/timeline mentioned, responsiveness, our speed),
  "temperature": "hot" | "warm" | "cold",
- "buyingSignals": ["short phrases from the chat or notes that show interest (price asked, timeline, quantities, visit)"],
+ "buyingSignals": ["short phrases from the form answers, chat or notes that show interest (budget, decision maker, clear goal, price asked, timeline, quantities, visit)"],
  "objections": ["concerns they raised: price, trust, timing, competitor, features"],
  "risks": ["what could lose this lead: slow replies from us, silence, no follow-up, unanswered question"],
  "nextStep": "the single most useful next action for the salesperson",
  "nextStepWhen": "now | today | this week | wait",
- "message": "a short, friendly WhatsApp follow-up to send now, in the language the customer uses (English, Hindi or Hinglish)"}
-Only use facts in the data and the business facts. Quote the customer's words briefly where useful. If there's little data, say so and score conservatively.`,
+ "message": "a short, friendly WhatsApp follow-up to send now, in the language the customer uses (English, Hindi or Hinglish). If they told us their business, goal or question in the form, refer to it and never ask for it again"}
+Only use facts in the data and the business facts. Quote the customer's words briefly where useful. Form answers count as a stated need even before any chat; a question asked there is waiting for our answer. If there's little data, say so and score conservatively.`,
     `${leadContext(leadId)}\n\nHandling facts: ${JSON.stringify(facts)}`, undefined, 1400);
   if (!r?.summary) return null;
   const score = Math.max(0, Math.min(100, Math.round(Number(r.score) || 0)));
