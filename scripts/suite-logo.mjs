@@ -1,6 +1,6 @@
 // Draws the DBS Easy Business Suite logo: the mark (four app tiles forming a "D") and the wordmark, with the
 // text turned into outlines so the SVG looks the same everywhere. Writes SVGs and PNGs into the output folder.
-// node scripts/suite-logo.mjs <plus-jakarta-sans 800 .woff> <600 .woff> <out dir>
+// node scripts/suite-logo.mjs <plus-jakarta-sans 800 .woff2> <600 .woff2> <out dir>
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
@@ -10,8 +10,7 @@ const { chromium } = require("playwright");
 const [, , bold, semi, out] = process.argv;
 fs.mkdirSync(out, { recursive: true });
 
-// The mark on a 48 grid: a letter D (straight left side, round right side, its inner hole) split into four tiles,
-// one per app colour. A fresh id per use keeps several marks on one page apart.
+// The mark on a 48 grid: a letter D (straight left side, round right side, its inner hole) split into four tiles. A fresh id per use keeps several marks on one page apart.
 let markN = 0;
 const tiles = (c) => {
   const id = `dbsD${markN++}`;
@@ -25,17 +24,16 @@ const tiles = (c) => {
   </g>`;
 };
 
-const COLOURS = ["#1e3a8a", "#2563eb", "#3b82f6", "#60a5fa"]; // royal blue, four shades
-const COLOURS_DARK = ["#2563eb", "#3b82f6", "#60a5fa", "#93c5fd"]; // one step lighter, for dark backgrounds
-const WHITE = ["#ffffff", "rgba(255,255,255,.78)", "rgba(255,255,255,.62)", "rgba(255,255,255,.9)"];
+// Same palette as the Marketing Hub logo: flat electric blue, solid white and one amber accent
+const BLUE = "#1746FF", AMBER = "#FFB800";
+const COLOURS = [BLUE, AMBER, BLUE, BLUE];
+const COLOURS_DARK = ["#ffffff", AMBER, "#ffffff", "#ffffff"]; // for dark backgrounds and on the blue icon
 
-// App-style icon: the suite's own colour, white tiles
-const markIcon = (size) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 48 48">
-  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset=".55" stop-color="#1d4ed8"/><stop offset="1" stop-color="#1e3a8a"/></linearGradient>
-  <radialGradient id="h" cx=".18" cy=".1" r=".9"><stop offset="0" stop-color="#93c5fd" stop-opacity=".6"/><stop offset=".6" stop-color="#93c5fd" stop-opacity="0"/></radialGradient></defs>
-  <rect width="48" height="48" fill="url(#g)"/><rect width="48" height="48" fill="url(#h)"/>
-  <g transform="translate(6.5 6.5) scale(.73)">${tiles(WHITE)}</g></svg>`;
-// Mark on its own (for light backgrounds): the tiles in the apps' colours
+// App-style icon: solid blue, white D. `k` = size of the D; .8 stays inside Android's round crop. `rx` = corner radius.
+const markIcon = (size, k = 0.8, rx = 0) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 48 48">
+  <rect width="48" height="48" rx="${rx}" fill="${BLUE}"/>
+  <g transform="translate(${(24 - 24 * k).toFixed(2)} ${(24 - 24 * k).toFixed(2)}) scale(${k})">${tiles(COLOURS_DARK)}</g></svg>`;
+// Mark on its own (for light backgrounds): blue with the amber accent
 const markColour = (size, c = COLOURS) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="3.75 3.75 40.5 40.5">${tiles(c)}</svg>`;
 
 // Wordmark as outlines, measured from the real glyph shapes (ink box), not the font's advance widths
@@ -63,7 +61,7 @@ function textPath(font, text, size, tracking = 0) {
  * - Clear space = s on every side; the viewBox is cut to that, so the logo centres correctly wherever it is placed.
  */
 function lockup(dark) {
-  const ink = dark ? "#ffffff" : "#0f172a", sub = dark ? "#93c5fd" : "#2563eb";
+  const ink = dark ? "#ffffff" : "#0f172a", sub = dark ? "#8FA8FF" : BLUE;
   const t1 = textPath(fB, "DBS Easy", 40, -0.6);
   const base2 = textPath(fS, "BUSINESS SUITE", 13, 0);
   const C1 = -t1.box.y1;                                 // cap top of line 1 above its baseline (ink)
@@ -108,5 +106,22 @@ await png(markColour(512), 512, 512, "suite-mark-512.png");
 const L = lockup(false), D = lockup(true);
 await png(L.svg, Math.round(L.w * 4), Math.round(L.h * 4), "suite-logo.png");
 await png(D.svg, Math.round(D.w * 4), Math.round(D.h * 4), "suite-logo-dark.png");
+// Tab icon (public/default-favicon.ico): rounded corners and a larger D, so it reads at 16 px. PNGs packed into one .ico
+const ico = [];
+for (const s of [16, 32, 48, 64]) {
+  await png(markIcon(s, 0.94, 10.9), s, s, `.fav-${s}.png`);
+  ico.push([s, fs.readFileSync(path.join(out, `.fav-${s}.png`))]);
+  fs.unlinkSync(path.join(out, `.fav-${s}.png`));
+}
+const head = Buffer.alloc(6 + 16 * ico.length);
+head.writeUInt16LE(1, 2); head.writeUInt16LE(ico.length, 4);
+let at = head.length;
+ico.forEach(([s, b], i) => {
+  const o = 6 + 16 * i;
+  head[o] = s; head[o + 1] = s; head.writeUInt16LE(1, o + 4); head.writeUInt16LE(32, o + 6);
+  head.writeUInt32LE(b.length, o + 8); head.writeUInt32LE(at, o + 12);
+  at += b.length;
+});
+fs.writeFileSync(path.join(out, "default-favicon.ico"), Buffer.concat([head, ...ico.map(([, b]) => b)]));
 await br.close();
 console.log("logo written to", out);
