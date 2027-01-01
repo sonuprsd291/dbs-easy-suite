@@ -1,6 +1,5 @@
-import { APP_ICON_V } from "@/lib/brand-icon";
 import { NextRequest, NextResponse, connection } from "next/server";
-import { APPS } from "@/lib/apps";
+import { APPS, APP_ICON_V } from "@/lib/apps";
 import db from "@/lib/db";
 import { getBrand } from "@/lib/config";
 import { brandIconVersion } from "@/lib/brand-icon";
@@ -57,8 +56,8 @@ export async function GET(req: NextRequest) {
         { src: `/api/brand/icon?k=maskable&s=512&v=${v}`, sizes: "512x512", type: "image/png", purpose: "maskable" },
       ]
     : [
-        { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any maskable" },
-        { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" },
+        { src: "/icon-192.png?v=4", sizes: "192x192", type: "image/png", purpose: "any maskable" },
+        { src: "/icon-512.png?v=4", sizes: "512x512", type: "image/png", purpose: "any maskable" },
       ];
   return new NextResponse(
     JSON.stringify({

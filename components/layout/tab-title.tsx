@@ -69,7 +69,7 @@ export function TabTitle({ page, app, brand, unread, icon }: { page: string; app
     };
     img.onload = () => draw(true);
     img.onerror = () => draw(false);
-    img.src = icon || "/favicon.ico";
+    img.src = icon || "/favicon.ico?v=4";
     return () => { cancelled = true; document.head.querySelectorAll("link[data-tab-badge]").forEach((l) => l.parentNode?.removeChild(l)); };
   }, [unread, icon]);
 

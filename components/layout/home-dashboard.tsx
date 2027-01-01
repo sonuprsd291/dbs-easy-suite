@@ -5,22 +5,14 @@ import { w } from "@/lib/words";
 import { baseInvRole } from "@/lib/inventory-roles";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  AlertTriangle, ArrowLeftRight, ArrowRight, BookOpenCheck, Boxes, BookUser, CheckCircle2, CircleAlert, Clock, Cloud, FileText, FolderKanban, HardDrive,
-  Kanban, KeyRound, MessagesSquare, Plus, ReceiptText, RefreshCw, Settings, ShieldCheck, Users, Wallet, type LucideIcon,
-  UsersRound,
-  Mail,
-  CalendarDays,
-  MessageCircle,
-} from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, ArrowRight, BookUser, CheckCircle2, CircleAlert, Clock, Cloud, FileText, FolderKanban, HardDrive, KeyRound, MessagesSquare, Plus, ReceiptText, RefreshCw, Settings, ShieldCheck, Users, Wallet, type LucideIcon } from "lucide-react";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { useLiveRefresh } from "@/components/layout/use-live-refresh";
+import { AppMark } from "@/components/brand/app-mark";
 import { APPS, appsForUser, type AppId } from "@/lib/apps";
 import type { HomeData } from "@/lib/home";
 import { usePacks } from "@/components/packs/registry";
-
-const APP_ICON: Record<AppId, LucideIcon> = { crm: Kanban, invoice: FileText, projects: FolderKanban, accounts: BookOpenCheck, inventory: Boxes, hr: UsersRound, email: Mail, calendar: CalendarDays, whatsapp: MessageCircle };
 
 /** ₹ in Indian short form: ₹4.2L, ₹1.3Cr, ₹950. `paise` for invoice/accounts amounts. */
 function inr(value: number | null | undefined, paise = false) {
@@ -58,12 +50,11 @@ function Stat({ label, value, sub, href, tone }: { label: string; value: string 
   return href ? <Link href={href} className={`${cls} hover:bg-muted transition-colors`}>{body}</Link> : <div className={cls}>{body}</div>;
 }
 
-function AppCard({ id, title, href, children, color, wide }: { id: AppId; title: string; href: string; children: React.ReactNode; color: string; wide?: boolean }) {
-  const Icon = APP_ICON[id];
+function AppCard({ id, title, href, children, wide }: { id: AppId; title: string; href: string; children: React.ReactNode; wide?: boolean }) {
   return (
     <section className="rounded-xl border bg-card p-4 space-y-3 min-w-0">
       <div className="flex items-center gap-2.5">
-        <span className="w-8 h-8 rounded-lg grid place-items-center text-white shrink-0" style={{ backgroundColor: color }}><Icon className="w-4 h-4" /></span>
+        <AppMark id={id} />
         <h2 className="font-semibold mr-auto truncate">{title}</h2>
         <Link href={href} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">Open <ArrowRight className="w-3 h-3" /></Link>
       </div>
@@ -198,7 +189,7 @@ export function HomeDashboard() {
             {/* One card per app */}
             <div className={`grid gap-4 ${cardCount - packCards.length > 1 ? "md:grid-cols-2" : ""}`}>
               {crm && (
-                <AppCard id="crm" title="CRM" href="/crm/today" color={brandColor} wide={cardCount === 1}>
+                <AppCard id="crm" title="CRM" href="/crm/today" wide={cardCount === 1}>
                   <Stat label={w("Open leads")} value={crm.openLeads.toLocaleString("en-IN")} sub={`${inr(crm.pipelineValue)} in the pipeline`} href="/crm/pipeline" />
                   <Stat label="Follow-ups" value={crm.followUpsOverdue ? `${crm.followUpsOverdue} overdue` : crm.followUpsToday} sub={crm.followUpsOverdue ? `${crm.followUpsToday} more today` : "due today"} tone={crm.followUpsOverdue ? "red" : undefined} href="/crm/today" />
                   <Stat label="Won · last 30 days" value={crm.won30 ?? "–"} sub={crm.wonValue30 != null ? `${inr(crm.wonValue30)}${crm.winRate30 != null ? ` · ${Math.round(crm.winRate30)}% win rate` : ""}` : undefined} tone="green" href="/crm/dashboard" />
@@ -218,7 +209,7 @@ export function HomeDashboard() {
                 </AppCard>
               )}
               {inv && (
-                <AppCard id="invoice" title="Billing" href="/invoicing" color={brandColor} wide={cardCount === 1}>
+                <AppCard id="invoice" title="Billing" href="/invoicing" wide={cardCount === 1}>
                   <Stat label="Outstanding" value={inr(inv.outstanding, true)} sub="to collect" href="/invoicing/invoices" />
                   <Stat label="Overdue" value={inr(inv.overdue, true)} sub={`${inv.overdueCount} invoice${inv.overdueCount === 1 ? "" : "s"}`} tone={inv.overdueCount ? "red" : undefined} href="/invoicing/invoices" />
                   <Stat label="Billed this month" value={inr(inv.billedMonth, true)} sub={`${inr(inv.collectedMonth, true)} collected`} tone="green" href="/invoicing/reports" />
@@ -238,7 +229,7 @@ export function HomeDashboard() {
                 </AppCard>
               )}
               {prj && (
-                <AppCard id="projects" title="Projects" href="/projects" color={brandColor} wide={cardCount === 1}>
+                <AppCard id="projects" title="Projects" href="/projects" wide={cardCount === 1}>
                   <Stat label="Active projects" value={prj.activeProjects} sub={`${prj.retainers} retainer${prj.retainers === 1 ? "" : "s"}`} href="/projects/all" />
                   <Stat label="My tasks" value={prj.myOverdue ? `${prj.myOverdue} overdue` : prj.myToday} sub={prj.myOverdue ? `${prj.myToday} due today` : "due today"} tone={prj.myOverdue ? "red" : undefined} href="/projects/tasks" />
                   <Stat label="Team overdue" value={prj.teamOverdue} sub="tasks past their date" tone={prj.teamOverdue ? "amber" : undefined} href="/projects" />
@@ -246,7 +237,7 @@ export function HomeDashboard() {
                 </AppCard>
               )}
               {acc && (
-                <AppCard id="accounts" title="Accounts" href={acc.limited ? "/accounts/expenses" : "/accounts"} color={brandColor} wide={cardCount === 1}>
+                <AppCard id="accounts" title="Accounts" href={acc.limited ? "/accounts/expenses" : "/accounts"} wide={cardCount === 1}>
                   {acc.limited ? (
                     <div className="col-span-full text-sm text-muted-foreground flex items-center gap-2"><Wallet className="w-4 h-4" /> Add and track your own expenses. <Link href="/accounts/expenses/new" className="text-indigo-600 hover:underline">Record one</Link></div>
                   ) : (
@@ -260,7 +251,7 @@ export function HomeDashboard() {
                 </AppCard>
               )}
               {stk && (
-                <AppCard id="inventory" title="Inventory" href="/inventory" color={brandColor} wide={cardCount === 1}>
+                <AppCard id="inventory" title="Inventory" href="/inventory" wide={cardCount === 1}>
                   <Stat label="Items in stock" value={stk.tracked - stk.outOfStock} sub={`of ${stk.tracked} tracked`} href="/inventory/items" />
                   <Stat label="Low stock" value={stk.lowCount} sub={stk.outOfStock ? `${stk.outOfStock} out of stock` : "at or below reorder level"} tone={stk.lowCount ? "amber" : undefined} href="/inventory/items?low=1" />
                   {stk.value != null && <Stat label="Stock value" value={inr(stk.value, true)} sub="at cost" href="/inventory" />}
@@ -366,10 +357,9 @@ export function HomeDashboard() {
                   <h2 className="px-4 py-3 border-b text-sm font-semibold">Your apps</h2>
                   <ul className="p-1.5">
                     {apps.map((a) => {
-                      const Icon = APP_ICON[a.id];
                       return (
                         <li key={a.id}><Link href={a.home} className="flex items-center gap-3 rounded-lg px-2.5 py-2 hover:bg-muted min-w-0">
-                          <span className="w-8 h-8 rounded-lg grid place-items-center shrink-0 text-white" style={{ backgroundColor: brandColor }}><Icon className="w-4 h-4" /></span>
+                          <AppMark id={a.id} />
                           <span className="min-w-0 flex-1"><span className="block text-sm font-medium truncate">{a.name}</span><span className="block text-xs text-muted-foreground truncate">{a.tagline}</span></span>
                           <ArrowRight className="w-4 h-4 text-muted-foreground shrink-0" />
                         </Link></li>

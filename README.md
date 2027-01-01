@@ -7,7 +7,7 @@
 
 <p align="center"><b>Self-hosted business suite for growing businesses</b><br>CRM · Invoice · Projects · Accounts · Inventory · HR · Email · Calendar</p>
 
-<p align="center"><img src="public/brand/app-icons.png" alt="The eight apps: CRM, Invoice, Projects, Accounts, Inventory, HR, Email, Calendar" width="560"></p>
+<p align="center"><img src="public/brand/app-icons.png" alt="The nine apps: CRM, Invoice, Projects, Accounts, Inventory, HR, Email, Calendar, WhatsApp" width="560"></p>
 
 ---
 
@@ -360,7 +360,7 @@ npm test
 
 **Tech stack:** Next.js 16 (App Router, Turbopack), React, SQLite via `better-sqlite3`, Tailwind CSS and shadcn/ui, web-push, sharp, Docker with standalone output. Fonts: Plus Jakarta Sans and Nunito Sans.
 
-Brand assets live in `public/brand/` (logo, mark, social preview) and `public/pwa/` (app icons). Redraw them with `scripts/suite-logo.mjs` and `scripts/pwa-icons.mjs`.
+Brand assets live in `public/brand/` (logo, mark, social preview) and `public/pwa/` (app icons). Every icon shares one set of colours and shapes, kept in `scripts/brand-glyphs.mjs`; redraw them with `scripts/suite-logo.mjs` and `scripts/pwa-icons.mjs`.
 
 ---
 

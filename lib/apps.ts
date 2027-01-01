@@ -26,6 +26,9 @@ export const APPS: { id: AppId; name: string; short: string; tagline: string; ho
 
 const hit = (path: string, prefix: string) => path === prefix || path.startsWith(prefix + "/");
 
+/** The app icons' version: bump when public/pwa is redrawn, so browsers and phones fetch the new pictures. */
+export const APP_ICON_V = "3";
+
 /** Which app a page belongs to. Shared pages (contacts, settings, team) return the last app used, passed in as `fallback`. */
 export function appOf(pathname: string, fallback: AppId = "crm"): AppId {
   return APPS.find((a) => a.prefixes.some((p) => hit(pathname, p)))?.id ?? fallback;

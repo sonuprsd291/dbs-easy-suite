@@ -1,42 +1,33 @@
-// Draws the DBS Easy Business Suite logo: the mark (four app tiles forming a "D") and the wordmark, with the
+// Draws the DBS Easy Business Suite logo: the mark (a "D" built from app blocks) and the wordmark, with the
 // text turned into outlines so the SVG looks the same everywhere. Writes SVGs and PNGs into the output folder.
-// node scripts/suite-logo.mjs <plus-jakarta-sans 800 .woff> <600 .woff> <out dir>
+// node scripts/suite-logo.mjs <plus-jakarta-sans 800 .woff2> <600 .woff2> <out dir>
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
+import { AMBER, AQUA, BLUE, CORAL, WHITE } from "./brand-glyphs.mjs";
 const require = createRequire(process.cwd() + "/x.js");
 const fontkit = require("fontkit");
 const { chromium } = require("playwright");
 const [, , bold, semi, out] = process.argv;
 fs.mkdirSync(out, { recursive: true });
 
-// The mark on a 48 grid: a letter D (straight left side, round right side, its inner hole) split into four tiles,
-// one per app colour. A fresh id per use keeps several marks on one page apart.
-let markN = 0;
-const tiles = (c) => {
-  const id = `dbsD${markN++}`;
-  const D = "M10.5 6H24A18 18 0 0 1 24 42H10.5A4.5 4.5 0 0 1 6 37.5V10.5A4.5 4.5 0 0 1 10.5 6Z M15 15V33H24A9 9 0 0 0 24 15Z";
-  return `<defs><clipPath id="${id}"><path d="${D}" clip-rule="evenodd"/></clipPath></defs>
-  <g clip-path="url(#${id})">
-    <rect x="4" y="4" width="18.5" height="18.5" fill="${c[0]}"/>
-    <rect x="25.5" y="4" width="20" height="18.5" fill="${c[1]}"/>
-    <rect x="4" y="25.5" width="18.5" height="20" fill="${c[2]}"/>
-    <rect x="25.5" y="25.5" width="20" height="20" fill="${c[3]}"/>
-  </g>`;
-};
+// The mark: a D whose spine is three separate app blocks, held together as one letter by the big blue curve.
+// On a 48 grid: 33 × 36 at (6, 6). Blocks are 10 × 10.5 with gaps of 2.25, and the curve's two arms line up with the
+// top and bottom block.
+const MARK_W = 33, MARK_CX = 6 + MARK_W / 2;
+const block = (fill, y) => `<rect x="6" y="${y}" width="10" height="10.5" rx="3" fill="${fill}"/>`;
+const tiles = (c) => `<path fill="${c[0]}" d="M20.75 6H21A18 18 0 0 1 21 42H20.75A2.5 2.5 0 0 1 18.25 39.5V34A2.5 2.5 0 0 1 20.75 31.5H21A7.5 7.5 0 0 0 21 16.5H20.75A2.5 2.5 0 0 1 18.25 14V8.5A2.5 2.5 0 0 1 20.75 6Z"/>
+  ${block(c[1], 6)}${block(c[2], 18.75)}${block(c[3], 31.5)}`;
 
-const COLOURS = ["#1e3a8a", "#2563eb", "#3b82f6", "#60a5fa"]; // royal blue, four shades
-const COLOURS_DARK = ["#2563eb", "#3b82f6", "#60a5fa", "#93c5fd"]; // one step lighter, for dark backgrounds
-const WHITE = ["#ffffff", "rgba(255,255,255,.78)", "rgba(255,255,255,.62)", "rgba(255,255,255,.9)"];
+const COLOURS = [BLUE, CORAL, AMBER, AQUA];
+const COLOURS_DARK = ["#2F62FF", CORAL, AMBER, AQUA]; // a slightly lighter blue, for dark backgrounds
 
-// App-style icon: the suite's own colour, white tiles
-const markIcon = (size) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 48 48">
-  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset=".55" stop-color="#1d4ed8"/><stop offset="1" stop-color="#1e3a8a"/></linearGradient>
-  <radialGradient id="h" cx=".18" cy=".1" r=".9"><stop offset="0" stop-color="#93c5fd" stop-opacity=".6"/><stop offset=".6" stop-color="#93c5fd" stop-opacity="0"/></radialGradient></defs>
-  <rect width="48" height="48" fill="url(#g)"/><rect width="48" height="48" fill="url(#h)"/>
-  <g transform="translate(6.5 6.5) scale(.73)">${tiles(WHITE)}</g></svg>`;
-// Mark on its own (for light backgrounds): the tiles in the apps' colours
-const markColour = (size, c = COLOURS) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="3.75 3.75 40.5 40.5">${tiles(c)}</svg>`;
+// App-style icon: white tile, the four-colour D. `k` = size of the D; .8 stays inside Android's round crop. `rx` = corner radius.
+const markIcon = (size, k = 0.8, rx = 0) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 48 48">
+  <rect width="48" height="48" rx="${rx}" fill="${WHITE}"/>
+  <g transform="translate(${(24 - MARK_CX * k).toFixed(2)} ${(24 - 24 * k).toFixed(2)}) scale(${k})">${tiles(COLOURS)}</g></svg>`;
+// Mark on its own (for light backgrounds): four colours
+const markColour = (size, c = COLOURS) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="${MARK_CX - 20.25} 3.75 40.5 40.5">${tiles(c)}</svg>`;
 
 // Wordmark as outlines, measured from the real glyph shapes (ink box), not the font's advance widths
 const fB = fontkit.openSync(bold), fS = fontkit.openSync(semi);
@@ -56,25 +47,25 @@ function textPath(font, text, size, tracking = 0) {
 }
 
 /*
- * Lockup construction (all from one unit, the D's stroke "s" = 9/36 of the mark's height):
+ * Lockup construction (all from one unit, "s" = 9/36 of the mark's height):
  * - Mark height = text block height: top of the "DBS Easy" capitals to the baseline of "BUSINESS SUITE".
  * - Gap between mark and text = 0.75 s; gap between the two lines = 1.3 × the subtitle's cap height.
  * - Both lines start on the same ink edge; the subtitle is tracked out to end on the same edge as "DBS Easy".
  * - Clear space = s on every side; the viewBox is cut to that, so the logo centres correctly wherever it is placed.
  */
 function lockup(dark) {
-  const ink = dark ? "#ffffff" : "#0f172a", sub = dark ? "#93c5fd" : "#2563eb";
+  const ink = dark ? "#ffffff" : "#0f172a", sub = dark ? "#A9BBFF" : BLUE;
   const t1 = textPath(fB, "DBS Easy", 40, -0.6);
   const base2 = textPath(fS, "BUSINESS SUITE", 13, 0);
   const C1 = -t1.box.y1;                                 // cap top of line 1 above its baseline (ink)
   const C2 = -base2.box.y1;                              // cap height of line 2 (ink)
   const H = C1 + 1.3 * C2 + C2;                          // mark height = text block
-  const scale = H / 36, s = 9 * scale;                   // D is 36 units tall, stroke 9
+  const scale = H / 36, s = 9 * scale;                   // D is 36 units tall
   const w1 = t1.box.x2 - t1.box.x1;
   const n = "BUSINESS SUITE".length - 1;
   const track = (w1 - (base2.box.x2 - base2.box.x1)) / n; // spread line 2 to line 1's width
   const t2 = textPath(fS, "BUSINESS SUITE", 13, track);
-  const pad = s, markW = 36 * scale, gap = 0.75 * s;
+  const pad = s, markW = MARK_W * scale, gap = 0.75 * s;
   const tx = pad + markW + gap;
   const y1 = pad + C1, y2 = pad + H;
   const W = tx + w1 + pad, Ht = pad + H + pad;
@@ -108,5 +99,22 @@ await png(markColour(512), 512, 512, "suite-mark-512.png");
 const L = lockup(false), D = lockup(true);
 await png(L.svg, Math.round(L.w * 4), Math.round(L.h * 4), "suite-logo.png");
 await png(D.svg, Math.round(D.w * 4), Math.round(D.h * 4), "suite-logo-dark.png");
+// Tab icon (public/default-favicon.ico): rounded corners and a larger D, so it reads at 16 px. PNGs packed into one .ico
+const ico = [];
+for (const s of [16, 32, 48, 64]) {
+  await png(markIcon(s, 0.94, 10.9), s, s, `.fav-${s}.png`);
+  ico.push([s, fs.readFileSync(path.join(out, `.fav-${s}.png`))]);
+  fs.unlinkSync(path.join(out, `.fav-${s}.png`));
+}
+const head = Buffer.alloc(6 + 16 * ico.length);
+head.writeUInt16LE(1, 2); head.writeUInt16LE(ico.length, 4);
+let at = head.length;
+ico.forEach(([s, b], i) => {
+  const o = 6 + 16 * i;
+  head[o] = s; head[o + 1] = s; head.writeUInt16LE(1, o + 4); head.writeUInt16LE(32, o + 6);
+  head.writeUInt32LE(b.length, o + 8); head.writeUInt32LE(at, o + 12);
+  at += b.length;
+});
+fs.writeFileSync(path.join(out, "default-favicon.ico"), Buffer.concat([head, ...ico.map(([, b]) => b)]));
 await br.close();
 console.log("logo written to", out);

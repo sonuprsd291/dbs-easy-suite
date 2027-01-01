@@ -22,7 +22,7 @@ export function InstallApps() {
         {apps.map((a) => (
           <li key={a.id} className="flex items-center gap-3 px-3 py-2.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={`/pwa/${a.id}-192.png?v=2`} alt="" className="size-10 shrink-0 rounded-xl" />
+            <img src={`/pwa/${a.id}-192.png?v=3`} alt="" className="size-10 shrink-0 rounded-xl" />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-medium">{a.name}</span>
               <span className="block truncate text-xs text-muted-foreground">{a.tagline}</span>
@@ -33,7 +33,7 @@ export function InstallApps() {
         {apps.length > 1 && (
           <li className="flex items-center gap-3 px-3 py-2.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/icon-192.png" alt="" className="size-10 shrink-0 rounded-xl" />
+            <img src="/icon-192.png?v=4" alt="" className="size-10 shrink-0 rounded-xl" />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-medium">All apps in one</span>
               <span className="block truncate text-xs text-muted-foreground">Switch between apps inside one icon</span>
