@@ -1,46 +1,39 @@
 "use client";
 
-import { InstallableApps } from "@/components/layout/installable-apps";
+import { useSyncExternalStore } from "react";
 import Link from "next/link";
+import { Download } from "lucide-react";
 import { AppMark } from "@/components/brand/app-mark";
-import { usePublicConfig } from "@/components/auth/use-public-config";
-import { APPS, appsForUser } from "@/lib/apps";
-import { useCurrentUser } from "@/components/auth/use-current-user";
+import { installHref, isStandalone, useInstalledApps } from "@/components/system/pwa-app";
+import { ownWindows } from "@/lib/app-window";
+import type { APPS } from "@/lib/apps";
 
-export function AppLauncher() {
-  const { modules, licensed, loaded, brandName } = usePublicConfig();
-  const { user, loading } = useCurrentUser();
-  const ready = loaded && !loading;
-  const apps = ready ? appsForUser(modules, user) : [];
-  const needsLicence = ready && licensed?.length === 0;
+/** Home: the apps this person can open. On a computer each opens in its own window; on a phone, here. */
+export function AppLauncher({ apps }: { apps: typeof APPS }) {
+  const installed = useInstalledApps();
+  // An installed app on a phone can't install others: that needs the browser
+  const canInstall = useSyncExternalStore(() => () => {}, () => !isStandalone() || ownWindows(), () => false);
+  if (!apps.length) return null;
   return (
-    <div className="page flex-1 overflow-y-auto">
-      <div className="max-w-4xl mx-auto w-full p-4 md:p-8 space-y-6">
-        <div><h1 className="text-2xl font-bold">{brandName}</h1>{apps.length > 0 && <p className="text-sm text-muted-foreground">Choose an app to open.</p>}</div>
-        <div className="grid sm:grid-cols-2 gap-4">
-          {apps.map((a) => (
-              <Link key={a.id} href={a.home} className="group rounded-xl border bg-card p-5 hover:border-foreground/30 transition-colors flex gap-4">
-                <AppMark id={a.id} className="size-11 rounded-xl" />
-                <span className="min-w-0"><span className="block font-semibold">{a.name}</span><span className="block text-sm text-muted-foreground">{a.tagline}</span></span>
-              </Link>
-          ))}
-          {apps.length > 0 && (
-            <Link href="/team-chat" className="group rounded-xl border bg-card p-5 hover:border-foreground/30 transition-colors flex gap-4">
-              <AppMark id="chat" className="size-11 rounded-xl" />
-              <span className="min-w-0"><span className="block font-semibold">Team Chat</span><span className="block text-sm text-muted-foreground">Talk to teammates and share work.</span></span>
+    <section aria-labelledby="your-apps" className="rounded-2xl border bg-card p-4 md:p-5">
+      <h2 id="your-apps" className="font-semibold">Your apps</h2>
+      <ul className="mt-3 grid grid-cols-4 gap-x-2 gap-y-4 sm:grid-cols-5 lg:grid-cols-9">
+        {apps.map((a) => (
+          <li key={a.id} className="group relative min-w-0 text-center">
+            <Link href={a.home} title={a.tagline} className="m-press flex flex-col items-center gap-1.5 rounded-xl px-1 py-2 text-xs font-medium hover:bg-muted">
+              <AppMark id={a.id} className="size-14 rounded-[18px]" />
+              <span className="max-w-full truncate">{a.short}</span>
             </Link>
-          )}
-        </div>
-        {ready && !needsLicence && <InstallableApps />}
-        {needsLicence ? (
-          <p className="text-sm text-muted-foreground">
-            Add a licence key to unlock your apps. {user?.role === "admin" ? <Link href="/settings#licence" className="underline">Open licence settings</Link> : "Ask your workspace admin to activate the licence."}
-          </p>
-        ) : ready && apps.length === 0 && user?.role !== "admin" && (
-          <p className="text-sm text-muted-foreground">Ask your workspace admin to give you access to an app.</p>
-        )}
-        {ready && !needsLicence && user?.role === "admin" && APPS.length > apps.length && <p className="text-xs text-muted-foreground">Turn apps off in Settings → Overview → Products.</p>}
-      </div>
-    </div>
+            {canInstall && !installed.includes(a.id) && (
+              // Phones: More → Install apps. A full page load, so the browser offers this app and not the page before it
+              <a href={installHref(a.id)} aria-label={`Install ${a.name}`} title={`Install ${a.short} as its own app`}
+                className="mx-auto hidden h-7 items-center gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground md:inline-flex hover:bg-muted hover:text-foreground">
+                <Download className="w-3 h-3" aria-hidden /> Install
+              </a>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

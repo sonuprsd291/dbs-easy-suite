@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse, connection } from "next/server";
-import { APPS, APP_ICON_V } from "@/lib/apps";
+import { APPS, APP_ICON_V, enabledApps } from "@/lib/apps";
 import db from "@/lib/db";
 import { getBrand } from "@/lib/config";
 import { brandIconVersion } from "@/lib/brand-icon";
+import { appScope, suiteScope } from "@/lib/pwa-scope";
+import { enabledModules } from "@/lib/licence";
 
 /** Android shows about 12 characters of the app name: cut at a whole word ("DBS Easy Business Suite" → "DBS Easy"), never mid-word. */
 function shortName(name: string) {
@@ -23,6 +25,8 @@ const DEFAULT_BRANDS = ["DBS Easy Business Suite", "DBS EasyCRM", ""];
 export async function GET(req: NextRequest) {
   await connection();
   const b = getBrand();
+  const ua = req.headers.get("user-agent") ?? "";
+  const headers = { "Content-Type": "application/manifest+json", "Cache-Control": "no-cache", Vary: "User-Agent" };
   const one = APPS.find((a) => a.id === req.nextUrl.searchParams.get("app"));
   if (one) {
     const name = DEFAULT_BRANDS.includes(b.name.trim()) ? one.name : `${b.name} ${one.short}`;
@@ -33,8 +37,10 @@ export async function GET(req: NextRequest) {
         short_name: one.short,
         description: one.tagline,
         start_url: `${one.home}?pwa=${one.id}`,
-        scope: "/",
+        scope: appScope(one, ua),
         display: "standalone",
+        // Opened again from Home or a link: the open window is used (components/system/pwa-app.tsx shows the page asked for)
+        launch_handler: { client_mode: "focus-existing" },
         background_color: "#f7f8fb",
         theme_color: "#f7f8fb",
         orientation: "portrait-primary",
@@ -44,9 +50,10 @@ export async function GET(req: NextRequest) {
           { src: `/pwa/${one.id}-512.png?v=${APP_ICON_V}`, sizes: "512x512", type: "image/png", purpose: "maskable" },
         ],
       }),
-      { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "no-cache" } }
+      { headers }
     );
   }
+  const suite = suiteScope(ua, enabledApps(enabledModules()).length);
   // An uploaded logo becomes a proper square app icon (white tile, safe margin for round masks); otherwise the built-in one
   const v = brandIconVersion();
   const icons = db.settings.get("logo.data")
@@ -65,7 +72,7 @@ export async function GET(req: NextRequest) {
       name: b.name,
       short_name: shortName(b.name),
       description: "Manage leads and conversations",
-      start_url: "/",
+      ...suite,
       display: "standalone",
       // Installed app: system bars and splash match the app surface, not a coloured strip
       background_color: "#f7f8fb",
@@ -73,6 +80,6 @@ export async function GET(req: NextRequest) {
       orientation: "portrait-primary",
       icons,
     }),
-    { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "no-cache" } }
+    { headers }
   );
 }

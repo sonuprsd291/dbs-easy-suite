@@ -2,7 +2,7 @@
 
 import { w } from "@/lib/words";
 import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useGo } from "@/components/layout/use-go";
 import { Bell, BellRing, CheckCheck, Clock, MessageCircle, UserCheck, UserPlus, Volume2, VolumeX, X } from "lucide-react";
 import Link from "next/link";
 import { notify, type NotifyKind } from "@/lib/toast";
@@ -96,11 +96,11 @@ function onVisible() { if (document.visibilityState === "visible") { void loadNo
 
 /** The signed-in person's notifications (shared poller). */
 export function useNotifications() {
-  const router = useRouter();
+  const go = useGo();
   const [state, setState] = useState<NotifState>(store.state);
   const { soundUrl } = usePublicConfig();
   useEffect(() => setCustomSound(soundUrl), [soundUrl]);
-  useEffect(() => { navigate = (url) => router.push(url); }, [router]);
+  useEffect(() => { navigate = go; }, [go]);
   useEffect(() => {
     installSoundUnlock();
     store.subs.add(setState);
@@ -149,14 +149,14 @@ function dayGroup(iso: string): string {
 
 /** The list itself, shown as a popover on desktop and a sheet above the tab bar on phones. */
 export function NotificationPanel({ items, unread, markRead, onClose, anchor = "left" }: { items: Item[]; unread: number; badges?: Record<string, number>; markRead: (id?: string) => void; onClose: () => void; anchor?: "left" | "right" }) {
-  const router = useRouter();
+  const go = useGo();
   const [tab, setTab] = useState<"all" | "unread">("all");
   const [sound, setSound] = useState(true);
   useEffect(() => setSound(soundOn()), []);
   const open = (n: Item) => {
     if (!n.readAt) markRead(n.id);
     onClose();
-    if (n.url) router.push(n.url);
+    if (n.url) go(n.url);
   };
   const shown = tab === "unread" ? items.filter((n) => !n.readAt) : items;
   const groups = ["Today", "Yesterday", "Earlier"].map((g) => [g, shown.filter((n) => dayGroup(n.createdAt) === g)] as const).filter(([, l]) => l.length);

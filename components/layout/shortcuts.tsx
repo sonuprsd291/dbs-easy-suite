@@ -2,14 +2,15 @@
 
 import { w } from "@/lib/words";
 import { useEffect, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { useGo } from "@/components/layout/use-go";
 
 const GO: Record<string, [string, string]> = { t: ["/crm/today", "Today"], d: ["/crm/dashboard", "Dashboard"], p: ["/crm/pipeline", "Pipeline"], k: ["/crm/tasks", "Tasks"], w: ["/crm/inbox", "WhatsApp"] };
 const SKIP = ["/login", "/form", "/setup", "/i", "/p"];
 
 /** Keyboard shortcuts for people who live in the CRM all day. Press ? to see them. */
 export function KeyboardShortcuts() {
-  const router = useRouter();
+  const go = useGo();
   const pathname = usePathname();
   const [help, setHelp] = useState(false);
 
@@ -27,15 +28,15 @@ export function KeyboardShortcuts() {
         return;
       }
       if (e.key === "n") {
-        if (!pathname.startsWith("/crm/leads/new")) router.push("/crm/leads/new");
+        if (!pathname.startsWith("/crm/leads/new")) go("/crm/leads/new");
         return;
       }
       if (e.key === "g") { g = Date.now(); return; }
-      if (g && Date.now() - g < 1200 && GO[e.key]) { g = 0; router.push(GO[e.key][0]); }
+      if (g && Date.now() - g < 1200 && GO[e.key]) { g = 0; go(GO[e.key][0]); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [pathname, router]);
+  }, [pathname, go]);
 
   if (!help) return null;
   const rows: [string, string][] = [["/", w("Search leads")], ["n", w("Add a lead")], ...Object.entries(GO).map(([k, v]) => [`g then ${k}`, `Go to ${v[1]}`] as [string, string]), ["?", "Show / hide this help"]];

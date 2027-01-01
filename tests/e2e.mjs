@@ -30,6 +30,17 @@ const admin = jar(), member = jar(), anon = jar();
 
 assert.equal((await anon.f("/api/pipeline")).status, 401); ok("API needs sign-in");
 assert.equal((await anon.f("/api/leads/export")).status, 401); ok("export needs sign-in");
+// Apps installed on their own: the start page survives signing in, and each app owns only its own pages
+{
+  const to = new URL((await anon.f("/hr?pwa=hr")).headers.get("location"), BASE);
+  assert.equal(to.pathname, "/login"); assert.equal(to.searchParams.get("next"), "/hr?pwa=hr");
+  const chrome = { "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36" };
+  const hr = await json(await anon.f("/manifest.json?app=hr", { headers: chrome }));
+  assert.equal(hr.scope, "/hr"); assert.ok(hr.start_url.startsWith(hr.scope));
+  const suite = await json(await anon.f("/manifest.json", { headers: chrome }));
+  assert.equal(suite.id, "/"); assert.ok(suite.start_url.startsWith(suite.scope));
+  ok("each installed app has its own pages");
+}
 assert.equal((await admin.f("/api/settings", { method: "POST", headers: { "sec-fetch-site": "cross-site" }, body: "{}" })).status, 403);
 ok("cross-origin browser requests cannot write settings");
 

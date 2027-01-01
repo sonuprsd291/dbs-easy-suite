@@ -14,6 +14,7 @@
 import { useRouter, usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Calculator, Keyboard, Search, Star, X } from "lucide-react";
+import { useGo } from "@/components/layout/use-go";
 import { logout } from "@/components/auth/use-current-user";
 import { createPortal } from "react-dom";
 
@@ -129,6 +130,7 @@ const fieldKey = (el: HTMLInputElement | HTMLTextAreaElement) => el.getAttribute
 /** Mounted once (in the sidebar): listens for the keys and owns the menus, help and calculator. */
 export function BusyShortcuts() {
   const router = useRouter();
+  const openPage = useGo();
   const pathname = usePathname();
   const [menu, setMenu] = useState<Cmd["menu"] | "fav" | "all" | "ledger" | "narration" | null>(null);
   const [help, setHelp] = useState(false);
@@ -137,7 +139,7 @@ export function BusyShortcuts() {
   const lastField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(""), 2200); return () => clearTimeout(t); }, [toast]);
 
-  const go = useCallback((href: string) => { setMenu(null); setHelp(false); router.push(href); }, [router]);
+  const go = useCallback((href: string) => { setMenu(null); setHelp(false); openPage(href); }, [openPage]);
   const runCmd = useCallback((c: Cmd) => {
     if (c.id === "ledger") { setMenu("ledger"); return; }
     if (c.id === "help") { setMenu(null); setHelp(true); return; }

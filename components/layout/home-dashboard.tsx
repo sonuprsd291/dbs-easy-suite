@@ -1,5 +1,6 @@
 "use client";
 
+import { AppLauncher } from "@/components/layout/app-launcher";
 import { InstallableApps } from "@/components/layout/installable-apps";
 import { w } from "@/lib/words";
 import { baseInvRole } from "@/lib/inventory-roles";
@@ -10,7 +11,7 @@ import { usePublicConfig } from "@/components/auth/use-public-config";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { useLiveRefresh } from "@/components/layout/use-live-refresh";
 import { AppMark } from "@/components/brand/app-mark";
-import { APPS, appsForUser, type AppId } from "@/lib/apps";
+import { appsForUser, type AppId } from "@/lib/apps";
 import type { HomeData } from "@/lib/home";
 import { usePacks } from "@/components/packs/registry";
 
@@ -64,7 +65,7 @@ function AppCard({ id, title, href, children, wide }: { id: AppId; title: string
 }
 
 export function HomeDashboard() {
-  const { modules, licensed, loaded, brandName, brandColor } = usePublicConfig();
+  const { modules, licensed, loaded, brandName } = usePublicConfig();
   const { user, loading } = useCurrentUser();
   const packs = usePacks();
   const [data, setData] = useState<HomeData | null>(null);
@@ -145,6 +146,7 @@ export function HomeDashboard() {
             {isAdmin && <Link href="/settings#licence" className="rounded-lg bg-amber-600 text-white px-3 py-1.5 font-medium hover:bg-amber-700">Open licence settings</Link>}
           </div>
         )}
+        {ready && !needsLicence && <AppLauncher apps={apps} />}
         {ready && !needsLicence && <InstallableApps />}
         {ready && apps.length === 0 && !needsLicence && !isAdmin && (
           <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">You don&apos;t have access to any app yet. Ask your workspace admin to give you access.</p>
@@ -352,31 +354,6 @@ export function HomeDashboard() {
                   </ul>
                 )}
               </section>
-              {apps.length > 0 && (
-                <section className="rounded-xl border bg-card min-w-0">
-                  <h2 className="px-4 py-3 border-b text-sm font-semibold">Your apps</h2>
-                  <ul className="p-1.5">
-                    {apps.map((a) => {
-                      return (
-                        <li key={a.id}><Link href={a.home} className="flex items-center gap-3 rounded-lg px-2.5 py-2 hover:bg-muted min-w-0">
-                          <AppMark id={a.id} />
-                          <span className="min-w-0 flex-1"><span className="block text-sm font-medium truncate">{a.name}</span><span className="block text-xs text-muted-foreground truncate">{a.tagline}</span></span>
-                          <ArrowRight className="w-4 h-4 text-muted-foreground shrink-0" />
-                        </Link></li>
-                      );
-                    })}
-                    <li><Link href="/team-chat" className="flex items-center gap-3 rounded-lg px-2.5 py-2 hover:bg-muted min-w-0">
-                      <span className="relative w-8 h-8 rounded-lg grid place-items-center shrink-0 text-white" style={{ backgroundColor: brandColor }}>
-                        <MessagesSquare className="w-4 h-4" />
-                        {!!data.chatUnread && <span className="absolute -top-1.5 -right-1.5 min-w-4 h-4 px-1 rounded-full bg-red-500 text-[10px] leading-4 text-center">{data.chatUnread > 9 ? "9+" : data.chatUnread}</span>}
-                      </span>
-                      <span className="min-w-0 flex-1"><span className="block text-sm font-medium">Team Chat</span><span className="block text-xs text-muted-foreground truncate">Talk to teammates and share work</span></span>
-                      <ArrowRight className="w-4 h-4 text-muted-foreground shrink-0" />
-                    </Link></li>
-                  </ul>
-                  {isAdmin && APPS.length > apps.length && !needsLicence && <p className="px-4 pb-3 text-xs text-muted-foreground">More apps: Settings → Overview → Products.</p>}
-                </section>
-              )}
             </aside>
           </div>
         )}

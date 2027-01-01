@@ -76,8 +76,8 @@ export function proxy(req: NextRequest) {
   if (!session) {
     if (isApi) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const url = new URL("/login", req.url);
-    // The OAuth consent screen needs its query back after signing in
-    if (pathname !== "/") url.searchParams.set("next", pathname.startsWith("/oauth/") ? pathname + req.nextUrl.search : pathname);
+    // The query comes back after signing in: the OAuth consent screen needs it, and so does an installed app's start page (?pwa=)
+    if (pathname !== "/") { const q = new URLSearchParams(req.nextUrl.search); q.delete("_rsc"); url.searchParams.set("next", pathname + (q.size ? `?${q}` : "")); }
     return NextResponse.redirect(url);
   }
 

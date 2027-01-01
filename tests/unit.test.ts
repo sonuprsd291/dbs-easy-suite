@@ -460,3 +460,34 @@ test("security: WhatsApp flow steps may only save into known lead fields", () =>
   ] }));
   assert.deepEqual(cfg.steps.map((s: { id: string }) => s.id), ["a"]);
 });
+
+// ── one window per app ───────────────────────────────────────────────────────
+import { kindOf, otherWindow } from "@/lib/app-window";
+import { appScope, suiteScope } from "@/lib/pwa-scope";
+
+test("links to another app leave the window; shared pages and the same app don't", () => {
+  const u = (p: string) => new URL(p, "https://x.test");
+  assert.equal(kindOf("/apps"), "home");
+  assert.equal(kindOf("/contacts"), null);
+  assert.equal(otherWindow(u("/invoicing/invoices/new?leadId=1"), "crm"), "invoice");
+  assert.equal(otherWindow(u("/crm/leads/1"), "home"), "crm");
+  assert.equal(otherWindow(u("/apps"), "hr"), "home");
+  assert.equal(otherWindow(u("/crm/tasks"), "crm"), null);
+  assert.equal(otherWindow(u("/contacts"), "crm"), null);
+  assert.equal(otherWindow(u("/api/leads/export"), "home"), null);
+  assert.equal(otherWindow(u("/crm/tasks"), null), null);
+});
+
+test("an installed app owns only its own pages, so the others can be installed too", () => {
+  const pc = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36";
+  const android = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/140.0.0.0 Mobile Safari/537.36";
+  const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1";
+  const crm = { prefixes: ["/crm"] };
+  assert.equal(appScope(crm, pc), "/crm");
+  assert.equal(appScope(crm, android), "/crm");
+  assert.equal(appScope(crm, iphone), "/");
+  assert.equal(suiteScope(pc, 9).scope, "/apps");
+  assert.equal(suiteScope(pc, 1).scope, "/");
+  assert.equal(suiteScope(android, 9).scope, "/");
+  assert.equal(suiteScope(iphone, 9).scope, "/");
+});

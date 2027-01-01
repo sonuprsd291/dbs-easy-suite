@@ -59,7 +59,9 @@ self.addEventListener("notificationclick", (event) => {
       // Apps can be installed one by one (HR, CRM…): an HR alert opens in the HR window when there is one
       const section = (u) => new URL(u).pathname.split("/")[1] || "";
       const mine = clients.filter((c) => new URL(c.url).origin === self.location.origin && "focus" in c);
-      const client = mine.find((c) => section(c.url) === section(target)) || mine[0];
+      // No window for that app: use Home or a shared page's window, never one that's busy with another app
+      const APP = ["crm", "invoicing", "projects", "accounts", "inventory", "hr", "email", "calendar", "whatsapp"];
+      const client = mine.find((c) => section(c.url) === section(target)) || (APP.includes(section(target)) ? mine.find((c) => !APP.includes(section(c.url))) : mine[0]);
       if (client) return client.focus().then((c) => (c && "navigate" in c ? c.navigate(target) : undefined));
       return self.clients.openWindow ? self.clients.openWindow(target) : undefined;
     })
