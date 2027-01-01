@@ -22,7 +22,7 @@ export const GLYPHS = {
   accounts: f(B, "M22 9A17 17 0 1 0 39 26H27A5 5 0 0 1 22 21Z") + f(G, "M27 5A16 16 0 0 1 43 21H30A3 3 0 0 1 27 18Z"),
   // Inventory: a box
   inventory: f(G, "M24 4L41 13.5L24 23L7 13.5Z") + f(C, "M5.5 17L22.5 26.5V44L8 36A5 5 0 0 1 5.5 31.6Z") + f(B, "M42.5 17L25.5 26.5V44L40 36A5 5 0 0 0 42.5 31.6Z"),
-  // HR: a person, shoulders drawn as the logo's nested arches
+  // HR: a person, shoulders drawn as two arches
   hr: circ(G, 24, 13.5, 8.5) + f(C, "M9 42A3 3 0 0 1 6 39A18 14 0 0 1 42 39A3 3 0 0 1 39 42Z") + f(B, "M15 42V41A9 8.5 0 0 1 33 41V42Z"),
   // Email: a sealed envelope
   email: rr(B, 4, 9, 40, 31, 6) + f(C, "M10 9H38A6 6 0 0 1 44 15L27 27.5A5 5 0 0 1 21 27.5L4 15A6 6 0 0 1 10 9Z") + circ(G, 24, 18.5, 4.5),

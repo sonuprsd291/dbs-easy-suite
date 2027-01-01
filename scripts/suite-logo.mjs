@@ -1,4 +1,4 @@
-// Draws the DBS Easy Business Suite logo: the mark (a "D" with the apps nested inside) and the wordmark, with the
+// Draws the DBS Easy Business Suite logo: the mark (a "D" built from app blocks) and the wordmark, with the
 // text turned into outlines so the SVG looks the same everywhere. Writes SVGs and PNGs into the output folder.
 // node scripts/suite-logo.mjs <plus-jakarta-sans 800 .woff2> <600 .woff2> <out dir>
 import { createRequire } from "node:module";
@@ -11,17 +11,16 @@ const { chromium } = require("playwright");
 const [, , bold, semi, out] = process.argv;
 fs.mkdirSync(out, { recursive: true });
 
-// The mark: one D with the apps nested inside it, each layer a smaller D sharing the same spine and arc centre (one
-// suite, everything inside). On a 48 grid: 33 × 36 at (6, 6), each layer half the size of the one around it (radius 18, 9, 4.5), so blue leads.
+// The mark: a D whose spine is three separate app blocks, held together as one letter by the big blue curve.
+// On a 48 grid: 33 × 36 at (6, 6). Blocks are 10 × 10.5 with gaps of 2.25, and the curve's two arms line up with the
+// top and bottom block.
 const MARK_W = 33, MARK_CX = 6 + MARK_W / 2;
-const half = (r) => `V${24 - r}H21A${r} ${r} 0 0 1 21 ${24 + r}H6Z`; // a D of radius r, flat on the spine
-const tiles = (c) => `<path fill-rule="evenodd" fill="${c[0]}" d="M11 6H21A18 18 0 0 1 21 42H11A5 5 0 0 1 6 37V11A5 5 0 0 1 11 6Z M6 ${24 + 8.7}${half(8.7)}"/>
-  <path fill="${c[1]}" d="M6 33H21A9 9 0 0 0 30 24H25.2A4.2 4.2 0 0 1 21 28.2H6Z"/>
-  <path fill="${c[2]}" d="M6 15H21A9 9 0 0 1 30 24H25.2A4.2 4.2 0 0 0 21 19.8H6Z"/>
-  <path fill="${c[3]}" d="M6 28.5${half(4.5)}"/>`;
+const block = (fill, y) => `<rect x="6" y="${y}" width="10" height="10.5" rx="3" fill="${fill}"/>`;
+const tiles = (c) => `<path fill="${c[0]}" d="M20.75 6H21A18 18 0 0 1 21 42H20.75A2.5 2.5 0 0 1 18.25 39.5V34A2.5 2.5 0 0 1 20.75 31.5H21A7.5 7.5 0 0 0 21 16.5H20.75A2.5 2.5 0 0 1 18.25 14V8.5A2.5 2.5 0 0 1 20.75 6Z"/>
+  ${block(c[1], 6)}${block(c[2], 18.75)}${block(c[3], 31.5)}`;
 
-const COLOURS = [BLUE, AQUA, CORAL, AMBER];
-const COLOURS_DARK = ["#2F62FF", AQUA, CORAL, AMBER]; // a slightly lighter blue, for dark backgrounds
+const COLOURS = [BLUE, CORAL, AMBER, AQUA];
+const COLOURS_DARK = ["#2F62FF", CORAL, AMBER, AQUA]; // a slightly lighter blue, for dark backgrounds
 
 // App-style icon: white tile, the four-colour D. `k` = size of the D; .8 stays inside Android's round crop. `rx` = corner radius.
 const markIcon = (size, k = 0.8, rx = 0) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 48 48">
