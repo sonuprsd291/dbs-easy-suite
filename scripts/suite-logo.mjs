@@ -4,6 +4,7 @@
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
+import { AMBER, AQUA, BLUE, CORAL, WHITE } from "./brand-glyphs.mjs";
 const require = createRequire(process.cwd() + "/x.js");
 const fontkit = require("fontkit");
 const { chromium } = require("playwright");
@@ -14,19 +15,19 @@ fs.mkdirSync(out, { recursive: true });
 // suite, everything inside). On a 48 grid: 33 × 36 at (6, 6), three layers in even steps of 6.
 const MARK_W = 33, MARK_CX = 6 + MARK_W / 2;
 const half = (r) => `V${24 - r}H21A${r} ${r} 0 0 1 21 ${24 + r}H6Z`; // a D of radius r, flat on the spine
-const tiles = (c) => `<path fill-rule="evenodd" fill="${c[0]}" d="M11 6H21A18 18 0 0 1 21 42H11A5 5 0 0 1 6 37V11A5 5 0 0 1 11 6Z M6 ${24 + 11.7}${half(11.7)}"/>
-  <path fill-rule="evenodd" fill="${c[1]}" d="M6 36${half(12)} M6 ${24 + 5.7}${half(5.7)}"/>
-  <path fill="${c[2]}" d="M6 30${half(6)}"/>`;
+const tiles = (c) => `<path fill="${c[0]}" d="M11 6H21A18 18 0 0 1 39 24H32.7A11.7 11.7 0 0 0 21 12.3H6V11A5 5 0 0 1 11 6Z"/>
+  <path fill="${c[1]}" d="M11 42H21A18 18 0 0 0 39 24H32.7A11.7 11.7 0 0 1 21 35.7H6V37A5 5 0 0 0 11 42Z"/>
+  <path fill-rule="evenodd" fill="${c[2]}" d="M6 36${half(12)} M6 ${24 + 5.7}${half(5.7)}"/>
+  <path fill="${c[3]}" d="M6 30${half(6)}"/>`;
 
-const VIOLET = "#5B21FF", PINK = "#FF4D8D", GOLD = "#FFC93C";
-const COLOURS = [VIOLET, PINK, GOLD];
-const COLOURS_DARK = ["#ffffff", PINK, GOLD]; // for dark backgrounds and on the violet icon
+const COLOURS = [BLUE, AQUA, CORAL, AMBER];
+const COLOURS_DARK = ["#5C80FF", AQUA, CORAL, AMBER]; // a lighter blue, for dark backgrounds
 
-// App-style icon: solid violet, white outer D. `k` = size of the D; .8 stays inside Android's round crop. `rx` = corner radius.
+// App-style icon: white tile, the four-colour D. `k` = size of the D; .8 stays inside Android's round crop. `rx` = corner radius.
 const markIcon = (size, k = 0.8, rx = 0) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 48 48">
-  <rect width="48" height="48" rx="${rx}" fill="${VIOLET}"/>
-  <g transform="translate(${(24 - MARK_CX * k).toFixed(2)} ${(24 - 24 * k).toFixed(2)}) scale(${k})">${tiles(COLOURS_DARK)}</g></svg>`;
-// Mark on its own (for light backgrounds): violet outside, pink and gold inside
+  <rect width="48" height="48" rx="${rx}" fill="${WHITE}"/>
+  <g transform="translate(${(24 - MARK_CX * k).toFixed(2)} ${(24 - 24 * k).toFixed(2)}) scale(${k})">${tiles(COLOURS)}</g></svg>`;
+// Mark on its own (for light backgrounds): four colours
 const markColour = (size, c = COLOURS) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="${MARK_CX - 20.25} 3.75 40.5 40.5">${tiles(c)}</svg>`;
 
 // Wordmark as outlines, measured from the real glyph shapes (ink box), not the font's advance widths
@@ -54,7 +55,7 @@ function textPath(font, text, size, tracking = 0) {
  * - Clear space = s on every side; the viewBox is cut to that, so the logo centres correctly wherever it is placed.
  */
 function lockup(dark) {
-  const ink = dark ? "#ffffff" : "#0f172a", sub = dark ? "#C4B0FF" : VIOLET;
+  const ink = dark ? "#ffffff" : "#0f172a", sub = dark ? "#A9BBFF" : BLUE;
   const t1 = textPath(fB, "DBS Easy", 40, -0.6);
   const base2 = textPath(fS, "BUSINESS SUITE", 13, 0);
   const C1 = -t1.box.y1;                                 // cap top of line 1 above its baseline (ink)

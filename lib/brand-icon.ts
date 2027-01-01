@@ -1,4 +1,4 @@
-import { APPS } from "@/lib/apps";
+import { APPS, APP_ICON_V } from "@/lib/apps";
 import db from "@/lib/db";
 
 /**
@@ -25,9 +25,6 @@ const loadSharp = () => (sharpMod ??= import("sharp").then((m) => (m.default ?? 
 export function brandIconVersion() {
   return (db.settings.get("brand.logoUrl") || "").split("v=")[1] || "0";
 }
-
-/** The app icons' version: bump when public/pwa is redrawn, so phones fetch the new pictures. */
-export const APP_ICON_V = "2";
 
 /**
  * Icon and status-bar badge for a push notification. A notification that opens an app (CRM, Invoice, …) uses that

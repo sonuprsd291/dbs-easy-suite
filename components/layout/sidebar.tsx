@@ -13,6 +13,7 @@ import { usePublicConfig } from "@/components/auth/use-public-config";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { useSidebarCollapsed } from "./use-sidebar-collapsed";
+import { AppMark } from "@/components/brand/app-mark";
 import { SuiteMark, isSuiteName } from "@/components/brand/suite-logo";
 import { enablePush, getPushState } from "@/lib/push-client";
 import { celebrate } from "@/lib/celebrate";
@@ -205,15 +206,16 @@ function AppSwitcher({ app, modules, collapsed }: { app: AppId; modules: string[
     <div className="relative px-3 pt-3">
       <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="menu" title={collapsed ? cur.name : "Switch app"}
         className={`w-full h-9 flex items-center ${collapsed ? "justify-center" : "gap-2 px-2.5"} rounded-lg border text-sm hover:bg-accent/70`}>
-        <LayoutGrid className="w-4 h-4 shrink-0" />
+        <AppMark id={cur.id} className="size-6 rounded-md" />
         {!collapsed && <><span className="font-medium truncate mr-auto">{cur.short === "CRM" ? "CRM" : cur.short}</span><ChevronsUpDown className="w-3.5 h-3.5 text-muted-foreground" /></>}
       </button>
       {open && (
         <div role="menu" className="absolute z-30 left-3 top-[calc(100%+4px)] w-60 rounded-xl border bg-popover text-popover-foreground shadow-lg p-1">
           {apps.map((a) => (
             <Link key={a.id} role="menuitem" href={a.home} onClick={() => setOpen(false)}
-              className={`block rounded-lg px-3 py-2 hover:bg-accent ${a.id === app ? "bg-accent/60" : ""}`}>
-              <span className="block text-sm font-medium">{a.name}</span><span className="block text-xs text-muted-foreground">{a.tagline}</span>
+              className={`flex items-center gap-2.5 rounded-lg px-2 py-2 hover:bg-accent ${a.id === app ? "bg-accent/60" : ""}`}>
+              <AppMark id={a.id} />
+              <span className="min-w-0"><span className="block text-sm font-medium">{a.name}</span><span className="block text-xs text-muted-foreground">{a.tagline}</span></span>
             </Link>
           ))}
           <Link role="menuitem" href="/apps" onClick={() => setOpen(false)} className="block rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-accent border-t mt-1">All apps</Link>
@@ -809,12 +811,12 @@ function MobileNav({
                     <h3 className="m-group-label">Switch app</h3>
                     <div className="grid grid-cols-4 gap-y-3 gap-x-2">
                       <Link href="/apps" onClick={() => tap()} className="m-press flex flex-col items-center gap-1.5 text-xs font-medium"><span className={`grid size-14 place-items-center rounded-[18px] bg-[#0b1b3a] text-white ${pathname === "/apps" ? "ring-2 ring-offset-2 ring-offset-background ring-indigo-600" : ""}`}><House className="w-6 h-6" /></span>Home</Link>
-                      {myApps.map((a) => { const t = APP_TILE[a.id]; return (
+                      {myApps.map((a) => (
                         <Link key={a.id} href={a.home} onClick={() => tap()} aria-current={a.id === app ? "true" : undefined} className="m-press flex flex-col items-center gap-1.5 text-xs font-medium text-center">
-                          <span className={`grid size-14 place-items-center rounded-[18px] ${t.tone} ${a.id === app && inApp ? "ring-2 ring-offset-2 ring-offset-background ring-indigo-600" : ""}`}><t.icon className="w-6 h-6" /></span>
+                          <span className={`rounded-[18px] ${a.id === app && inApp ? "ring-2 ring-offset-2 ring-offset-background ring-indigo-600" : ""}`}><AppMark id={a.id} className="size-14 rounded-[18px]" /></span>
                           {a.short}
                         </Link>
-                      ); })}
+                      ))}
                     </div>
                   </section>
                 )}

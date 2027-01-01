@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
   const png = await brandIcon(kind, size);
   // Relative, so it's right behind any proxy
   // The status-bar badge must be a one-colour shape, never the full-colour icon (Android would draw a square)
-  if (!png) return new NextResponse(null, { status: 307, headers: { Location: kind === "badge" ? "/badge-96.png" : size > 192 ? "/icon-512.png?v=3" : "/icon-192.png?v=3" } });
+  if (!png) return new NextResponse(null, { status: 307, headers: { Location: kind === "badge" ? "/badge-96.png" : size > 192 ? "/icon-512.png?v=4" : "/icon-192.png?v=4" } });
   return new NextResponse(new Uint8Array(png), {
     headers: {
       "Content-Type": "image/png",
