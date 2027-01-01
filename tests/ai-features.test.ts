@@ -141,3 +141,22 @@ test("lead analysis: the AI sees the form's answers, your own fields and the ad,
   const { leadContext } = await import("../lib/ai-context");
   assert.doesNotMatch(leadContext(lead("Plain", { extra: "{oops", custom: "[]" })), /Form answers|Lead fields|Came from/);
 });
+
+test("lead analysis: phone numbers and emails are left out whatever the field is called; budgets and quantities stay", async () => {
+  const { withoutContacts, leadContext } = await import("../lib/ai-context");
+  for (const n of ["9876543210", "98765 43210", "98765-43210", "+91 98765 43210", "+91-9876543210", "919876543210", "09876543210", "987-654-3210", "+971 50 123 4567", "+1 (415) 555-2671", "011-23456789", "owner@shop.co.in", "९८७६५४३२१०"])
+    assert.equal(withoutContacts("Anything", n), "", n);
+  assert.equal(withoutContacts("What is your WhatsApp number?", "971501234567"), "");
+  assert.equal(withoutContacts("contact_number", "23456789"), "");
+  assert.equal(withoutContacts("Message", "Call 9876543210 or a.b@x.com after 5 pm"), "Call (phone number given) or (email given) after 5 pm");
+  for (const keep of ["₹30,000–50,000", "60000-80000", "60000 - 80000", "₹70,000 - ₹90,000", "50000 bottles", "9000000", "2027-01-15", "15/01/2027 10:30", "Within 30 days", "560001", "@cakeshop on Instagram", "https://cakeshop.in/menu"])
+    assert.equal(withoutContacts("Budget or need", keep), keep);
+  assert.equal(withoutContacts("How many orders do you get on WhatsApp?", "200-300 a month"), "200-300 a month");
+
+  const phone = db.customField.create({ key: "owner_direct", label: "Owner direct line", type: "text" });
+  const size = db.customField.create({ key: "size", label: "Shop size", type: "text" });
+  const text = leadContext(lead("Contact lead", { custom: JSON.stringify({ [phone.key]: "98111 22333", [size.key]: "1200 sq ft" }),
+    extra: JSON.stringify({ contact_number: "9811122334", "What is your WhatsApp number?": "+91 98111 22335", anything_else: "Mail me at me@bakery.in, need 500 boxes" }) }));
+  for (const no of ["98111", "9811122334", "me@bakery.in", "contact number", "Owner direct line"]) assert.ok(!text.includes(no), no);
+  for (const has of ["Shop size: 1200 sq ft", "need 500 boxes"]) assert.ok(text.includes(has), has);
+});

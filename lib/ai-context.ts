@@ -19,15 +19,32 @@ const parse = (json: unknown): Record<string, unknown> => { try { const v = JSON
 /** Form fields that say nothing about the need: ids, and contact details the AI doesn't have to see. Short names only: a whole question may end in "WhatsApp?" */
 const NOT_ANSWERS = /^([a-z]+_){0,2}(id|ids|phone|mobile|whatsapp|email|e_mail|token|consent)(_number|_address)?$/i;
 const MAX_ANSWERS = 5000;
+/** A question or field that asks for contact details: any long number in its answer is one, whatever the country. */
+const ASKS_CONTACT = /phone|mobile|whats ?app|contact|e-?mail|\bcell\b|\btel\b|call you|reach you|फ़ोन|फोन|मोबाइल|नंबर/i;
+const EMAIL = /[^\s@<>()[\],;:"']+@[^\s@<>()[\],;:"']+\.[a-z]{2,}/gi;
+const SEP = "[ .()-]{0,3}";
+// +country numbers, Indian landlines with their 0 code, and Indian mobiles with or without 91 / 0
+const PHONE = new RegExp(`(?<!\\d)(?:\\+\\d(?:${SEP}\\d){7,14}|0\\d{2,4}[ -]{1,3}\\d{6,8}|(?:(?:0{0,2}91|0)${SEP})?[6-9](?:${SEP}\\d){9})(?!\\d)`, "g");
+const LONG_NUMBER = new RegExp(`(?<!\\d)\\d(?:${SEP}\\d){6,14}(?!\\d)`, "g");
+/** "60000-80000" has ten digits like a mobile number, but it's a budget or a quantity. */
+const isRange = (n: string) => { const parts = n.match(/\d+/g) ?? []; return !n.startsWith("+") && parts.length > 1 && parts.every((p) => p.endsWith("00")); };
+
+/** An answer without the phone numbers and email addresses in it. Empty when it was nothing else. */
+export function withoutContacts(label: string, value: unknown) {
+  const given = (what: string) => (n: string) => (what === "phone number" && isRange(n) ? n : `(${what} given)`);
+  let v = String(value).replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x966)).replace(EMAIL, given("email")).replace(PHONE, given("phone number"));
+  if (ASKS_CONTACT.test(label.replace(/_+/g, " "))) v = v.replace(LONG_NUMBER, given("phone number"));
+  return v.replace(/\((?:email|phone number) given\)/g, "").replace(/[^\p{L}\p{N}]/gu, "") ? v.trim() : "";
+}
 
 /** What came with the lead: the form's questions and answers, your own fields, where they are and the ad they answered. */
 export function leadAnswers(l: Record<string, unknown>) {
-  const row = (label: string, v: unknown) => `- ${label}: ${String(v).trim().slice(0, 1200)}`;
   const filled = (v: unknown) => v !== null && v !== undefined && typeof v !== "object" && !!String(v).trim();
-  const form = Object.entries(parse(l.extra)).filter(([k, v]) => filled(v) && !NOT_ANSWERS.test(k.trim().replace(/[\s-]+/g, "_")))
-    .map(([k, v]) => row(k.replace(/_+/g, " ").trim(), v)).join("\n").slice(0, MAX_ANSWERS);
+  const row = (label: string, v: unknown) => { const answer = withoutContacts(label, v); return answer ? `- ${label}: ${answer.slice(0, 1200)}` : ""; };
+  const answers = (list: [string, string, unknown][]) => list.filter(([key, , v]) => filled(v) && !NOT_ANSWERS.test(key.trim().replace(/[\s-]+/g, "_"))).map(([, label, v]) => row(label, v)).filter(Boolean).join("\n").slice(0, MAX_ANSWERS);
+  const form = answers(Object.entries(parse(l.extra)).map(([k, v]) => [k, k.replace(/_+/g, " ").trim(), v]));
   const custom = parse(l.custom);
-  const own = db.customField.findAll().filter((f) => filled(custom[f.key])).map((f) => row(f.label, custom[f.key])).join("\n").slice(0, MAX_ANSWERS);
+  const own = answers(db.customField.findAll().map((f) => [f.key, f.label, custom[f.key]]));
   // Meta's forms send the ad set and the ad in the keyword and content tags
   const meta = l.utmMedium === "instant-form";
   const ad = [["Campaign", l.utmCampaign], ["Ad set", l.adGroup || (meta ? l.utmTerm : null)], ["Ad", l.ad || (meta ? l.utmContent : null)], ["Searched for", meta ? null : l.utmTerm]]
