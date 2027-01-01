@@ -41,4 +41,14 @@ jobs:
       - name: GitHub release with notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "${GITHUB_REF_NAME}" --generate-notes --title "${GITHUB_REF_NAME}"
+          GH_REPO: ${{ github.repository }}
+        # The release may already be there (published by hand or with the tag): keep it, and only add notes if it has none
+        run: |
+          if ! body="$(gh release view "$GITHUB_REF_NAME" --json body --jq .body 2>/dev/null)"; then
+            gh release create "$GITHUB_REF_NAME" --generate-notes --title "$GITHUB_REF_NAME"
+          elif [ -z "$body" ]; then
+            notes="$(gh api "repos/$GH_REPO/releases/generate-notes" -f tag_name="$GITHUB_REF_NAME" --jq .body)"
+            gh release edit "$GITHUB_REF_NAME" --notes "$notes"
+          else
+            echo "Release $GITHUB_REF_NAME already exists with notes, nothing to do."
+          fi
