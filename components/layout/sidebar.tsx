@@ -167,6 +167,23 @@ function settingsHref(app: AppId, pathname: string) {
 /** Shared pages every app has: shown in the sidebar's bottom dock, not repeated in each app's list */
 export const SHARED_HREFS = ["/team-chat", "/contacts", "/settings"];
 
+/** Home's sidebar: the pages people open every day, from all their apps (each opens in its app's window). The apps themselves are the tiles on the page. */
+const HOME_NAV: { href: string; label: string; group: string }[] = [
+  { href: "/crm/today", label: "Follow-ups", group: "My work" },
+  { href: "/crm/tasks", label: "Tasks", group: "My work" },
+  { href: "/crm/inbox", label: "WhatsApp", group: "My work" },
+  { href: "/projects/tasks", label: "Project tasks", group: "My work" },
+  { href: "/email", label: "Email inbox", group: "My work" },
+  { href: "/calendar", label: "Calendar", group: "My work" },
+  { href: "/hr/me", label: "My attendance", group: "My work" },
+  { href: "/invoicing/invoices", label: "Invoices", group: "Money" },
+  { href: "/accounts/expenses", label: "Expenses", group: "Money" },
+];
+const homeNav = (canSee: (n: NavItem) => boolean) => HOME_NAV.flatMap((h) => {
+  const n = NAV.find((x) => x.href === h.href);
+  return n && canSee(n) ? [{ ...n, ...h }] : [];
+});
+
 /** Nav items for the app being used, in sections; shared items (contacts, team, settings) show everywhere. */
 export function navFor(app: AppId) {
   const list = NAV.filter((n) => !n.app || n.app === app);
@@ -234,10 +251,16 @@ export function Sidebar() {
   const chatAvailable = appsForUser(modules, user).length > 0;
   const locked = useLockedApp();
   const multiApp = appsForUser(modules, user).length > 1 && !locked;
-  const allItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && packItemOk(n, user as never) && packHidesOk(n.href, modules, user as never, !!plantSimple) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.feature || !!features?.[n.feature]) && (!n.admin || isAdmin) && (!n.notAdmin || !isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled) && (n.href !== "/crm/broadcasts" || !appsForUser(modules, user as never).some((a) => a.id === "whatsapp")));
-  // Home, and shared pages opened from it, aren't in any one app: no app's menu there
+  const canSee = (n: NavItem) => packRoleOk(n, modules, user as never) && packItemOk(n, user as never) && packHidesOk(n.href, modules, user as never, !!plantSimple) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.feature || !!features?.[n.feature]) && (!n.admin || isAdmin) && (!n.notAdmin || !isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled) && (n.href !== "/crm/broadcasts" || !appsForUser(modules, user as never).some((a) => a.id === "whatsapp"));
+  const allItems = navFor(app).filter(canSee);
+  // Home, and shared pages opened from it, aren't in any one app: the daily pages from across your apps instead
   const atHome = useAtHome(pathname) && multiApp;
-  const navItems = [...allItems.filter((n) => !(atHome && n.app)).filter((n) => !SHARED_HREFS.includes(n.href)), ...allItems.filter((n) => n.href === "/team-chat" || n.href === "/contacts").map((n) => ({ ...n, group: "Workspace" }))];
+  const shared = allItems.filter((n) => n.href === "/team-chat" || n.href === "/contacts").map((n) => ({ ...n, group: "Workspace" }));
+  const navItems: NavItem[] = atHome
+    ? [...allItems.filter((n) => n.href === "/apps"), ...homeNav(canSee), ...shared,
+      ...(isAdmin ? [{ icon: Users, label: "Team", href: "/settings#team", admin: true, group: "Manage" }] : []),
+      { icon: Smartphone, label: "Install apps", href: "/account#apps", admin: false, group: "Manage" }]
+    : [...allItems.filter((n) => !SHARED_HREFS.includes(n.href)), ...shared];
   const settingsItem = allItems.find((n) => n.href === "/settings");
   const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/email" || href === "/calendar" || href === "/whatsapp" || href === "/inventory/plant" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
@@ -318,7 +341,12 @@ export function Sidebar() {
               <Link
                 key={label}
                 href={href}
-                onClick={() => setPending(href)}
+                onClick={(e) => {
+                  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey) return; // it opened in another window
+                  const [path, hash] = href.split("#");
+                  if (path !== pathname) setPending(href);
+                  else if (hash) { e.preventDefault(); window.location.hash = hash; } // same page, other section: the page listens for this
+                }}
                 aria-current={on ? "page" : undefined}
                 title={collapsed ? label : undefined}
                 aria-label={label}
