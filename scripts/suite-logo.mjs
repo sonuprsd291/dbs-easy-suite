@@ -22,9 +22,9 @@ const tiles = (c) => `<path fill="${c[0]}" d="M20.75 6H21A18 18 0 0 1 21 42H20.7
 const COLOURS = [BLUE, CORAL, AMBER, AQUA];
 const COLOURS_DARK = ["#2F62FF", CORAL, AMBER, AQUA]; // a slightly lighter blue, for dark backgrounds
 
-// App-style icon: white tile, the four-colour D. `k` = size of the D; .8 stays inside Android's round crop. `rx` = corner radius.
-const markIcon = (size, k = 0.8, rx = 0) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 48 48">
-  <rect width="48" height="48" rx="${rx}" fill="${WHITE}"/>
+// App-style icon: white tile, the four-colour D. `k` = size of the D; .8 stays inside Android's round crop.
+const markIcon = (size, k = 0.8) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 48 48">
+  <rect width="48" height="48" fill="${WHITE}"/>
   <g transform="translate(${(24 - MARK_CX * k).toFixed(2)} ${(24 - 24 * k).toFixed(2)}) scale(${k})">${tiles(COLOURS)}</g></svg>`;
 // Mark on its own (for light backgrounds): four colours
 const markColour = (size, c = COLOURS) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="${MARK_CX - 20.25} 3.75 40.5 40.5">${tiles(c)}</svg>`;
@@ -99,10 +99,20 @@ await png(markColour(512), 512, 512, "suite-mark-512.png");
 const L = lockup(false), D = lockup(true);
 await png(L.svg, Math.round(L.w * 4), Math.round(L.h * 4), "suite-logo.png");
 await png(D.svg, Math.round(D.w * 4), Math.round(D.h * 4), "suite-logo-dark.png");
-// Tab icon (public/default-favicon.ico): rounded corners and a larger D, so it reads at 16 px. PNGs packed into one .ico
+// Tab icon (public/default-favicon.ico): the mark alone, no tile, filling the whole square so it's as big as it can be.
+// Blocks and gaps sit on whole pixels (16 px has its own grid) to stay sharp. The lighter blue shows on dark and light tabs.
+const tabIcon = (size) => {
+  const [b, coral, amber, aqua] = COLOURS_DARK, small = size === 16;
+  const shapes = small
+    ? [[0, 5], [6, 4], [11, 5]].map(([y, h], i) => `<rect x="0" y="${y}" width="5" height="${h}" rx="1.2" fill="${[coral, amber, aqua][i]}"/>`).join("")
+      + `<path fill="${b}" d="M7 0H8A8 8 0 0 1 8 16H7A1 1 0 0 1 6 15V12A1 1 0 0 1 7 11H8A3 3 0 0 0 8 5H7A1 1 0 0 1 6 4V1A1 1 0 0 1 7 0Z"/>`
+    : [[0, 9], [11, 10], [23, 9]].map(([y, h], i) => `<rect x="1" y="${y}" width="9" height="${h}" rx="2.4" fill="${[coral, amber, aqua][i]}"/>`).join("")
+      + `<path fill="${b}" d="M14 0H15A16 16 0 0 1 15 32H14A2 2 0 0 1 12 30V25A2 2 0 0 1 14 23H15A7 7 0 0 0 15 9H14A2 2 0 0 1 12 7V2A2 2 0 0 1 14 0Z"/>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${small ? "16 16" : "32 32"}">${shapes}</svg>`;
+};
 const ico = [];
 for (const s of [16, 32, 48, 64]) {
-  await png(markIcon(s, 0.94, 10.9), s, s, `.fav-${s}.png`);
+  await png(tabIcon(s), s, s, `.fav-${s}.png`);
   ico.push([s, fs.readFileSync(path.join(out, `.fav-${s}.png`))]);
   fs.unlinkSync(path.join(out, `.fav-${s}.png`));
 }
