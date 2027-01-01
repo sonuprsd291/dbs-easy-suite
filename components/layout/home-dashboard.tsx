@@ -1,18 +1,20 @@
 "use client";
 
-import { AppLauncher } from "@/components/layout/app-launcher";
 import { InstallableApps } from "@/components/layout/installable-apps";
 import { w } from "@/lib/words";
 import { baseInvRole } from "@/lib/inventory-roles";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowLeftRight, ArrowRight, BookUser, CheckCircle2, CircleAlert, Clock, Cloud, FileText, FolderKanban, HardDrive, KeyRound, MessagesSquare, Plus, ReceiptText, RefreshCw, Settings, ShieldCheck, Users, Wallet, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, ArrowRight, CheckCircle2, ChevronDown, CircleAlert, Clock, Cloud, Download, FileText, FolderKanban, HardDrive, KeyRound, Plus, ReceiptText, RefreshCw, ShieldCheck, Users, type LucideIcon } from "lucide-react";
 import { usePublicConfig } from "@/components/auth/use-public-config";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { useLiveRefresh } from "@/components/layout/use-live-refresh";
 import { AppMark } from "@/components/brand/app-mark";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { appsForUser, type AppId } from "@/lib/apps";
 import type { HomeData } from "@/lib/home";
+import { installHref, useInstalledApps } from "@/components/system/pwa-app";
+import { ownWindows } from "@/lib/app-window";
 import { usePacks } from "@/components/packs/registry";
 
 /** ₹ in Indian short form: ₹4.2L, ₹1.3Cr, ₹950. `paise` for invoice/accounts amounts. */
@@ -39,28 +41,72 @@ const TONE = {
   red: "bg-red-500", amber: "bg-amber-500", blue: "bg-indigo-500", green: "bg-green-500",
 } as const;
 
-function Stat({ label, value, sub, href, tone }: { label: string; value: string | number; sub?: string; href?: string; tone?: "red" | "amber" | "green" }) {
-  const body = (
-    <>
-      <dt className="text-xs text-muted-foreground truncate">{label}</dt>
-      <dd className={`text-lg font-semibold tabular-nums leading-tight ${tone === "red" ? "text-red-600 dark:text-red-400" : tone === "amber" ? "text-amber-600 dark:text-amber-400" : tone === "green" ? "text-green-600 dark:text-green-400" : ""}`}>{value}</dd>
-      {sub && <dd className="text-[11px] text-muted-foreground truncate">{sub}</dd>}
-    </>
-  );
-  const cls = "rounded-lg bg-muted/50 px-3 py-2 min-w-0 block";
-  return href ? <Link href={href} className={`${cls} hover:bg-muted transition-colors`}>{body}</Link> : <div className={cls}>{body}</div>;
+type Tile = { value: string | number; label: string; note?: string; tone?: "red" | "amber"; href?: string };
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+
+/** One app in one glance: its main number, and the one thing worth knowing about it. Details live inside the app. */
+function tileFor(id: AppId, d: HomeData): Tile | null {
+  const { crm, invoice: inv, projects: prj, accounts: acc, inventory: stk, hr, email, calendar: cal, whatsapp: wa } = d;
+  if (id === "crm" && crm) return {
+    value: crm.openLeads.toLocaleString("en-IN"), label: w("Open leads"),
+    ...(crm.followUpsOverdue ? { note: `${plural(crm.followUpsOverdue, "follow-up")} overdue`, tone: "red" as const } : crm.followUpsToday ? { note: `${plural(crm.followUpsToday, "follow-up")} today` } : { note: `${inr(crm.pipelineValue)} in the pipeline` }),
+  };
+  if (id === "invoice" && inv) return {
+    value: inr(inv.outstanding, true), label: "To collect",
+    ...(inv.overdueCount ? { note: `${plural(inv.overdueCount, "invoice")} overdue`, tone: "red" as const } : { note: `${inr(inv.billedMonth, true)} billed this month` }),
+  };
+  if (id === "projects" && prj) return {
+    value: prj.activeProjects, label: "Active projects",
+    ...(prj.myOverdue ? { note: `${plural(prj.myOverdue, "task")} of yours overdue`, tone: "red" as const } : prj.teamOverdue ? { note: `${plural(prj.teamOverdue, "team task")} overdue`, tone: "amber" as const } : { note: `${plural(prj.myToday, "task")} due today` }),
+  };
+  if (id === "accounts" && acc) return acc.limited
+    ? { value: "Expenses", label: "Add and track your own", href: "/accounts/expenses" }
+    : { value: inr(acc.cash, true), label: "Cash & bank", ...(acc.payable ? { note: `${inr(acc.payable, true)} to pay`, tone: "amber" as const } : { note: `${inr(acc.profitFy, true)} profit this year` }) };
+  if (id === "inventory" && stk) return {
+    value: stk.tracked - stk.outOfStock, label: "Items in stock",
+    ...(stk.outOfStock ? { note: `${stk.outOfStock} out of stock`, tone: "red" as const } : stk.lowCount ? { note: `${stk.lowCount} low on stock`, tone: "amber" as const } : { note: stk.tracked ? "Nothing running low" : "No items tracked yet" }),
+  };
+  if (id === "hr" && hr) {
+    if (!hr.manager) return { value: hr.outAt ? "Done" : hr.inAt ? "In" : "–", label: "My attendance", href: "/hr/me", note: !hr.linked ? "Not set up for you yet" : hr.outAt ? `Punched out ${clock(hr.outAt)}` : hr.inAt ? `Since ${clock(hr.inAt)}` : "Not punched in yet" };
+    return {
+      value: hr.total ? `${hr.in}/${hr.total}` : 0, label: hr.total ? "At work today" : "Staff",
+      ...(hr.pending ? { note: `${plural(hr.pending, "leave request")} waiting`, tone: "amber" as const } : { note: hr.total ? `${hr.absent} absent · ${hr.late} late` : "No staff added yet" }),
+    };
+  }
+  if (id === "email" && email) return { value: email.unread, label: "Unread emails", note: !email.mailboxes ? "No mailbox connected yet" : email.unassigned ? `${email.unassigned} not assigned` : `${email.open} open` };
+  if (id === "calendar" && cal) return { value: cal.today, label: cal.today === 1 ? "Event today" : "Events today", note: cal.next ? `${clock(cal.next.at)} ${cal.next.title}` : cal.today ? "Nothing more with a set time" : "Your day is free" };
+  if (id === "whatsapp" && wa) return { value: wa.sent30.toLocaleString("en-IN"), label: "Sent · 30 days", note: !wa.connected ? "Not connected yet" : wa.live ? `${plural(wa.live, "broadcast")} lined up` : `${wa.replied30.toLocaleString("en-IN")} replied` };
+  return null;
 }
 
-function AppCard({ id, title, href, children, wide }: { id: AppId; title: string; href: string; children: React.ReactNode; wide?: boolean }) {
+/** On a computer each app opens in its own window, and can be installed from its tile. (Phones: More → Install apps.) */
+function AppTile({ id, name, tagline, href, tile, install }: { id: AppId; name: string; tagline: string; href: string; tile: Tile | null; install: boolean }) {
   return (
-    <section className="rounded-xl border bg-card p-4 space-y-3 min-w-0">
-      <div className="flex items-center gap-2.5">
+    <div className="relative min-w-0">
+    <Link href={tile?.href ?? href} className="m-press group flex h-full flex-col rounded-xl border bg-card p-4 min-w-0 hover:border-foreground/25 transition-colors">
+      <span className="flex items-center gap-2.5 min-w-0">
         <AppMark id={id} />
-        <h2 className="font-semibold mr-auto truncate">{title}</h2>
-        <Link href={href} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">Open <ArrowRight className="w-3 h-3" /></Link>
-      </div>
-      <dl className={`grid grid-cols-2 gap-2 ${wide ? "sm:grid-cols-4" : ""}`}>{children}</dl>
-    </section>
+        <span className="font-semibold truncate flex-1">{name}</span>
+        {install ? <span className="w-5 shrink-0" aria-hidden />
+          : <ArrowRight className="w-4 h-4 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity max-md:hidden" aria-hidden />}
+      </span>
+      {tile ? (
+        <>
+          <span className="mt-3 text-2xl font-semibold tabular-nums leading-tight truncate">{tile.value}</span>
+          <span className="text-xs text-muted-foreground truncate">{tile.label}</span>
+          {tile.note && <span title={tile.note} className={`mt-2 text-xs truncate ${tile.tone === "red" ? "font-medium text-red-600 dark:text-red-400" : tile.tone === "amber" ? "font-medium text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}>{tile.note}</span>}
+        </>
+      ) : <span className="mt-3 text-xs text-muted-foreground line-clamp-3">{tagline}</span>}
+    </Link>
+    {install && (
+      // A full page load, so the browser offers this app and not the page before it
+      <a href={installHref(id)} aria-label={`Install ${name}`} title={`Install ${name} as its own app`}
+        className="absolute right-2.5 top-4 grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground">
+        <Download className="w-4 h-4" aria-hidden />
+      </a>
+    )}
+    </div>
   );
 }
 
@@ -68,10 +114,13 @@ export function HomeDashboard() {
   const { modules, licensed, loaded, brandName } = usePublicConfig();
   const { user, loading } = useCurrentUser();
   const packs = usePacks();
+  const installed = useInstalledApps();
+  const computer = useSyncExternalStore(() => () => {}, ownWindows, () => false);
   const [data, setData] = useState<HomeData | null>(null);
   const [error, setError] = useState("");
   const [greeting, setGreeting] = useState("Welcome");
   const [dateLabel, setDateLabel] = useState("");
+  const [showAll, setShowAll] = useState(false);
 
   const load = useCallback(() => {
     fetch("/api/home", { cache: "no-store" })
@@ -92,27 +141,41 @@ export function HomeDashboard() {
   const accountsRole = isAdmin ? "accountant" : user?.appRoles?.accounts ?? "staff";
   const invoiceRole = isAdmin ? "accountant" : user?.appRoles?.invoice ?? "sales";
 
-  const actions: { label: string; href: string; icon: LucideIcon; show: boolean }[] = [
+  const actions: { label: string; href: string; icon: LucideIcon }[] = [
     { label: w("Add lead"), href: "/crm/leads/new", icon: Plus, show: has("crm") },
     { label: "New invoice", href: "/invoicing/invoices/new", icon: FileText, show: has("invoice") && invoiceRole !== "viewer" },
     { label: "New project", href: "/projects/all", icon: FolderKanban, show: has("projects") },
     { label: "Record expense", href: "/accounts/expenses/new", icon: ReceiptText, show: has("accounts") && accountsRole !== "viewer" },
     { label: "Record stock", href: "/inventory/stock", icon: ArrowLeftRight, show: has("inventory") && baseInvRole(user?.appRoles?.inventory, isAdmin) !== "viewer" },
-    { label: "Contacts", href: "/contacts", icon: BookUser, show: apps.length > 0 },
-    { label: "Team Chat", href: "/team-chat", icon: MessagesSquare, show: apps.length > 0 },
-  ];
+  ].filter((a) => a.show);
 
-  const crm = data?.crm, inv = data?.invoice, prj = data?.projects, acc = data?.accounts, stk = data?.inventory;
+  const crm = data?.crm, inv = data?.invoice, prj = data?.projects, stk = data?.inventory;
   const adm = data?.admin;
   // Industry packs' cards (e.g. Repair jobs) for people who use the app they plug into
   const packCards = packs.filter((p) => has(p.app)).flatMap((p) => (p.homeCards ?? []).map((C, i) => ({ key: `${p.id}-${i}`, C })));
-  const cardCount = [crm, inv, prj, acc, stk].filter(Boolean).length;
+  const attention = data?.attention ?? [];
+  const shown = showAll ? attention : attention.slice(0, 5);
+  const licenceBad = !!adm && ["expired", "invalid", "revoked", "unverified", "none"].includes(adm.licence.status);
+  const licenceSoon = !!adm && (adm.licence.status === "grace" || (adm.licence.daysLeft != null && adm.licence.daysLeft <= 14));
+  const backupOld = !!adm && (!adm.backup || Date.now() - Date.parse(adm.backup.at) > 3 * 864e5);
+  // What an admin should look at, in words, so the Workspace section can stay closed
+  const toCheck = adm ? [
+    licenceBad ? "Licence needs attention" : licenceSoon && "Licence ends soon",
+    backupOld && (adm.backup ? "Backup is old" : "No backup yet"),
+    !!adm.update?.behind && "Update available",
+  ].filter((x): x is string => !!x) : [];
   // Same kind of alert in a row (e.g. several "Pipeline needs attention") shows once with a count
   const recent: { n: HomeData["notifications"][number]; more: number }[] = [];
   for (const n of data?.notifications ?? []) {
     const g = recent.find((r) => r.n.title === n.title);
-    if (g) g.more++; else if (recent.length < 6) recent.push({ n, more: 0 });
+    if (g) g.more++; else if (recent.length < 4) recent.push({ n, more: 0 });
   }
+
+  const tiles = (
+    <nav aria-label="Your apps" className="grid gap-3 grid-cols-2 md:grid-cols-3">
+      {apps.map((a) => <AppTile key={a.id} id={a.id} name={a.short} tagline={a.tagline} href={a.home} tile={data ? tileFor(a.id, data) : null} install={computer && !installed.includes(a.id)} />)}
+    </nav>
+  );
 
   return (
     <div className="page flex-1 overflow-y-auto">
@@ -124,14 +187,17 @@ export function HomeDashboard() {
             <p className="text-sm text-muted-foreground">{dateLabel}</p>
           </div>
           <div className="flex items-center gap-2 max-w-full min-w-0">
-            {actions.some((a) => a.show) && (
-              <nav aria-label="Quick actions" className="flex gap-2 overflow-x-auto min-w-0 [scrollbar-width:none] max-md:hidden">
-                {actions.filter((a) => a.show).map((a, i) => (
-                  <Link key={a.label} href={a.href} className={`shrink-0 inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-sm font-medium ${i === 0 ? "bg-indigo-600 text-white hover:bg-indigo-700" : "border bg-card hover:bg-muted"}`}>
-                    <a.icon className={`w-4 h-4 ${i === 0 ? "" : "text-indigo-600"}`} /> {a.label}
-                  </Link>
-                ))}
-              </nav>
+            {actions.length > 0 && (
+              <DropdownMenu>
+                <DropdownMenuTrigger className="max-md:hidden shrink-0 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-sm font-medium bg-indigo-600 text-white hover:bg-indigo-700">
+                  <Plus className="w-4 h-4" /> New
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-52">
+                  {actions.map((a) => (
+                    <DropdownMenuItem key={a.label} render={<Link href={a.href} />} className="gap-2.5 px-2.5 py-2"><a.icon className="w-4 h-4 text-indigo-600" /> {a.label}</DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
             <button onClick={load} className="shrink-0 h-9 w-9 inline-flex items-center justify-center rounded-lg border bg-card text-muted-foreground hover:text-foreground hover:bg-muted" aria-label="Refresh dashboard" title="Refresh">
               <RefreshCw className="w-4 h-4" />
@@ -146,7 +212,6 @@ export function HomeDashboard() {
             {isAdmin && <Link href="/settings#licence" className="rounded-lg bg-amber-600 text-white px-3 py-1.5 font-medium hover:bg-amber-700">Open licence settings</Link>}
           </div>
         )}
-        {ready && !needsLicence && <AppLauncher apps={apps} />}
         {ready && !needsLicence && <InstallableApps />}
         {ready && apps.length === 0 && !needsLicence && !isAdmin && (
           <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">You don&apos;t have access to any app yet. Ask your workspace admin to give you access.</p>
@@ -154,8 +219,10 @@ export function HomeDashboard() {
 
 
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+        {/* The numbers didn't load: this is still the way into every app */}
+        {!data && error && apps.length > 0 && tiles}
         {!data && !error && apps.length > 0 && (
-          <div className="grid gap-4 md:grid-cols-2">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-40 rounded-xl" />)}</div>
+          <div className="grid gap-3 grid-cols-2 md:grid-cols-3">{apps.map((a) => <div key={a.id} className="skeleton h-36 rounded-xl" />)}</div>
         )}
 
         {/* Phones: what needs you today, across apps, in one card */}
@@ -188,92 +255,23 @@ export function HomeDashboard() {
             <div className="lg:col-span-2 space-y-4 min-w-0">
             {/* An industry pack's card comes first: it's what this business runs on every day */}
             {packCards.map(({ key, C }) => <C key={key} />)}
-            {/* One card per app */}
-            <div className={`grid gap-4 ${cardCount - packCards.length > 1 ? "md:grid-cols-2" : ""}`}>
-              {crm && (
-                <AppCard id="crm" title="CRM" href="/crm/today" wide={cardCount === 1}>
-                  <Stat label={w("Open leads")} value={crm.openLeads.toLocaleString("en-IN")} sub={`${inr(crm.pipelineValue)} in the pipeline`} href="/crm/pipeline" />
-                  <Stat label="Follow-ups" value={crm.followUpsOverdue ? `${crm.followUpsOverdue} overdue` : crm.followUpsToday} sub={crm.followUpsOverdue ? `${crm.followUpsToday} more today` : "due today"} tone={crm.followUpsOverdue ? "red" : undefined} href="/crm/today" />
-                  <Stat label="Won · last 30 days" value={crm.won30 ?? "–"} sub={crm.wonValue30 != null ? `${inr(crm.wonValue30)}${crm.winRate30 != null ? ` · ${Math.round(crm.winRate30)}% win rate` : ""}` : undefined} tone="green" href="/crm/dashboard" />
-                  <Stat label={w("New leads · 30 days")} value={crm.newLeads30 ?? "–"} sub={`${crm.untouched} not contacted · ${crm.idle} gone quiet`} tone={crm.idle ? "amber" : undefined} href="/crm/today" />
-                  {crm.stages.length > 0 && (
-                    <div className="col-span-full pt-1" aria-label={w("Leads by stage")}>
-                      <div className="flex h-2 rounded-full overflow-hidden bg-muted">
-                        {crm.stages.filter((s) => s.count).map((s) => <span key={s.name} style={{ backgroundColor: s.color, flexGrow: s.count }} title={`${s.name}: ${s.count}`} />)}
-                      </div>
-                      <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
-                        {crm.stages.filter((s) => s.count).map((s) => (
-                          <span key={s.name} className="inline-flex items-center gap-1 text-[11px] text-muted-foreground"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: s.color }} />{s.name} <b className="font-medium text-foreground tabular-nums">{s.count}</b></span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </AppCard>
-              )}
-              {inv && (
-                <AppCard id="invoice" title="Billing" href="/invoicing" wide={cardCount === 1}>
-                  <Stat label="Outstanding" value={inr(inv.outstanding, true)} sub="to collect" href="/invoicing/invoices" />
-                  <Stat label="Overdue" value={inr(inv.overdue, true)} sub={`${inv.overdueCount} invoice${inv.overdueCount === 1 ? "" : "s"}`} tone={inv.overdueCount ? "red" : undefined} href="/invoicing/invoices" />
-                  <Stat label="Billed this month" value={inr(inv.billedMonth, true)} sub={`${inr(inv.collectedMonth, true)} collected`} tone="green" href="/invoicing/reports" />
-                  <Stat label="Open quotes" value={inv.quotesOpen} sub={`${inr(inv.quotesOpenValue, true)} · ${inv.drafts} draft${inv.drafts === 1 ? "" : "s"}`} href="/invoicing/invoices" />
-                  {inv.recent.length > 0 && (
-                    <ul className="col-span-full divide-y rounded-lg border text-sm">
-                      {inv.recent.map((r) => (
-                        <li key={r.id}><Link href={`/invoicing/invoices/${r.id}`} className="flex items-center gap-2 px-3 py-1.5 hover:bg-muted/50 min-w-0">
-                          <span className="font-medium shrink-0">{r.number}</span>
-                          <span className="text-muted-foreground truncate flex-1">{r.customer}</span>
-                          <span className="tabular-nums shrink-0">{inr(r.total, true)}</span>
-                          <span className={`text-[11px] rounded-full px-1.5 shrink-0 capitalize ${r.status === "overdue" ? "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300" : r.status === "paid" ? "bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300" : "bg-muted text-muted-foreground"}`}>{r.status}</span>
-                        </Link></li>
-                      ))}
-                    </ul>
-                  )}
-                </AppCard>
-              )}
-              {prj && (
-                <AppCard id="projects" title="Projects" href="/projects" wide={cardCount === 1}>
-                  <Stat label="Active projects" value={prj.activeProjects} sub={`${prj.retainers} retainer${prj.retainers === 1 ? "" : "s"}`} href="/projects/all" />
-                  <Stat label="My tasks" value={prj.myOverdue ? `${prj.myOverdue} overdue` : prj.myToday} sub={prj.myOverdue ? `${prj.myToday} due today` : "due today"} tone={prj.myOverdue ? "red" : undefined} href="/projects/tasks" />
-                  <Stat label="Team overdue" value={prj.teamOverdue} sub="tasks past their date" tone={prj.teamOverdue ? "amber" : undefined} href="/projects" />
-                  <Stat label="My hours · 7 days" value={`${prj.hoursWeek}h`} sub="time logged" href="/projects/tasks" />
-                </AppCard>
-              )}
-              {acc && (
-                <AppCard id="accounts" title="Accounts" href={acc.limited ? "/accounts/expenses" : "/accounts"} wide={cardCount === 1}>
-                  {acc.limited ? (
-                    <div className="col-span-full text-sm text-muted-foreground flex items-center gap-2"><Wallet className="w-4 h-4" /> Add and track your own expenses. <Link href="/accounts/expenses/new" className="text-indigo-600 hover:underline">Record one</Link></div>
-                  ) : (
-                    <>
-                      <Stat label="Cash & bank" value={inr(acc.cash, true)} sub="all accounts today" href="/accounts/banking" />
-                      <Stat label="Profit this year" value={inr(acc.profitFy, true)} sub={`${inr(acc.incomeFy, true)} income`} tone={acc.profitFy < 0 ? "red" : "green"} href="/accounts/reports" />
-                      <Stat label="Customers owe" value={inr(acc.receivable, true)} sub="receivable" href="/accounts/customers" />
-                      <Stat label="You owe" value={inr(acc.payable, true)} sub={`GST due ${inr(acc.gstDue, true)}`} tone={acc.payable ? "amber" : undefined} href="/accounts/bills" />
-                    </>
-                  )}
-                </AppCard>
-              )}
-              {stk && (
-                <AppCard id="inventory" title="Inventory" href="/inventory" wide={cardCount === 1}>
-                  <Stat label="Items in stock" value={stk.tracked - stk.outOfStock} sub={`of ${stk.tracked} tracked`} href="/inventory/items" />
-                  <Stat label="Low stock" value={stk.lowCount} sub={stk.outOfStock ? `${stk.outOfStock} out of stock` : "at or below reorder level"} tone={stk.lowCount ? "amber" : undefined} href="/inventory/items?low=1" />
-                  {stk.value != null && <Stat label="Stock value" value={inr(stk.value, true)} sub="at cost" href="/inventory" />}
-                  <Stat label="Locations" value={stk.locations} sub="stores and warehouses" href="/inventory/settings" />
-                </AppCard>
-              )}
-            </div>
+            {/* Every app this person can open, one small tile each */}
+            {tiles}
 
             {/* Workspace health (admins) */}
             {adm && (
-              <section className="rounded-xl border bg-card p-4 space-y-3">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-indigo-600" />
-                  <h2 className="font-semibold mr-auto">Workspace</h2>
-                  <Link href="/settings" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"><Settings className="w-3 h-3" /> Settings</Link>
-                </div>
+              <details className="group rounded-xl border bg-card">
+                <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm [&::-webkit-details-marker]:hidden">
+                  <ShieldCheck className={`w-4 h-4 shrink-0 ${toCheck.length ? "text-amber-600" : "text-green-600"}`} aria-hidden />
+                  <span className="font-semibold">Workspace</span>
+                  <span className={`truncate flex-1 ${toCheck.length ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}>{toCheck.length ? toCheck.join(" · ") : "Everything is running fine"}</span>
+                  <ChevronDown className="w-4 h-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
+                </summary>
+                <div className="space-y-3 px-4 pb-4">
                 <div className="grid gap-2 grid-cols-2 xl:grid-cols-4 text-sm">
                   <Link href="/settings#licence" className="rounded-lg bg-muted/50 px-3 py-2 hover:bg-muted min-w-0">
                     <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><KeyRound className="w-3.5 h-3.5" /> Licence</span>
-                    <span className={`block font-medium truncate ${["expired", "invalid", "revoked", "unverified", "none"].includes(adm.licence.status) ? "text-red-600" : adm.licence.status === "grace" || (adm.licence.daysLeft != null && adm.licence.daysLeft <= 14) ? "text-amber-600" : ""}`}>
+                    <span className={`block font-medium truncate ${licenceBad ? "text-red-600" : licenceSoon ? "text-amber-600" : ""}`}>
                       {adm.licence.status === "issuer" ? "All apps (issuer)" : adm.licence.client ?? (adm.licence.status === "none" ? "Not added" : adm.licence.status)}
                     </span>
                     <span className="block text-[11px] text-muted-foreground truncate" title={adm.licence.message}>{adm.licence.expires ? `Until ${new Date(adm.licence.expires).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}` : adm.licence.message}</span>
@@ -290,7 +288,7 @@ export function HomeDashboard() {
                   </Link>
                   <Link href="/settings#data" className="rounded-lg bg-muted/50 px-3 py-2 hover:bg-muted min-w-0">
                     <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><HardDrive className="w-3.5 h-3.5" /> Backups</span>
-                    <span className={`block font-medium ${!adm.backup || Date.now() - Date.parse(adm.backup.at) > 3 * 864e5 ? "text-amber-600" : ""}`}>{adm.backup ? `Last ${ago(adm.backup.at)}` : "No backup yet"}</span>
+                    <span className={`block font-medium ${backupOld ? "text-amber-600" : ""}`}>{adm.backup ? `Last ${ago(adm.backup.at)}` : "No backup yet"}</span>
                     <span className="block text-[11px] text-muted-foreground">{adm.backup ? `${adm.backup.count} kept on the server` : "Make one in Data & logs"}</span>
                   </Link>
                 </div>
@@ -301,16 +299,17 @@ export function HomeDashboard() {
                     </Link>
                   ))}
                 </div>
-              </section>
+                </div>
+              </details>
             )}
             </div>
             <aside className="space-y-4 min-w-0">
               <section className="rounded-xl border bg-card min-w-0">
                 <h2 className="flex items-center gap-2 px-4 py-3 border-b text-sm font-semibold">
                   <CircleAlert className="w-4 h-4 text-red-500" /> Needs your attention
-                  <span className="ml-auto text-xs bg-muted text-muted-foreground px-1.5 py-0.5 rounded-full tabular-nums">{data.attention.length}</span>
+                  <span className="ml-auto text-xs bg-muted text-muted-foreground px-1.5 py-0.5 rounded-full tabular-nums">{attention.length}</span>
                 </h2>
-                {data.attention.length === 0 ? (
+                {attention.length === 0 ? (
                   <div className="px-4 py-5 text-center">
                     <CheckCircle2 className="w-8 h-8 mx-auto text-green-500" />
                     <p className="mt-2 font-medium">You&apos;re all caught up</p>
@@ -318,7 +317,7 @@ export function HomeDashboard() {
                   </div>
                 ) : (
                   <ul className="divide-y">
-                    {data.attention.map((a, i) => (
+                    {shown.map((a, i) => (
                       <li key={i}>
                         <Link href={a.href} className="flex items-center gap-3 px-4 py-2.5 hover:bg-muted/50 min-w-0">
                           <span className={`w-2 h-2 rounded-full shrink-0 ${TONE[a.tone]}`} aria-hidden />
@@ -331,6 +330,11 @@ export function HomeDashboard() {
                       </li>
                     ))}
                   </ul>
+                )}
+                {attention.length > 5 && (
+                  <button type="button" onClick={() => setShowAll((v) => !v)} aria-expanded={showAll} className="w-full border-t px-4 py-2.5 text-xs font-medium text-indigo-600 hover:bg-muted/50 dark:text-indigo-400">
+                    {showAll ? "Show fewer" : `Show all ${attention.length}`}
+                  </button>
                 )}
               </section>
               <section className="rounded-xl border bg-card min-w-0">

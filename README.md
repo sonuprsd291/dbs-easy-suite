@@ -32,7 +32,7 @@
 
 ## The apps
 
-Switch each app on or off in **Core settings → Workspace → Products**. Home shows everyone the apps they can use. On a computer each app opens in its own tab, or in its own window once installed (**Install** under its icon on Home); on a phone, install from **More → Install apps**.
+Switch each app on or off in **Core settings → Workspace → Products**. Home shows everyone the apps they can use. On a computer each app opens in its own tab, or in its own window once installed (the install button on its tile on Home); on a phone, install from **More → Install apps**.
 
 | | App | What it does |
 |---|---|---|

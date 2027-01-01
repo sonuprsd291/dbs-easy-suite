@@ -56,7 +56,6 @@ function crmSection(u: PublicUser, attention: Attention[]) {
     tasksDue, untouched: untouched.length, idle: idle.length, unreadChats: unread, unassigned,
     newLeads30: stats?.kpis.cur.leads ?? null, won30: stats?.kpis.cur.won ?? null, wonValue30: stats?.kpis.cur.wonValue ?? null,
     winRate30: stats?.kpis.cur.winRate ?? null,
-    stages: stats?.stages.filter((s) => s.type !== "lost").map((s) => ({ name: s.name, color: s.color, count: s.count, value: s.value })) ?? [],
   };
 }
 
@@ -72,7 +71,6 @@ async function invoiceSection(u: PublicUser, attention: Attention[]) {
   return {
     role, outstanding: d.outstanding, overdue: d.overdue, overdueCount: d.overdueCount, billedMonth: d.billedMonth, collectedMonth: d.collectedMonth,
     drafts: d.drafts, quotesOpen: d.quotesOpen, quotesOpenValue: d.quotesOpenValue,
-    recent: d.recent.slice(0, 5).map((r) => ({ id: r.id, number: r.number, customer: r.customerName, total: r.total, status: r.displayStatus, type: r.type })),
   };
 }
 
@@ -108,6 +106,49 @@ async function inventorySection(u: PublicUser, attention: Attention[]) {
   return { tracked: o.tracked, outOfStock: o.outOfStock, lowCount: o.lowCount, value: seesCost(role) ? o.value : null, locations: o.locations.length };
 }
 
+async function hrSection(u: PublicUser, attention: Attention[]) {
+  const { hrRole } = await import("@/lib/hr-api");
+  const { attendance, leave, punchDay, staff } = await import("@/lib/hr-db");
+  if (hrRole(u) !== "manager") {
+    // Staff see only their own punch
+    const e = staff.byUser(u.id), a = e ? attendance.get(e.id, punchDay(e)) : null;
+    return { manager: false as const, linked: !!e, inAt: a?.inAt ?? null, outAt: a?.outAt ?? null };
+  }
+  const { dayBoard } = await import("@/lib/hr-views");
+  const c = dayBoard().counts, pending = leave.list({ status: "pending" }).length;
+  if (pending) attention.push({ app: "HR", title: `${pending} leave request${pending === 1 ? "" : "s"} to decide`, detail: "Your staff are waiting for an answer", href: "/hr/leave", tone: "amber" });
+  return { manager: true as const, total: c.total, in: c.in, late: c.late, leave: c.leave, absent: c.absent, pending };
+}
+
+async function emailSection(u: PublicUser, attention: Attention[]) {
+  const { myMailboxes } = await import("@/lib/email-api");
+  const { threads } = await import("@/lib/email-db");
+  const boxes = myMailboxes(u).map((m) => m.id);
+  const c = threads.counts(boxes, u.id);
+  const unread = c.unread ?? 0;
+  if (unread) attention.push({ app: "Email", title: `${unread} unread email${unread === 1 ? "" : "s"}`, detail: "In your team inbox", href: "/email", tone: "blue" });
+  return { mailboxes: boxes.length, unread, open: c.open ?? 0, unassigned: c.unassigned ?? 0 };
+}
+
+async function calendarSection(u: PublicUser) {
+  const { shapeOcc } = await import("@/lib/calendar-api");
+  const { events, occurrencesOf } = await import("@/lib/calendar-db");
+  const { todayIst } = await import("@/lib/calendar-time");
+  const day = todayIst(), now = Date.now();
+  // My own meetings today, except ones I said no to
+  const items = events.inRange([u.id], day, day).flatMap((e) => occurrencesOf(e, day, day).map((o) => shapeOcc(u, e, o))).filter((i) => i.response !== "no");
+  const next = items.filter((i) => !i.allDay && Date.parse(i.start) > now).sort((a, b) => a.start.localeCompare(b.start))[0];
+  return { today: items.length, next: next ? { title: next.title, at: next.start } : null };
+}
+
+async function whatsappSection(attention: Attention[]) {
+  const { broadcasts } = await import("@/lib/wa-marketing");
+  const { periodStart, totals } = await import("@/lib/wa-overview");
+  const wa = getWAConfig(), all = broadcasts.all(), t = totals(periodStart(30), Date.now());
+  for (const b of all.filter((x) => x.status === "paused").slice(0, 2)) attention.push({ app: "WhatsApp", title: `${b.name} is paused`, detail: b.note ?? "Open it to carry on sending", href: `/whatsapp/broadcasts/${b.id}`, tone: "amber" });
+  return { connected: !!(wa.phoneNumberId && wa.accessToken), sent30: t.sent, read30: t.read, replied30: t.replied, live: all.filter((b) => b.status === "sending" || b.status === "scheduled").length };
+}
+
 function adminSection() {
   const lic = licenceState();
   const seats = seatLimit();
@@ -135,12 +176,16 @@ export async function buildHome(u: PublicUser) {
   const attention: Attention[] = [];
   const has = (id: string) => apps.includes(id as never);
 
-  const [crm, invoice, projects, accounts, inventory] = await Promise.all([
+  const [crm, invoice, projects, accounts, inventory, hr, email, calendar, whatsapp] = await Promise.all([
     has("crm") ? Promise.resolve(safe(() => crmSection(u, attention))) : null,
     has("invoice") ? invoiceSection(u, attention).catch(() => null) : null,
     has("projects") ? projectsSection(u, attention).catch(() => null) : null,
     has("accounts") ? accountsSection(u, attention).catch(() => null) : null,
     has("inventory") ? inventorySection(u, attention).catch(() => null) : null,
+    has("hr") ? hrSection(u, attention).catch(() => null) : null,
+    has("email") ? emailSection(u, attention).catch(() => null) : null,
+    has("calendar") ? calendarSection(u).catch(() => null) : null,
+    has("whatsapp") ? whatsappSection(attention).catch(() => null) : null,
   ]);
 
   // Team Chat unread (team room + direct chats)
@@ -157,7 +202,7 @@ export async function buildHome(u: PublicUser) {
   return {
     me: { id: u.id, name: u.name, role: u.role },
     apps,
-    crm, invoice, projects, accounts, inventory,
+    crm, invoice, projects, accounts, inventory, hr, email, calendar, whatsapp,
     chatUnread: chatUnreadCount,
     attention: attention.slice(0, 12),
     notifications: db.notification.list(u.id, 30).map((n) => ({ id: n.id, title: n.title, body: n.body, url: n.url, at: n.createdAt, read: !!n.readAt })),
