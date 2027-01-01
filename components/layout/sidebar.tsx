@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { UpdateNotice } from "@/components/settings/updates";
 import { BellButton, NotificationPanel, useNotifications } from "./notification-bell";
-import { BadgeIndianRupee, ClipboardList, Fingerprint, IndianRupee, Plane, UsersRound, FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, ChevronsUpDown, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff, UserRound, AtSign, Plus, ChevronRight, Wrench, Inbox, Send, LayoutTemplate, Workflow, Smartphone, CalendarDays, CalendarClock, Filter, MessageCircle, UserCheck } from "lucide-react";
+import { BadgeIndianRupee, ClipboardList, Fingerprint, IndianRupee, Plane, UsersRound, FolderKanban, Package, BarChart3, SlidersHorizontal, LayoutGrid, FileText, BookUser, CalendarCheck, Zap, LayoutDashboard, Kanban, ListChecks, MessageSquare, MessagesSquare, Bell, Settings, Users, LogOut, KeyRound, Mail, Menu, X, PanelLeftClose, PanelLeftOpen, Repeat, ReceiptText, Landmark, Percent, Truck, BookOpen, ListTree, HandCoins, Banknote, Megaphone, House, Boxes, ArrowLeftRight, History, ShoppingCart, Factory, BellRing, BellPlus, BellOff, UserRound, AtSign, Plus, ChevronRight, Wrench, Inbox, Send, LayoutTemplate, Workflow, Smartphone, CalendarDays, CalendarClock, Filter, MessageCircle, UserCheck } from "lucide-react";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useCurrentUser, logout } from "@/components/auth/use-current-user";
 import { usePublicConfig } from "@/components/auth/use-public-config";
@@ -23,6 +23,7 @@ import { moduleOn } from "@/lib/modules";
 import { arrange } from "@/lib/mobile-menu";
 import { APPS, appOf, appsForUser, userHasApp, type AppId } from "@/lib/apps";
 import { useLockedApp } from "@/components/system/pwa-app";
+import { kindOf, tabKind } from "@/lib/app-window";
 import { useRouter } from "next/navigation";
 import { baseInvRole } from "@/lib/inventory-roles";
 import { useCurrentPhoneAction } from "@/components/mobile/phone-action";
@@ -53,8 +54,8 @@ const BASE_NAV: NavItem[] = [
   { icon: LayoutDashboard, label: "Overview", href: "/projects", admin: false, module: "projects", app: "projects" },
   { icon: FolderKanban, label: "Projects", href: "/projects/all", admin: false, module: "projects", app: "projects" },
   { icon: ListChecks, label: "My tasks", href: "/projects/tasks", admin: false, module: "projects", app: "projects" },
-  // Accounts, arranged like Zoho Books: Home, Banking, Sales, Purchases, Accountant, Reports, Taxes
-  { icon: LayoutDashboard, label: "Home", href: "/accounts", admin: false, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
+  // Accounts, arranged like Zoho Books: Overview, Banking, Sales, Purchases, Accountant, Reports, Taxes
+  { icon: LayoutDashboard, label: "Overview", href: "/accounts", admin: false, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
   { icon: Landmark, label: "Banking", href: "/accounts/banking", admin: false, module: "accounts", app: "accounts", roles: ["accountant", "viewer"] },
   { icon: Users, label: "Customers", href: "/accounts/customers", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Sales" },
   { icon: HandCoins, label: "Payments received", href: "/accounts/payments-received", admin: false, more: true, module: "accounts", app: "accounts", roles: ["accountant", "viewer"], group: "Sales" },
@@ -174,15 +175,22 @@ export function navFor(app: AppId) {
   return [...home, ...own, ...list.filter((n) => !n.app && n.href !== "/apps")];
 }
 
-/** The app the person is in. On shared pages (contacts, settings) it sticks to the last app they used. */
+/** The app the person is in. On shared pages (contacts, settings) it sticks to the app this tab is for, else the last one used. */
 function useCurrentApp(pathname: string): AppId {
   const locked = useLockedApp();
   const [last, setLast] = useState<AppId>("crm");
-  useEffect(() => { try { const v = localStorage.getItem("suite.app"); if (APPS.some((a) => a.id === v)) setLast(v as AppId); } catch { /* ignore */ } }, []);
+  useEffect(() => { try { const t = tabKind(), v = t && t !== "home" ? t : localStorage.getItem("suite.app"); if (APPS.some((a) => a.id === v)) setLast(v as AppId); } catch { /* ignore */ } }, []);
   // An app installed on its own keeps its own menu on shared pages too
   const app = appOf(pathname, locked ?? last);
   useEffect(() => { if (locked) return; try { if (APPS.some((a) => pathname === a.home || a.prefixes.some((p) => pathname.startsWith(p)))) localStorage.setItem("suite.app", app); } catch { /* ignore */ } }, [app, pathname, locked]);
   return app;
+}
+
+/** Is this tab Home (or a shared page opened from Home)? */
+function useAtHome(pathname: string) {
+  const [home, setHome] = useState(kindOf(pathname) === "home");
+  useEffect(() => { setHome(tabKind() === "home"); }, [pathname]);
+  return home;
 }
 
 /** Someone who opens an app they don't have (old link, bookmark) is sent home. The API refuses them anyway. */
@@ -193,36 +201,6 @@ function useAppGuard(pathname: string, modules: string[], user: { role: string; 
     const a = APPS.find((x) => x.prefixes.some((p) => pathname === p || pathname.startsWith(p + "/")));
     if (a && (!modules.includes(a.module) || !userHasApp(user, a.module))) router.replace("/");
   }, [pathname, modules, user, router]);
-}
-
-function AppSwitcher({ app, modules, collapsed }: { app: AppId; modules: string[]; collapsed: boolean }) {
-  const [open, setOpen] = useState(false);
-  const locked = useLockedApp();
-  const { user } = useCurrentUser();
-  const apps = appsForUser(modules, user);
-  const cur = APPS.find((a) => a.id === app) ?? APPS[0];
-  if (apps.length < 2 || locked) return null;
-  return (
-    <div className="relative px-3 pt-3">
-      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="menu" title={collapsed ? cur.name : "Switch app"}
-        className={`w-full h-9 flex items-center ${collapsed ? "justify-center" : "gap-2 px-2.5"} rounded-lg border text-sm hover:bg-accent/70`}>
-        <AppMark id={cur.id} className="size-6 rounded-md" />
-        {!collapsed && <><span className="font-medium truncate mr-auto">{cur.short === "CRM" ? "CRM" : cur.short}</span><ChevronsUpDown className="w-3.5 h-3.5 text-muted-foreground" /></>}
-      </button>
-      {open && (
-        <div role="menu" className="absolute z-30 left-3 top-[calc(100%+4px)] w-60 rounded-xl border bg-popover text-popover-foreground shadow-lg p-1">
-          {apps.map((a) => (
-            <Link key={a.id} role="menuitem" href={a.home} onClick={() => setOpen(false)}
-              className={`flex items-center gap-2.5 rounded-lg px-2 py-2 hover:bg-accent ${a.id === app ? "bg-accent/60" : ""}`}>
-              <AppMark id={a.id} />
-              <span className="min-w-0"><span className="block text-sm font-medium">{a.name}</span><span className="block text-xs text-muted-foreground">{a.tagline}</span></span>
-            </Link>
-          ))}
-          <Link role="menuitem" href="/apps" onClick={() => setOpen(false)} className="block rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-accent border-t mt-1">All apps</Link>
-        </div>
-      )}
-    </div>
-  );
 }
 
 export function Sidebar() {
@@ -257,7 +235,9 @@ export function Sidebar() {
   const locked = useLockedApp();
   const multiApp = appsForUser(modules, user).length > 1 && !locked;
   const allItems = navFor(app).filter((n) => packRoleOk(n, modules, user as never) && packItemOk(n, user as never) && packHidesOk(n.href, modules, user as never, !!plantSimple) && easyOk(n, modules, easy, user as never) && (n.href !== "/apps" || multiApp) && (n.href !== "/team-chat" || chatAvailable) && moduleOn(modules, n.module) && (!n.app || userHasApp(user, n.module ?? "")) && roleOk(n, user) && (!n.feature || !!features?.[n.feature]) && (!n.admin || isAdmin) && (!n.notAdmin || !isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled) && (n.href !== "/crm/broadcasts" || !appsForUser(modules, user as never).some((a) => a.id === "whatsapp")));
-  const navItems = [...allItems.filter((n) => !SHARED_HREFS.includes(n.href)), ...allItems.filter((n) => n.href === "/team-chat" || n.href === "/contacts").map((n) => ({ ...n, group: "Workspace" }))];
+  // Home, and shared pages opened from it, aren't in any one app: no app's menu there
+  const atHome = useAtHome(pathname) && multiApp;
+  const navItems = [...allItems.filter((n) => !(atHome && n.app)).filter((n) => !SHARED_HREFS.includes(n.href)), ...allItems.filter((n) => n.href === "/team-chat" || n.href === "/contacts").map((n) => ({ ...n, group: "Workspace" }))];
   const settingsItem = allItems.find((n) => n.href === "/settings");
   const isOn = (href: string) => (href === "/invoicing" || href === "/projects" || href === "/accounts" || href === "/inventory" || href === "/email" || href === "/calendar" || href === "/whatsapp" || href === "/inventory/plant" ? pathname === href : pathname.startsWith(href)) || (href === "/crm/pipeline" && pathname.startsWith("/crm/leads")) || (href === "/projects/all" && pathname.startsWith("/projects/p/"));
   const pendingIdx = pending ? navItems.findIndex((n) => n.href === pending) : -1;
@@ -293,7 +273,8 @@ export function Sidebar() {
     <aside className={`sidebar-navy hidden md:flex ${collapsed ? "w-16" : "w-56"} shrink-0 border-r flex-col h-full transition-[width] duration-200`}>
       <div className={`border-b ${collapsed ? "p-3" : "p-4"}`}>
         <div className={`flex items-center gap-2 ${collapsed ? "flex-col" : ""}`}>
-          <div
+          {/* In an app: that app's own icon and name. On Home: the company's. */}
+          {atHome || !multiApp && !locked ? <div
             className="w-7 h-7 rounded-lg flex items-center justify-center overflow-hidden shrink-0"
             style={{ backgroundColor: logoUrl || isSuiteName(brandName) ? "transparent" : brandColor }}
             title={collapsed ? brandName : undefined}
@@ -305,8 +286,8 @@ export function Sidebar() {
             ) : (
               <span className="text-white text-xs font-bold">{brandName[0]?.toUpperCase()}</span>
             )}
-          </div>
-          {!collapsed && <span className="font-semibold text-sm mr-auto truncate">{locked ? APPS.find((a) => a.id === locked)?.name ?? brandName : brandName}</span>}
+          </div> : <span title={collapsed ? brandName : undefined}><AppMark id={app} className="size-7 rounded-lg" /></span>}
+          {!collapsed && <span className="font-semibold text-sm mr-auto truncate" title={brandName}>{atHome || !multiApp && !locked ? brandName : APPS.find((a) => a.id === app)?.short ?? brandName}</span>}
           <BellButton unread={notifs.unread} onClick={() => setBellOpen((o) => !o)} />
           <button onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground">
@@ -316,7 +297,6 @@ export function Sidebar() {
         {bellOpen && <NotificationPanel {...notifs} onClose={() => setBellOpen(false)} />}
       </div>
 
-      <AppSwitcher app={app} modules={modules} collapsed={collapsed} />
       <nav className="flex-1 p-3 overflow-y-auto">
         {/* Items are a fixed 36px + 4px gap, so one highlight can glide between them */}
         <div className="relative">
@@ -560,7 +540,7 @@ const GROUP_TONE: Record<MoreGroup, string> = {
 
 /**
  * Phone navigation:
- *  - bottom bar: the app's four main pages + More (everything else: create, other pages, switch app, alerts, me)
+ *  - bottom bar: the app's four main pages + More (everything else: create, other pages, Home, alerts, me)
  *  - swipe left or right anywhere on a page to go to the next or previous page in the bar
  *  - a round + floats above the bar to create anything
  * Hidden from md up, where the sidebar takes over.
@@ -597,7 +577,7 @@ function MobileNav({
   const app = useCurrentApp(pathname);
   const { user: me } = useCurrentUser();
   const lockedApp = useLockedApp();
-  // Installed as one app: no app switching inside it
+  // Installed as one app: no way to other apps inside it
   const myApps = appsForUser(modules, me).filter((a) => !lockedApp || a.id === lockedApp);
   const appNav = navFor(app).filter((n) => packRoleOk(n, modules, me as never) && packItemOk(n, me as never) && packHidesOk(n.href, modules, me as never, !!plantSimple) && easyOk(n, modules, easy, me as never) && (n.href !== "/apps" || myApps.length > 1) && (n.href !== "/team-chat" || myApps.length > 0) && (!n.app || userHasApp(me, n.module ?? "")) && roleOk(n, me) && (!n.feature || !!features?.[n.feature]));
   const usable = appNav.filter((n) => moduleOn(modules, n.module) && (!n.admin || isAdmin) && (!n.notAdmin || !isAdmin) && (!n.href.startsWith("/crm/inbox") && n.href !== "/crm/broadcasts" || whatsappEnabled) && (n.href !== "/crm/broadcasts" || !appsForUser(modules, user as never).some((a) => a.id === "whatsapp")));
@@ -806,20 +786,7 @@ function MobileNav({
                     <div className="m-list">{items.map((n) => richRow(n, GROUP_TONE[g]))}</div>
                   </section>
                 ))}
-                {myApps.length > 1 && (
-                  <section>
-                    <h3 className="m-group-label">Switch app</h3>
-                    <div className="grid grid-cols-4 gap-y-3 gap-x-2">
-                      <Link href="/apps" onClick={() => tap()} className="m-press flex flex-col items-center gap-1.5 text-xs font-medium"><span className={`grid size-14 place-items-center rounded-[18px] bg-[#0b1b3a] text-white ${pathname === "/apps" ? "ring-2 ring-offset-2 ring-offset-background ring-indigo-600" : ""}`}><House className="w-6 h-6" /></span>Home</Link>
-                      {myApps.map((a) => (
-                        <Link key={a.id} href={a.home} onClick={() => tap()} aria-current={a.id === app ? "true" : undefined} className="m-press flex flex-col items-center gap-1.5 text-xs font-medium text-center">
-                          <span className={`rounded-[18px] ${a.id === app && inApp ? "ring-2 ring-offset-2 ring-offset-background ring-indigo-600" : ""}`}><AppMark id={a.id} className="size-14 rounded-[18px]" /></span>
-                          {a.short}
-                        </Link>
-                      ))}
-                    </div>
-                  </section>
-                )}
+                {myApps.length > 1 && pathname !== "/apps" && <div className="m-list">{row("/apps", "Home: all your apps", House)}</div>}
                 <section>
                   <h3 className="m-group-label">You</h3>
                   <div className="m-list">

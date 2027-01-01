@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Download, Loader2 } from "lucide-react";
+import { Loader2, Plus } from "lucide-react";
 import { refreshPublicConfig, usePublicConfig } from "@/components/auth/use-public-config";
 import { useCurrentUser } from "@/components/auth/use-current-user";
 import { MODULES } from "@/lib/modules";
@@ -20,7 +20,7 @@ export async function installApp(modules: string[], id: string) {
   return !!r?.ok;
 }
 
-/** Home: "More apps in your plan" with an Install button each (admins only; nothing shows when every app is installed). */
+/** Home: "More apps in your plan" with an Add button each (not the same as installing an app on your device) (admins only; nothing shows when every app is installed). */
 export function InstallableApps() {
   const { modules } = usePublicConfig();
   const { user } = useCurrentUser();
@@ -32,7 +32,7 @@ export function InstallableApps() {
     <section className="rounded-2xl border bg-card p-4 md:p-5 space-y-3" aria-label="More apps in your plan">
       <div>
         <h2 className="font-semibold">More apps in your plan</h2>
-        <p className="text-sm text-muted-foreground">Included in your licence. Install one to add it to the menu; same login and customer list.</p>
+        <p className="text-sm text-muted-foreground">Included in your licence. Add one and it shows in Your apps; same login and customer list.</p>
       </div>
       <ul className="grid gap-2 sm:grid-cols-2">
         {list.map((m) => (
@@ -41,9 +41,9 @@ export function InstallableApps() {
               <p className="text-sm font-semibold truncate">{m.name}</p>
               <p className="text-xs text-muted-foreground line-clamp-2">{m.tagline}</p>
             </div>
-            <button type="button" disabled={!!busy} onClick={async () => { setBusy(m.id); setErr(""); if (!(await installApp(modules, m.id))) setErr(`Couldn't install ${m.name}`); setBusy(""); }}
+            <button type="button" disabled={!!busy} onClick={async () => { setBusy(m.id); setErr(""); if (!(await installApp(modules, m.id))) setErr(`Couldn't add ${m.name}`); setBusy(""); }}
               className="shrink-0 inline-flex h-9 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">
-              {busy === m.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}{busy === m.id ? "Installing…" : "Install"}
+              {busy === m.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}{busy === m.id ? "Adding…" : "Add"}
             </button>
           </li>
         ))}

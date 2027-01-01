@@ -5,11 +5,13 @@
  * the same login and data. The page offers the right app to install, and an app opened from its own icon stays in it.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Download, Share, SquarePlus, X } from "lucide-react";
-import { APPS, appAt, type AppId } from "@/lib/apps";
+import { APPS, APP_ICON_V, appAt, appsForUser, type AppId } from "@/lib/apps";
+import { LOCK_KEY as KEY, homeOf, installedApps, isDirty, isKind, kindOf, markDirty, markTab, openInAppWindow, setInstalled, type WindowKind } from "@/lib/app-window";
+import { useCurrentUser } from "@/components/auth/use-current-user";
+import { usePublicConfig } from "@/components/auth/use-public-config";
 
-const KEY = "pwa.app";
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((f) => f());
 
@@ -31,19 +33,28 @@ export function useLockedApp(): AppId | null {
   return useSyncExternalStore((f) => { listeners.add(f); return () => listeners.delete(f); }, readLocked, () => null);
 }
 
+/** Apps known to be installed on this computer or phone (from this browser) */
+export function useInstalledApps(): WindowKind[] {
+  const s = useSyncExternalStore((f) => { listeners.add(f); window.addEventListener("storage", f); return () => { listeners.delete(f); window.removeEventListener("storage", f); }; }, () => installedApps().join(), () => "");
+  return s.split(",").filter(isKind);
+}
+
 const isIos = () => typeof navigator !== "undefined" && /iphone|ipad|ipod/i.test(navigator.userAgent) && !/crios|fxios/i.test(navigator.userAgent);
 
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
 let deferred: InstallEvent | null = null;
 if (typeof window !== "undefined") {
   window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferred = e as InstallEvent; emit(); });
-  window.addEventListener("appinstalled", () => { deferred = null; emit(); });
+  window.addEventListener("appinstalled", () => { deferred = null; setInstalled(kindOf(window.location.pathname) ?? "home", true); emit(); });
 }
 
+/** Returns true when it changed */
 function setHead(rel: string, href: string) {
   let el = document.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
   if (!el) { el = document.createElement("link"); el.rel = rel; document.head.appendChild(el); }
-  if (el.getAttribute("href") !== href) el.href = href;
+  if (el.getAttribute("href") === href) return false;
+  el.href = href;
+  return true;
 }
 function setMeta(name: string, content: string) {
   let el = document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`);
@@ -61,26 +72,61 @@ export function PwaApp() {
   // Started from an app's own icon (its start page carries ?pwa=<app>): this window stays in that app
   useEffect(() => {
     const want = new URLSearchParams(window.location.search).get("pwa");
-    if (want && APPS.some((a) => a.id === want) && isStandalone()) {
-      try { sessionStorage.setItem(KEY, want); } catch { /* private mode */ }
+    if (!isKind(want)) return;
+    const check = () => {
+      const own = isStandalone();
+      setInstalled(want, own); // opened in a plain tab after all: it isn't installed (any more)
+      if (own && want !== "home") try { sessionStorage.setItem(KEY, want); } catch { /* private mode */ }
       emit();
-    }
+    };
+    check();
+    // Installing moves this same page into the app's new window
+    const mq = window.matchMedia("(display-mode: standalone)");
+    const moved = () => { if (mq.matches) check(); };
+    mq.addEventListener("change", moved);
+    return () => mq.removeEventListener("change", moved);
   }, []);
 
-  // Home and the app list belong to the whole suite: inside one app they go to its home
+  useEffect(() => { markTab(pathname); }, [pathname]);
+
+  // Another app's link opens in that app's own window. Runs before the link's own handler, which then leaves it alone.
   useEffect(() => {
-    if (!locked || (pathname !== "/" && pathname !== "/apps")) return;
-    const a = APPS.find((x) => x.id === locked);
-    if (a) router.replace(a.home);
-  }, [locked, pathname, router]);
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!a || a.hasAttribute("download") || (a.target && a.target !== "_self")) return;
+      if (openInAppWindow(a.href)) e.preventDefault();
+    };
+    const onInput = (e: Event) => { if (e.isTrusted && (e.target as HTMLInputElement | null)?.type !== "search") markDirty(); };
+    window.addEventListener("click", onClick, true);
+    window.addEventListener("input", onInput, true);
+    return () => { window.removeEventListener("click", onClick, true); window.removeEventListener("input", onInput, true); };
+  }, []);
+
+  // An installed app that's already open is handed the page to show, instead of reloading and losing your place
+  useEffect(() => {
+    const q = (window as unknown as { launchQueue?: { setConsumer: (f: (p: { targetURL?: string }) => void) => void } }).launchQueue;
+    q?.setConsumer(({ targetURL }) => {
+      if (!targetURL) return;
+      const to = new URL(targetURL), here = window.location, kind = kindOf(to.pathname);
+      if (to.origin !== here.origin || here.pathname === "/login" || !kind) return;
+      to.searchParams.delete("pwa");
+      const now = new URL(here.href); now.searchParams.delete("pwa");
+      if (to.pathname + to.search === now.pathname + now.search) return;
+      if (to.pathname === homeOf(kind) && !to.search && !to.hash) return; // just "open the app": stay where you were
+      if (isDirty() && !window.confirm("Leave this page? Anything you haven't saved will be lost.")) return;
+      router.push(to.pathname + to.search + to.hash);
+    });
+  }, [router]);
 
   // What "Install" / "Add to Home Screen" adds from this page: the app you're in, or the whole suite on shared pages
   useEffect(() => {
     const id = locked ?? appAt(pathname);
     const a = APPS.find((x) => x.id === id);
-    setHead("manifest", a ? `/manifest.json?app=${a.id}` : "/manifest.json");
+    // The browser's install offer is for the app it was made for: drop it when the page moves to another
+    if (setHead("manifest", a ? `/manifest.json?app=${a.id}` : "/manifest.json")) { deferred = null; emit(); }
     if (a) {
-      setHead("apple-touch-icon", `/pwa/${a.id}-180.png?v=3`);
+      setHead("apple-touch-icon", `/pwa/${a.id}-180.png?v=${APP_ICON_V}`);
       setMeta("apple-mobile-web-app-title", a.short);
     } else if (suiteTitle) {
       setHead("apple-touch-icon", "/icon-192.png?v=4");
@@ -88,7 +134,22 @@ export function PwaApp() {
     }
   }, [pathname, locked, suiteTitle]);
 
-  return <InstallSheet />;
+  return <>{locked && (pathname === "/" || pathname === "/apps") && <LockedHome app={locked} />}<InstallSheet /></>;
+}
+
+/** Home belongs to the whole suite: inside one installed app it goes to that app. If the app was taken away, the window becomes the suite. */
+function LockedHome({ app }: { app: AppId }) {
+  const router = useRouter();
+  const { modules, loaded } = usePublicConfig();
+  const { user, loading } = useCurrentUser();
+  useEffect(() => {
+    if (!loaded || loading || !user) return;
+    const a = appsForUser(modules, user).find((x) => x.id === app);
+    if (a) { router.replace(a.home); return; }
+    try { sessionStorage.removeItem(KEY); } catch { /* private mode */ }
+    emit();
+  }, [app, modules, loaded, user, loading, router]);
+  return null;
 }
 
 /** Opens "Install <app>" on the page that has the app's manifest (?install=<app> in the link) */
@@ -101,17 +162,17 @@ export const installHref = (id: AppId | "suite") => {
 
 function InstallSheet() {
   const pathname = usePathname();
+  const asked = useSearchParams().get("install");
   const [want, setWant] = useState<string | null>(null);
   const ready = useSyncExternalStore((f) => { listeners.add(f); return () => listeners.delete(f); }, () => !!deferred, () => false);
   const [done, setDone] = useState(false);
   useEffect(() => {
-    const v = new URLSearchParams(window.location.search).get("install");
-    setWant(v && !isStandalone() ? v : null);
+    setWant(asked && !isStandalone() ? asked : null);
     setDone(false);
-  }, [pathname]);
+  }, [pathname, asked]);
   if (!want) return null;
   const a = APPS.find((x) => x.id === want);
-  const name = a ? a.name : "the whole suite";
+  const name = a ? a.name : "Home with all your apps";
   const close = () => {
     setWant(null);
     const u = new URL(window.location.href);
@@ -130,10 +191,10 @@ function InstallSheet() {
       <div role="dialog" aria-label={`Install ${name}`} className="rounded-2xl border bg-background p-4 shadow-2xl">
         <div className="flex items-start gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={a ? `/pwa/${a.id}-192.png?v=3` : "/icon-192.png?v=4"} alt="" className="size-12 shrink-0 rounded-xl" />
+          <img src={a ? `/pwa/${a.id}-192.png?v=${APP_ICON_V}` : "/icon-192.png?v=4"} alt="" className="size-12 shrink-0 rounded-xl" />
           <div className="min-w-0 flex-1">
-            <p className="font-semibold">{done ? `${a ? a.short : "The suite"} is installed` : `Install ${name}`}</p>
-            <p className="text-xs text-muted-foreground">{done ? "Open it from your home screen or app list." : a ? `Its own icon that opens straight into ${a.short}. Same login and data.` : "One app with every app you use."}</p>
+            <p className="font-semibold">{done ? `${a ? a.short : "Home"} is installed` : `Install ${name}`}</p>
+            <p className="text-xs text-muted-foreground">{done ? "Open it from your home screen or app list." : a ? `Its own icon that opens straight into ${a.short}. Same login and data.` : "One icon that opens Home, with every app you use."}</p>
           </div>
           <button type="button" onClick={close} aria-label="Close" className="grid size-8 place-items-center rounded-full hover:bg-muted"><X className="w-4 h-4" /></button>
         </div>
@@ -147,7 +208,7 @@ function InstallSheet() {
             <li className="flex items-center gap-2"><span className="grid size-5 place-items-center rounded-full bg-background text-xs font-bold">2</span> Choose <SquarePlus className="inline w-4 h-4" /> <b>Add to Home Screen</b></li>
           </ol>
         ) : (
-          <p className="mt-3 rounded-xl bg-muted/60 p-3 text-sm">Open the browser menu <b>⋮</b> and choose <b>Install app</b> or <b>Add to Home screen</b>. If it&apos;s already installed, open it from your apps.</p>
+          <p className="mt-3 rounded-xl bg-muted/60 p-3 text-sm">Open the browser menu <b>⋮</b> and choose <b>Install app</b>, <b>Add to Home screen</b> or, on a computer, <b>Cast, save and share → Install page as app</b>. If it&apos;s already installed, open it from your apps.</p>
         ))}
       </div>
     </div>
