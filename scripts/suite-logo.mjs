@@ -12,16 +12,16 @@ const [, , bold, semi, out] = process.argv;
 fs.mkdirSync(out, { recursive: true });
 
 // The mark: one D with the apps nested inside it, each layer a smaller D sharing the same spine and arc centre (one
-// suite, everything inside). On a 48 grid: 33 × 36 at (6, 6), three layers in even steps of 6.
+// suite, everything inside). On a 48 grid: 33 × 36 at (6, 6), each layer half the size of the one around it (radius 18, 9, 4.5), so blue leads.
 const MARK_W = 33, MARK_CX = 6 + MARK_W / 2;
 const half = (r) => `V${24 - r}H21A${r} ${r} 0 0 1 21 ${24 + r}H6Z`; // a D of radius r, flat on the spine
-const tiles = (c) => `<path fill="${c[0]}" d="M11 6H21A18 18 0 0 1 39 24H32.7A11.7 11.7 0 0 0 21 12.3H6V11A5 5 0 0 1 11 6Z"/>
-  <path fill="${c[1]}" d="M11 42H21A18 18 0 0 0 39 24H32.7A11.7 11.7 0 0 1 21 35.7H6V37A5 5 0 0 0 11 42Z"/>
-  <path fill-rule="evenodd" fill="${c[2]}" d="M6 36${half(12)} M6 ${24 + 5.7}${half(5.7)}"/>
-  <path fill="${c[3]}" d="M6 30${half(6)}"/>`;
+const tiles = (c) => `<path fill-rule="evenodd" fill="${c[0]}" d="M11 6H21A18 18 0 0 1 21 42H11A5 5 0 0 1 6 37V11A5 5 0 0 1 11 6Z M6 ${24 + 8.7}${half(8.7)}"/>
+  <path fill="${c[1]}" d="M6 33H21A9 9 0 0 0 30 24H25.2A4.2 4.2 0 0 1 21 28.2H6Z"/>
+  <path fill="${c[2]}" d="M6 15H21A9 9 0 0 1 30 24H25.2A4.2 4.2 0 0 0 21 19.8H6Z"/>
+  <path fill="${c[3]}" d="M6 28.5${half(4.5)}"/>`;
 
 const COLOURS = [BLUE, AQUA, CORAL, AMBER];
-const COLOURS_DARK = ["#5C80FF", AQUA, CORAL, AMBER]; // a lighter blue, for dark backgrounds
+const COLOURS_DARK = ["#2F62FF", AQUA, CORAL, AMBER]; // a slightly lighter blue, for dark backgrounds
 
 // App-style icon: white tile, the four-colour D. `k` = size of the D; .8 stays inside Android's round crop. `rx` = corner radius.
 const markIcon = (size, k = 0.8, rx = 0) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 48 48">
