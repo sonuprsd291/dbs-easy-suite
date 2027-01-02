@@ -156,12 +156,12 @@ function crmGap(d: CrmDays, r: Range): string {
 export function buildOverview(hub: HubAds, leads: Lead[] | null) {
   const byPlatform: Record<Platform, Result> = { google_ads: none(), meta: none() }, byCampaign = new Map<HubCampaign, Result>(hub.campaigns.map((c) => [c, none()]));
   const campaignOf = campaignFinder(hub);
-  const windows = new Map(hub.platforms.map((p) => [p.platform, p.campaignRange]));
+  const windows = new Map(hub.platforms.map((p) => [p.platform, p.campaignRange])), daysOf = (p: Platform) => windows.get(p) ?? hub.range;
   for (const l of leads ?? []) {
     const p = platformOf(l);
     if (!p) continue;
     if (inside(l, hub.range)) add(byPlatform[p], l);
-    if (!inside(l, windows.get(p) ?? hub.range)) continue;
+    if (!inside(l, daysOf(p))) continue;
     const c = campaignOf(l, p);
     if (c) add(byCampaign.get(c)!, l);
   }
@@ -187,11 +187,18 @@ export function buildOverview(hub: HubAds, leads: Lead[] | null) {
   const crmOf = (c: HubCampaign) => (leads ? byCampaign.get(c)! : c.crm);
   const named = new Set(hub.campaigns.filter((c) => crmOf(c)?.leads).map((c) => c.platform));
   const unnamed = new Set(platforms.filter((p) => p.crm?.leads && !named.has(p.platform)).map((p) => p.platform));
-  const campaigns = hub.campaigns.map((c) => { const r = unnamed.has(c.platform) ? null : crmOf(c); return { ...c, crm: r, ...costs(c.spend, c.leads, r, partly(c)) }; }).sort((a, b) => b.spend - a.spend);
+  const campaigns = hub.campaigns.map((c) => { const r = unnamed.has(c.platform) ? null : crmOf(c); return { ...c, crm: r, ...costs(c.spend, c.leads, r, partly(c)) }; }).sort((a, b) => daysOf(b.platform).end.localeCompare(daysOf(a.platform).end) || b.spend - a.spend);
+  // Campaigns stand under the days their own figures cover: in one list while those are the same, else in one per platform, newest first.
+  // A platform without campaigns has no say: the Hub sends the whole period as its days
+  const listed = [...new Set(campaigns.map((c) => c.platform))], split = new Set(listed.map((p) => `${daysOf(p).start} ${daysOf(p).end}`)).size > 1;
+  const campaignLists = (split ? listed : listed.slice(0, 1)).map((p) => ({
+    platform: split ? p : null, label: split ? `${PLATFORM_LABEL[p]} campaigns` : "Campaigns", range: daysOf(p),
+    crmGap: crmNote(split ? campaigns.filter((c) => c.platform === p) : campaigns, daysOf(p)),
+  }));
   return {
     client: hub.client, currency: hub.currency, range: hub.range, syncedAt: hub.syncedAt, accounts: hub.accounts,
     total: { spend, prevSpend, adLeads, crm: inCrm(platforms), gap: spendGap(hub), crmGap: crmNote(platforms, hub.range), ...costs(spend, adLeads, inCrm(sent), platforms.some(partly)) },
-    platforms, campaigns, campaignsCrmGap: crmNote(campaigns, hub.platforms[0]?.campaignRange ?? hub.range),
+    platforms, campaigns, campaignLists,
     waiting: hub.waiting, recent: hub.recent,
   };
 }

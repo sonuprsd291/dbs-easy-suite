@@ -42,6 +42,8 @@ reads one client at a time from it, with a key per client (`lib/paid-hub.ts`), a
 "paid" because ad blockers stop `/ads/`. An ad account that sent nothing shows a dash and why ("Not connected", "No data in
 this period"), never ₹0, and its leads don't count in the cost per lead. The Hub marks it. It also marks which days it read
 another client's CRM for: unread, the page shows the ad platforms' own leads instead of 0; partly read, no cost per lead.
+Campaign figures cover the 7 days before the Hub last read them, whatever period is chosen. Those days stand over the list;
+when Google's and Meta's differ, each gets its own list.
 
 ## Industry packs
 
