@@ -339,9 +339,9 @@ export function MetaSyncCard() {
   }
   return (
     <div className={card}>
-      <div className="flex items-start gap-3">
+      <div className="flex flex-wrap sm:flex-nowrap items-start gap-3">
         <RefreshCw className="w-5 h-5 text-indigo-600 mt-0.5 shrink-0" />
-        <div className="mr-auto"><h2 className="text-base font-semibold">Catch up on missed Instant Form leads</h2>
+        <div className="mr-auto min-w-0 flex-1"><h2 className="text-base font-semibold">Catch up on missed Instant Form leads</h2>
           <p className="text-sm text-muted-foreground mt-0.5">If the CRM was offline or the webhook failed, this asks Meta for every lead created on or after the date below (up to a year back) and adds any that are missing. It also runs by itself every 6 hours once a Page ID is saved above.</p>
           <label className="mt-2 flex items-center gap-2 text-sm">From date
             <input type="date" value={from} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setFrom(e.target.value)} className="rounded-md border bg-background px-2 py-1 text-sm" />
@@ -399,7 +399,7 @@ export function MetaMappingCard() {
       <div className="flex items-start gap-3">
         <ListChecks className="w-5 h-5 text-indigo-600 mt-0.5 shrink-0" />
         <div className="mr-auto"><h2 className="text-base font-semibold">Instant Form field mapping</h2>
-          <p className="text-sm text-muted-foreground mt-0.5">Choose which CRM field each form question fills. Name, phone and email are matched for you. Questions that match a custom field by name are filled automatically too; use this to fix the rest. Create custom fields under Business → Custom fields first.</p></div>
+          <p className="text-sm text-muted-foreground mt-0.5">Choose which CRM field each form question fills. Name, phone and email are matched for you. Questions that match a custom field by name are filled automatically too; use this to fix the rest. Create custom fields under Settings → Pipeline &amp; fields first.</p></div>
       </div>
       {rows === null ? <p className="text-sm text-muted-foreground">Loading questions…</p>
         : rows.length === 0 ? <p className="text-sm text-muted-foreground">No extra questions seen yet. They show up here after the first lead with custom questions arrives, or once your Page ID and leads token are saved above.</p>

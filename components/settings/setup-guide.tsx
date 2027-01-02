@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useState } from "react";
-import { BookOpen, Check, ChevronDown, Circle, ExternalLink } from "lucide-react";
+import { BookOpen, CheckCircle2, ChevronDown, Circle, ExternalLink } from "lucide-react";
 
 type Step = {
   title: string;
@@ -241,11 +241,11 @@ export function connectionStatus(v: Record<string, string>, c?: { mail?: { via: 
   };
 }
 
-export function SetupChecklist({ values, onGo }: { values: Record<string, string>; onGo: (tab: string) => void }) {
+export function SetupChecklist({ values, status, onGo }: { values: Record<string, string>; status: Partial<Record<string, boolean>>; onGo: (tab: string) => void }) {
   const items: { label: string; hint: string; done: boolean; tab: string }[] = [
     { label: "Business name and logo", hint: "Shown on the login page, tab icon and emails", done: has(values, "brand.name"), tab: "general" },
-    { label: "Email (SMTP)", hint: "Alerts and emails to leads", done: has(values, "smtp.host", "smtp.user", "smtp.pass"), tab: "notifications" },
-    { label: "WhatsApp", hint: "Send and receive messages", done: has(values, "wa.phoneNumberId", "wa.accessToken", "wa.appSecret", "wa.verifyToken"), tab: "whatsapp" },
+    { label: "Email (SMTP)", hint: "Alerts and emails to leads", done: !!status.notifications, tab: "notifications" },
+    { label: "WhatsApp", hint: "Send and receive messages", done: !!status.whatsapp, tab: "whatsapp" },
     { label: "Meta Instant Forms", hint: "Facebook / Instagram lead forms → pipeline", done: has(values, "meta.appSecret", "meta.leadVerifyToken") && (has(values, "meta.leadsToken") || has(values, "meta.accessToken")), tab: "meta" },
     { label: "Meta Conversions API", hint: "Send Qualified and Won back to Meta", done: has(values, "meta.pixelId", "meta.accessToken"), tab: "meta" },
     { label: "Google Ads conversions", hint: "Send Qualified and Won to Google", done: has(values, "google.customerId") && (values["google.via"] === "connect" ? (values["google.connectProducts"] || "conversions").split(",").includes("conversions") : has(values, "google.refreshToken", "google.clientId", "google.clientSecret")), tab: "google" },
@@ -253,27 +253,39 @@ export function SetupChecklist({ values, onGo }: { values: Record<string, string
     { label: "Push notifications", hint: "Created automatically; each person enables it on their device", done: has(values, "vapid.publicKey"), tab: "notifications" },
   ];
   const done = items.filter((i) => i.done).length;
+  const left = items.filter((i) => !i.done);
+  const [all, setAll] = useState(false);
+  // What's left first; the finished ones stay a click away
+  const shown = all ? [...left, ...items.filter((i) => i.done)] : left.slice(0, 4);
   return (
-    <div className="rounded-xl border bg-card p-6 space-y-4">
-      <div>
-        <h2 className="text-base font-semibold">Setup checklist</h2>
-        <p className="text-sm text-muted-foreground mt-0.5">{done} of {items.length} connected. Each integration has a step-by-step guide on its tab. Everything is optional.</p>
+    <div className="rounded-xl border bg-card p-6 space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0 flex-1 basis-64">
+          <h2 className="text-base font-semibold">{left.length ? "Finish setting up" : "Everything is set up"}</h2>
+          <p className="text-sm text-muted-foreground mt-0.5">{left.length ? "All of these are optional. Each has a step-by-step guide." : "Open any item to review or change it."}</p>
+        </div>
+        <p className="text-sm text-muted-foreground tabular-nums"><span className="font-semibold text-foreground">{done}</span> of {items.length} done</p>
       </div>
-      <ul className="divide-y rounded-lg border">
-        {items.map((i) => (
-          <li key={i.label}>
-            <button type="button" onClick={() => onGo(i.tab)} className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-muted/50">
-              {i.done ? <Check className="w-4 h-4 text-green-600 shrink-0" /> : <Circle className="w-4 h-4 text-muted-foreground shrink-0" />}
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium">{i.label}</span>
-                <span className="block text-xs text-muted-foreground">{i.hint}</span>
-              </span>
-              <span className="text-xs text-indigo-600 dark:text-indigo-400 shrink-0">{i.done ? "Review" : "Set up"}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <p className="text-xs text-muted-foreground">Also set up: <b>Website &amp; tracking</b> (lead forms and the tracking script), <b>Lead assignment</b> (who gets new leads), and <b>Automations</b> in the sidebar.</p>
+      <div role="progressbar" aria-label="Setup progress" aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={done} className="h-1.5 rounded-full bg-muted overflow-hidden">
+        <div className="h-full rounded-full bg-indigo-500" style={{ width: `${(done / items.length) * 100}%` }} />
+      </div>
+      {shown.length > 0 && (
+        <ul className="divide-y rounded-lg border overflow-hidden">
+          {shown.map((i) => (
+            <li key={i.label}>
+              <button type="button" onClick={() => onGo(i.tab)} className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-muted/50">
+                {i.done ? <CheckCircle2 aria-hidden className="w-[18px] h-[18px] text-green-600 dark:text-green-400 shrink-0" /> : <Circle aria-hidden className="w-[18px] h-[18px] text-muted-foreground/60 shrink-0" />}
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium">{i.label}</span>
+                  <span className="block text-xs text-muted-foreground">{i.hint}</span>
+                </span>
+                <span className="text-xs font-medium text-indigo-600 dark:text-indigo-400 shrink-0">{i.done ? "Review" : "Set up"}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {(all || shown.length < items.length) && <button type="button" aria-expanded={all} onClick={() => setAll((a) => !a)} className="text-sm font-medium text-indigo-600 dark:text-indigo-400 hover:underline">{all ? "Show less" : `Show all ${items.length}`}</button>}
     </div>
   );
 }

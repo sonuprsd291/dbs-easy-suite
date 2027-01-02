@@ -35,8 +35,8 @@ export function ModulesCard() {
   return (
     <div className="rounded-xl border bg-card p-6 space-y-4">
       <div>
-        <h2 className="text-base font-semibold">Products</h2>
-        <p className="text-sm text-muted-foreground mt-0.5">Everything runs on one login and one customer list. Turn a product off to hide it from the menu; its data stays safe.</p>
+        <h2 className="text-base font-semibold">Apps</h2>
+        <p className="text-sm text-muted-foreground mt-0.5">Everything runs on one login and one customer list. Turn an app off to hide it from the menu; its data stays safe.</p>
       </div>
       <ul className="divide-y rounded-lg border">
         {MODULES.filter((m) => !m.pack || inPlan(m.id)).map((m) => {
@@ -51,7 +51,7 @@ export function ModulesCard() {
               </div>
               {m.core ? <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Check className="w-3.5 h-3.5" /> Always on</span>
                 : !m.available ? <span className="text-xs rounded-full bg-muted px-2 py-0.5 text-muted-foreground">Coming soon</span>
-                : !inPlan(m.id) ? <a href="#licence" className="inline-flex items-center gap-1 text-xs rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200 px-2 py-0.5 hover:underline"><Lock className="w-3 h-3" /> Not in your plan</a>
+                : !inPlan(m.id) ? <a href="#plan/licence" className="inline-flex items-center gap-1 text-xs rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200 px-2 py-0.5 hover:underline"><Lock className="w-3 h-3" /> Not in your plan</a>
                 : !on && !m.pack ? (
                   <button type="button" disabled={busy === m.id} onClick={() => toggle(m.id)}
                     className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">

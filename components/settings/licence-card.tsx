@@ -17,7 +17,7 @@ const appName = (id: string) => MODULES.find((m) => m.id === id)?.name.replace(/
 const field = "w-full h-9 rounded-lg border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500";
 const fmt = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
-/** Settings → Overview → Licence: the plan this install is on, and (on the issuer's install) issuing licences. */
+/** Settings → Plan &amp; apps → Licence: the plan this install is on, and (on the issuer's install) issuing licences. */
 export function LicenceCard() {
   const [st, setSt] = useState<State | null>(null);
   const load = useCallback(async () => {
