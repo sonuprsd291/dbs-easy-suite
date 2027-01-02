@@ -41,6 +41,9 @@ export function useInstalledApps(): WindowKind[] {
 
 const isIos = () => typeof navigator !== "undefined" && /iphone|ipad|ipod/i.test(navigator.userAgent) && !/crios|fxios/i.test(navigator.userAgent);
 
+const isMacSafari = () => typeof navigator !== "undefined" && /Macintosh/.test(navigator.userAgent) && /Version\/[\d.]+.*Safari\//.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1);
+const isDesktopChromium = () => typeof navigator !== "undefined" && /Chrom(e|ium)\//.test(navigator.userAgent) && !/Android|Mobile/i.test(navigator.userAgent);
+
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
 let deferred: InstallEvent | null = null;
 if (typeof window !== "undefined") {
@@ -166,10 +169,43 @@ function InstallSheet() {
   const [want, setWant] = useState<string | null>(null);
   const ready = useSyncExternalStore((f) => { listeners.add(f); return () => listeners.delete(f); }, () => !!deferred, () => false);
   const [done, setDone] = useState(false);
+  const [step, setStep] = useState<"wait" | "fixing" | "stuck">("wait");
+  const { modules } = usePublicConfig();
+  const { user } = useCurrentUser();
   useEffect(() => {
-    setWant(asked && !isStandalone() ? asked : null);
+    setWant(asked);
     setDone(false);
   }, [pathname, asked]);
+  // No offer from the browser after a moment: an app installed before v2.3.0 may still own the whole site, which blocks every
+  // other install. The browser re-reads an installed app when a page it owns points at that app, so point at each in turn.
+  const others = ["suite", ...appsForUser(modules, user).map((x) => x.id)].filter((id) => id !== want).join();
+  useEffect(() => {
+    setStep("wait");
+    if (!want || isStandalone() || !isDesktopChromium()) return;
+    let off = false;
+    const url = (id: string) => (id === "suite" ? "/manifest.json" : `/manifest.json?app=${id}`);
+    const pause = (ms: number) => new Promise((f) => setTimeout(f, ms));
+    const own = appAt(pathname) ?? "suite";
+    (async () => {
+      await pause(3000);
+      if (off || deferred) return;
+      setStep("fixing");
+      const known = installedApps().map((k) => (k === "home" ? "suite" : k)) as string[];
+      for (const id of others.split(",").sort((a, b) => Number(known.includes(b)) - Number(known.includes(a)))) {
+        setHead("manifest", url(id));
+        await pause(1200);
+        if (off) return;
+      }
+      deferred = null; // an offer made meanwhile was for another app
+      setHead("manifest", url(own)); emit();
+      for (let i = 0; i < 16 && !off && !deferred; i++) await pause(250);
+      if (!off) setStep(deferred ? "wait" : "stuck");
+    })();
+    return () => {
+      off = true; // closed half-way: the page goes back to its own app
+      if (setHead("manifest", url(appAt(window.location.pathname) ?? "suite"))) { deferred = null; emit(); }
+    };
+  }, [want, pathname, others]);
   if (!want) return null;
   const a = APPS.find((x) => x.id === want);
   const name = a ? a.name : "Home with all your apps";
@@ -198,7 +234,11 @@ function InstallSheet() {
           </div>
           <button type="button" onClick={close} aria-label="Close" className="grid size-8 place-items-center rounded-full hover:bg-muted"><X className="w-4 h-4" /></button>
         </div>
-        {!done && (ready ? (
+        {!done && (isStandalone() ? (
+          <p className="mt-3 rounded-xl bg-muted/60 p-3 text-sm">You&apos;re inside an installed app. Open this page in your browser to install another one.</p>
+        ) : step === "fixing" ? (
+          <p role="status" className="mt-3 rounded-xl bg-muted/60 p-3 text-sm">Getting it ready, this can take up to 15 seconds…</p>
+        ) : ready ? (
           <button type="button" onClick={install} className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 font-semibold text-white hover:bg-indigo-700">
             <Download className="w-4 h-4" /> Install
           </button>
@@ -207,6 +247,10 @@ function InstallSheet() {
             <li className="flex items-center gap-2"><span className="grid size-5 place-items-center rounded-full bg-background text-xs font-bold">1</span> Tap <Share className="inline w-4 h-4" /> <b>Share</b> in Safari</li>
             <li className="flex items-center gap-2"><span className="grid size-5 place-items-center rounded-full bg-background text-xs font-bold">2</span> Choose <SquarePlus className="inline w-4 h-4" /> <b>Add to Home Screen</b></li>
           </ol>
+        ) : step === "stuck" ? (
+          <p className="mt-3 rounded-xl bg-muted/60 p-3 text-sm">Already installed it? Open it from your apps. If not, choose <b>Install page as app</b> in the browser menu <b>⋮</b>. If that isn&apos;t there, an app you installed earlier is blocking it: open that app, choose <b>⋮ → Uninstall</b>, install {name} here, then install the other one again. Your data isn&apos;t touched.</p>
+        ) : isMacSafari() ? (
+          <p className="mt-3 rounded-xl bg-muted/60 p-3 text-sm">In the menu bar at the top of the screen, choose <b>File → Add to Dock</b>, then <b>Add</b>.</p>
         ) : (
           <p className="mt-3 rounded-xl bg-muted/60 p-3 text-sm">Open the browser menu <b>⋮</b> and choose <b>Install app</b>, <b>Add to Home screen</b> or, on a computer, <b>Cast, save and share → Install page as app</b>. If it&apos;s already installed, open it from your apps.</p>
         ))}
