@@ -13,7 +13,7 @@ type Named = { id: string; name: string };
 type Days = "7" | "30" | "90";
 const DAYS: { id: Days; label: string }[] = [{ id: "7", label: "7 days" }, { id: "30", label: "30 days" }, { id: "90", label: "90 days" }];
 
-const count = (n: number) => Math.round(n).toLocaleString("en-IN");
+const count = (n: number | null) => (n === null ? "–" : Math.round(n).toLocaleString("en-IN"));
 const span = (r: { start: string; end: string }) => `${fmtDay(r.start, { day: "numeric", month: "short" })} to ${fmtDay(r.end, { day: "numeric", month: "short" })}`;
 const plural = (n: number, one: string) => `${count(n)} ${one}${Math.round(n) === 1 ? "" : "s"}`;
 
@@ -61,7 +61,7 @@ export function PaidHome() {
         <>
           <Seg label="Period" value={days} onChange={(d) => { if (d !== days) { setLoading(true); setDays(d); } }} items={DAYS} />
           <div className={`space-y-5 transition-opacity ${loading ? "opacity-50" : ""}`} aria-busy={loading}>
-            <Hero d={data} />
+            {data.platforms.length > 0 && <Hero d={data} />}
             {data.waiting.length > 0 && (
               <a href={data.approveAt} target="_blank" rel="noreferrer" className="m-press phone-card flex items-center gap-3 px-5 py-4 hover:bg-muted/40 md:px-6">
                 <span className="min-w-0 flex-1"><span className="block font-semibold">{plural(data.waiting.length, "ad change")} waiting for approval</span><span className="block truncate text-sm text-muted-foreground">{data.waiting[0].title}</span></span>
@@ -80,21 +80,27 @@ const moneyIn = (currency: string) => (n: number | null) => (n === null ? "–" 
 
 function Hero({ d }: { d: AdsOverview }) {
   const money = moneyIn(d.currency), t = d.total;
-  const change = t.prevSpend ? Math.round(((t.spend - t.prevSpend) / t.prevSpend) * 100) : null;
+  const change = t.spend !== null && t.prevSpend ? Math.round(((t.spend - t.prevSpend) / t.prevSpend) * 100) : null;
   return (
     <section className="phone-card p-5 md:p-7">
       <p className="text-[13px] font-semibold text-muted-foreground">Cost per lead</p>
       <p className="mt-1 font-heading text-[44px] font-extrabold leading-none tracking-tight tabular-nums md:text-[56px]">{money(t.costPerLead)}</p>
       <dl className="mt-6 grid grid-cols-3 gap-4">
-        <Fact label="Spent" value={money(t.spend)} note={change === null ? undefined : change === 0 ? "Same as before" : `${Math.abs(change)}% ${change > 0 ? "more" : "less"} than before`} />
+        <Fact label="Spent" value={money(t.spend)} note={change === null ? t.gap : change === 0 ? "Same as before" : `${Math.abs(change)}% ${change > 0 ? "more" : "less"} than before`} />
         <Fact label={t.crm ? "Leads in CRM" : "Leads"} value={count(t.crm ? t.crm.leads : t.adLeads)} />
         {t.crm && <Fact label="Won" value={count(t.crm.won)} note={t.crm.wonValue ? money(t.crm.wonValue) : undefined} />}
       </dl>
     </section>
   );
 }
-function Fact({ label, value, note }: { label: string; value: string; note?: string }) {
+function Fact({ label, value, note }: { label: string; value: string; note?: string | null }) {
   return <div className="min-w-0"><dt className="truncate text-[13px] text-muted-foreground">{label}</dt><dd className="mt-0.5 text-lg font-bold tabular-nums md:text-xl">{value}</dd>{note && <dd className="text-xs text-muted-foreground">{note}</dd>}</div>;
+}
+
+/** "₹1,000 · 5 leads": the spend, or why it isn't known, and the CRM's leads, else the ad platform's own. On a phone it breaks after the dot. */
+function Spent({ p, money }: { p: AdsOverview["platforms"][number]; money: (n: number | null) => string }) {
+  const leads = p.crm ? p.crm.leads : p.leads;
+  return <p className="text-[13px] text-muted-foreground">{p.gap ?? money(p.spend)}{leads !== null && <>{"\u00a0· "}<span className="whitespace-nowrap">{plural(leads, "lead")}</span></>}</p>;
 }
 
 const TOP = 5;
@@ -102,7 +108,8 @@ const TOP = 5;
 function Campaigns({ d }: { d: AdsOverview }) {
   const [all, setAll] = useState(false);
   const money = moneyIn(d.currency), rows = all ? d.campaigns : d.campaigns.slice(0, TOP);
-  if (!d.platforms.length) return <Empty icon={Megaphone} title="No ads in this period" />;
+  if (!d.platforms.length) return d.accounts.google_ads || d.accounts.meta ? <Empty icon={Megaphone} title="No ad data in this period" />
+    : <Empty icon={Megaphone} title="No ad account connected" text="Connect Google Ads or Meta Ads in the Marketing Hub to see spend beside your leads." />;
   return (
     <section className="phone-card overflow-hidden">
       <div className={`grid divide-x divide-border/60 ${d.platforms.length > 1 ? "grid-cols-2" : ""}`}>
@@ -110,7 +117,7 @@ function Campaigns({ d }: { d: AdsOverview }) {
           <div key={p.platform} className="min-w-0 px-5 py-4 md:px-6">
             <p className="text-[13px] text-muted-foreground">{p.label}</p>
             <p className="mt-0.5 text-lg font-bold tabular-nums">{money(p.costPerLead)}<span className="text-[13px] font-normal text-muted-foreground"> per lead</span></p>
-            <p className="text-[13px] text-muted-foreground">{money(p.spend)} · {plural(p.crm ? p.crm.leads : p.leads, "lead")}</p>
+            <Spent p={p} money={money} />
           </div>
         ))}
       </div>

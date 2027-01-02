@@ -16,9 +16,13 @@ export type HubCampaign = { id: string; platform: Platform; name: string; status
 export type HubChange = { id: string; platform: string; action: string; title: string; reason: string; status: string; error: string | null; createdAt: string | null };
 export type HubAds = {
   clientId: string; client: string; currency: string; range: Range; syncedAt: string | null; canApprove: boolean;
-  /** `crm`: what the client's own CRM made of the leads, as the Hub knows it; null when the Hub has no CRM for them.
+  /** Whether the Hub has an ad account for each: tells "not connected" from "no data". */
+  accounts: Record<Platform, boolean>;
+  /** `hasData`, `hadData`: whether the ad account sent anything for `range`, and for as many days before it. If not, the zeros beside it mean "unknown".
+   *  `prevSpend`: null when there is nothing to compare with.
+   *  `crm`: what the client's own CRM made of the leads, as the Hub knows it; null when the Hub has no CRM for them.
    *  `campaignRange`: campaign figures can cover other dates than `range` (the Hub keeps the last 7 days per campaign). */
-  platforms: { platform: Platform; spend: number; prevSpend: number | null; clicks: number; impressions: number; leads: number; crm: Result | null; campaignRange: Range }[];
+  platforms: { platform: Platform; hasData: boolean; hadData: boolean; spend: number; prevSpend: number | null; clicks: number; impressions: number; leads: number; crm: Result | null; campaignRange: Range }[];
   campaigns: HubCampaign[];
   waiting: HubChange[]; recent: HubChange[];
 };
@@ -37,16 +41,17 @@ const change = (o: Record<string, unknown>): HubChange => ({
 });
 export const CHANGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** The Hub's answer in the shape above, or null when it isn't one. Unknown fields are dropped. */
+/** The Hub's answer in the shape above, or null when it isn't one. Unknown fields are dropped. An older Hub doesn't say what is missing: then nothing is. */
 export function parseHubAds(raw: unknown): HubAds | null {
-  const o = obj(raw), range = rangeOf(o.range);
+  const o = obj(raw), range = rangeOf(o.range), linked = obj(o.connected);
   const clientId = text(o.clientId, 60);
   if (!range || !CHANGE_ID.test(clientId) || !Array.isArray(o.platforms) || !Array.isArray(o.campaigns) || !Array.isArray(o.waiting)) return null;
   const currency = text(o.currency, 3).toUpperCase();
   return {
     clientId, client: text(o.client, 120) || "Client", currency: /^[A-Z]{3}$/.test(currency) ? currency : "INR", range, syncedAt: text(o.syncedAt, 40) || null, canApprove: o.canApprove === true,
+    accounts: { google_ads: linked.google_ads !== false, meta: linked.meta !== false },
     platforms: list(o.platforms, 10).filter((p) => isPlatform(p.platform)).map((p) => ({
-      platform: p.platform as Platform, spend: amount(p.spend), prevSpend: typeof p.prevSpend === "number" ? amount(p.prevSpend) : null,
+      platform: p.platform as Platform, hasData: p.hasData !== false, hadData: p.hadData !== false, spend: amount(p.spend), prevSpend: typeof p.prevSpend === "number" ? amount(p.prevSpend) : null,
       clicks: amount(p.clicks), impressions: amount(p.impressions), leads: amount(p.leads), crm: result(p.crm), campaignRange: rangeOf(p.campaignRange) ?? range,
     })),
     campaigns: list(o.campaigns, 200).filter((c) => isPlatform(c.platform)).map((c) => ({
@@ -93,9 +98,9 @@ export function dayInIndia(at: string): string {
 }
 const inside = (l: Lead, r: Range) => { const d = dayInIndia(l.createdAt); return d >= r.start && d <= r.end; };
 
-const cost = (spend: number, n: number) => (n > 0 ? spend / n : null);
-/** Cost per lead and per sale from the CRM's own count; with no CRM, from the ad platform's. */
-const costs = (spend: number, adLeads: number, crm: Result | null) => ({ costPerLead: cost(spend, crm ? crm.leads : adLeads), costPerSale: crm ? cost(spend, crm.won) : null });
+const cost = (spend: number | null, n: number | null) => (spend !== null && n ? spend / n : null);
+/** Cost per lead and per sale from the CRM's own count; with no CRM, from the ad platform's. Null when the spend isn't known or there are none. */
+const costs = (spend: number | null, adLeads: number | null, crm: Result | null) => ({ costPerLead: cost(spend, crm ? crm.leads : adLeads), costPerSale: crm ? cost(spend, crm.won) : null });
 
 export type AdsOverview = ReturnType<typeof buildOverview>;
 
@@ -111,9 +116,24 @@ function campaignFinder(hub: HubAds) {
   };
 }
 
+/** Why there are no figures, in the Marketing Hub's words. */
+const why = (connected: boolean) => (connected ? "No data in this period" : "Not connected");
+/**
+ * In place of how spend changed: why none is known or, with Google and Meta added up, which of them has no data in one of the two
+ * periods. One that stopped goes before one that started. The same words and order as in the Marketing Hub (gapNote there).
+ */
+function spendGap({ platforms, accounts }: HubAds): string | null {
+  if (!platforms.some((p) => p.hasData)) return why(PLATFORMS.some((p) => accounts[p]));
+  const gap = platforms.some((p) => p.hadData) && (platforms.find((p) => !p.hasData && p.hadData) ?? platforms.find((p) => p.hasData && !p.hadData));
+  if (!gap) return null;
+  const name = PLATFORM_LABEL[gap.platform];
+  return gap.hasData ? `No earlier data for ${name}` : accounts[gap.platform] ? `No data for ${name}` : `${name} not connected`;
+}
+
 /**
  * Hub spend beside CRM results. `leads`: this workspace's own leads, when these are its own ads. Null for another client's
- * ads: then the Hub's figures from that client's CRM are used.
+ * ads: then the Hub's figures from that client's CRM are used. Spend and the ad platform's own leads are null, never 0, when the ad
+ * account sent nothing; `gap` says why.
  */
 export function buildOverview(hub: HubAds, leads: Lead[] | null) {
   const byPlatform: Record<Platform, Result> = { google_ads: none(), meta: none() }, byCampaign = new Map<HubCampaign, Result>(hub.campaigns.map((c) => [c, none()]));
@@ -127,19 +147,23 @@ export function buildOverview(hub: HubAds, leads: Lead[] | null) {
     const c = campaignOf(l, p);
     if (c) add(byCampaign.get(c)!, l);
   }
-  const platforms = hub.platforms.map((p) => { const crm = leads ? byPlatform[p.platform] : p.crm; return { ...p, label: PLATFORM_LABEL[p.platform], crm, ...costs(p.spend, p.leads, crm) }; });
-  const sum = (f: (p: (typeof platforms)[number]) => number) => platforms.reduce((n, p) => n + f(p), 0);
-  const spend = sum((p) => p.spend), adLeads = sum((p) => p.leads);
-  const crm = platforms.every((p) => p.crm) && (leads || platforms.length) ? { leads: sum((p) => p.crm!.leads), won: sum((p) => p.crm!.won), wonValue: sum((p) => p.crm!.wonValue) } : null;
-  const prevSpend = platforms.length && platforms.every((p) => p.prevSpend !== null) ? sum((p) => p.prevSpend!) : null;
+  const platforms = hub.platforms.map((p) => {
+    const crm = leads ? byPlatform[p.platform] : p.crm, spend = p.hasData ? p.spend : null, adLeads = p.hasData ? p.leads : null;
+    return { ...p, label: PLATFORM_LABEL[p.platform], spend, leads: adLeads, crm, gap: p.hasData ? null : why(hub.accounts[p.platform]), ...costs(spend, adLeads, crm) };
+  });
+  const sum = (list: typeof platforms, f: (p: (typeof platforms)[number]) => number) => list.reduce((n, p) => n + f(p), 0);
+  const inCrm = (list: typeof platforms): Result | null => (list.length && list.every((p) => p.crm) ? { leads: sum(list, (p) => p.crm!.leads), won: sum(list, (p) => p.crm!.won), wonValue: sum(list, (p) => p.crm!.wonValue) } : null);
+  // A lead whose platform sent no spend can't be priced: counted in the cost per lead, it would make the others look cheaper
+  const sent = platforms.filter((p) => p.hasData), spend = sent.length ? sum(sent, (p) => p.spend!) : null, adLeads = sent.length ? sum(sent, (p) => p.leads!) : null;
+  const prevSpend = platforms.length && platforms.every((p) => p.prevSpend !== null) ? sum(platforms, (p) => p.prevSpend!) : null;
   // Leads that reached the CRM without saying which campaign sent them: "0 leads" beside every campaign would be wrong,
   // so that platform's campaigns show the ad platform's own count
   const crmOf = (c: HubCampaign) => (leads ? byCampaign.get(c)! : c.crm);
   const named = new Set(hub.campaigns.filter((c) => crmOf(c)?.leads).map((c) => c.platform));
   const unnamed = new Set(platforms.filter((p) => p.crm?.leads && !named.has(p.platform)).map((p) => p.platform));
   return {
-    client: hub.client, currency: hub.currency, range: hub.range, syncedAt: hub.syncedAt,
-    total: { spend, prevSpend, adLeads, crm, ...costs(spend, adLeads, crm) },
+    client: hub.client, currency: hub.currency, range: hub.range, syncedAt: hub.syncedAt, accounts: hub.accounts,
+    total: { spend, prevSpend, adLeads, crm: inCrm(platforms), gap: spendGap(hub), ...costs(spend, adLeads, inCrm(sent)) },
     platforms,
     campaigns: hub.campaigns.map((c) => { const r = unnamed.has(c.platform) ? null : crmOf(c); return { ...c, crm: r, ...costs(c.spend, c.leads, r) }; }).sort((a, b) => b.spend - a.spend),
     waiting: hub.waiting, recent: hub.recent,

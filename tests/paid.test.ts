@@ -139,6 +139,74 @@ test("no leads is not a cost of zero, and with no CRM the ad platform's count is
   assert.equal(Math.round(o.total.costPerLead!), 111);
 });
 
+// An ad account that sent nothing, one that isn't connected and one that ran for ₹0 are three different answers. The Hub marks them; its zeros alone don't tell.
+const NONE = { spend: 0, clicks: 0, impressions: 0, leads: 0, hasData: false }, STOPPED = { ...NONE, prevSpend: null }, SILENT = { ...NONE, prevSpend: 0, hadData: false }, STARTED = { prevSpend: null, hadData: false };
+/** Google Ads and Meta side by side: each spent 1,000 for 10 leads, 5 of them in the CRM, and 800 before, unless the test says otherwise. */
+const both = (google: Json, meta: Json = {}, more: Json = {}) => parseHubAds({
+  ...answer(B), connected: { google_ads: true, meta: true }, ...more,
+  platforms: [{ platform: "google_ads", ...google }, { platform: "meta", ...meta }].map((p) => ({ spend: 1000, prevSpend: 800, clicks: 10, impressions: 100, leads: 10, hasData: true, hadData: true, campaignRange: week, crm: { leads: 5, won: 1, wonValue: 700 }, ...p })),
+})!;
+const NO_GOOGLE = { connected: { google_ads: false, meta: true } }, NO_ACCOUNT = { connected: { google_ads: false, meta: false } };
+
+test("an ad account without data: no spend and no cost instead of 0, and its CRM leads don't make the other one look cheaper", () => {
+  const o = buildOverview(both(STOPPED), null), [google, meta] = o.platforms;
+  assert.deepEqual([google.spend, google.leads, google.costPerLead, google.costPerSale, google.gap], [null, null, null, null, "No data in this period"]);
+  assert.deepEqual([meta.spend, meta.leads, meta.costPerLead, meta.gap], [1000, 10, 200, null]);
+  assert.deepEqual([o.total.spend, o.total.costPerLead, o.total.costPerSale], [1000, 200, 1000]);
+  assert.deepEqual([google.crm!.leads, o.total.crm], [5, { leads: 10, won: 2, wonValue: 1400 }], "what reached the CRM is known, also without ad data");
+  const own = buildOverview(both(STOPPED), [lead(), lead({ source: "google" }), lead({ source: "google" })] as never);
+  assert.deepEqual([own.total.crm!.leads, own.total.costPerLead, own.platforms[0].costPerLead], [3, 1000, null], "the same with this workspace's own leads");
+  const noCrm = buildOverview(both({ ...STOPPED, crm: null }, { crm: null }), null);
+  assert.deepEqual([noCrm.total.crm, noCrm.total.adLeads, noCrm.total.costPerLead], [null, 10, 100]);
+});
+
+test("no ad account sent anything: the total is unknown too", () => {
+  for (const google of [STOPPED, SILENT]) {
+    const { total } = buildOverview(both(google, STOPPED), null);
+    assert.deepEqual([total.spend, total.prevSpend, total.adLeads, total.costPerLead, total.costPerSale, total.gap], [null, null, null, null, null, "No data in this period"]);
+    assert.equal(total.crm!.leads, 10);
+  }
+});
+
+test("not connected is not the same as no data", () => {
+  const o = buildOverview(both(STOPPED, {}, NO_GOOGLE), null);
+  assert.deepEqual([o.platforms.map((p) => p.gap), o.total.gap], [["Not connected", null], "Google Ads not connected"]);
+  assert.equal(buildOverview(both({}, {}, NO_ACCOUNT), null).platforms[0].gap, null, "figures from before it was disconnected stay");
+  assert.equal(buildOverview(both(STOPPED, SILENT, NO_GOOGLE), null).total.gap, "No data in this period", "Meta is connected");
+  assert.equal(buildOverview(both(STOPPED, SILENT, NO_ACCOUNT), null).total.gap, "Not connected");
+  // No platform at all: there is nothing to show, and the page still knows why
+  const empty = (more: Json) => buildOverview(parseHubAds({ ...answer(A), platforms: [], campaigns: [], ...more })!, [lead()] as never);
+  assert.deepEqual([empty(NO_ACCOUNT).accounts, empty(NO_GOOGLE).accounts], [NO_ACCOUNT.connected, NO_GOOGLE.connected]);
+  assert.deepEqual([empty(NO_ACCOUNT).total.spend, empty(NO_ACCOUNT).total.adLeads, empty(NO_ACCOUNT).total.crm], [null, null, null], "not 0 spent, and not 0 leads in a CRM that has one");
+});
+
+test("Google and Meta added up: without data in one of the periods there is no change, and that platform is named", () => {
+  const of = (...args: Parameters<typeof both>) => { const { prevSpend, gap } = buildOverview(both(...args), null).total; return [prevSpend, gap]; };
+  assert.deepEqual(of({}), [1600, null]);
+  assert.deepEqual(of(STOPPED), [null, "No data for Google Ads"]);
+  assert.deepEqual(of({}, STARTED), [null, "No earlier data for Meta Ads"]);
+  assert.deepEqual(of(STARTED, STOPPED), [null, "No data for Meta Ads"], "the one that stopped goes first");
+  assert.deepEqual(of(STARTED, STARTED), [null, null], "nothing before at all: no change, and no one to name");
+  assert.deepEqual(of(SILENT), [800, null], "nothing in either period, listed for its campaigns: the other one is still compared");
+});
+
+test("ads that ran and spent nothing are a real 0", () => {
+  const ran = { spend: 0, leads: 0, clicks: 0 }, o = buildOverview(both(ran, ran), null);
+  assert.deepEqual([o.platforms[0].spend, o.platforms[0].leads, o.platforms[0].costPerLead, o.platforms[0].gap], [0, 0, 0, null]);
+  assert.deepEqual([o.total.spend, o.total.prevSpend, o.total.adLeads, o.total.costPerLead, o.total.gap], [0, 1600, 0, 0, null]);
+});
+
+test("a Hub that doesn't say what is missing is read as before", () => {
+  const o = buildOverview(parseHubAds({ ...answer(B), platforms: [{ ...answer(B).platforms[0], spend: 0 }] })!, null);
+  assert.deepEqual([o.total.spend, o.total.prevSpend, o.total.gap, o.platforms[0].gap, o.platforms[0].hadData, o.accounts], [0, 500, null, null, true, { google_ads: true, meta: true }]);
+});
+
+test("a lead from an ad account without data: its campaign, and no made-up cost", () => {
+  const ads = parseHubAds({ ...answer(A), platforms: [{ ...answer(A).platforms[0], ...STOPPED }], campaigns: [{ ...answer(A).campaigns[0], spend: 0 }] })!, l = lead({ utm: { id: "111" } });
+  const c = leadCost(ads, [l] as never, l as never)!;
+  assert.deepEqual([c.campaign, c.amount], [ads.campaigns[0].name, null]);
+});
+
 test("an answer that isn't the Hub's is refused", () => {
   for (const bad of [null, [], {}, { ...answer(A), clientId: "x" }, { ...answer(A), waiting: undefined }, { ...answer(A), range: { start: "2026-12-30", end: "2026-12-01" } }]) assert.equal(parseHubAds(bad), null);
 });
@@ -178,6 +246,14 @@ test("a lead's page: its campaign and cost, asking the Hub once for many leads",
   await send("admin", "GET", `lead?id=${id}`);
   assert.equal(asked.length, 1);
   assert.deepEqual((await send("admin", "GET", "lead?id=nobody")).body, { cost: null });
+});
+
+test("the page gets the Hub's marks, and stays connected when an ad account isn't", async () => {
+  reply = { status: 200, body: { ...answer(A), ...NO_ACCOUNT, platforms: [{ ...answer(A).platforms[0], ...STOPPED }] } };
+  const { body } = await send("admin", "GET", "overview");
+  reply = null;
+  assert.equal(body.connected, true, "the Hub's own `connected` is about ad accounts");
+  assert.deepEqual([body.accounts, body.total.spend, body.total.gap, body.platforms[0].gap], [NO_ACCOUNT.connected, null, "Not connected", "Not connected"]);
 });
 
 test("ad spend is for admins, and needs the CRM", async () => {
