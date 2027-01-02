@@ -57,7 +57,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <PushInit />
         <ThemeSync />
         <React.Suspense fallback={null}><KeyboardShortcuts /></React.Suspense>
-        <BrandIcon />
+        <React.Suspense fallback={null}><BrandIcon /></React.Suspense>
         <ConnectionBanner />
         <React.Suspense fallback={null}><PwaApp /></React.Suspense>
         <NativeFeel />

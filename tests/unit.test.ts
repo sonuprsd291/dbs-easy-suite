@@ -491,3 +491,11 @@ test("an installed app owns only its own pages, so the others can be installed t
   assert.equal(suiteScope(android, 9).scope, "/");
   assert.equal(suiteScope(iphone, 9).scope, "/");
 });
+
+test("every app has its own browser tab icon", async () => {
+  const { APPS, tabIcon } = await import("../lib/apps");
+  const files = APPS.map((a) => path.join(process.cwd(), "public", tabIcon(a.id).split("?")[0]));
+  const pictures = files.map((f) => fs.readFileSync(f).toString("base64"));
+  assert.equal(new Set(pictures).size, APPS.length);
+  for (const a of APPS) assert.ok(fs.readFileSync(path.join(process.cwd(), "app", a.prefixes[0].slice(1), "layout.tsx"), "utf8").includes(`tabIcon("${a.id}")`), a.id);
+});
