@@ -122,6 +122,14 @@ export function requireAdmin(req: NextRequest): Guard {
   return g;
 }
 
+/** The one person who owns this install; other admins are refused. */
+export function requireOwner(req: NextRequest): Guard {
+  const g = requireAdmin(req);
+  if ("error" in g) return g;
+  if (!g.raw.isOwner) return { error: NextResponse.json({ error: "Only the Owner can do this" }, { status: 403 }) };
+  return g;
+}
+
 // ── First-run admin from env (for scripted installs) ─────────────────────────
 
 export function ensureBootstrapAdmin() {

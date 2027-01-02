@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import db, { getDb } from "@/lib/db";
-import { requireAdmin } from "@/lib/auth";
+import { requireOwner } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { isIssuer, issueLicence, readLicence, revokedLicenceSetting, type LicencePayload } from "@/lib/licence";
 import { MODULES, type ModuleId } from "@/lib/modules";
@@ -10,7 +10,7 @@ type IssuedLicence = LicencePayload & { key: string };
 /** Issue a key, or replace an issued record with a new key when given its editId. */
 export async function POST(req: NextRequest) {
   await connection();
-  const auth = requireAdmin(req);
+  const auth = requireOwner(req);
   if ("error" in auth) return auth.error;
   if (!isIssuer()) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const b = await req.json().catch(() => null);
@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
 /** Revoke a key and remove its issued record atomically. */
 export async function DELETE(req: NextRequest) {
   await connection();
-  const auth = requireAdmin(req);
+  const auth = requireOwner(req);
   if ("error" in auth) return auth.error;
   if (!isIssuer()) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const body = await req.json().catch(() => null);

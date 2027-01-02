@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { revokeAllFor } from "@/lib/api-tokens";
 import { seatLimit } from "@/lib/licence";
 import db, { toPublicUser } from "@/lib/db";
-import { audit } from "@/lib/audit";
+import { audit, visibleEntries } from "@/lib/audit";
 import { cleanAppList } from "@/lib/apps";
 import { cleanAppRoles, cleanProfile } from "@/lib/team";
 import { listInvoices } from "@/lib/invoice-db";
@@ -25,7 +25,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   return NextResponse.json({
     user: toPublicUser(target),
     stats: { leads: leads.length, openTasks, invoices },
-    activity: db.auditLog.forUser(id, 30),
+    activity: visibleEntries(db.auditLog.forUser(id, 30), auth.raw),
   });
 }
 

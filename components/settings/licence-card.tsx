@@ -9,7 +9,7 @@ type Licence = { id: string; client: string; apps: string[]; expires?: string; d
 type State = {
   status: "issuer" | "valid" | "grace" | "expired" | "none" | "invalid" | "revoked" | "unverified"; verifyWarning?: string;
   message: string; licence: Licence | null; allowed: string[]; daysLeft: number | null;
-  seats: { limit: number | null; used: number }; issuer: boolean; issued?: Licence[];
+  seats: { limit: number | null; used: number }; issuer: boolean; canIssue?: boolean; issued?: Licence[];
 };
 
 const SELLABLE = MODULES.filter((m) => !m.core && m.available);
@@ -32,6 +32,15 @@ export function LicenceCard() {
     return () => window.clearInterval(interval);
   }, [load]);
   if (!st) return <div id="licence" className="rounded-xl border bg-card p-6"><div className="skeleton h-16 rounded" /></div>;
+  if (st.issuer && !st.canIssue) return (
+    <div id="licence" className="rounded-xl border bg-card p-6 flex items-start gap-3">
+      <ShieldCheck className="w-5 h-5 text-green-600 mt-0.5 shrink-0" />
+      <div>
+        <h2 className="text-base font-semibold">Licence</h2>
+        <p className="text-sm text-muted-foreground mt-0.5">This install has every app. Only the Owner can manage licences.</p>
+      </div>
+    </div>
+  );
   return st.issuer ? <IssuerCard st={st} reload={load} /> : <ClientCard st={st} reload={load} />;
 }
 

@@ -1,23 +1,24 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import db from "@/lib/db";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdmin, requireOwner } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { LICENCE_KEY, isIssuer, licenceState, readLicence, refreshLicenceStatus, seatLimit } from "@/lib/licence";
 import { isPack, parentModule, parseEnabled } from "@/lib/modules";
 
-/** This install's licence: status, plan, seats; and (on the issuer's install) the licences issued so far. */
+/** This install's licence: status, plan, seats; and (on the issuer's install, for its Owner only) the licences issued so far. */
 export async function GET(req: NextRequest) {
   await connection();
   const auth = requireAdmin(req);
   if ("error" in auth) return auth.error;
-  const issued = isIssuer() ? JSON.parse(db.settings.get("licence.issued") || "[]") : undefined;
-  return NextResponse.json({ ...licenceState(), seats: seatLimit(), issuer: isIssuer(), issued });
+  const canIssue = isIssuer() && !!auth.raw.isOwner;
+  const issued = canIssue ? JSON.parse(db.settings.get("licence.issued") || "[]") : undefined;
+  return NextResponse.json({ ...licenceState(), seats: seatLimit(), issuer: isIssuer(), canIssue, issued });
 }
 
 /** { key } → check and save a licence key. */
 export async function POST(req: NextRequest) {
   await connection();
-  const auth = requireAdmin(req);
+  const auth = isIssuer() ? requireOwner(req) : requireAdmin(req);
   if ("error" in auth) return auth.error;
   const body = await req.json().catch(() => ({}));
   const key = typeof body.key === "string" ? body.key.trim().replace(/\s+/g, "") : "";
