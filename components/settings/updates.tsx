@@ -27,7 +27,7 @@ export function UpdateNotice({ className = "" }: { className?: string }) {
   const gitUpdate = !!st?.installed && st.behind > 0;
   if (!isAdmin || (!info?.updateAvailable && !gitUpdate)) return null;
   return (
-    <Link href="/settings#account" className={`flex items-center gap-2 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 px-3 py-2 text-xs font-medium ${className}`}>
+    <Link href="/settings#plan/updates" className={`flex items-center gap-2 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 px-3 py-2 text-xs font-medium ${className}`}>
       <ArrowUpCircle className="w-4 h-4 shrink-0" /> Update available{gitUpdate ? ` · ${st!.behind} change${st!.behind === 1 ? "" : "s"}` : ` · v${info?.latest}`}
     </Link>
   );

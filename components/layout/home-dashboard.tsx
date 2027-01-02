@@ -209,7 +209,7 @@ export function HomeDashboard() {
           <div className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 p-4 flex flex-wrap items-center gap-3 text-sm">
             <KeyRound className="w-5 h-5 text-amber-600 shrink-0" />
             <p className="flex-1 min-w-48">Add a licence key to unlock your apps.{!isAdmin && " Ask your workspace admin to activate it."}</p>
-            {isAdmin && <Link href="/settings#licence" className="rounded-lg bg-amber-600 text-white px-3 py-1.5 font-medium hover:bg-amber-700">Open licence settings</Link>}
+            {isAdmin && <Link href="/settings#plan/licence" className="rounded-lg bg-amber-600 text-white px-3 py-1.5 font-medium hover:bg-amber-700">Open licence settings</Link>}
           </div>
         )}
         {ready && !needsLicence && <InstallableApps />}
@@ -269,7 +269,7 @@ export function HomeDashboard() {
                 </summary>
                 <div className="space-y-3 px-4 pb-4">
                 <div className="grid gap-2 grid-cols-2 xl:grid-cols-4 text-sm">
-                  <Link href="/settings#licence" className="rounded-lg bg-muted/50 px-3 py-2 hover:bg-muted min-w-0">
+                  <Link href="/settings#plan/licence" className="rounded-lg bg-muted/50 px-3 py-2 hover:bg-muted min-w-0">
                     <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><KeyRound className="w-3.5 h-3.5" /> Licence</span>
                     <span className={`block font-medium truncate ${licenceBad ? "text-red-600" : licenceSoon ? "text-amber-600" : ""}`}>
                       {adm.licence.status === "issuer" ? "All apps (issuer)" : adm.licence.client ?? (adm.licence.status === "none" ? "Not added" : adm.licence.status)}
@@ -281,7 +281,7 @@ export function HomeDashboard() {
                     <span className="block font-medium tabular-nums">{adm.team.active}{adm.team.seatLimit ? ` of ${adm.team.seatLimit}` : ""} active</span>
                     <span className="block text-[11px] text-muted-foreground">{adm.team.admins} admin{adm.team.admins === 1 ? "" : "s"}{adm.team.total > adm.team.active ? ` · ${adm.team.total - adm.team.active} deactivated` : ""}</span>
                   </Link>
-                  <Link href="/settings#account" className="rounded-lg bg-muted/50 px-3 py-2 hover:bg-muted min-w-0">
+                  <Link href="/settings#plan/updates" className="rounded-lg bg-muted/50 px-3 py-2 hover:bg-muted min-w-0">
                     <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Cloud className="w-3.5 h-3.5" /> Version</span>
                     <span className={`block font-medium ${adm.update?.behind ? "text-amber-600" : ""}`}>{!adm.update ? "Manual updates" : adm.update.state === "updating" || adm.update.state === "queued" ? "Updating…" : adm.update.behind ? `${adm.update.behind} update${adm.update.behind === 1 ? "" : "s"} available` : "Up to date"}</span>
                     <span className="block text-[11px] text-muted-foreground truncate">{adm.update?.current ? `Running ${adm.update.current}` : "No in-app updater"}</span>

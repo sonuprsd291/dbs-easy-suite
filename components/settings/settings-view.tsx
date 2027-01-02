@@ -1,9 +1,9 @@
 "use client";
 
 import { FormSkeleton } from "@/components/ui/skeletons";
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useId, useState, useCallback, useRef } from "react";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Search, UserRound, X } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { refreshPublicConfig } from "@/components/auth/use-public-config";
 import { ConversionTools } from "@/components/settings/conversion-tools";
@@ -43,6 +43,7 @@ import { InventorySettings } from "@/components/inventory/settings";
 import { GeneralSettings as AccountsBooks } from "@/components/accounts/settings";
 import { ImportBooks } from "@/components/accounts/migrate";
 import { HrSettings } from "@/components/hr/settings";
+import { ALIAS, HUB, PACK_INFO, PACK_ICON_FALLBACK, SUBTABS, searchSettings, type Group, type Item, type TabId } from "./settings-nav";
 import { ConnectCards, WhatsAppConnectCard, linkedInTabOn, useConnectStatus } from "./easy-connect";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -54,72 +55,12 @@ interface FieldDef {
   sensitive?: boolean;
   type?: "text" | "color" | "email" | "url";
   hint?: string;
+  /** Rarely needed: tucked under "Advanced options" */
+  advanced?: boolean;
 }
 
-type TabId = `pack:${string}` | "overview" | "mobilemenu" | "team" | "goals" | "general" | "data" | "assignment" | "meta" | "google" | "whatsapp" | "notifications" | "tracking" | "invoice" | "fields" | "automations" | "gst" | "ai" | "signin" | "social" | "projects" | "inventory" | "accounts" | "hr" | "linkedin";
-
-type Item = { id: TabId; label: string; keywords?: string; module?: string };
-type Group = { id: string; label: string; blurb: string; module?: string; items: Item[] };
-
-/**
- * One settings hub for every app, grouped by what you're trying to do. A group or item tied to an app
- * (module) or industry pack shows only once that is added. Pack items say which group they join (`hub`).
- */
-const HUB: Group[] = [
-  { id: "overview", label: "Overview", blurb: "What's set up and what's left", items: [{ id: "overview", label: "Overview", keywords: "setup checklist licence license products apps modules update version" }] },
-  { id: "business", label: "Business", blurb: "Who you are, on screen and on paper", items: [
-    { id: "general", label: "Company profile", keywords: "name logo brand colour color address gstin gst pan bank upi signature tax compliance e-invoice" },
-  ] },
-  { id: "people", label: "People", blurb: "Your team and what they see", items: [
-    { id: "team", label: "Team", keywords: "users people staff roles access invite password" },
-    { id: "mobilemenu", label: "Mobile menu", keywords: "phone bottom bar navigation" },
-  ] },
-  { id: "sales", label: "Sales", blurb: "Leads, pipeline and follow-ups", module: "crm", items: [
-    { id: "fields", label: "Pipeline & fields", keywords: "custom fields required rules stages" },
-    { id: "assignment", label: "Lead assignment", keywords: "round robin owner routing pin branch one open lead" },
-    { id: "goals", label: "Goals & rewards", keywords: "targets points game leaderboard" },
-  ] },
-  { id: "messaging", label: "Messaging", blurb: "Channels your customers reach you on", items: [
-    { id: "whatsapp", label: "WhatsApp", keywords: "cloud api auto reply welcome keyword stop question flow office hours out of office templates history" },
-    { id: "social", label: "Instagram & Facebook", keywords: "dm messenger comments social inbox page" },
-    { id: "notifications", label: "Email & push", keywords: "smtp mail push notifications vapid sound alert" },
-  ] },
-  { id: "billing", label: "Billing", blurb: "Quotes, invoices and payments", module: "invoice", items: [
-    { id: "invoice", label: "Invoice numbering", keywords: "prefix series number due days terms notes quote" },
-  ] },
-  { id: "projects", label: "Projects", blurb: "Boards and templates", module: "projects", items: [{ id: "projects", label: "Projects", keywords: "board columns templates" }] },
-  { id: "inventory", label: "Inventory", blurb: "Stock rules and connected apps", module: "inventory", items: [{ id: "inventory", label: "Inventory", keywords: "stock locations warehouse low stock negative purchase order approval manufacturing" }] },
-  { id: "hr", label: "HR", blurb: "Shifts, leave, holidays, punch-in and PF/ESI", module: "hr", items: [{ id: "hr", label: "HR", keywords: "attendance shift leave holiday weekly off selfie punch location workplace payroll pf esi professional tax overtime" }] },
-  { id: "accounts", label: "Accounts", blurb: "Books, locking and importing", module: "accounts", items: [{ id: "accounts", label: "Accounts", keywords: "books start lock locking period opening balance deposit bank import tally zoho busy quickbooks migrate" }] },
-  { id: "marketing", label: "Marketing", blurb: "Ads, lead forms and tracking", items: [
-    { id: "meta", label: "Meta", keywords: "facebook instagram pixel conversions api capi instant forms lead ads mapping sync" },
-    { id: "google", label: "Google", keywords: "google ads conversions gclid analytics ga4 measurement search console seo merchant center shopping business profile reviews" },
-    { id: "tracking", label: "Website & tracking", module: "crm", keywords: "website form wordpress plugin utm marketing hub key" },
-  ] },
-  { id: "automations", label: "Automations", blurb: "Rules that work across your apps", items: [{ id: "automations", label: "Automations", keywords: "rules triggers workflow" }] },
-  { id: "security", label: "Security & integrations", blurb: "Sign-in and outside services", items: [
-    { id: "signin", label: "Google sign-in", keywords: "oauth login sso" },
-    { id: "linkedin", label: "LinkedIn", keywords: "linkedin connect company page" },
-    { id: "gst", label: "GST lookup", keywords: "gstin api" },
-    { id: "ai", label: "AI", keywords: "ai api key gemini claude openai model business knowledge teach learn" },
-  ] },
-  { id: "data", label: "Data", blurb: "Backups, import/export and logs", items: [{ id: "data", label: "Data & logs", keywords: "backup restore import export csv audit log demo templates" }] },
-];
-
-/** Long pages split into sub-tabs (#whatsapp/flow). The first is the default. */
-const SUBTABS: Partial<Record<TabId, { id: string; label: string }[]>> = {
-  general: [{ id: "branding", label: "Branding" }, { id: "documents", label: "Invoice details" }],
-  whatsapp: [{ id: "connection", label: "Connection" }, { id: "replies", label: "Auto-replies" }, { id: "flow", label: "Question flow" }, { id: "hours", label: "Office hours" }, { id: "templates", label: "Templates" }, { id: "history", label: "History" }],
-  meta: [{ id: "ads", label: "Pixel & lead ads" }, { id: "forms", label: "Lead form mapping" }],
-  notifications: [{ id: "email", label: "Email" }, { id: "push", label: "Push & sound" }],
-  accounts: [{ id: "books", label: "Books & locking" }, { id: "import", label: "Import from other software" }],
-  data: [{ id: "backups", label: "Backups" }, { id: "import", label: "Import & export" }, { id: "replies", label: "Saved replies" }, { id: "audit", label: "Activity log" }, { id: "demo", label: "Sample data" }],
-};
 /** The sub-tab each key/value form section sits on */
 const SECTION_SUB: Record<string, string> = { brand: "branding", whatsapp: "connection", meta: "ads", meta_leads: "ads", email: "email", push: "push" };
-
-/** Old tab names (bookmarks, links in emails and guides) → where that now lives */
-const ALIAS: Record<string, TabId> = { account: "overview", connections: "overview", metaforms: "meta", branches: "pack:branches", repair: "pack:repair", brand: "general" };
 
 const TAB_OF: Record<string, TabId> = { brand: "general", whatsapp: "whatsapp", meta: "meta", meta_leads: "meta", google: "google", ga4: "google", login_google: "signin", email: "notifications", push: "notifications" };
 
@@ -134,11 +75,11 @@ const SECTIONS: SectionDef[] = [
   {
     id: "brand",
     title: "Branding",
-    description: "Customize the name, color, and logo shown throughout the CRM.",
+    description: "The name, colour and logo your team and customers see.",
     fields: [
       { key: "brand.name", label: "Business name", placeholder: "DBS Easy Business Suite" },
       { key: "brand.color", label: "Brand color", type: "color", placeholder: "#2563eb" },
-      { key: "brand.logoUrl", label: "Logo URL (or upload above)", type: "url", placeholder: "https://yourdomain.com/logo.png", hint: "Optional — leave blank to use initials" },
+      { key: "brand.logoUrl", advanced: true, label: "Logo URL (or upload above)", type: "url", placeholder: "https://yourdomain.com/logo.png", hint: "Optional — leave blank to use initials" },
       { key: "brand.supportEmail", label: "Support email", type: "email", placeholder: "support@yourdomain.com" },
     ],
   },
@@ -172,9 +113,9 @@ const SECTIONS: SectionDef[] = [
     fields: [
       { key: "meta.pixelId", label: "Pixel ID", placeholder: "1234567890", hint: "Meta Business → Events Manager → your Pixel → Settings" },
       { key: "meta.accessToken", label: "Access Token", sensitive: true, hint: "System User token with ads_management + business_management" },
-      { key: "meta.testEventCode", label: "Test Event Code", placeholder: "TEST12345", hint: "Optional — shows events in Test Events tab. Remove it when you go live" },
-      { key: "meta.qualifiedEvent", label: "Qualified event name", placeholder: "QualifiedLead", hint: "Sent when a lead reaches Qualified, Proposal or Won" },
-      { key: "meta.convertedEvent", label: "Converted event name", placeholder: "Purchase", hint: "Sent when a lead reaches Won, with the deal value. Purchase lets you optimise for value / ROAS" },
+      { key: "meta.testEventCode", advanced: true, label: "Test Event Code", placeholder: "TEST12345", hint: "Optional — shows events in Test Events tab. Remove it when you go live" },
+      { key: "meta.qualifiedEvent", advanced: true, label: "Qualified event name", placeholder: "QualifiedLead", hint: "Sent when a lead reaches Qualified, Proposal or Won" },
+      { key: "meta.convertedEvent", advanced: true, label: "Converted event name", placeholder: "Purchase", hint: "Sent when a lead reaches Won, with the deal value. Purchase lets you optimise for value / ROAS" },
     ],
   },
   {
@@ -182,9 +123,9 @@ const SECTIONS: SectionDef[] = [
     title: "Google Ads Conversions",
     description: "Uploads Lead, Qualified and Converted as offline conversions. Matches by gclid, or by hashed email/phone (enhanced conversions for leads).",
     fields: [
-      { key: "google.developerToken", label: "Developer Token (optional)", sensitive: true, hint: "Not needed any more — uploads use Google's Data Manager API. Only for the old upload route" },
+      { key: "google.developerToken", advanced: true, label: "Developer Token (optional)", sensitive: true, hint: "Not needed any more — uploads use Google's Data Manager API. Only for the old upload route" },
       { key: "google.customerId", label: "Customer ID", placeholder: "1234567890", hint: "Digits only, no dashes" },
-      { key: "google.loginCustomerId", label: "Manager (MCC) Customer ID", placeholder: "Only if the account above is under a manager account", hint: "Digits only. Fixes \"User doesn't have permission to access customer\" when your Google login has access through a manager account" },
+      { key: "google.loginCustomerId", advanced: true, label: "Manager (MCC) Customer ID", placeholder: "Only if the account above is under a manager account", hint: "Digits only. Fixes \"User doesn't have permission to access customer\" when your Google login has access through a manager account" },
       { key: "google.conversionAction", label: "Lead — Conversion Action ID", placeholder: "1234567890", hint: "Goals → Conversions → open the action → the ctId number in the URL. Leave blank to skip" },
       { key: "google.qualifiedConversionAction", label: "Qualified — Conversion Action ID", placeholder: "1234567891", hint: "Create an \"Import → CRM / clicks\" conversion action for qualified leads" },
       { key: "google.convertedConversionAction", label: "Converted — Conversion Action ID", placeholder: "1234567892", hint: "Sends the deal value. Set this one as the Primary goal for bidding" },
@@ -230,9 +171,9 @@ const SECTIONS: SectionDef[] = [
     title: "Web Push / PWA",
     description: "Get browser push notifications when a new lead comes in.",
     fields: [
-      { key: "vapid.publicKey", label: "VAPID Public Key", hint: "Created automatically for this install. Leave as is: changing it stops notifications on devices that already enabled them" },
-      { key: "vapid.privateKey", label: "VAPID Private Key", sensitive: true },
-      { key: "vapid.email", label: "VAPID contact email", type: "email", placeholder: "mailto:admin@example.com", hint: "Filled in from your admin email" },
+      { key: "vapid.publicKey", advanced: true, label: "VAPID Public Key", hint: "Created automatically for this install. Leave as is: changing it stops notifications on devices that already enabled them" },
+      { key: "vapid.privateKey", advanced: true, label: "VAPID Private Key", sensitive: true },
+      { key: "vapid.email", advanced: true, label: "VAPID contact email", type: "email", placeholder: "mailto:admin@example.com", hint: "Filled in from your admin email" },
     ],
   },
 ];
@@ -247,11 +188,12 @@ export function SettingsView() {
   const [connect] = useConnectStatus();
   const on = (m?: string) => !m || modules.includes(m);
   const packItems = packs.flatMap((p) => (p.settings?.items ?? []).map((i) => ({ ...i, id: `pack:${i.id}` as TabId, hub: i.hub ?? `pack-${p.id}`, group: p.settings! })));
+  const packNav = (hub: string): Item[] => packItems.filter((i) => i.hub === hub).map(({ id, label, group }) => ({ id, label, blurb: PACK_INFO[id]?.blurb ?? group.blurb, icon: PACK_INFO[id]?.icon ?? PACK_ICON_FALLBACK }));
   const GROUPS: Group[] = [
-    ...HUB.filter((g) => on(g.module)).map((g) => ({ ...g, items: [...g.items.filter((i) => on(i.module) && (i.id !== "linkedin" || linkedInTabOn(connect))), ...packItems.filter((i) => i.hub === g.id).map(({ id, label }) => ({ id, label }))] })),
+    ...HUB.map((g) => ({ ...g, items: [...g.items.filter((i) => on(i.module) && (i.id !== "linkedin" || linkedInTabOn(connect))), ...packNav(g.id)] })),
     // A pack item that names no group gets its own
-    ...packs.filter((p) => packItems.some((i) => i.hub === `pack-${p.id}` && i.group === p.settings)).map((p) => ({ id: `pack-${p.id}`, label: p.settings!.group, blurb: p.settings!.blurb, items: packItems.filter((i) => i.hub === `pack-${p.id}`).map(({ id, label }) => ({ id, label })) })),
-  ];
+    ...packs.filter((p) => p.settings).map((p) => ({ id: `pack-${p.id}`, label: p.settings!.group, tone: "slate" as const, items: packNav(`pack-${p.id}`) })),
+  ].filter((g) => g.items.length);
   const TABS = GROUPS.flatMap((g) => g.items);
   const groupOf = (t: TabId) => GROUPS.find((g) => g.items.some((i) => i.id === t)) ?? GROUPS[0];
   const [q, setQ] = useState("");
@@ -278,8 +220,8 @@ export function SettingsView() {
       if (raw === "search") { setWantSearch(true); searchRef.current?.focus(); return; }
       // Back to /settings with no tab: the list on phones, Overview on desktop
       if (!raw) { setMview("menu"); setTab("overview"); setSub(""); return; }
-      const [t, sb = ""] = raw.split("/");
-      const h = (ALIAS[t] ?? t) as TabId;
+      const [t, sb = ""] = (ALIAS[raw] ?? raw).split("/");
+      const h = t as TabId;
       if (TABS.some((x) => x.id === h)) { setTab(h); setSub(sb); setMview("page"); }
     };
     fromHash();
@@ -319,13 +261,20 @@ export function SettingsView() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  // Search: by name, group or everyday words ("logo", "STOP", "PIN")
-  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const hit = (g: Group, i: Item) => words.every((w) => `${i.label} ${g.label} ${i.keywords ?? ""}`.toLowerCase().includes(w));
   const status: Partial<Record<string, boolean>> = loading ? {} : connectionStatus(values, connect);
-  const subs = (SUBTABS[tab] ?? []).filter((x) => !(tab === "general" && x.id === "documents" && !modules.includes("invoice")) && !(tab === "meta" && x.id === "forms" && !modules.includes("crm")));
+  const subsOf = (t: TabId) => (SUBTABS[t] ?? []).filter((x) => !(t === "general" && x.id === "documents" && !modules.includes("invoice")) && !(t === "meta" && x.id === "forms" && !modules.includes("crm")));
+  const subs = subsOf(tab);
   const sub = subs.some((x) => x.id === subPick) ? subPick : subs[0]?.id ?? "";
-  const NAV = words.length ? GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => hit(g, i)) })).filter((g) => g.items.length) : GROUPS;
+  const searching = !!q.trim();
+  const hits = searchSettings(GROUPS, subsOf, q);
+  // Keep the open page's row in view in the side menu (it scrolls by itself when every app is on)
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const nav = navRef.current, row = nav?.querySelector<HTMLElement>("[aria-current=page]");
+    if (!nav || !row || nav.scrollHeight <= nav.clientHeight) return;
+    const n = nav.getBoundingClientRect(), r = row.getBoundingClientRect();
+    if (r.top < n.top + 64) nav.scrollTop -= n.top + 64 - r.top; else if (r.bottom > n.bottom) nav.scrollTop += r.bottom - n.bottom + 16;
+  }, [tab, loading, searching]);
 
   const load = useCallback(async () => {
     try {
@@ -372,66 +321,94 @@ export function SettingsView() {
     }
   }
 
+  function discard(fields: FieldDef[]) {
+    setValues((prev) => ({ ...prev, ...Object.fromEntries(fields.map((f) => [f.key, savedValues[f.key] ?? ""])) }));
+  }
+
   const group = groupOf(tab);
+  const item = group.items.find((i) => i.id === tab) ?? group.items[0];
   const content = loading ? (
     <FormSkeleton blocks={3} />
   ) : (
     <div className="page flex-1 overflow-y-auto">
-     <div className="max-w-5xl mx-auto w-full p-4 md:p-8">
-      <div className={mview === "page" ? "hidden md:block" : ""}>
-      <h1 className="text-2xl font-bold mb-1">Settings</h1>
-      <p className="text-muted-foreground text-sm mb-6">Everything for your company and apps in one place. Values saved here override environment variables.</p>
+     <div className="settings-hub max-w-6xl mx-auto w-full p-4 md:px-8 md:pt-8 md:pb-16">
+      <div className={`${mview === "page" ? "hidden md:block" : ""} mb-5 md:mb-7`}>
+        <h1 className="text-2xl font-bold">Settings</h1>
+        <p className="text-muted-foreground text-sm mt-1">Your company, team, channels and apps in one place.</p>
       </div>
 
-      <div className="md:grid md:grid-cols-[220px_minmax(0,1fr)] md:gap-8">
-      <nav aria-label="Settings" className={`${mview === "page" ? "hidden md:block" : ""} md:sticky md:top-0 md:self-start mb-5 md:mb-0 md:max-h-[calc(100dvh-4rem)] md:overflow-y-auto md:pb-6`}>
-        <label className="relative block mb-3">
+      <div className="md:grid md:grid-cols-[232px_minmax(0,1fr)] md:gap-10">
+      <nav ref={navRef} aria-label="Settings" className={`${mview === "page" ? "hidden md:block" : ""} no-scrollbar md:sticky md:top-0 md:self-start md:-mx-2 md:px-2 md:max-h-[calc(100dvh-1rem)] md:overflow-y-auto md:pb-6`}>
+        <div className="settings-search md:sticky md:top-0 md:z-10 md:-mt-2 md:-mx-2 md:px-2 md:pt-2 mb-4 md:mb-2 md:pb-2">
+        <label className="relative block">
           <Search aria-hidden className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
           <input ref={searchRef} type="text" name="settings-search" autoComplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search settings" aria-label="Search settings"
-            onKeyDown={(e) => { if (e.key === "Enter" && NAV[0]) pickTab(NAV[0].items[0].id); if (e.key === "Escape") setQ(""); }}
+            onKeyDown={(e) => { if (e.key === "Enter" && hits[0]) pickTab(hits[0].item.id, hits[0].sub?.id); if (e.key === "Escape") setQ(""); }}
             className="w-full rounded-xl md:rounded-lg border bg-card pl-9 pr-8 py-2.5 md:py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           {!q && <kbd className="hidden md:block absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground border rounded px-1 py-0.5 pointer-events-none" title="Press / to search">/</kbd>}
           {q && <button type="button" onClick={() => setQ("")} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground"><X className="w-3.5 h-3.5" /></button>}
         </label>
-        {/* Phones: a full-width list like a phone's own settings; desktop: a compact side menu */}
-        <div className="space-y-5 md:space-y-4">
-          {NAV.map((g) => (
-            <div key={g.id}>
-              {(g.items.length > 1 || g.items[0].label !== g.label) && <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground px-3 md:px-3 mb-1.5 md:mb-1">{g.label}</div>}
-              <div className="rounded-xl border max-md:bg-card max-md:shadow-sm divide-y overflow-hidden md:rounded-none md:border-0 md:divide-y-0 md:overflow-visible">
+        </div>
+        {searching ? (
+          <div className="settings-list">
+            {hits.map(({ item: i, group: g, sub: sb }) => (
+              <button key={`${i.id}/${sb?.id ?? ""}`} type="button" onClick={() => pickTab(i.id, sb?.id)} className="settings-row">
+                <NavIcon item={i} tone={g.tone} />
+                <span className="min-w-0 flex-1"><span className="block truncate text-foreground">{sb?.label ?? i.label}</span><span className="block truncate text-xs font-normal text-muted-foreground">{sb ? i.label : g.label}</span></span>
+                <ChevronRight aria-hidden className="w-4 h-4 text-muted-foreground md:hidden" />
+              </button>
+            ))}
+            {hits.length === 0 && <p className="px-4 py-4 md:px-2.5 text-sm text-muted-foreground">Nothing matches &ldquo;{q}&rdquo;. Try another word, like &ldquo;logo&rdquo; or &ldquo;backup&rdquo;.</p>}
+          </div>
+        ) : (
+        /* Phones: a full-width list like a phone's own settings; desktop: a compact side menu */
+        <div className="space-y-6 md:space-y-5">
+          {GROUPS.map((g) => (
+            <div key={g.id} role="group" aria-label={g.label}>
+              {(g.items.length > 1 || g.items[0].label !== g.label) && <div aria-hidden className="text-[13px] md:text-xs font-semibold text-muted-foreground px-1 md:px-2.5 mb-2 md:mb-1">{g.label}</div>}
+              <div className="settings-list">
               {g.items.map((t) => (
-                <button key={t.id} onClick={() => pickTab(t.id)} aria-current={tab === t.id ? "page" : undefined}
-                  className={`w-full text-left px-4 py-3.5 md:px-3 md:py-1.5 md:rounded-lg text-[15px] md:text-sm transition-colors text-foreground active:bg-muted ${tab === t.id ? "md:bg-foreground md:text-background md:font-medium" : "md:text-muted-foreground md:hover:text-foreground md:hover:bg-muted"}`}>
-                  <span className="flex items-center gap-2"><span className="flex-1">{t.label}</span>{status[t.id] !== undefined && <span title={status[t.id] ? "Connected" : "Not set up"} className={`w-2 h-2 rounded-full shrink-0 ${status[t.id] ? "bg-green-500" : "bg-amber-400"}`} />}<ChevronRight aria-hidden className="w-4 h-4 text-muted-foreground md:hidden" /></span>
+                <button key={t.id} type="button" onClick={() => pickTab(t.id)} aria-current={tab === t.id ? "page" : undefined} className="settings-row">
+                  <NavIcon item={t} tone={g.tone} />
+                  <span className="min-w-0 flex-1 truncate">{t.label}</span>
+                  {status[t.id] && <span title="Connected" className="inline-flex shrink-0"><Check aria-hidden className="w-3.5 h-3.5 text-green-600 dark:text-green-400" strokeWidth={2.5} /><span className="sr-only">Connected</span></span>}
+                  {status[t.id] === false && <span className="md:hidden text-xs text-muted-foreground">Not set up</span>}
+                  <ChevronRight aria-hidden className="w-4 h-4 text-muted-foreground md:hidden" />
                 </button>
               ))}
               </div>
             </div>
           ))}
-          {words.length > 0 && NAV.length === 0 && <p className="px-3 text-sm text-muted-foreground">Nothing matches &ldquo;{q}&rdquo;.</p>}
         </div>
+        )}
       </nav>
       <div className={`min-w-0 ${mview === "menu" ? "hidden md:block" : ""}`}>
-      <button type="button" onClick={backToMenu} className="md:hidden -ml-1.5 mb-3 inline-flex items-center gap-0.5 text-sm font-medium text-indigo-600 py-1"><ChevronLeft className="w-5 h-5" /> Settings</button>
-      <div className="mb-5">
-        <div className="flex items-center gap-2 flex-wrap">
-          <h2 className="text-2xl md:text-lg font-bold md:font-semibold">{TABS.find((t) => t.id === tab)?.label}</h2>
-          {status[tab] !== undefined && <span className={`text-xs font-medium rounded-full px-2 py-0.5 ${status[tab] ? "bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-300" : "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300"}`}>{status[tab] ? "Connected" : "Not set up"}</span>}
+      <button type="button" onClick={backToMenu} className="md:hidden -ml-1.5 mb-3 inline-flex items-center gap-0.5 text-sm font-medium text-indigo-600 dark:text-indigo-400 py-1"><ChevronLeft className="w-5 h-5" /> Settings</button>
+      <div className="mb-6">
+        <div className="flex items-center gap-3.5">
+          <span aria-hidden className={`tile-icon tone-${group.tone} !w-11 !h-11`}><item.icon className="w-5 h-5" /></span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-x-2.5 gap-y-1 flex-wrap">
+              <h2 className="text-xl font-bold leading-tight">{item.label}</h2>
+              {status[tab] !== undefined && <span className={`inline-flex items-center gap-1.5 text-xs font-medium rounded-full px-2 py-0.5 ${status[tab] ? "bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-300" : "bg-muted text-muted-foreground"}`}><span aria-hidden className={`w-1.5 h-1.5 rounded-full ${status[tab] ? "bg-green-500" : "bg-muted-foreground/50"}`} />{status[tab] ? "Connected" : "Not set up"}</span>}
+            </div>
+            <p className="text-sm text-muted-foreground mt-0.5">{item.blurb}</p>
+          </div>
         </div>
-        <p className="text-sm text-muted-foreground">{group.blurb}</p>
         {subs.length > 1 && (
-          <div role="tablist" aria-label={`${TABS.find((t) => t.id === tab)?.label} sections`} className="mt-4 flex gap-1 overflow-x-auto border-b -mx-1 px-1">
+          <div role="tablist" aria-label={`${item.label} sections`} className="no-scrollbar mt-5 flex gap-1 overflow-x-auto border-b -mx-4 px-4 md:mx-0 md:px-0 !bg-transparent !border-border">
             {subs.map((x) => (
-              <button key={x.id} role="tab" aria-selected={sub === x.id} onClick={() => pickTab(tab, x.id)}
-                className={`px-3 py-2 text-sm whitespace-nowrap border-b-2 -mb-px ${sub === x.id ? "border-indigo-600 text-foreground font-medium" : "border-transparent text-muted-foreground hover:text-foreground"}`}>{x.label}</button>
+              <button key={x.id} ref={sub === x.id ? showTab : undefined} role="tab" aria-selected={sub === x.id} onClick={() => pickTab(tab, x.id)}
+                className={`px-3 py-2.5 text-sm font-medium whitespace-nowrap border-b-2 ${sub === x.id ? "border-indigo-600 text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>{x.label}</button>
             ))}
           </div>
         )}
       </div>
 
-      <div key={`${tab}/${sub}`} className="space-y-8 fade-in-fast">
+      <div key={`${tab}/${sub}`} className="settings-body space-y-5 fade-in-fast">
         {tab === "assignment" && <><SetupGuide id="assignment" /><LeadAssignment />{features?.branches && modules.includes("repair") && <BranchesCard part="crm" />}</>}
-        {tab === "overview" && <><SetupChecklist values={values} onGo={(t) => pickTab(t as TabId)} /><AccountPane /></>}
+        {tab === "overview" && <Overview groups={GROUPS} status={status} onGo={pickTab} checklist={<SetupChecklist values={values} status={status} onGo={(t) => pickTab(t as TabId)} />} />}
+        {tab === "plan" && (sub === "licence" ? <LicenceCard /> : sub === "updates" ? <UpdateCard /> : <ModulesCard />)}
         {tab === "team" && <div className="settings-embed"><TeamList /></div>}
         {tab === "projects" && <div className="settings-embed"><ProjectsSettings /></div>}
         {tab === "inventory" && <div className="settings-embed"><InventorySettings /></div>}
@@ -440,6 +417,7 @@ export function SettingsView() {
         {tab === "mobilemenu" && <MobileMenuCard />}
         {tab === "social" && <SocialInboxCard />}
         <ConnectCards tab={tab} sub={sub} />
+        {tab === "whatsapp" && sub === "connection" && <WhatsAppConnectCard />}
         {packItems.filter((i) => i.id === tab).map((i) => <i.Component key={i.id} />)}
         {SECTIONS.filter((s) => TAB_OF[s.id] === tab && (!SECTION_SUB[s.id] || SECTION_SUB[s.id] === sub)).map((section) => (
           <div key={section.id} className="rounded-xl border bg-card p-6 space-y-5">
@@ -457,31 +435,25 @@ export function SettingsView() {
 
             <SetupGuide id={section.id} />
 
-            <div className="space-y-4">
-              {section.fields.map((field) => (
-                <Field
-                  key={field.key}
-                  def={field}
-                  value={values[field.key] ?? ""}
-                  onChange={(v) => handleChange(field.key, v)}
-                />
-              ))}
-            </div>
+            <Fields defs={section.fields} values={values} saved={savedValues} onChange={handleChange} />
 
-            <div className={`save-bar flex items-center gap-3 pt-1 ${dirty(section.fields) ? "is-dirty" : ""}`}>
+            <div className={`save-bar flex items-center gap-3 pt-1 ${dirty(section.fields) ? "is-dirty" : "is-clean"}`}>
               <button
                 onClick={() => saveSection(section.id, section.fields)}
                 disabled={saving === section.id || !dirty(section.fields)}
                 className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition-colors disabled:opacity-60"
               >
-                {saving === section.id ? "Saving…" : "Save"}
+                {saving === section.id ? "Saving…" : "Save changes"}
               </button>
-              {dirty(section.fields) && saving !== section.id && <span className="text-sm text-amber-600 dark:text-amber-400">Unsaved changes</span>}
+              {dirty(section.fields) && saving !== section.id && <>
+                <button type="button" onClick={() => discard(section.fields)} className="px-3.5 py-2 rounded-lg border text-sm font-medium hover:bg-muted">Discard</button>
+                <span className="text-sm text-muted-foreground">Unsaved changes</span>
+              </>}
               {saved === section.id && (
-                <span className="text-sm text-green-600 dark:text-green-400">✓ Saved</span>
+                <span role="status" className="inline-flex items-center gap-1.5 text-sm text-green-700 dark:text-green-400"><Check aria-hidden className="w-4 h-4" /> Saved</span>
               )}
               {saveError && saving === null && (
-                <span className="text-sm text-red-500">{saveError}</span>
+                <span role="alert" className="text-sm text-red-600 dark:text-red-400">{saveError}</span>
               )}
             </div>
           </div>
@@ -494,7 +466,7 @@ export function SettingsView() {
         {tab === "automations" && <RulesPage app="core" embedded />}
         {tab === "gst" && <GstLookupCard />}
         {tab === "ai" && <><AiKeyCard /><AiAutoCard /><AiKnowledgeCard /></>}
-        {tab === "whatsapp" && sub === "connection" && <><WhatsAppConnectCard /><WhatsAppProfileCard /></>}
+        {tab === "whatsapp" && sub === "connection" && <WhatsAppProfileCard />}
         {tab === "whatsapp" && sub === "replies" && <WhatsAppAutoRepliesCard />}
         {tab === "whatsapp" && sub === "flow" && <WhatsAppFlowCard />}
         {tab === "whatsapp" && sub === "hours" && <WhatsAppOfficeHoursCard />}
@@ -523,25 +495,46 @@ export function SettingsView() {
   );
 }
 
-// ── Account / workspace ───────────────────────────────────────────────────────
+// ── Navigation pieces ─────────────────────────────────────────────────────────
 
-function AccountPane() {
-  const link = "flex items-center justify-between rounded-xl border bg-card px-4 py-3 hover:bg-muted/50";
+/** Phones: a coloured tile, like a phone's own settings. Desktop: a plain line icon. */
+function NavIcon({ item, tone }: { item: Item; tone: Group["tone"] }) {
+  return <span aria-hidden className={`settings-icon tone-${tone}`}><item.icon className="w-[18px] h-[18px] md:w-4 md:h-4" /></span>;
+}
+
+/** Phones: a link straight to a far sub-tab (#whatsapp/templates) scrolls the strip so it shows */
+function showTab(el: HTMLButtonElement | null) {
+  const strip = el?.parentElement;
+  if (!el || !strip || strip.scrollWidth <= strip.clientWidth) return;
+  strip.scrollLeft = el.offsetLeft - strip.offsetLeft - (strip.clientWidth - el.offsetWidth) / 2;
+}
+
+/** The landing page: what's left to set up, then every section by name */
+function Overview({ groups, status, onGo, checklist }: { groups: Group[]; status: Partial<Record<string, boolean>>; onGo: (t: TabId) => void; checklist: React.ReactNode }) {
   return (
     <>
-      <UpdateCard />
-      <LicenceCard />
-      <ModulesCard />
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Link href="/account" className={link}>
-          <div><div className="text-sm font-medium">Your account</div><div className="text-xs text-muted-foreground">Password, two-step sign-in, this device&apos;s notifications</div></div>
-          <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
-        </Link>
-        <Link href="/settings#team" className={link}>
-          <div><div className="text-sm font-medium">Team</div><div className="text-xs text-muted-foreground">Add people and choose what they can see</div></div>
-          <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
-        </Link>
+      {checklist}
+      <div className="grid gap-5 lg:grid-cols-2">
+        {groups.filter((g) => g.id !== "overview").map((g) => (
+          <section key={g.id} aria-label={g.label} className="rounded-xl border bg-card overflow-hidden">
+            <h3 className="px-5 pt-4 pb-2 text-sm font-semibold">{g.label}</h3>
+            <div className="px-2 pb-2">
+              {g.items.map((i) => (
+                <button key={i.id} type="button" onClick={() => onGo(i.id)} className="w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-muted">
+                  <span aria-hidden className={`tile-icon tone-${g.tone}`}><i.icon className="w-[18px] h-[18px]" /></span>
+                  <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{i.label}</span><span className="block text-xs text-muted-foreground">{i.blurb}</span></span>
+                  {status[i.id] && <span className="shrink-0 text-xs font-medium text-green-700 dark:text-green-400">Connected</span>}
+                </button>
+              ))}
+            </div>
+          </section>
+        ))}
       </div>
+      <Link href="/account" className="flex items-center gap-3 rounded-xl border bg-card px-5 py-4">
+        <span aria-hidden className="tile-icon tone-slate"><UserRound className="w-[18px] h-[18px]" /></span>
+        <span className="min-w-0 flex-1"><span className="block text-sm font-medium">Your account</span><span className="block text-xs text-muted-foreground">Password, two-step sign-in, this device&apos;s notifications</span></span>
+        <ChevronRight aria-hidden className="w-4 h-4 text-muted-foreground shrink-0" />
+      </Link>
     </>
   );
 }
@@ -591,6 +584,30 @@ function LogoUpload({ url, onChange }: { url: string; onChange: (url: string) =>
 // Secret keys are not login passwords: stop browsers/password managers filling the saved login (and the email into the field before it).
 const noAutofill = { autoComplete: "new-password", "data-1p-ignore": true, "data-lpignore": "true", "data-bwignore": true, "data-form-type": "other" } as const;
 
+/** A section's fields in two columns, with the rarely needed ones folded away (open if one has an unsaved change) */
+function Fields({ defs, values, saved, onChange }: { defs: FieldDef[]; values: Record<string, string>; saved: Record<string, string>; onChange: (key: string, v: string) => void }) {
+  const advanced = defs.filter((f) => f.advanced), main = defs.filter((f) => !f.advanced);
+  const [open, setOpen] = useState(() => advanced.some((f) => (values[f.key] ?? "") !== (saved[f.key] ?? "")));
+  const grid = (list: FieldDef[]) => (
+    <div className="grid gap-x-5 gap-y-5 lg:grid-cols-2">
+      {list.map((f) => <Field key={f.key} def={f} value={values[f.key] ?? ""} onChange={(v) => onChange(f.key, v)} />)}
+    </div>
+  );
+  return (
+    <div className="space-y-5">
+      {main.length > 0 && grid(main)}
+      {advanced.length > 0 && (
+        <div className="space-y-4">
+          <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground">
+            <ChevronDown aria-hidden className={`w-4 h-4 transition-transform ${open ? "" : "-rotate-90"}`} /> Advanced options
+          </button>
+          {open && grid(advanced)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Field({
   def,
   value,
@@ -601,22 +618,25 @@ function Field({
   onChange: (v: string) => void;
 }) {
   const [show, setShow] = useState(false);
+  const id = useId();
   const isMasked = def.sensitive && value === "••••••••";
   const inputType = def.sensitive ? (show ? "text" : "password") : (def.type ?? "text");
 
   return (
     <div className="space-y-1.5">
-      <label className="text-sm font-medium">{def.label}</label>
+      <label htmlFor={id} className="block text-sm font-medium">{def.label}</label>
       <div className="relative">
         {def.type === "color" ? (
           <div className="flex items-center gap-3">
             <input
               type="color"
+              aria-label={`${def.label}: pick`}
               value={value || "#2563eb"}
               onChange={(e) => onChange(e.target.value)}
               className="w-10 h-10 rounded-lg border cursor-pointer p-0.5"
             />
             <input
+              id={id}
               type="text"
               value={value}
               onChange={(e) => onChange(e.target.value)}
@@ -626,12 +646,14 @@ function Field({
           </div>
         ) : (
           <input
+            id={id}
+            aria-describedby={def.hint ? `${id}-hint` : undefined}
             type={inputType}
             {...(def.sensitive ? noAutofill : {})}
             value={isMasked ? "" : value}
             placeholder={isMasked ? "••••••••  (saved)" : def.placeholder}
             onChange={(e) => onChange(e.target.value)}
-            className="w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 pr-16"
+            className={`w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 ${def.sensitive ? "pr-16" : ""}`}
           />
         )}
         {def.sensitive && value && (
@@ -644,7 +666,7 @@ function Field({
           </button>
         )}
       </div>
-      {def.hint && <p className="text-xs text-muted-foreground">{def.hint}</p>}
+      {def.hint && <p id={`${id}-hint`} className="text-xs text-muted-foreground">{def.hint}</p>}
     </div>
   );
 }
