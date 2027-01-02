@@ -207,6 +207,79 @@ test("a lead from an ad account without data: its campaign, and no made-up cost"
   assert.deepEqual([c.campaign, c.amount], [ads.campaigns[0].name, null]);
 });
 
+// For another client's ads the Hub counts the leads in that client's CRM and says which days of it were read. A CRM nobody read is not a CRM without leads.
+const PERIOD = { start: "2026-12-01", end: "2026-12-30" }, LAST7 = { start: "2026-12-24", end: "2026-12-30" }, FIRST = "2025-11-28", ZERO = { crm: { leads: 0, won: 0, wonValue: 0 } };
+const crmRead = (read: string, to: string | null = null, from: string | null = to && FIRST) => ({ crmDays: { read, from, to } });
+/** Google Ads and Meta as in both(), and one Meta campaign that spent 300 for 3 leads, 2 of them in the CRM. */
+const readFor = (google: Json, meta: Json = google, campaign: Json = {}) => parseHubAds({
+  ...answer(B), range: PERIOD, platforms: [{ platform: "google_ads", ...google }, { platform: "meta", ...meta }].map((p) => ({ spend: 1000, prevSpend: 800, clicks: 10, impressions: 100, leads: 10, hasData: true, hadData: true, campaignRange: LAST7, crm: { leads: 5, won: 1, wonValue: 700 }, ...p })),
+  campaigns: [{ ...answer(B).campaigns[0], ...campaign }],
+})!;
+
+test("a CRM the Hub didn't read: the ad platforms' own count and its cost, never 0 leads", () => {
+  for (const mark of [crmRead("none"), crmRead("none", "2026-11-20")]) {
+    const o = buildOverview(readFor({ ...ZERO, ...mark }, undefined, { ...ZERO, ...mark }), null);
+    assert.deepEqual([o.total.crm, o.total.adLeads, o.total.costPerLead, o.total.costPerSale, o.total.crmGap], [null, 20, 100, null, "CRM not read for these days"]);
+    assert.deepEqual([o.platforms[0].crm, o.platforms[0].leads, o.platforms[0].costPerLead], [null, 10, 100]);
+    assert.deepEqual([o.campaigns[0].crm, o.campaigns[0].leads, o.campaigns[0].costPerLead, o.campaignsCrmGap], [null, 3, 100, "CRM not read for these days"]);
+  }
+});
+
+test("a CRM read for some of the days: its leads and which days they cover, without a cost, because the spend covers all of them", () => {
+  const of = (mark: Json) => buildOverview(readFor(mark), null);
+  const o = of(crmRead("some", "2026-12-20"));
+  assert.deepEqual([o.total.crm, o.total.costPerLead, o.total.costPerSale, o.total.crmGap], [{ leads: 10, won: 2, wonValue: 1400 }, null, null, "CRM read 1 Dec to 20 Dec only"]);
+  assert.deepEqual([o.platforms[0].crm!.leads, o.platforms[0].spend, o.platforms[0].costPerLead], [5, 1000, null]);
+  assert.equal(o.total.prevSpend, 1600, "the spend is known, and so is its change");
+  assert.equal(of(crmRead("some", "2027-01-01", "2026-12-12")).total.crmGap, "CRM read 12 Dec to 30 Dec only");
+  // Linked again and not read since: the leads from before are known, but not which days they are complete for
+  for (const mark of [crmRead("some"), crmRead("some", "2026-11-20")]) assert.equal(of(mark).total.crmGap, "CRM not fully read");
+  assert.equal(of({ ...ZERO, ...crmRead("some", "2026-12-20") }).total.costPerLead, null, "0 leads so far is no cost either");
+});
+
+test("a CRM read for every day: as before, and 0 leads is a real 0", () => {
+  const o = buildOverview(readFor(crmRead("all", "2027-01-01"), undefined, crmRead("all", "2027-01-01")), null), zero = buildOverview(readFor({ ...ZERO, ...crmRead("all", "2027-01-01") }), null);
+  assert.deepEqual([o.total.crm!.leads, o.total.costPerLead, o.total.crmGap, o.campaigns[0].costPerLead, o.campaignsCrmGap], [10, 200, null, 150, null]);
+  assert.deepEqual([zero.total.crm!.leads, zero.total.costPerLead, zero.total.crmGap], [0, null, null]);
+});
+
+test("campaigns cover their own days, so the CRM can be missing for them alone, or only for the others", () => {
+  const some = crmRead("some", "2026-12-20"), none = { ...ZERO, ...crmRead("none", "2026-12-20") }, all = crmRead("all", "2026-12-30");
+  const late = buildOverview(readFor(some, some, none), null);
+  assert.deepEqual([late.total.crmGap, late.campaignsCrmGap, late.campaigns[0].costPerLead], ["CRM read 1 Dec to 20 Dec only", "CRM not read for these days", 100]);
+  const part = buildOverview(readFor(some, some, crmRead("some", "2026-12-26")), null);
+  assert.deepEqual([part.campaignsCrmGap, part.campaigns[0].crm!.leads, part.campaigns[0].costPerLead], ["CRM read 24 Dec to 26 Dec only", 2, null]);
+  assert.equal(buildOverview(readFor(some, some, all), null).campaignsCrmGap, null);
+  // Linked again: one campaign has leads from before, the other has nothing known. The note is about the count that is shown
+  const two = readFor(some, some, crmRead("some")), again = buildOverview({ ...two, campaigns: [{ ...two.campaigns[0], id: "112", crm: null, crmDays: { read: "none", from: null, to: null } }, ...two.campaigns] }, null);
+  assert.deepEqual([again.campaigns.map((c) => c.costPerLead), again.campaignsCrmGap], [[100, null], "CRM not fully read"]);
+  // No lead names its campaign: the ad platform's count is shown, and that one is complete
+  const unnamed = buildOverview(readFor(some, some, { ...ZERO, ...crmRead("some", "2026-12-26") }), null);
+  assert.deepEqual([unnamed.campaigns[0].crm, unnamed.campaigns[0].costPerLead, unnamed.campaignsCrmGap], [null, 100, null]);
+});
+
+test("a CRM read for one platform's leads only: the whole page uses the ad platforms' count, not a mix of two", () => {
+  const o = buildOverview(readFor({ ...ZERO, ...crmRead("none") }, crmRead("some")), null);
+  assert.deepEqual([o.total.crm, o.platforms.map((p) => p.crm), o.total.adLeads, o.total.costPerLead, o.total.crmGap], [null, [null, null], 20, 100, "CRM not read for these days"]);
+});
+
+test("this workspace's own ads: its leads are right here, whatever the Hub read", () => {
+  for (const mark of [{ ...ZERO, ...crmRead("none") }, crmRead("some", "2026-12-25")]) {
+    const o = buildOverview(readFor(mark, mark, mark), [lead({ createdAt: "2026-12-26 08:00:00", utm: { id: "111" } })] as never);
+    assert.deepEqual([o.total.crm!.leads, o.total.costPerLead, o.total.crmGap], [1, 2000, null]);
+    assert.deepEqual([o.campaigns[0].crm!.leads, o.campaigns[0].costPerLead, o.campaignsCrmGap], [1, 300, null]);
+  }
+});
+
+test("a Hub that doesn't say which days of the CRM were read: as before", () => {
+  for (const mark of [{}, { crmDays: null }, { crmDays: "none" }, { crmDays: { read: "maybe" } }]) {
+    const { total } = buildOverview(readFor(mark), null);
+    assert.deepEqual([total.crm!.leads, total.costPerLead, total.crmGap], [10, 200, null]);
+  }
+  assert.equal(buildOverview(readFor({ crm: null, crmDays: null }), null).total.crmGap, null, "no CRM linked: nothing to read");
+  assert.equal(buildOverview(readFor(crmRead("some", "yesterday")), null).total.crmGap, "CRM not fully read");
+});
+
 test("an answer that isn't the Hub's is refused", () => {
   for (const bad of [null, [], {}, { ...answer(A), clientId: "x" }, { ...answer(A), waiting: undefined }, { ...answer(A), range: { start: "2026-12-30", end: "2026-12-01" } }]) assert.equal(parseHubAds(bad), null);
 });

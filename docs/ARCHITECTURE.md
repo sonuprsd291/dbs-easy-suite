@@ -40,7 +40,8 @@ Google and Meta spend beside the CRM's leads and sales, for admins. The DBS Mark
 reads one client at a time from it, with a key per client (`lib/paid-hub.ts`), and matches leads to campaigns in
 `lib/paid-rules.ts`. A lead's page shows its campaign and about what it cost. Ad changes are approved in the Hub. Paths say
 "paid" because ad blockers stop `/ads/`. An ad account that sent nothing shows a dash and why ("Not connected", "No data in
-this period"), never ₹0, and its leads don't count in the cost per lead. The Hub marks it.
+this period"), never ₹0, and its leads don't count in the cost per lead. The Hub marks it. It also marks which days it read
+another client's CRM for: unread, the page shows the ad platforms' own leads instead of 0; partly read, no cost per lead.
 
 ## Industry packs
 

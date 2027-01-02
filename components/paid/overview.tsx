@@ -87,7 +87,7 @@ function Hero({ d }: { d: AdsOverview }) {
       <p className="mt-1 font-heading text-[44px] font-extrabold leading-none tracking-tight tabular-nums md:text-[56px]">{money(t.costPerLead)}</p>
       <dl className="mt-6 grid grid-cols-3 gap-4">
         <Fact label="Spent" value={money(t.spend)} note={change === null ? t.gap : change === 0 ? "Same as before" : `${Math.abs(change)}% ${change > 0 ? "more" : "less"} than before`} />
-        <Fact label={t.crm ? "Leads in CRM" : "Leads"} value={count(t.crm ? t.crm.leads : t.adLeads)} />
+        <Fact label={t.crm ? "Leads in CRM" : "Leads"} value={count(t.crm ? t.crm.leads : t.adLeads)} note={t.crmGap} />
         {t.crm && <Fact label="Won" value={count(t.crm.won)} note={t.crm.wonValue ? money(t.crm.wonValue) : undefined} />}
       </dl>
     </section>
@@ -123,7 +123,7 @@ function Campaigns({ d }: { d: AdsOverview }) {
       </div>
       {rows.length > 0 && (
         <div className="border-t border-border/60">
-          <p className="px-5 pt-4 text-[13px] font-semibold md:px-6">Campaigns <span className="font-normal text-muted-foreground">{span(d.platforms[0].campaignRange)}</span></p>
+          <p className="px-5 pt-4 text-[13px] font-semibold md:px-6">Campaigns <span className="font-normal text-muted-foreground">{span(d.platforms[0].campaignRange)}{d.campaignsCrmGap && ` · ${d.campaignsCrmGap}`}</span></p>
           <ul className="px-5 pb-2 md:px-6">{rows.map((c, k) => (
             <li key={`${c.platform}-${c.id}-${k}`} className="flex items-start justify-between gap-4 border-b border-border/50 py-3 last:border-0">
               <span className="min-w-0"><span className="line-clamp-2 break-words text-[15px] font-medium">{c.name}</span><span className="text-[13px] text-muted-foreground">{d.platforms.length > 1 ? `${c.platform === "meta" ? "Meta" : "Google"} · ` : ""}{money(c.spend)} · {plural(c.crm ? c.crm.leads : c.leads, "lead")}{c.crm ? (c.crm.won ? ` · ${count(c.crm.won)} won` : "") : ` counted by ${c.platform === "meta" ? "Meta" : "Google"}`}</span></span>
