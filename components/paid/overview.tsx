@@ -104,7 +104,7 @@ function Spent({ p, money }: { p: AdsOverview["platforms"][number]; money: (n: n
 }
 
 const TOP = 5;
-/** One line per campaign, highest spend first. Campaign spend covers its own dates, so they are always named. */
+/** One line per campaign, highest spend first, under the dates its spend covers: one list, or one per platform when Google's and Meta's differ. */
 function Campaigns({ d }: { d: AdsOverview }) {
   const [all, setAll] = useState(false);
   const money = moneyIn(d.currency), rows = all ? d.campaigns : d.campaigns.slice(0, TOP);
@@ -121,18 +121,21 @@ function Campaigns({ d }: { d: AdsOverview }) {
           </div>
         ))}
       </div>
-      {rows.length > 0 && (
-        <div className="border-t border-border/60">
-          <p className="px-5 pt-4 text-[13px] font-semibold md:px-6">Campaigns <span className="font-normal text-muted-foreground">{span(d.platforms[0].campaignRange)}{d.campaignsCrmGap && ` · ${d.campaignsCrmGap}`}</span></p>
-          <ul className="px-5 pb-2 md:px-6">{rows.map((c, k) => (
-            <li key={`${c.platform}-${c.id}-${k}`} className="flex items-start justify-between gap-4 border-b border-border/50 py-3 last:border-0">
-              <span className="min-w-0"><span className="line-clamp-2 break-words text-[15px] font-medium">{c.name}</span><span className="text-[13px] text-muted-foreground">{d.platforms.length > 1 ? `${c.platform === "meta" ? "Meta" : "Google"} · ` : ""}{money(c.spend)} · {plural(c.crm ? c.crm.leads : c.leads, "lead")}{c.crm ? (c.crm.won ? ` · ${count(c.crm.won)} won` : "") : ` counted by ${c.platform === "meta" ? "Meta" : "Google"}`}</span></span>
-              <span className="shrink-0 text-right"><span className="block font-semibold tabular-nums">{money(c.costPerLead)}</span><span className="block text-xs text-muted-foreground">per lead</span></span>
-            </li>
-          ))}</ul>
-          {d.campaigns.length > TOP && <button type="button" onClick={() => setAll(!all)} className="h-12 w-full border-t border-border/60 text-sm font-semibold text-indigo-600 hover:bg-muted/40 dark:text-indigo-400">{all ? "Show fewer" : `Show all ${d.campaigns.length}`}</button>}
-        </div>
-      )}
+      {d.campaignLists.map((l) => {
+        const own = rows.filter((c) => !l.platform || c.platform === l.platform);
+        return own.length > 0 && (
+          <div key={l.label} className="border-t border-border/60">
+            <p className="px-5 pt-4 text-[13px] font-semibold md:px-6">{l.label} <span className="font-normal text-muted-foreground">{span(l.range)}{l.crmGap && ` · ${l.crmGap}`}</span></p>
+            <ul className="px-5 pb-2 md:px-6">{own.map((c, k) => (
+              <li key={`${c.platform}-${c.id}-${k}`} className="flex items-start justify-between gap-4 border-b border-border/50 py-3 last:border-0">
+                <span className="min-w-0"><span className="line-clamp-2 break-words text-[15px] font-medium">{c.name}</span><span className="text-[13px] text-muted-foreground">{d.platforms.length > 1 ? `${c.platform === "meta" ? "Meta" : "Google"} · ` : ""}{money(c.spend)} · {plural(c.crm ? c.crm.leads : c.leads, "lead")}{c.crm ? (c.crm.won ? ` · ${count(c.crm.won)} won` : "") : ` counted by ${c.platform === "meta" ? "Meta" : "Google"}`}</span></span>
+                <span className="shrink-0 text-right"><span className="block font-semibold tabular-nums">{money(c.costPerLead)}</span><span className="block text-xs text-muted-foreground">per lead</span></span>
+              </li>
+            ))}</ul>
+          </div>
+        );
+      })}
+      {d.campaigns.length > TOP && <button type="button" onClick={() => setAll(!all)} className="h-12 w-full border-t border-border/60 text-sm font-semibold text-indigo-600 hover:bg-muted/40 dark:text-indigo-400">{all ? "Show fewer" : `Show all ${d.campaigns.length}`}</button>}
     </section>
   );
 }
