@@ -17,7 +17,7 @@ const size = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `$
 const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 export function BackupCard() {
-  const [list, setList] = useState<{ name: string; size: number; createdAt: string }[] | null>(null);
+  const [list, setList] = useState<{ name: string; size: number; createdAt: string; canDownload: boolean }[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const load = useCallback(() => fetch("/api/system/backup", { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])).then(setList).catch(() => setList([])), []);
@@ -48,11 +48,12 @@ export function BackupCard() {
             <li key={b.name} className="flex items-center gap-3 px-3 py-2">
               <span className="truncate">{when(b.createdAt)}</span>
               <span className="text-xs text-muted-foreground">{size(b.size)}</span>
-              <a href={`/api/system/backup?download=${encodeURIComponent(b.name)}`} className="ml-auto text-indigo-600 hover:underline inline-flex items-center gap-1"><Download className="w-3.5 h-3.5" /> Download</a>
+              {b.canDownload && <a href={`/api/system/backup?download=${encodeURIComponent(b.name)}`} className="ml-auto text-indigo-600 hover:underline inline-flex items-center gap-1"><Download className="w-3.5 h-3.5" /> Download</a>}
             </li>
           ))}
         </ul>
       )}
+      {list?.some((b) => !b.canDownload) && <p className="text-sm text-muted-foreground">Only the Owner can download backups.</p>}
       <p className="text-xs text-muted-foreground">Backups hold your leads, users and settings. Uploaded files and WhatsApp media are stored beside the database in <code>/data</code> and aren&apos;t in these copies. See <code>docs/OPERATIONS.md</code> for restoring and off-server copies.</p>
     </div>
     <ConnectionSnapshotsCard />
