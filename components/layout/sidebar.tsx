@@ -21,7 +21,7 @@ import { AiWriter } from "@/components/ui/ai-writer";
 import { TabTitle } from "@/components/layout/tab-title";
 import { moduleOn } from "@/lib/modules";
 import { arrange } from "@/lib/mobile-menu";
-import { APPS, appOf, appsForUser, userHasApp, type AppId } from "@/lib/apps";
+import { APPS, appAt, appOf, appsForUser, tabIcon, userHasApp, type AppId } from "@/lib/apps";
 import { useLockedApp } from "@/components/system/pwa-app";
 import { kindOf, tabKind } from "@/lib/app-window";
 import { useRouter } from "next/navigation";
@@ -285,12 +285,13 @@ export function Sidebar() {
   // Browser tab: the menu item this page belongs to (longest matching link), and its app
   const tabPage = pathname.startsWith("/crm/leads") ? "Lead"
     : NAV.filter((n) => pathname === n.href || pathname.startsWith(n.href + "/")).sort((a, b) => b.href.length - a.href.length)[0]?.label ?? "";
+  const pageApp = appAt(pathname);
   const tabApp = APPS.find((a) => a.id === app && a.prefixes.some((p) => pathname === p || pathname.startsWith(p + "/")))?.short;
   return (
     <>
     <BusyShortcuts />
     {ai && <AiWriter />}
-    <TabTitle page={tabPage} app={tabApp} brand={brandName} unread={notifs.unread} icon={logoUrl} />
+    <TabTitle page={tabPage} app={tabApp} brand={brandName} unread={notifs.unread} icon={pageApp ? tabIcon(pageApp) : logoUrl} />
     <MobileNav notifs={notifs} pathname={pathname} isAdmin={isAdmin} user={user} brandColor={brandColor} brandName={brandName} whatsappEnabled={whatsappEnabled}
       notifState={notifState} enableNotifications={enableNotifications} />
     <aside className={`sidebar-navy hidden md:flex ${collapsed ? "w-16" : "w-56"} shrink-0 border-r flex-col h-full transition-[width] duration-200`}>

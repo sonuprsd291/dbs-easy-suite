@@ -1,5 +1,5 @@
 // Draws each app's icons: public/pwa/<app>.svg (used inside the product), <app>-<size>.png (installed app, white to the
-// edges with the symbol inside Android's round crop) and <app>-badge.png (Android status bar), plus the README strip.
+// edges with the symbol inside Android's round crop) and <app>-badge.png (Android status bar), <app>-tab.png (browser tab), plus the README strip.
 // The symbols and colours live in brand-glyphs.mjs.
 // node scripts/pwa-icons.mjs "$PWD" public/pwa   (needs Playwright)
 import { createRequire } from "node:module"; const { chromium } = createRequire(process.cwd() + "/x.js")("playwright");
@@ -27,6 +27,9 @@ for (const [id, glyph] of Object.entries(GLYPHS)) {
     await page.setContent(icon(glyph, size));
     await page.screenshot({ path: path.join(out, `${id}-${size}.png`), clip: { x: 0, y: 0, width: size, height: size } });
   }
+  await page.setViewportSize({ width: 64, height: 64 });
+  await page.setContent(`<html><body style="margin:0;background:transparent"><svg xmlns="http://www.w3.org/2000/svg" viewBox="2 2 44 44" width="64" height="64" style="display:block">${glyph}</svg></body></html>`);
+  await page.screenshot({ path: path.join(out, `${id}-tab.png`), clip: { x: 0, y: 0, width: 64, height: 64 }, omitBackground: true });
   await page.setViewportSize({ width: 96, height: 96 });
   await page.setContent(badge(glyph, 96));
   await page.screenshot({ path: path.join(out, `${id}-badge.png`), clip: { x: 0, y: 0, width: 96, height: 96 }, omitBackground: true });

@@ -28,6 +28,8 @@ const hit = (path: string, prefix: string) => path === prefix || path.startsWith
 
 /** The app icons' version: bump when public/pwa is redrawn, so browsers and phones fetch the new pictures. */
 export const APP_ICON_V = "3";
+/** An app's browser tab icon: its symbol without the white tile, so it's clear at 16px */
+export const tabIcon = (id: AppId) => `/pwa/${id}-tab.png?v=${APP_ICON_V}`;
 
 /** Which app a page belongs to. Shared pages (contacts, settings, team) return the last app used, passed in as `fallback`. */
 export function appOf(pathname: string, fallback: AppId = "crm"): AppId {
